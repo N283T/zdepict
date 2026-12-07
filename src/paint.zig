@@ -76,13 +76,14 @@ fn smoothstep(lo: f32, hi: f32, x: f32) f32 {
     return t * t * (3 - 2 * t);
 }
 
-/// One box-blur pass along each axis, `src` to `dst` via `tmp`.
-fn boxBlur(src: []const f32, dst: []f32, tmp: []f32, width: usize, height: usize, radius: usize) void {
+/// One box-blur pass along each axis, `src` to `dst` via `tmp`. `sums` is
+/// scratch of `width` values. Both passes walk the image row by row.
+fn boxBlur(src: []const f32, dst: []f32, tmp: []f32, sums: []f32, width: usize, height: usize, radius: usize) void {
     if (radius == 0) {
         @memcpy(dst, src);
         return;
     }
-    const window: f32 = @floatFromInt(2 * radius + 1);
+    const inv_window: f32 = 1.0 / @as(f32, @floatFromInt(2 * radius + 1));
     for (0..height) |y| {
         const row = src[y * width ..][0..width];
         const out = tmp[y * width ..][0..width];
@@ -92,39 +93,92 @@ fn boxBlur(src: []const f32, dst: []f32, tmp: []f32, width: usize, height: usize
             sum += row[@intCast(std.math.clamp(k, 0, @as(isize, @intCast(width - 1))))];
         }
         for (0..width) |x| {
-            out[x] = sum / window;
+            out[x] = sum * inv_window;
             const add = @min(x + radius + 1, width - 1);
             const drop = if (x >= radius) x - radius else 0;
             sum += row[add] - row[drop];
         }
     }
-    for (0..width) |x| {
-        var sum: f32 = 0;
-        var k: isize = -@as(isize, @intCast(radius));
-        while (k <= @as(isize, @intCast(radius))) : (k += 1) {
-            const y: usize = @intCast(std.math.clamp(k, 0, @as(isize, @intCast(height - 1))));
-            sum += tmp[y * width + x];
-        }
-        for (0..height) |y| {
-            dst[y * width + x] = sum / window;
-            const add = @min(y + radius + 1, height - 1);
-            const drop = if (y >= radius) y - radius else 0;
-            sum += tmp[add * width + x] - tmp[drop * width + x];
-        }
+    // Vertical: one running sum per column, advanced a row at a time.
+    @memset(sums, 0);
+    var k: isize = -@as(isize, @intCast(radius));
+    while (k <= @as(isize, @intCast(radius))) : (k += 1) {
+        const y: usize = @intCast(std.math.clamp(k, 0, @as(isize, @intCast(height - 1))));
+        for (sums, tmp[y * width ..][0..width]) |*sum, value| sum.* += value;
+    }
+    for (0..height) |y| {
+        const out = dst[y * width ..][0..width];
+        for (out, sums) |*o, sum| o.* = sum * inv_window;
+        const add = tmp[@min(y + radius + 1, height - 1) * width ..][0..width];
+        const drop = tmp[(if (y >= radius) y - radius else 0) * width ..][0..width];
+        for (sums, add, drop) |*sum, a, d| sum.* += a - d;
     }
 }
 
 /// Three box passes approximate a Gaussian.
-fn blur(gpa: Allocator, src: []const f32, width: usize, height: usize, radius: usize) Allocator.Error![]f32 {
+fn blurExact(gpa: Allocator, src: []const f32, width: usize, height: usize, radius: usize) Allocator.Error![]f32 {
     const out = try gpa.alloc(f32, src.len);
     errdefer gpa.free(out);
     const tmp = try gpa.alloc(f32, src.len);
     defer gpa.free(tmp);
     const mid = try gpa.alloc(f32, src.len);
     defer gpa.free(mid);
-    boxBlur(src, out, tmp, width, height, radius);
-    boxBlur(out, mid, tmp, width, height, radius);
-    boxBlur(mid, out, tmp, width, height, radius);
+    const sums = try gpa.alloc(f32, width);
+    defer gpa.free(sums);
+    boxBlur(src, out, tmp, sums, width, height, radius);
+    boxBlur(out, mid, tmp, sums, width, height, radius);
+    boxBlur(mid, out, tmp, sums, width, height, radius);
+    return out;
+}
+
+/// A blur of `radius`, the same size as `src`. A wide blur has no detail
+/// finer than its radius, so it is computed on a reduced copy of the image
+/// and stretched back, which costs a fraction of the full-size passes.
+fn blur(gpa: Allocator, src: []const f32, width: usize, height: usize, radius: usize) Allocator.Error![]f32 {
+    const factor: usize = if (radius >= 12) 4 else if (radius >= 5) 2 else 1;
+    if (factor == 1 or width < 4 * factor or height < 4 * factor) return blurExact(gpa, src, width, height, radius);
+
+    const small_w = (width + factor - 1) / factor;
+    const small_h = (height + factor - 1) / factor;
+    const reduced = try gpa.alloc(f32, small_w * small_h);
+    defer gpa.free(reduced);
+    for (0..small_h) |sy| {
+        const y0 = sy * factor;
+        const y1 = @min(y0 + factor, height);
+        for (0..small_w) |sx| {
+            const x0 = sx * factor;
+            const x1 = @min(x0 + factor, width);
+            var sum: f32 = 0;
+            for (y0..y1) |y| {
+                for (src[y * width + x0 .. y * width + x1]) |value| sum += value;
+            }
+            reduced[sy * small_w + sx] = sum / @as(f32, @floatFromInt((y1 - y0) * (x1 - x0)));
+        }
+    }
+    const blurred = try blurExact(gpa, reduced, small_w, small_h, @max(1, radius / factor));
+    defer gpa.free(blurred);
+
+    // Stretch back with bilinear interpolation between reduced pixels,
+    // whose centres sit at (i + 0.5) * factor.
+    const out = try gpa.alloc(f32, src.len);
+    const inv: f32 = 1.0 / @as(f32, @floatFromInt(factor));
+    for (0..height) |y| {
+        const fy = @max((@as(f32, @floatFromInt(y)) + 0.5) * inv - 0.5, 0);
+        const y0: usize = @min(@as(usize, @intFromFloat(fy)), small_h - 1);
+        const y1 = @min(y0 + 1, small_h - 1);
+        const ty = fy - @as(f32, @floatFromInt(y0));
+        const row0 = blurred[y0 * small_w ..][0..small_w];
+        const row1 = blurred[y1 * small_w ..][0..small_w];
+        for (0..width) |x| {
+            const fx = @max((@as(f32, @floatFromInt(x)) + 0.5) * inv - 0.5, 0);
+            const x0: usize = @min(@as(usize, @intFromFloat(fx)), small_w - 1);
+            const x1 = @min(x0 + 1, small_w - 1);
+            const tx = fx - @as(f32, @floatFromInt(x0));
+            const top = row0[x0] + (row0[x1] - row0[x0]) * tx;
+            const bottom = row1[x0] + (row1[x1] - row1[x0]) * tx;
+            out[y * width + x] = top + (bottom - top) * ty;
+        }
+    }
     return out;
 }
 
@@ -251,6 +305,23 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
         // farther by a real step or belongs to another object. A smooth
         // slope has no such pixel however steep it is, so it stays clean.
         const neighbours = [_][2]isize{ .{ 1, 0 }, .{ -1, 0 }, .{ 0, 1 }, .{ 0, -1 } };
+        // The pixels an edge pixel inks, and how strongly: a disc of the
+        // outline's width with a soft rim.
+        const Tap = struct { dx: isize, dy: isize, weight: f32 };
+        var taps: std.ArrayList(Tap) = .empty;
+        defer taps.deinit(gpa);
+        {
+            var dy: isize = -reach;
+            while (dy <= reach) : (dy += 1) {
+                var dx: isize = -reach;
+                while (dx <= reach) : (dx += 1) {
+                    if (dx == 0 and dy == 0) continue;
+                    const distance = @sqrt(@as(f32, @floatFromInt(dx * dx + dy * dy)));
+                    const weight = std.math.clamp(outline_px + 0.5 - distance, 0, 1);
+                    if (weight > 0) try taps.append(gpa, .{ .dx = dx, .dy = dy, .weight = weight });
+                }
+            }
+        }
         for (0..h) |y| {
             for (0..w) |x| {
                 const i = y * w + x;
@@ -271,31 +342,22 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                 }
                 if (!is_edge) continue;
 
-                var dy: isize = -reach;
-                while (dy <= reach) : (dy += 1) {
-                    const yy = @as(isize, @intCast(y)) + dy;
-                    if (yy < 0 or yy >= h) continue;
-                    var dx: isize = -reach;
-                    while (dx <= reach) : (dx += 1) {
-                        if (dx == 0 and dy == 0) continue;
-                        const xx = @as(isize, @intCast(x)) + dx;
-                        if (xx < 0 or xx >= w) continue;
-                        const distance = @sqrt(@as(f32, @floatFromInt(dx * dx + dy * dy)));
-                        const weight = std.math.clamp(outline_px + 0.5 - distance, 0, 1);
-                        if (weight <= 0) continue;
-                        const j = @as(usize, @intCast(yy)) * w + @as(usize, @intCast(xx));
-                        const there_id = target.id[j];
-                        var strength: f32 = 1;
-                        if (there_id != raster.background) {
-                            const step = source_depth - target.depth[j];
-                            strength = smoothstep(from, full, step);
-                            if (there_id != source_id and step > 0) strength = @max(strength, tune.id_ink);
-                        }
-                        const amount = strength * weight * tune.ink_strength;
-                        if (amount > ink[j]) {
-                            ink[j] = amount;
-                            ink_source[j] = @intCast(i);
-                        }
+                for (taps.items) |tap| {
+                    const yy = @as(isize, @intCast(y)) + tap.dy;
+                    const xx = @as(isize, @intCast(x)) + tap.dx;
+                    if (yy < 0 or yy >= h or xx < 0 or xx >= w) continue;
+                    const j = @as(usize, @intCast(yy)) * w + @as(usize, @intCast(xx));
+                    const there_id = target.id[j];
+                    var strength: f32 = 1;
+                    if (there_id != raster.background) {
+                        const step = source_depth - target.depth[j];
+                        strength = smoothstep(from, full, step);
+                        if (there_id != source_id and step > 0) strength = @max(strength, tune.id_ink);
+                    }
+                    const amount = strength * tap.weight * tune.ink_strength;
+                    if (amount > ink[j]) {
+                        ink[j] = amount;
+                        ink_source[j] = @intCast(i);
                     }
                 }
             }
