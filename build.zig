@@ -15,6 +15,26 @@ pub fn build(b: *std.Build) void {
     const options = b.addOptions();
     options.addOption([]const u8, "version", version);
 
+    // The viewer's WebAssembly build of the library, embedded in the
+    // executable so that it can write self-contained HTML.
+    const wasm = b.addExecutable(.{
+        .name = "zmolsnap",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/wasm.zig"),
+            .target = b.resolveTargetQuery(.{
+                .cpu_arch = .wasm32,
+                .os_tag = .freestanding,
+                // Every current browser has these, and the pixel loops
+                // are much faster with them.
+                .cpu_features_add = std.Target.wasm.featureSet(&.{ .simd128, .bulk_memory, .nontrapping_fptoint, .sign_ext }),
+            }),
+            .optimize = .ReleaseFast,
+            .strip = true,
+        }),
+    });
+    wasm.entry = .disabled;
+    wasm.rdynamic = true;
+
     const exe = b.addExecutable(.{
         .name = "zmolsnap",
         .root_module = b.createModule(.{
@@ -27,6 +47,7 @@ pub fn build(b: *std.Build) void {
             },
         }),
     });
+    exe.root_module.addAnonymousImport("viewer.wasm", .{ .root_source_file = wasm.getEmittedBin() });
     b.installArtifact(exe);
 
     const run_cmd = b.addRunArtifact(exe);

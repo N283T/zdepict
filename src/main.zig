@@ -1,6 +1,7 @@
 const std = @import("std");
 const zmolsnap = @import("zmolsnap");
 const build_options = @import("build_options");
+const html = @import("html.zig");
 
 const usage =
     \\Usage: zmolsnap [options] <input>...
@@ -18,8 +19,11 @@ const usage =
     \\                          line
     \\  -j, --jobs <n>          Draw this many images at once (default: one per
     \\                          processor)
-    \\      --format <name>     png or svg (default: from the output file's
-    \\                          extension, else png)
+    \\      --format <name>     png, svg or html (default: from the output
+    \\                          file's extension, else png). html is a
+    \\                          self-contained viewer: drag to turn, change
+    \\                          style and look, save PNG. Without an input it
+    \\                          is an empty viewer to drop files on.
     \\      --width <px>        Image width (default: 800)
     \\      --height <px>       Image height (default: 600)
     \\      --background <hex>  Background colour such as '#ffffff'
@@ -81,6 +85,7 @@ const Args = struct {
     input_list: ?[]const u8 = null,
     jobs: ?usize = null,
     format: ?zmolsnap.Format = null,
+    html: bool = false,
     verbose: bool = false,
     all_components: bool = false,
     options: zmolsnap.Options = .{},
@@ -122,7 +127,11 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         if (n == 0 or n > 1024) return false;
         args.jobs = n;
     } else if (eql(u8, name, "--format")) {
-        args.format = std.meta.stringToEnum(zmolsnap.Format, value) orelse return false;
+        if (eql(u8, value, "html")) {
+            args.html = true;
+        } else {
+            args.format = std.meta.stringToEnum(zmolsnap.Format, value) orelse return false;
+        }
     } else if (eql(u8, name, "--width")) {
         o.width = parseSize(value) orelse return false;
     } else if (eql(u8, name, "--height")) {
@@ -211,6 +220,7 @@ const Batch = struct {
     options: zmolsnap.Options,
     out_dir: std.Io.Dir,
     verbose: bool,
+    html: bool = false,
     next: std.atomic.Value(usize) = .init(0),
     failed: std.atomic.Value(usize) = .init(0),
 
@@ -227,6 +237,16 @@ const Batch = struct {
 
     fn one(self: *Batch, job: Job) !void {
         const gpa = self.gpa;
+        if (self.html) {
+            var page: std.Io.Writer.Allocating = .init(gpa);
+            defer page.deinit();
+            const raw: ?[]u8 = if (job.source == null) try std.Io.Dir.cwd().readFileAlloc(self.io, job.path, gpa, .limited(zmolsnap.input.max_bytes)) else null;
+            defer if (raw) |bytes| gpa.free(bytes);
+            try html.write(&page.writer, job.source orelse raw.?, initialOf(&self.options, job.name));
+            var html_name: [512]u8 = undefined;
+            try self.out_dir.writeFile(self.io, .{ .sub_path = try std.fmt.bufPrint(&html_name, "{s}.html", .{job.name}), .data = page.written() });
+            return;
+        }
         const owned: ?[]u8 = if (job.source == null) try zmolsnap.input.readFile(gpa, self.io, job.path) else null;
         defer if (owned) |bytes| gpa.free(bytes);
         const source = job.source orelse owned.?;
@@ -312,7 +332,11 @@ pub fn main(init: std.process.Init) !u8 {
         }
     }
     const inputs = args.inputs.items;
+    if (args.format == null and !args.html) {
+        if (args.output) |output| args.html = std.ascii.endsWithIgnoreCase(output, ".html");
+    }
     if (inputs.len == 0) {
+        if (args.html and args.out_dir == null) return viewer(io, gpa, &args, null);
         fail(io, "no input file (see --help)", .{});
         return Exit.usage_error;
     }
@@ -334,7 +358,10 @@ pub fn main(init: std.process.Init) !u8 {
         break :blk if (std.ascii.endsWithIgnoreCase(output, ".svg")) .svg else .png;
     };
 
-    const dir_path = args.out_dir orelse return single(io, gpa, &args);
+    const dir_path = args.out_dir orelse {
+        if (args.html) return viewer(io, gpa, &args, inputs[0]);
+        return single(io, gpa, &args);
+    };
 
     std.Io.Dir.cwd().createDirPath(io, dir_path) catch |err| {
         fail(io, "cannot create {s}: {s}", .{ dir_path, @errorName(err) });
@@ -371,6 +398,7 @@ pub fn main(init: std.process.Init) !u8 {
         .options = args.options,
         .out_dir = out_dir,
         .verbose = args.verbose,
+        .html = args.html,
     };
     const cpus = std.Thread.getCpuCount() catch 1;
     const workers = @max(1, @min(args.jobs orelse cpus, jobs.items.len));
@@ -388,6 +416,75 @@ pub fn main(init: std.process.Init) !u8 {
         fail(io, "{d} of {d} images written to {s}", .{ jobs.items.len - failed, jobs.items.len, dir_path });
     }
     return if (failed > 0) Exit.failure else Exit.success;
+}
+
+fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
+    return .{
+        .name = name,
+        .style = @tagName(options.draw.style),
+        .look = @tagName(options.draw.look),
+        .color = @tagName(options.draw.color),
+        .palette = @tagName(options.draw.palette),
+        .ligands = @tagName(options.draw.ligands),
+        .assembly = options.assembly orelse "",
+        .component = options.component orelse "",
+    };
+}
+
+/// The HTML viewer, holding `path`'s file when there is one.
+fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const u8) !u8 {
+    // The file goes in as it is on disk; the viewer decompresses it.
+    const data: []u8 = if (path) |p|
+        std.Io.Dir.cwd().readFileAlloc(io, p, gpa, .limited(zmolsnap.input.max_bytes)) catch |err| {
+            fail(io, "cannot read {s}: {s}", .{ p, @errorName(err) });
+            return Exit.failure;
+        }
+    else
+        try gpa.alloc(u8, 0);
+    defer gpa.free(data);
+
+    // Of a dictionary only the component asked for is embedded, not all
+    // fifty thousand.
+    var block_text: ?[]u8 = null;
+    defer if (block_text) |text| gpa.free(text);
+    var initial = initialOf(&args.options, if (path) |p| std.fs.path.basename(p) else "");
+    if (args.options.component) |id| {
+        const text = zmolsnap.input.decode(gpa, data) catch |err| {
+            fail(io, "cannot read {s}: {s}", .{ path.?, @errorName(err) });
+            return Exit.failure;
+        };
+        block_text = text;
+        var blocks = zmolsnap.compound.BlockIterator.init(text);
+        const found = while (blocks.next()) |block| {
+            if (std.ascii.eqlIgnoreCase(block.id, id)) break block;
+        } else {
+            fail(io, "cannot draw {s}: ComponentNotFound", .{path.?});
+            return Exit.failure;
+        };
+        initial.name = found.id;
+        initial.component = "";
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        try html.write(&out.writer, found.text, initial);
+        return emit(io, args, out.written());
+    }
+
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try html.write(&out.writer, data, initial);
+    return emit(io, args, out.written());
+}
+
+fn emit(io: std.Io, args: *const Args, bytes: []const u8) !u8 {
+    if (args.output) |output| {
+        std.Io.Dir.cwd().writeFile(io, .{ .sub_path = output, .data = bytes }) catch |err| {
+            fail(io, "cannot write {s}: {s}", .{ output, @errorName(err) });
+            return Exit.failure;
+        };
+    } else {
+        try std.Io.File.stdout().writeStreamingAll(io, bytes);
+    }
+    return Exit.success;
 }
 
 /// One input to one output file or to standard output.

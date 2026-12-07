@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zmolsnap</title>
+<style>
+  :root { color-scheme: light dark; --panel: rgba(250, 250, 252, 0.92); --line: #c9ccd3; --text: #1d1f24; --dim: #666b75; }
+  @media (prefers-color-scheme: dark) {
+    :root { --panel: rgba(32, 34, 40, 0.92); --line: #474b55; --text: #e9eaee; --dim: #9a9fab; }
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.4 system-ui, sans-serif; color: var(--text); }
+  body { background: #fff; }
+  @media (prefers-color-scheme: dark) { body { background: #17181c; } }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center;
+    max-width: calc(100% - 44px); padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    backdrop-filter: blur(6px); }
+  #panel label { display: flex; gap: 4px; align-items: center; color: var(--dim); }
+  #panel select, #panel button, #panel input[type=text] { font: inherit; color: var(--text); background: transparent;
+    border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; }
+  #panel input[type=text] { width: 3.2em; }
+  #panel button { cursor: pointer; }
+  #panel button:hover { border-color: var(--dim); }
+  #status { position: fixed; left: 10px; bottom: 10px; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; color: var(--dim); max-width: calc(100% - 40px); }
+  #status:empty { display: none; }
+  #status b { color: var(--text); font-weight: 600; }
+  #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font-size: 20px;
+    background: rgba(60, 120, 220, 0.18); border: 3px dashed #3c78dc; pointer-events: none; }
+  #empty { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
+    color: var(--dim); font-size: 16px; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or a chemical component, optionally .gz or .zst</div>
+<div id="panel">
+  <label>Style <select id="style"></select></label>
+  <label>Look <select id="look"></select></label>
+  <label>Colour <select id="color"></select></label>
+  <label>Palette <select id="palette"></select></label>
+  <label>Ligands <select id="ligands"></select></label>
+  <label title="Biological assembly id; empty for the deposited coordinates">Assembly <input id="assembly" type="text"></label>
+  <label><input id="spin" type="checkbox"> Spin</label>
+  <button id="reset" title="Back to the automatic view">Reset</button>
+  <button id="open">Open…</button>
+  <button id="save">Save PNG</button>
+  <input id="file" type="file" hidden>
+</div>
+<div id="status"></div>
+<div id="drop">Drop to open</div>
+<script>
+"use strict";
+const WASM_BASE64 = "/*WASM*/";
+const DATA_BASE64 = "/*DATA*/";
+const INITIAL = /*INITIAL*/{};
+
+const canvas = document.getElementById("view");
+const context = canvas.getContext("2d");
+const statusLine = document.getElementById("status");
+const controls = ["style", "look", "color", "palette", "ligands"];
+
+function fromBase64(text) {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+let wasm, names, slot = {};
+let fileBytes = null, fileName = INITIAL.name || "";
+let hasModel = false, info = null;
+let turn = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+let zoom = 1;
+let pending = 0, settleTimer = 0, lastMs = 0;
+
+function text(ptr, len) {
+  return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
+}
+
+function slots() {
+  const ptr = wasm.zs_slots(), count = wasm.zs_slot_count();
+  return { u: new Uint32Array(wasm.memory.buffer, ptr, count), f: new Float32Array(wasm.memory.buffer, ptr, count) };
+}
+
+function multiply(a, b) {
+  const out = new Array(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
+    out[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  return out;
+}
+
+// Keeps the matrix a rotation after many small turns.
+function orthonormal(m) {
+  const x = [m[0], m[1], m[2]], y = [m[3], m[4], m[5]];
+  const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const nx = norm(x);
+  const d = nx[0] * y[0] + nx[1] * y[1] + nx[2] * y[2];
+  const ny = norm([y[0] - d * nx[0], y[1] - d * nx[1], y[2] - d * nx[2]]);
+  const nz = [nx[1] * ny[2] - nx[2] * ny[1], nx[2] * ny[0] - nx[0] * ny[2], nx[0] * ny[1] - nx[1] * ny[0]];
+  return [...nx, ...ny, ...nz];
+}
+
+function rotate(ax, ay, az) {
+  const cx = Math.cos(ax), sx = Math.sin(ax), cy = Math.cos(ay), sy = Math.sin(ay), cz = Math.cos(az), sz = Math.sin(az);
+  const rx = [1, 0, 0, 0, cx, -sx, 0, sx, cx];
+  const ry = [cy, 0, sy, 0, 1, 0, -sy, 0, cy];
+  const rz = [cz, -sz, 0, sz, cz, 0, 0, 0, 1];
+  turn = orthonormal(multiply(rz, multiply(ry, multiply(rx, turn))));
+}
+
+// Samples per pixel edge. A settled picture on a dense screen already has
+// two device pixels per CSS pixel, so it needs no more; a saved PNG gets
+// the most.
+function sampling(draft, best) {
+  if (draft) return 1;
+  if (best) return 3;
+  return devicePixelRatio >= 2 ? 1 : 2;
+}
+
+function writeOptions(draft, best) {
+  const s = slots();
+  for (const name of controls) s.u[slot[name]] = document.getElementById(name).selectedIndex;
+  s.u[slot.supersample] = sampling(draft, best);
+  s.u[slot.shadow] = 1;
+  s.u[slot.has_background] = 0;
+  s.u[slot.smooth] = 1;
+  s.f[slot.outline] = 1.4 * (draft ? 1 : devicePixelRatio);
+  s.f[slot.fog] = 0.3;
+  s.f[slot.zoom] = zoom;
+  for (let i = 0; i < 9; i++) s.f[slot.turn + i] = turn[i];
+}
+
+function draw(draft, best) {
+  const full = [Math.max(1, Math.round(innerWidth * devicePixelRatio)), Math.max(1, Math.round(innerHeight * devicePixelRatio))];
+  if (canvas.width !== full[0] || canvas.height !== full[1]) { canvas.width = full[0]; canvas.height = full[1]; }
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  if (!hasModel) return;
+  // A draft is drawn small and stretched, so that it keeps up with the hand.
+  let shrink = 1;
+  if (draft) {
+    const budget = lastMs > 0 ? Math.sqrt(40 / lastMs) : 0.5;
+    shrink = Math.min(1, Math.max(0.2, budget * (draft.scale || 0.5)));
+  }
+  const width = Math.max(16, Math.round(full[0] * shrink)), height = Math.max(16, Math.round(full[1] * shrink));
+  writeOptions(!!draft, !!best);
+  const started = performance.now();
+  const ptr = wasm.zs_render(width, height);
+  const elapsed = performance.now() - started;
+  if (!ptr) { setStatus("cannot draw: " + text(wasm.zs_message(), wasm.zs_message_len())); return; }
+  const pixels = new Uint8ClampedArray(wasm.memory.buffer, ptr, width * height * 4);
+  const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
+  if (draft) {
+    lastMs = elapsed / (shrink * shrink) * 0.25 + lastMs * 0.75 || elapsed / (shrink * shrink);
+    draftCanvas.width = width; draftCanvas.height = height;
+    draftCanvas.getContext("2d").putImageData(image, 0, 0);
+    context.imageSmoothingEnabled = true;
+    context.drawImage(draftCanvas, 0, 0, canvas.width, canvas.height);
+  } else {
+    context.putImageData(image, 0, 0);
+    setStatus(null, elapsed);
+  }
+  // Dark looks bring their own background; let the page match it.
+  document.body.style.background = pixels[3] === 255 ? `rgb(${pixels[0]},${pixels[1]},${pixels[2]})` : "";
+}
+const draftCanvas = document.createElement("canvas");
+
+function setStatus(message, ms) {
+  if (message) { statusLine.textContent = message; return; }
+  if (!info) { statusLine.textContent = ""; return; }
+  const what = info.component
+    ? `component ${info.component}, ${info.atoms} atoms`
+    : `${info.chains} chains, ${info.residues} residues, ${info.atoms} atoms`;
+  statusLine.innerHTML = "";
+  const bold = document.createElement("b");
+  bold.textContent = fileName;
+  statusLine.append(bold, ` · ${what}` + (ms ? ` · ${ms.toFixed(0)} ms` : "") + " · drag to turn, shift-drag to roll, wheel to zoom");
+}
+
+function interact() {
+  cancelAnimationFrame(pending);
+  pending = requestAnimationFrame(() => draw({ scale: 0.6 }));
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => { if (!spinning()) draw(null); }, 160);
+}
+
+function refresh() { clearTimeout(settleTimer); cancelAnimationFrame(pending); pending = requestAnimationFrame(() => draw(null)); }
+
+function passString(value) {
+  const bytes = new TextEncoder().encode(value);
+  const ptr = bytes.length ? wasm.zs_alloc(bytes.length) : 0;
+  if (ptr) new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
+  return [ptr, ptr ? bytes.length : 0];
+}
+
+function load(resetView) {
+  if (!fileBytes) return;
+  const ptr = wasm.zs_alloc(fileBytes.length);
+  if (!ptr) { setStatus("out of memory"); return; }
+  new Uint8Array(wasm.memory.buffer, ptr, fileBytes.length).set(fileBytes);
+  const assembly = passString(document.getElementById("assembly").value.trim());
+  const component = passString(INITIAL.component || "");
+  const ok = wasm.zs_load(ptr, fileBytes.length, assembly[0], assembly[1], component[0], component[1]);
+  wasm.zs_free(ptr, fileBytes.length);
+  if (assembly[0]) wasm.zs_free(assembly[0], assembly[1]);
+  if (component[0]) wasm.zs_free(component[0], component[1]);
+  hasModel = !!ok;
+  document.getElementById("empty").style.display = hasModel ? "none" : "flex";
+  if (!ok) { info = null; setStatus(`cannot read ${fileName}: ` + text(wasm.zs_message(), wasm.zs_message_len())); draw(null); return; }
+  info = JSON.parse(text(wasm.zs_info(), wasm.zs_info_len()));
+  document.title = fileName + " · zmolsnap";
+  if (resetView) { turn = [1, 0, 0, 0, 1, 0, 0, 0, 1]; zoom = 1; }
+  lastMs = 0;
+  refresh();
+}
+
+async function openFile(file) {
+  fileBytes = new Uint8Array(await file.arrayBuffer());
+  fileName = file.name;
+  INITIAL.component = "";
+  load(true);
+}
+
+function spinning() { return document.getElementById("spin").checked; }
+function spinStep() {
+  if (!spinning()) return;
+  rotate(0, 0.02, 0);
+  draw({ scale: 0.8 });
+  requestAnimationFrame(spinStep);
+}
+
+function wire() {
+  for (const name of controls) {
+    const select = document.getElementById(name);
+    for (const value of names[name]) select.add(new Option(value, value));
+    if (INITIAL[name] && names[name].includes(INITIAL[name])) select.value = INITIAL[name];
+    select.addEventListener("change", refresh);
+  }
+  document.getElementById("assembly").value = INITIAL.assembly || "";
+  document.getElementById("assembly").addEventListener("change", () => load(true));
+  document.getElementById("reset").addEventListener("click", () => { turn = [1, 0, 0, 0, 1, 0, 0, 0, 1]; zoom = 1; refresh(); });
+  document.getElementById("spin").addEventListener("change", () => { if (spinning()) spinStep(); else refresh(); });
+  document.getElementById("open").addEventListener("click", () => document.getElementById("file").click());
+  document.getElementById("file").addEventListener("change", event => { if (event.target.files[0]) openFile(event.target.files[0]); });
+  document.getElementById("save").addEventListener("click", () => {
+    if (!hasModel) return;
+    draw(null, true);
+    canvas.toBlob(blob => {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = (fileName.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "zmolsnap") + ".png";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
+  });
+
+  const pointers = new Map();
+  let pinch = 0;
+  canvas.addEventListener("pointerdown", event => {
+    canvas.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, [event.clientX, event.clientY]);
+    canvas.classList.add("dragging");
+    pinch = 0;
+  });
+  canvas.addEventListener("pointermove", event => {
+    const last = pointers.get(event.pointerId);
+    if (!last) return;
+    const dx = event.clientX - last[0], dy = event.clientY - last[1];
+    pointers.set(event.pointerId, [event.clientX, event.clientY]);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch > 0) zoom = Math.min(20, Math.max(0.2, zoom * distance / pinch));
+      pinch = distance;
+    } else {
+      const k = 0.008;
+      if (event.shiftKey) rotate(0, 0, -dx * k); else rotate(dy * k, dx * k, 0);
+    }
+    interact();
+  });
+  const release = event => { pointers.delete(event.pointerId); pinch = 0; if (pointers.size === 0) canvas.classList.remove("dragging"); };
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
+  canvas.addEventListener("wheel", event => {
+    event.preventDefault();
+    zoom = Math.min(20, Math.max(0.2, zoom * Math.exp(-event.deltaY * 0.0015)));
+    interact();
+  }, { passive: false });
+  canvas.addEventListener("dblclick", () => document.getElementById("reset").click());
+  addEventListener("resize", interact);
+
+  const drop = document.getElementById("drop");
+  addEventListener("dragover", event => { event.preventDefault(); drop.style.display = "flex"; });
+  addEventListener("dragleave", () => { drop.style.display = "none"; });
+  addEventListener("drop", event => {
+    event.preventDefault();
+    drop.style.display = "none";
+    if (event.dataTransfer.files[0]) openFile(event.dataTransfer.files[0]);
+  });
+}
+
+(async () => {
+  const module = await WebAssembly.instantiate(fromBase64(WASM_BASE64), {});
+  wasm = module.instance.exports;
+  names = JSON.parse(text(wasm.zs_names(), wasm.zs_names_len()));
+  names.slot.forEach((name, index) => { slot[name] = index; });
+  wire();
+  if (DATA_BASE64.length > 0) { fileBytes = fromBase64(DATA_BASE64); load(true); }
+  else { document.getElementById("empty").style.display = "flex"; }
+})().catch(error => { statusLine.textContent = "viewer failed to start: " + error; });
+</script>
+</body>
+</html>

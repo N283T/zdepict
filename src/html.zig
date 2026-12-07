@@ -1,0 +1,49 @@
+//! The self-contained HTML viewer: one file holding the page, the
+//! WebAssembly build of zmolsnap and, optionally, a structure to show.
+
+const std = @import("std");
+
+const template = @embedFile("viewer/viewer.html");
+const wasm = @embedFile("viewer.wasm");
+
+pub const Initial = struct {
+    /// Name shown for the embedded file.
+    name: []const u8 = "",
+    style: []const u8 = "",
+    look: []const u8 = "",
+    color: []const u8 = "",
+    palette: []const u8 = "",
+    ligands: []const u8 = "",
+    assembly: []const u8 = "",
+    component: []const u8 = "",
+};
+
+fn base64(w: *std.Io.Writer, bytes: []const u8) std.Io.Writer.Error!void {
+    const encoder = std.base64.standard.Encoder;
+    var rest = bytes;
+    var buffer: [4096]u8 = undefined;
+    while (rest.len > 0) {
+        const n = @min(rest.len, 3 * 1024);
+        try w.writeAll(encoder.encode(&buffer, rest[0..n]));
+        rest = rest[n..];
+    }
+}
+
+/// Writes the viewer. `data` is the bytes of a structure file exactly as
+/// they are on disk (the viewer decompresses them itself), or empty for a
+/// viewer that waits for a file to be dropped on it.
+pub fn write(w: *std.Io.Writer, data: []const u8, initial: Initial) std.Io.Writer.Error!void {
+    var rest: []const u8 = template;
+    const marks = [_][]const u8{ "/*WASM*/", "/*DATA*/", "/*INITIAL*/{}" };
+    for (marks, 0..) |mark, index| {
+        const at = std.mem.indexOf(u8, rest, mark) orelse unreachable;
+        try w.writeAll(rest[0..at]);
+        switch (index) {
+            0 => try base64(w, wasm),
+            1 => try base64(w, data),
+            else => try std.json.Stringify.value(initial, .{}, w),
+        }
+        rest = rest[at + mark.len ..];
+    }
+    try w.writeAll(rest);
+}

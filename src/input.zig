@@ -3,7 +3,8 @@
 const std = @import("std");
 const flate = std.compress.flate;
 
-pub const max_bytes = 4 * 1024 * 1024 * 1024;
+/// Largest input read: 4 GiB, or all the address space of a 32-bit target.
+pub const max_bytes: usize = @min(4 * 1024 * 1024 * 1024, std.math.maxInt(usize));
 
 pub fn isGzip(bytes: []const u8) bool {
     return bytes.len >= 2 and bytes[0] == 0x1f and bytes[1] == 0x8b;
