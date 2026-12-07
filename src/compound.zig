@@ -111,10 +111,12 @@ pub const Options = struct {
 pub const ReadError = cif.Error || Allocator.Error || error{ NoCoordinates, ComponentNotFound };
 
 /// Whether `source` describes chemical components rather than an entry.
+/// Entries may carry `chem_comp_atom` too (without coordinates), so what
+/// tells them apart is `atom_site`, which only an entry has.
 pub fn looksLike(source: []const u8) bool {
     const head = source[0..@min(source.len, 1 << 16)];
     return std.mem.indexOf(u8, head, "_chem_comp_atom.") != null and
-        std.mem.indexOf(u8, head, "_atom_site.") == null;
+        std.mem.indexOf(u8, source, "_atom_site.") == null;
 }
 
 /// One data block of a dictionary file.

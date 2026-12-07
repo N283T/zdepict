@@ -69,6 +69,10 @@ const Box = struct {
     }
 };
 
+fn isShade(color: [4]u8) bool {
+    return color[0] == 0 and color[1] == 0 and color[2] == 0 and color[3] != 0 and color[3] != 255;
+}
+
 fn lessByChannel(channel: u2, a: Entry, b: Entry) bool {
     if (a.color[channel] != b.color[channel]) return a.color[channel] < b.color[channel];
     // A total order keeps the result independent of the sort's internals.
@@ -82,6 +86,10 @@ pub fn reduce(gpa: Allocator, rgba: []const u8, max_colors: usize) Allocator.Err
 
     // Distinct colours. Fully transparent pixels are one colour whatever
     // their RGB says.
+    // Translucent black is the drop shadow, a smooth ramp of alpha that
+    // shows every step. It gets palette entries of its own, evenly spaced,
+    // instead of competing with the colours for boxes.
+    var shade_present: [256]bool = @splat(false);
     var seen: std.AutoHashMapUnmanaged(u32, u32) = .empty;
     defer seen.deinit(gpa);
     var entries: std.ArrayList(Entry) = .empty;
@@ -89,6 +97,10 @@ pub fn reduce(gpa: Allocator, rgba: []const u8, max_colors: usize) Allocator.Err
     for (0..pixel_count) |i| {
         var color: [4]u8 = rgba[i * 4 ..][0..4].*;
         if (color[3] == 0) color = .{ 0, 0, 0, 0 };
+        if (isShade(color)) {
+            shade_present[color[3]] = true;
+            continue;
+        }
         const key = std.mem.readInt(u32, &color, .big);
         const slot = try seen.getOrPut(gpa, key);
         if (slot.found_existing) {
@@ -101,10 +113,22 @@ pub fn reduce(gpa: Allocator, rgba: []const u8, max_colors: usize) Allocator.Err
     // Sorting makes the result independent of pixel order.
     std.mem.sort(Entry, entries.items, @as(u2, 0), lessByChannel);
 
+    var shade_lo: usize = 255;
+    var shade_hi: usize = 0;
+    var shade_distinct: usize = 0;
+    for (shade_present, 0..) |present, alpha| {
+        if (!present) continue;
+        shade_distinct += 1;
+        shade_lo = @min(shade_lo, alpha);
+        shade_hi = @max(shade_hi, alpha);
+    }
+    const shade_levels = @min(shade_distinct, @max(max_colors / 8, 1));
+    const color_budget = if (entries.items.len == 0) 0 else @max(max_colors - shade_levels, 1);
+
     var boxes: std.ArrayList(Box) = .empty;
     defer boxes.deinit(gpa);
-    try boxes.append(gpa, Box.measure(entries.items, 0, entries.items.len));
-    while (boxes.items.len < max_colors) {
+    if (entries.items.len > 0) try boxes.append(gpa, Box.measure(entries.items, 0, entries.items.len));
+    while (boxes.items.len < color_budget) {
         // Split the box that matters most.
         var best: ?usize = null;
         var best_score: u64 = 0;
@@ -133,8 +157,23 @@ pub fn reduce(gpa: Allocator, rgba: []const u8, max_colors: usize) Allocator.Err
         try boxes.append(gpa, Box.measure(entries.items, box.start + cut, box.end));
     }
 
-    const palette = try gpa.alloc([4]u8, boxes.items.len);
+    const palette = try gpa.alloc([4]u8, boxes.items.len + shade_levels);
     errdefer gpa.free(palette);
+    var shade_index: [256]u8 = @splat(0);
+    for (0..shade_levels) |level| {
+        const alpha = if (shade_levels > 1)
+            shade_lo + (level * (shade_hi - shade_lo) + (shade_levels - 1) / 2) / (shade_levels - 1)
+        else
+            (shade_lo + shade_hi) / 2;
+        palette[boxes.items.len + level] = .{ 0, 0, 0, @intCast(alpha) };
+    }
+    if (shade_distinct > 0) for (shade_lo..shade_hi + 1) |alpha| {
+        const level = if (shade_hi > shade_lo)
+            ((alpha - shade_lo) * (shade_levels - 1) + (shade_hi - shade_lo) / 2) / (shade_hi - shade_lo)
+        else
+            0;
+        shade_index[alpha] = @intCast(boxes.items.len + level);
+    };
     for (boxes.items, 0..) |box, b| {
         var sum: [4]u64 = @splat(0);
         for (entries.items[box.start..box.end]) |*entry| {
@@ -152,7 +191,10 @@ pub fn reduce(gpa: Allocator, rgba: []const u8, max_colors: usize) Allocator.Err
     for (0..pixel_count) |i| {
         var color: [4]u8 = rgba[i * 4 ..][0..4].*;
         if (color[3] == 0) color = .{ 0, 0, 0, 0 };
-        indices[i] = @intCast(seen.get(std.mem.readInt(u32, &color, .big)).?);
+        indices[i] = if (isShade(color))
+            shade_index[color[3]]
+        else
+            @intCast(seen.get(std.mem.readInt(u32, &color, .big)).?);
     }
     return .{ .palette = palette, .indices = indices };
 }
@@ -179,4 +221,23 @@ test "many colours are reduced to the requested number" {
     defer result.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 16), result.palette.len);
     for (result.indices) |index| try std.testing.expect(index < 16);
+}
+
+test "a shadow ramp keeps evenly spaced levels" {
+    // 60 levels of translucent black and 300 opaque colours into 64 entries.
+    var pixels: [360 * 4]u8 = undefined;
+    for (0..60) |i| pixels[i * 4 ..][0..4].* = .{ 0, 0, 0, @intCast(i + 1) };
+    for (60..360) |i| pixels[i * 4 ..][0..4].* = .{ @truncate(i), @truncate(i * 3), @truncate(i * 5), 255 };
+    var result = try reduce(std.testing.allocator, &pixels, 64);
+    defer result.deinit(std.testing.allocator);
+    try std.testing.expect(result.palette.len <= 64);
+    var worst: u8 = 0;
+    for (0..60) |i| {
+        const entry = result.palette[result.indices[i]];
+        try std.testing.expectEqual([3]u8{ 0, 0, 0 }, entry[0..3].*);
+        const wanted: u8 = @intCast(i + 1);
+        worst = @max(worst, if (entry[3] > wanted) entry[3] - wanted else wanted - entry[3]);
+    }
+    // 8 levels over 59 steps of alpha: no pixel is more than 5 off.
+    try std.testing.expect(worst <= 5);
 }
