@@ -322,16 +322,25 @@ pub fn draw(
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const found = try bonds.find(scratch, s.atoms);
-            for (found) |bond| {
+            const found = try bonds.find(scratch, s);
+            for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
                 const pa = view.apply(a.pos);
                 const pc = view.apply(c.pos);
-                const mid = vec.lerp(pa, pc, 0.5);
                 const id = hetero_id_base + a.group;
-                rod(target, pa, mid, 0.22, style.elementColor(a.element), id);
-                rod(target, mid, pc, 0.22, style.elementColor(c.element), id);
+                const neighbour: ?Vec3 = if (bond.order > 1)
+                    (if (bonds.neighbourOf(found, bond_index)) |n| view.apply(s.atoms[n].pos) else null)
+                else
+                    null;
+                const radius: f32 = if (bond.order == 1) 0.22 else 0.12;
+                for (bonds.offsets(pa, pc, bond.order, neighbour, 0.46).slice()) |offset| {
+                    const from = vec.add(pa, offset);
+                    const to = vec.add(pc, offset);
+                    const mid = vec.lerp(from, to, 0.5);
+                    rod(target, from, mid, radius, style.elementColor(a.element), id);
+                    rod(target, mid, to, radius, style.elementColor(c.element), id);
+                }
             }
         }
         for (s.atoms, 0..) |atom, i| {
@@ -376,13 +385,13 @@ pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: st
 pub fn drawCompound(target: *Target, c: *const compound.Compound, view: orient.View, options: style.Options) void {
     const spacefill = options.style == .atoms;
     if (!spacefill) {
-        for (c.bonds) |bond| {
+        for (c.bonds, 0..) |bond, bond_index| {
             const a = c.atoms[bond.a];
             const d = c.atoms[bond.b];
             const pa = view.apply(a.pos);
             const pd = view.apply(d.pos);
             const radius: f32 = if (bond.order == 1) 0.15 else 0.08;
-            const offsets = compound.bondOffsets(c, bond, view);
+            const offsets = compound.bondOffsets(c, bond_index, view);
             for (offsets.slice(), 1..) |offset, id| {
                 const from = vec.add(pa, offset);
                 const to = vec.add(pd, offset);

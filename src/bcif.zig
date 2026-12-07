@@ -484,6 +484,20 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Error!void {
             );
         }
     }
+    if (try findCategory(scratch, block, "chem_comp_bond")) |category| {
+        const comp = try category.column("comp_id");
+        const first = try category.column("atom_id_1");
+        const second = try category.column("atom_id_2");
+        const order = try category.column("value_order");
+        for (0..category.rows) |row| {
+            try builder.addComponentBond(
+                (try comp.str(row)) orelse continue,
+                (try first.str(row)) orelse continue,
+                (try second.str(row)) orelse continue,
+                (try order.str(row)) orelse "sing",
+            );
+        }
+    }
     if (try findCategory(scratch, block, "pdbx_struct_oper_list")) |category| {
         const id = try category.column("id");
         const names = [12][]const u8{

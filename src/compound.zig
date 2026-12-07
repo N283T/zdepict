@@ -16,6 +16,7 @@
 //! - A bond naming an atom that is not in the block is ignored.
 
 const std = @import("std");
+const bonds = @import("bonds.zig");
 const cif = @import("cif.zig");
 const structure = @import("structure.zig");
 const vec = @import("vec.zig");
@@ -49,57 +50,27 @@ pub const Compound = struct {
     }
 };
 
-/// Where the sticks of a bond lie relative to the line between its atoms,
-/// in view space: one offset per stick.
-pub const Offsets = struct {
-    items: [3]Vec3 = undefined,
-    len: usize = 0,
-
-    pub fn slice(self: *const Offsets) []const Vec3 {
-        return self.items[0..self.len];
-    }
-};
-
-/// A single bond is one stick on the axis. The sticks of a double or triple
-/// bond are spread in the plane the bond shares with a neighbouring atom, as
-/// a structural formula draws them, or across the picture when the bond has
-/// no neighbour to define a plane.
-pub fn bondOffsets(c: *const Compound, bond: Bond, view: anytype) Offsets {
-    var out: Offsets = .{};
-    if (bond.order <= 1) {
-        out.items[0] = .{ 0, 0, 0 };
-        out.len = 1;
-        return out;
-    }
+/// The sticks of `c.bonds[index]` in view space; see `bonds.offsets`.
+pub fn bondOffsets(c: *const Compound, index: usize, view: anytype) bonds.Offsets {
+    const bond = c.bonds[index];
     const pa = view.apply(c.atoms[bond.a].pos);
     const pb = view.apply(c.atoms[bond.b].pos);
-    const axis = vec.normalizeOr(vec.sub(pb, pa), .{ 1, 0, 0 });
-    var spread: Vec3 = vec.normalizeOr(vec.cross(axis, .{ 0, 0, 1 }), .{ 0, 1, 0 });
-    for (c.bonds) |other| {
-        const shares_a = other.a == bond.a or other.b == bond.a;
-        const shares_b = other.a == bond.b or other.b == bond.b;
-        if (shares_a == shares_b) continue; // the bond itself, or unrelated
-        const hub = if (shares_a) bond.a else bond.b;
-        const far = if (other.a == hub) other.b else other.a;
-        const toward = vec.sub(view.apply(c.atoms[far].pos), view.apply(c.atoms[hub].pos));
-        // The part of the neighbour's direction that is across the bond.
-        const across = vec.sub(toward, vec.scale(axis, vec.dot(toward, axis)));
-        if (vec.length(across) > 0.2) {
-            spread = vec.normalizeOr(across, spread);
+    if (bond.order <= 1) return bonds.offsets(pa, pb, 1, null, 0);
+    var neighbour: ?Vec3 = null;
+    for (c.bonds, 0..) |other, i| {
+        if (i == index) continue;
+        const far: ?u32 = if (other.a == bond.a or other.a == bond.b)
+            other.b
+        else if (other.b == bond.a or other.b == bond.b)
+            other.a
+        else
+            null;
+        if (far) |atom| {
+            neighbour = view.apply(c.atoms[atom].pos);
             break;
         }
     }
-    if (bond.order == 2) {
-        out.items[0] = vec.scale(spread, 0.19);
-        out.items[1] = vec.scale(spread, -0.19);
-        out.len = 2;
-    } else {
-        out.items[0] = .{ 0, 0, 0 };
-        out.items[1] = vec.scale(spread, 0.26);
-        out.items[2] = vec.scale(spread, -0.26);
-        out.len = 3;
-    }
-    return out;
+    return bonds.offsets(pa, pb, bond.order, neighbour, 0.38);
 }
 
 pub const Options = struct {
@@ -355,14 +326,14 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Comp
         });
     }
     if (atoms.items.len == 0) return error.NoCoordinates;
-    var bonds: std.ArrayList(Bond) = .empty;
+    var kept_bonds: std.ArrayList(Bond) = .empty;
     for (collector.bonds.items) |bond| {
         const a = kept[by_name.get(bond.a) orelse continue] orelse continue;
         const b = kept[by_name.get(bond.b) orelse continue] orelse continue;
-        try bonds.append(scratch, .{ .a = a, .b = b, .order = bond.order });
+        try kept_bonds.append(scratch, .{ .a = a, .b = b, .order = bond.order });
     }
     result.atoms = try arena.dupe(Atom, atoms.items);
-    result.bonds = try arena.dupe(Bond, bonds.items);
+    result.bonds = try arena.dupe(Bond, kept_bonds.items);
     result.id = try arena.dupe(u8, collector.id);
     result.name = try arena.dupe(u8, collector.name);
     return result;

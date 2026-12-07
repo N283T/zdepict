@@ -337,15 +337,24 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const found = try bonds.find(scratch, s.atoms);
-            for (found) |bond| {
+            const found = try bonds.find(scratch, s);
+            for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
                 const pa = view.apply(a.pos);
                 const pc = view.apply(c.pos);
-                const mid = vec.lerp(pa, pc, 0.5);
-                try b.stick(pa, mid, 0.42, style.elementColor(a.element));
-                try b.stick(mid, pc, 0.42, style.elementColor(c.element));
+                const neighbour: ?Vec3 = if (bond.order > 1)
+                    (if (bonds.neighbourOf(found, bond_index)) |n| view.apply(s.atoms[n].pos) else null)
+                else
+                    null;
+                const width: f32 = if (bond.order == 1) 0.42 else 0.22;
+                for (bonds.offsets(pa, pc, bond.order, neighbour, 0.44).slice()) |offset| {
+                    const from = vec.add(pa, offset);
+                    const to = vec.add(pc, offset);
+                    const mid = vec.lerp(from, to, 0.5);
+                    try b.stick(from, mid, width, style.elementColor(a.element));
+                    try b.stick(mid, to, width, style.elementColor(c.element));
+                }
             }
         }
         for (s.atoms, 0..) |atom, i| {
@@ -372,12 +381,12 @@ pub fn buildCompound(gpa: Allocator, c: *const compound.Compound, view: orient.V
 
     const spacefill = options.style == .atoms;
     if (!spacefill) {
-        for (c.bonds) |bond| {
+        for (c.bonds, 0..) |bond, bond_index| {
             const a = c.atoms[bond.a];
             const d = c.atoms[bond.b];
             const pa = view.apply(a.pos);
             const pd = view.apply(d.pos);
-            const offsets = compound.bondOffsets(c, bond, view);
+            const offsets = compound.bondOffsets(c, bond_index, view);
             for (offsets.slice()) |offset| {
                 const from = vec.add(pa, offset);
                 const to = vec.add(pd, offset);

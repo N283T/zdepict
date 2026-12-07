@@ -35,6 +35,8 @@
 //!   listed chain being copied once per operator. In an operator expression
 //!   such as `(1-60)(61-88)` the rightmost group is applied first. Each copy
 //!   is a chain of its own with the entity of its original.
+//! - `chem_comp_bond`, where the entry has it, gives the bonds of its
+//!   ligands (`bonds.zig`); bonds to hydrogen are not kept.
 //! - Tag names are matched case-sensitively, as wwPDB writes them.
 
 const std = @import("std");
@@ -86,7 +88,24 @@ pub const Atom = struct {
     group: u32,
     /// `label_seq_id` of a polymer atom, 0 for a hetero atom.
     seq: i32 = 0,
+    /// Hashes of the atom's name and of its component's id, for looking
+    /// the atom up in the component's bonds.
+    name_key: u32 = 0,
+    comp_key: u32 = 0,
 };
+
+/// A bond of a component as its dictionary records it: the two atom names
+/// as `nameKey` hashes.
+pub const ComponentBond = struct {
+    comp: u32,
+    a: u32,
+    b: u32,
+    order: u8,
+};
+
+pub fn nameKey(text: []const u8) u32 {
+    return @truncate(std.hash.Wyhash.hash(0x6e616d65, text));
+}
 
 pub const Structure = struct {
     arena: std.heap.ArenaAllocator,
@@ -95,9 +114,25 @@ pub const Structure = struct {
     atoms: []Atom = &.{},
     hetero_count: usize = 0,
     recorded_ss: bool = false,
+    /// Bonds of the components the entry describes, sorted by component.
+    component_bonds: []ComponentBond = &.{},
 
     pub fn deinit(self: *Structure) void {
         self.arena.deinit();
+    }
+
+    /// The recorded bonds of the component with this `comp_key`, if any.
+    pub fn componentBonds(self: *const Structure, comp: u32) []const ComponentBond {
+        const all = self.component_bonds;
+        var lo: usize = 0;
+        var hi: usize = all.len;
+        while (lo < hi) {
+            const mid = lo + (hi - lo) / 2;
+            if (all[mid].comp < comp) lo = mid + 1 else hi = mid;
+        }
+        var end = lo;
+        while (end < all.len and all[end].comp == comp) end += 1;
+        return all[lo..end];
     }
 
     pub fn residueCount(self: *const Structure) usize {
@@ -115,7 +150,7 @@ pub const Options = struct {
     assembly: ?[]const u8 = null,
 };
 
-const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list };
+const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond };
 
 const AtomField = enum {
     type_symbol,
@@ -135,6 +170,7 @@ const AtomField = enum {
 const ConfField = enum { conf_type_id, beg_label_asym_id, beg_label_seq_id, end_label_seq_id };
 const SheetField = enum { beg_label_asym_id, beg_label_seq_id, end_label_seq_id };
 const GenField = enum { assembly_id, oper_expression, asym_id_list };
+const BondField = enum { comp_id, atom_id_1, atom_id_2, value_order };
 const OperField = enum {
     id,
     @"matrix[1][1]",
@@ -183,6 +219,7 @@ fn FieldOf(comptime category: Category) type {
         .struct_sheet_range => SheetField,
         .pdbx_struct_assembly_gen => GenField,
         .pdbx_struct_oper_list => OperField,
+        .chem_comp_bond => BondField,
     };
 }
 
@@ -269,6 +306,7 @@ pub const Builder = struct {
     ranges: std.ArrayList(Range) = .empty,
     gens: std.ArrayList(Gen) = .empty,
     opers: std.ArrayList(Oper) = .empty,
+    comp_bonds: std.ArrayList(ComponentBond) = .empty,
     pending: ?Pending = null,
     first_model: ?u64 = null,
     asyms: std.StringHashMapUnmanaged(u32) = .empty,
@@ -313,6 +351,12 @@ pub const Builder = struct {
                 .expression = get(values, GenField.oper_expression) orelse return,
                 .asyms = get(values, GenField.asym_id_list) orelse return,
             }),
+            .chem_comp_bond => try self.addComponentBond(
+                get(values, BondField.comp_id) orelse return,
+                get(values, BondField.atom_id_1) orelse return,
+                get(values, BondField.atom_id_2) orelse return,
+                get(values, BondField.value_order) orelse "sing",
+            ),
             .pdbx_struct_oper_list => {
                 var numbers: [12]f32 = undefined;
                 for (&numbers, 1..) |*number, index| {
@@ -332,6 +376,18 @@ pub const Builder = struct {
 
     pub fn addRange(self: *Builder, ss: SecondaryStructure, asym: []const u8, beg: i32, end: i32) Allocator.Error!void {
         try self.ranges.append(self.scratch, .{ .asym = asym, .beg = @min(beg, end), .end = @max(beg, end), .ss = ss });
+    }
+
+    /// `order` is `value_order` text: `doub`, `trip`, anything else single.
+    pub fn addComponentBond(self: *Builder, comp: []const u8, a: []const u8, b: []const u8, order: []const u8) Allocator.Error!void {
+        // Bonds to hydrogen can never be drawn; the reader drops hydrogens.
+        if (isHydrogenName(a) or isHydrogenName(b)) return;
+        try self.comp_bonds.append(self.scratch, .{
+            .comp = nameKey(comp),
+            .a = nameKey(a),
+            .b = nameKey(b),
+            .order = if (std.ascii.eqlIgnoreCase(order, "doub")) 2 else if (std.ascii.eqlIgnoreCase(order, "trip")) 3 else 1,
+        });
     }
 
     pub fn addGen(self: *Builder, assembly: []const u8, expression: []const u8, asyms: []const u8) Allocator.Error!void {
@@ -424,6 +480,8 @@ pub const Builder = struct {
                 .entity = entity,
                 .hetero = true,
                 .group = self.group,
+                .name_key = nameKey(a.name),
+                .comp_key = nameKey(comp),
             });
             self.hetero_count += 1;
             return;
@@ -444,6 +502,8 @@ pub const Builder = struct {
             .hetero = false,
             .group = self.group,
             .seq = s,
+            .name_key = nameKey(a.name),
+            .comp_key = nameKey(comp),
         });
         const p = &self.pending.?;
         const slots = [_]struct { []const u8, *?Vec3 }{
@@ -505,6 +565,16 @@ pub const Builder = struct {
         try self.residues.append(self.scratch, residue);
     }
 };
+
+/// Whether an atom name is a hydrogen's: `H` or `D` first, after any
+/// leading digit, as the dictionary names them. (No heavy element's atoms
+/// are named that way except mercury's and holmium's and the like, whose
+/// components have no bonds to draw.)
+fn isHydrogenName(name: []const u8) bool {
+    var i: usize = 0;
+    while (i < name.len and std.ascii.isDigit(name[i])) i += 1;
+    return i < name.len and (name[i] == 'H' or name[i] == 'D');
+}
 
 pub fn elementOf(type_symbol: ?[]const u8, atom_name: []const u8) [2]u8 {
     var out: [2]u8 = .{ ' ', ' ' };
@@ -769,6 +839,13 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     result.atoms = try arena.dupe(Atom, builder.atoms.items);
     result.hetero_count = builder.hetero_count;
     result.recorded_ss = builder.ranges.items.len > 0;
+    const component_bonds = try arena.dupe(ComponentBond, builder.comp_bonds.items);
+    std.mem.sort(ComponentBond, component_bonds, {}, struct {
+        fn less(_: void, x: ComponentBond, y: ComponentBond) bool {
+            return x.comp < y.comp;
+        }
+    }.less);
+    result.component_bonds = component_bonds;
     if (options.assembly) |assembly| try buildAssembly(&result, scratch, builder, assembly);
     return result;
 }
