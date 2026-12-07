@@ -1,6 +1,6 @@
 //! What a drawing needs from a PDBx/mmCIF entry, and the reader that fills it.
-//! (`read` also takes the legacy PDB format; see `pdb.zig` for how that
-//! differs.)
+//! (`read` also takes BinaryCIF and the legacy PDB format; see `bcif.zig`
+//! and `pdb.zig` for how those differ.)
 //!
 //! The reader is specific to drawing. Per polymer residue it keeps the few
 //! atoms a cartoon is built from; per atom it keeps a position, an element and
@@ -40,6 +40,7 @@
 const std = @import("std");
 const cif = @import("cif.zig");
 const pdb = @import("pdb.zig");
+const bcif = @import("bcif.zig");
 const vec = @import("vec.zig");
 
 const Allocator = std.mem.Allocator;
@@ -106,7 +107,7 @@ pub const Structure = struct {
     }
 };
 
-pub const ReadError = cif.Error || Allocator.Error || error{ NoCoordinates, AssemblyNotFound, BadAssembly };
+pub const ReadError = cif.Error || bcif.Error || Allocator.Error || error{ NoCoordinates, AssemblyNotFound, BadAssembly };
 
 pub const Options = struct {
     /// `pdbx_struct_assembly.id` to build, or `null` for the deposited
@@ -652,7 +653,12 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
     const scratch = scratch_arena.allocator();
 
     var builder: Builder = .{ .scratch = scratch };
-    if (pdb.looksLike(source)) try pdb.parse(&builder, source) else try parse(&builder, source);
+    if (bcif.looksLike(source))
+        try bcif.parse(&builder, source)
+    else if (pdb.looksLike(source))
+        try pdb.parse(&builder, source)
+    else
+        try parse(&builder, source);
     return finish(gpa, &builder, options);
 }
 

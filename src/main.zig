@@ -6,8 +6,8 @@ const usage =
     \\Usage: zmolsnap [options] <input>...
     \\
     \\Draws biomolecular structures and chemical components as 2D images.
-    \\Input is PDBx/mmCIF or PDB format, or a Chemical Component Dictionary
-    \\file; any of them may be gzipped.
+    \\Input is PDBx/mmCIF, BinaryCIF or PDB format, or a Chemical Component
+    \\Dictionary file; any of them may be compressed with gzip or Zstandard.
     \\
     \\Output:
     \\  -o, --output <file>     Write the image here (default: standard output)
@@ -185,8 +185,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
 /// that say what it is: `dir/4hhb.cif.gz` gives `4hhb`.
 fn stem(path: []const u8) []const u8 {
     var name = std.fs.path.basename(path);
-    if (std.ascii.endsWithIgnoreCase(name, ".gz")) name = name[0 .. name.len - 3];
-    for ([_][]const u8{ ".cif", ".mmcif", ".pdb", ".ent" }) |extension| {
+    for ([_][]const u8{ ".gz", ".zst" }) |extension| {
+        if (std.ascii.endsWithIgnoreCase(name, extension)) name = name[0 .. name.len - extension.len];
+    }
+    for ([_][]const u8{ ".cif", ".mmcif", ".bcif", ".pdb", ".ent" }) |extension| {
         if (std.ascii.endsWithIgnoreCase(name, extension)) return name[0 .. name.len - extension.len];
     }
     return name;

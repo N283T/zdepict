@@ -9,6 +9,7 @@
 
 const std = @import("std");
 
+pub const bcif = @import("bcif.zig");
 pub const bonds = @import("bonds.zig");
 pub const cif = @import("cif.zig");
 pub const compound = @import("compound.zig");
