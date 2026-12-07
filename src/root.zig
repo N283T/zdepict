@@ -15,6 +15,7 @@ pub const input = @import("input.zig");
 pub const orient = @import("orient.zig");
 pub const paint = @import("paint.zig");
 pub const png = @import("png.zig");
+pub const quantize = @import("quantize.zig");
 pub const raster = @import("raster.zig");
 pub const ribbon = @import("ribbon.zig");
 pub const scene = @import("scene.zig");
@@ -44,6 +45,8 @@ pub const Options = struct {
     shadow: bool = true,
     fog: f32 = 0.30,
     supersample: u32 = 3,
+    /// Palette size of the PNG, 2 to 256, or 0 for full colour.
+    colors: u32 = 256,
 };
 
 pub const Summary = struct {
@@ -128,7 +131,13 @@ pub fn render(gpa: std.mem.Allocator, source: []const u8, w: *std.Io.Writer, opt
                 .fog = options.fog,
             });
             defer gpa.free(pixels);
-            try png.write(gpa, w, options.width, options.height, pixels);
+            if (options.colors == 0) {
+                try png.write(gpa, w, options.width, options.height, pixels);
+            } else {
+                var reduced = try quantize.reduce(gpa, pixels, std.math.clamp(options.colors, 2, 256));
+                defer reduced.deinit(gpa);
+                try png.writeIndexed(gpa, w, options.width, options.height, reduced.indices, reduced.palette);
+            }
             summary.style = chosen;
             summary.look = look;
         },
@@ -186,6 +195,7 @@ test "render writes a deterministic PNG in every style and look" {
                 .width = 64,
                 .height = 48,
                 .supersample = 2,
+                .colors = if (look == .soft) 0 else 64,
                 .draw = .{ .style = chosen, .look = look },
             };
             _ = try render(gpa, tiny, &first.writer, options);

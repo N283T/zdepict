@@ -10,10 +10,10 @@
 //!   it is darkened (depth-buffer unsharp masking, Luft et al. 2006), at a
 //!   small and a large radius. This is what makes grooves and pockets read.
 //! - Depth cue: far surfaces fade toward white.
-//! - Ink: a pixel is inked when something within the outline width is nearer
-//!   by more than a threshold, or belongs to another object and is nearer at
-//!   all. Ink therefore lands on the farther side of every edge, and on the
-//!   background around the silhouette.
+//! - Ink: a pixel is inked when an edge within the outline width is nearer
+//!   than it by more than a threshold, or belongs to another object and is
+//!   nearer at all. Ink therefore lands on the farther side of every edge,
+//!   and on the background around the silhouette.
 //! - A soft drop shadow on the background.
 //! - Downsampling from the supersampled target, in premultiplied alpha.
 
@@ -191,18 +191,32 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const outline_px = options.outline * @as(f32, @floatFromInt(ss));
     if (outline_px > 0 and tune.ink_strength > 0 and !empty) {
         const reach: isize = @intFromFloat(@ceil(outline_px));
-        // A sloping surface steps in depth from pixel to pixel; the ink
-        // threshold has to clear the step a 60-degree slope makes across
-        // the outline width.
-        const slope_step = 1.8 * outline_px / target.scale;
-        const from = @max(tune.ink_from, slope_step);
-        const full = @max(tune.ink_full, from + 0.6 * slope_step + 0.2);
+        const from = tune.ink_from;
+        const full = tune.ink_full;
+        // Ink spreads from edge pixels: those with a 4-neighbour that is
+        // farther by a real step or belongs to another object. A smooth
+        // slope has no such pixel however steep it is, so it stays clean.
+        const neighbours = [_][2]isize{ .{ 1, 0 }, .{ -1, 0 }, .{ 0, 1 }, .{ 0, -1 } };
         for (0..h) |y| {
             for (0..w) |x| {
                 const i = y * w + x;
-                const here_id = target.id[i];
-                const here_depth = target.depth[i];
-                var amount: f32 = 0;
+                const source_id = target.id[i];
+                if (source_id == raster.background) continue;
+                const source_depth = target.depth[i];
+                var is_edge = false;
+                for (neighbours) |d| {
+                    const xx = @as(isize, @intCast(x)) + d[0];
+                    const yy = @as(isize, @intCast(y)) + d[1];
+                    if (xx < 0 or yy < 0 or xx >= w or yy >= h) continue;
+                    const j = @as(usize, @intCast(yy)) * w + @as(usize, @intCast(xx));
+                    const step = source_depth - target.depth[j];
+                    if (step > 0.6 * from or (target.id[j] != source_id and step > 0)) {
+                        is_edge = true;
+                        break;
+                    }
+                }
+                if (!is_edge) continue;
+
                 var dy: isize = -reach;
                 while (dy <= reach) : (dy += 1) {
                     const yy = @as(isize, @intCast(y)) + dy;
@@ -217,19 +231,16 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         if (weight <= 0) continue;
                         const j = @as(usize, @intCast(yy)) * w + @as(usize, @intCast(xx));
                         const there_id = target.id[j];
-                        if (there_id == raster.background) continue;
-                        var strength: f32 = undefined;
-                        if (here_id == raster.background) {
-                            strength = 1;
-                        } else {
-                            const step = target.depth[j] - here_depth;
+                        var strength: f32 = 1;
+                        if (there_id != raster.background) {
+                            const step = source_depth - target.depth[j];
                             strength = smoothstep(from, full, step);
-                            if (there_id != here_id and step > 0) strength = @max(strength, tune.id_ink);
+                            if (there_id != source_id and step > 0) strength = @max(strength, tune.id_ink);
                         }
-                        amount = @max(amount, strength * weight);
+                        const amount = strength * weight * tune.ink_strength;
+                        if (amount > ink[j]) ink[j] = amount;
                     }
                 }
-                ink[i] = amount * tune.ink_strength;
             }
         }
     }

@@ -106,6 +106,53 @@ pub fn write(gpa: Allocator, w: *Writer, width: u32, height: u32, rgba: []const 
     try chunk(w, "IEND", "");
 }
 
+/// Writes an indexed PNG: one palette index per pixel, RGBA palette entries.
+pub fn writeIndexed(gpa: Allocator, w: *Writer, width: u32, height: u32, indices: []const u8, palette: []const [4]u8) Error!void {
+    std.debug.assert(indices.len == @as(usize, width) * height);
+    std.debug.assert(palette.len >= 1 and palette.len <= 256);
+
+    // Indices are not samples of a smooth signal, so no row filter helps.
+    const stride: usize = width;
+    const raw = try gpa.alloc(u8, (stride + 1) * height);
+    defer gpa.free(raw);
+    for (0..height) |y| {
+        raw[y * (stride + 1)] = 0;
+        @memcpy(raw[y * (stride + 1) + 1 ..][0..stride], indices[y * stride ..][0..stride]);
+    }
+    var compressed: Writer.Allocating = try .initCapacity(gpa, 1 << 16);
+    defer compressed.deinit();
+    const window = try gpa.alloc(u8, flate.max_window_len);
+    defer gpa.free(window);
+    {
+        var compress = try flate.Compress.init(&compressed.writer, window, .zlib, .best);
+        try compress.writer.writeAll(raw);
+        try compress.finish();
+    }
+
+    try w.writeAll(signature);
+    var header: [13]u8 = undefined;
+    std.mem.writeInt(u32, header[0..4], width, .big);
+    std.mem.writeInt(u32, header[4..8], height, .big);
+    header[8] = 8; // bit depth
+    header[9] = 3; // colour type: palette
+    header[10] = 0;
+    header[11] = 0;
+    header[12] = 0;
+    try chunk(w, "IHDR", &header);
+    var colors: [256 * 3]u8 = undefined;
+    var alphas: [256]u8 = undefined;
+    var opaque_all = true;
+    for (palette, 0..) |entry, i| {
+        colors[i * 3 ..][0..3].* = entry[0..3].*;
+        alphas[i] = entry[3];
+        opaque_all = opaque_all and entry[3] == 255;
+    }
+    try chunk(w, "PLTE", colors[0 .. palette.len * 3]);
+    if (!opaque_all) try chunk(w, "tRNS", alphas[0..palette.len]);
+    try chunk(w, "IDAT", compressed.written());
+    try chunk(w, "IEND", "");
+}
+
 test "write produces a PNG that decodes back to the same pixels" {
     const gpa = std.testing.allocator;
     const width = 5;

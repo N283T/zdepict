@@ -35,6 +35,8 @@ const usage =
     \\      --no-shadow         No drop shadow
     \\      --fog <0-1>         Depth fade (default: 0.3)
     \\      --supersample <n>   Antialiasing factor, 1-4 (default: 3)
+    \\      --colors <n>        Palette size, 2-256, or 0 for full colour
+    \\                          (default: 256; a palette makes a smaller file)
     \\
     \\  -v, --verbose           Report what was drawn on standard error
     \\  -h, --help              Show this help
@@ -66,9 +68,9 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",            "--output",  "--format",  "--width",  "--height", "--background", "--style",
-    "--color",       "--palette", "--ligands", "--smooth", "--look",   "--outline",    "--fog",
-    "--supersample", "--assembly",
+    "-o",            "--output",   "--format",  "--width",  "--height", "--background", "--style",
+    "--color",       "--palette",  "--ligands", "--smooth", "--look",   "--outline",    "--fog",
+    "--supersample", "--assembly", "--colors",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -101,6 +103,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.palette = std.meta.stringToEnum(style.Palette, value) orelse return false;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
+    } else if (eql(u8, name, "--colors")) {
+        const n = std.fmt.parseInt(u32, value, 10) catch return false;
+        if (n == 1 or n > 256) return false;
+        o.colors = n;
     } else if (eql(u8, name, "--assembly")) {
         o.assembly = value;
     } else if (eql(u8, name, "--smooth")) {
