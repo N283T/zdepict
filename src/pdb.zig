@@ -1,0 +1,237 @@
+//! Reading the legacy PDB format into the drawing model.
+//!
+//! Only what a drawing needs is read: `ATOM` and `HETATM` of the first
+//! model, `HELIX`, `SHEET`, and the `BIOMT` matrices of `REMARK 350`.
+//!
+//! Differences from the mmCIF reader, all following from what the format
+//! does not say:
+//! - The chain ID stands for `label_asym_id`, so a ligand shares its chain's
+//!   identity and there are no entities: every chain is its own.
+//! - A residue is part of the polymer when it comes before its chain's
+//!   `TER`. In a file without `TER`, every `ATOM` and `HETATM` is tried as
+//!   polymer. Either way a residue that has no `CA`, `P` or `C4'` cannot be
+//!   traced and becomes a hetero group, which is what a ligand written
+//!   inside a chain is.
+//! - Residue number and insertion code together identify a residue.
+//! - A missing element column is guessed from the atom name: two letters
+//!   for a `HETATM` whose name starts in column 13, one letter otherwise.
+//! - `HELIX` and `SHEET` ranges are matched by chain and residue number;
+//!   insertion codes in them are ignored.
+//! - A biological assembly is one `BIOMOLECULE` of `REMARK 350`; its id is
+//!   that number.
+
+const std = @import("std");
+const structure = @import("structure.zig");
+
+const Allocator = std.mem.Allocator;
+
+fn field(line: []const u8, start: usize, end: usize) []const u8 {
+    if (line.len <= start) return "";
+    return std.mem.trim(u8, line[start..@min(end, line.len)], " ");
+}
+
+fn number(line: []const u8, start: usize, end: usize) ?f32 {
+    return std.fmt.parseFloat(f32, field(line, start, end)) catch null;
+}
+
+fn integer(line: []const u8, start: usize, end: usize) ?i32 {
+    return std.fmt.parseInt(i32, field(line, start, end), 10) catch null;
+}
+
+/// Whether `source` looks like a PDB file rather than mmCIF: its first
+/// non-blank line starts with a PDB record name.
+pub fn looksLike(source: []const u8) bool {
+    var lines = std.mem.tokenizeAny(u8, source[0..@min(source.len, 4096)], "\r\n");
+    const first = lines.next() orelse return false;
+    const names = [_][]const u8{
+        "HEADER", "TITLE ", "COMPND", "REMARK", "CRYST1", "ATOM  ", "HETATM", "MODEL ", "SEQRES", "OBSLTE", "EXPDTA", "AUTHOR", "KEYWDS",
+    };
+    for (names) |name| {
+        if (std.mem.startsWith(u8, first, name)) return true;
+    }
+    return false;
+}
+
+const Biomt = struct {
+    assembly: []const u8 = "",
+    chains: std.ArrayList(u8) = .empty,
+    opers: std.ArrayList(u8) = .empty,
+    matrix: [12]f32 = undefined,
+    next_oper: u32 = 0,
+
+    fn close(self: *Biomt, builder: *structure.Builder) Allocator.Error!void {
+        if (self.opers.items.len > 0 and self.chains.items.len > 0) {
+            const scratch = builder.scratch;
+            try builder.addGen(self.assembly, try scratch.dupe(u8, self.opers.items), try scratch.dupe(u8, self.chains.items));
+        }
+        self.opers.clearRetainingCapacity();
+    }
+};
+
+pub fn parse(builder: *structure.Builder, source: []const u8) Allocator.Error!void {
+    const scratch = builder.scratch;
+    builder.pdb_rules = true;
+    var terminated: [256]bool = @splat(false);
+    var model: u64 = 0;
+    var biomt: Biomt = .{};
+
+    var lines = std.mem.splitScalar(u8, source, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trimEnd(u8, raw, "\r");
+        if (line.len < 6) continue;
+        const record = line[0..6];
+        const is_atom = std.mem.eql(u8, record, "ATOM  ");
+        const is_hetatm = std.mem.eql(u8, record, "HETATM");
+        if (is_atom or is_hetatm) {
+            if (line.len < 54) continue;
+            const chain = line[21..22];
+            const raw_name = line[12..16];
+            const name = std.mem.trim(u8, raw_name, " ");
+            var element = structure.elementOf(null, name);
+            const symbol = field(line, 76, 78);
+            if (symbol.len > 0 and std.ascii.isAlphabetic(symbol[0])) {
+                element = structure.elementOf(symbol, name);
+            } else if (is_hetatm and std.ascii.isAlphabetic(raw_name[0]) and std.ascii.isAlphabetic(raw_name[1])) {
+                element = structure.elementOf(raw_name[0..2], name);
+            }
+            const alt = line[16..17];
+            try builder.atomRow(.{
+                .pos = .{
+                    number(line, 30, 38) orelse continue,
+                    number(line, 38, 46) orelse continue,
+                    number(line, 46, 54) orelse continue,
+                },
+                .asym = chain,
+                .name = name,
+                .comp = field(line, 17, 20),
+                .element = element,
+                .seq = if (terminated[chain[0]]) null else integer(line, 22, 26),
+                .residue_key = structure.key(line[22..27]),
+                .alt = if (alt[0] == ' ') null else alt,
+                .model = model,
+                .b_factor = number(line, 60, 66) orelse 0,
+            });
+        } else if (std.mem.eql(u8, record, "TER   ") or std.mem.eql(u8, line[0..3], "TER")) {
+            if (line.len > 21) terminated[line[21]] = true else {
+                // A bare TER ends the chain of the atom before it.
+                if (builder.atoms.items.len > 0) {
+                    var names = builder.asyms.iterator();
+                    const last = builder.atoms.items[builder.atoms.items.len - 1].chain;
+                    while (names.next()) |entry| {
+                        if (entry.value_ptr.* == last and entry.key_ptr.len == 1) terminated[entry.key_ptr.*[0]] = true;
+                    }
+                }
+            }
+        } else if (std.mem.eql(u8, record, "MODEL ")) {
+            model += 1;
+        } else if (std.mem.eql(u8, record, "ENDMDL")) {
+            // Later models are skipped by the builder; stop reading atoms
+            // but keep going for records that may follow.
+            model += 1;
+        } else if (std.mem.eql(u8, record, "HELIX ")) {
+            if (line.len < 37) continue;
+            try builder.addRange(.helix, line[19..20], integer(line, 21, 25) orelse continue, integer(line, 33, 37) orelse continue);
+        } else if (std.mem.eql(u8, record, "SHEET ")) {
+            if (line.len < 37) continue;
+            try builder.addRange(.strand, line[21..22], integer(line, 22, 26) orelse continue, integer(line, 33, 37) orelse continue);
+        } else if (std.mem.startsWith(u8, line, "REMARK 350")) {
+            const rest = if (line.len > 11) line[11..] else "";
+            if (std.mem.startsWith(u8, rest, "BIOMOLECULE:")) {
+                try biomt.close(builder);
+                biomt.chains.clearRetainingCapacity();
+                biomt.assembly = std.mem.trim(u8, rest["BIOMOLECULE:".len..], " ");
+            } else if (std.mem.indexOf(u8, rest, "CHAINS:")) |at| {
+                // "APPLY THE FOLLOWING TO CHAINS:" starts a new set of
+                // matrices; "AND CHAINS:" continues the list.
+                if (std.mem.startsWith(u8, std.mem.trim(u8, rest, " "), "APPLY")) {
+                    try biomt.close(builder);
+                    biomt.chains.clearRetainingCapacity();
+                }
+                var items = std.mem.tokenizeAny(u8, rest[at + "CHAINS:".len ..], ", ");
+                while (items.next()) |item| {
+                    if (biomt.chains.items.len > 0) try biomt.chains.append(scratch, ',');
+                    try biomt.chains.appendSlice(scratch, item);
+                }
+            } else if (std.mem.startsWith(u8, std.mem.trim(u8, rest, " "), "BIOMT")) {
+                var items = std.mem.tokenizeScalar(u8, rest, ' ');
+                const tag = items.next() orelse continue;
+                if (tag.len != 6) continue;
+                const row: usize = switch (tag[5]) {
+                    '1' => 0,
+                    '2' => 1,
+                    '3' => 2,
+                    else => continue,
+                };
+                _ = items.next(); // serial number
+                var ok = true;
+                for (0..4) |k| {
+                    const text = items.next() orelse {
+                        ok = false;
+                        break;
+                    };
+                    biomt.matrix[row * 4 + k] = std.fmt.parseFloat(f32, text) catch {
+                        ok = false;
+                        break;
+                    };
+                }
+                if (!ok or row != 2) continue;
+                biomt.next_oper += 1;
+                const id = try std.fmt.allocPrint(scratch, "{d}", .{biomt.next_oper});
+                try builder.addOper(id, biomt.matrix);
+                if (biomt.opers.items.len > 0) try biomt.opers.append(scratch, ',');
+                try biomt.opers.appendSlice(scratch, id);
+            }
+        }
+    }
+    try biomt.close(builder);
+}
+
+const demo =
+    \\HEADER    DEMO
+    \\REMARK 350 BIOMOLECULE: 1
+    \\REMARK 350 APPLY THE FOLLOWING TO CHAINS: A
+    \\REMARK 350   BIOMT1   1  1.000000  0.000000  0.000000        0.00000
+    \\REMARK 350   BIOMT2   1  0.000000  1.000000  0.000000        0.00000
+    \\REMARK 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000
+    \\REMARK 350   BIOMT1   2 -1.000000  0.000000  0.000000      100.00000
+    \\REMARK 350   BIOMT2   2  0.000000 -1.000000  0.000000        0.00000
+    \\REMARK 350   BIOMT3   2  0.000000  0.000000  1.000000        0.00000
+    \\HELIX    1   1 ALA A    1  GLY A    2  1                                   2
+    \\ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00 10.00           N
+    \\ATOM      2  CA  ALA A   1       1.000   0.000   0.000  1.00 11.00           C
+    \\ATOM      3  O   ALA A   1       1.000   1.000   0.000  1.00 10.00           O
+    \\ATOM      4  CA  GLY A   2       4.000   0.000   0.000  1.00 10.00           C
+    \\ATOM      5  CA  GLY A   2A      7.000   0.000   0.000  1.00 10.00           C
+    \\HETATM    6  C1  LIG A   3       9.000   0.000   0.000  1.00 10.00           C
+    \\TER       7      LIG A   3
+    \\HETATM    8 ZN    ZN A 101       3.000   3.000   3.000  1.00 10.00
+    \\HETATM    9  O   HOH A 201       5.000   5.000   5.000  1.00 10.00           O
+    \\END
+    \\
+;
+
+test "parse reads atoms, insertion codes, ligands and BIOMT" {
+    const gpa = std.testing.allocator;
+    var scratch_arena = std.heap.ArenaAllocator.init(gpa);
+    defer scratch_arena.deinit();
+    var builder: structure.Builder = .{ .scratch = scratch_arena.allocator() };
+    try std.testing.expect(looksLike(demo));
+    try parse(&builder, demo);
+    var s = try structure.finish(gpa, &builder, .{});
+    defer s.deinit();
+
+    try std.testing.expectEqual(@as(usize, 1), s.chains.len);
+    // ALA 1, GLY 2 and GLY 2A; LIG 3 has no CA and becomes a ligand.
+    try std.testing.expectEqual(@as(usize, 3), s.chains[0].residues.len);
+    try std.testing.expectEqual(structure.SecondaryStructure.helix, s.chains[0].residues[0].ss);
+    try std.testing.expectEqual(@as(f32, 11), s.chains[0].residues[0].b_factor);
+    try std.testing.expectEqual(@as(usize, 2), s.hetero_count);
+    try std.testing.expectEqualStrings("ZN", &s.atoms[s.atoms.len - 1].element);
+
+    var builder2: structure.Builder = .{ .scratch = scratch_arena.allocator() };
+    try parse(&builder2, demo);
+    var doubled = try structure.finish(gpa, &builder2, .{ .assembly = "1" });
+    defer doubled.deinit();
+    try std.testing.expectEqual(@as(usize, 2), doubled.chains.len);
+    try std.testing.expectEqual(@as(f32, 99), doubled.chains[1].residues[0].trace[0]);
+}

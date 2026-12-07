@@ -3,18 +3,35 @@ const zmolsnap = @import("zmolsnap");
 const build_options = @import("build_options");
 
 const usage =
-    \\Usage: zmolsnap [options] <input.cif[.gz]>
+    \\Usage: zmolsnap [options] <input>...
     \\
-    \\Draws a biomolecular structure as a 2D image.
+    \\Draws biomolecular structures and chemical components as 2D images.
+    \\Input is PDBx/mmCIF or PDB format, or a Chemical Component Dictionary
+    \\file; any of them may be gzipped.
     \\
     \\Output:
     \\  -o, --output <file>     Write the image here (default: standard output)
+    \\      --out-dir <dir>     Write one image per input into this directory,
+    \\                          named after the input. Required with several
+    \\                          inputs or several components.
+    \\      --inputs <file>     Read more input paths from this file, one per
+    \\                          line
+    \\  -j, --jobs <n>          Draw this many images at once (default: one per
+    \\                          processor)
     \\      --format <name>     png or svg (default: from the output file's
     \\                          extension, else png)
     \\      --width <px>        Image width (default: 800)
     \\      --height <px>       Image height (default: 600)
     \\      --background <hex>  Background colour such as '#ffffff'
-    \\                          (default: transparent)
+    \\                          (default: transparent, or the look's own)
+    \\
+    \\What to draw:
+    \\      --assembly <id>     Draw this biological assembly instead of the
+    \\                          deposited coordinates
+    \\      --component <id>    Draw this chemical component of a dictionary
+    \\                          file, or 'all' for every one (default: the
+    \\                          first)
+    \\      --hydrogens         Keep the hydrogens of a chemical component
     \\
     \\Drawing:
     \\      --style <name>      auto, cartoon, atoms or residues (default: auto;
@@ -27,11 +44,13 @@ const usage =
     \\      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
     \\      --reassign-ss       Assign helices and strands from geometry even
     \\                          when the entry records them
-    \\      --assembly <id>     Draw this biological assembly instead of the
-    \\                          deposited coordinates
+    \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
+    \\                          the picture's x, y and z axes, in that order
+    \\      --zoom <factor>     Enlarge about the centre (default: 1)
     \\
     \\PNG only:
-    \\      --look <name>       auto, toon, flat, soft or sketch (default: auto;
+    \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
+    \\                          blueprint, chalk, neon or pixel (default: auto;
     \\                          toon for cartoons, flat otherwise)
     \\      --outline <px>      Ink width; 0 for none (default: 1.4)
     \\      --no-shadow         No drop shadow
@@ -44,7 +63,7 @@ const usage =
     \\  -h, --help              Show this help
     \\  -V, --version           Show the version
     \\
-    \\Exit status: 0 on success, 1 if the input cannot be read or drawn,
+    \\Exit status: 0 on success, 1 if any input cannot be read or drawn,
     \\2 on a usage error.
     \\
 ;
@@ -56,10 +75,14 @@ const Exit = struct {
 };
 
 const Args = struct {
-    input: ?[]const u8 = null,
+    inputs: std.ArrayList([]const u8) = .empty,
     output: ?[]const u8 = null,
+    out_dir: ?[]const u8 = null,
+    input_list: ?[]const u8 = null,
+    jobs: ?usize = null,
     format: ?zmolsnap.Format = null,
     verbose: bool = false,
+    all_components: bool = false,
     options: zmolsnap.Options = .{},
 };
 
@@ -72,7 +95,8 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 const valued = [_][]const u8{
     "-o",            "--output",   "--format",  "--width",  "--height", "--background", "--style",
     "--color",       "--palette",  "--ligands", "--smooth", "--look",   "--outline",    "--fog",
-    "--supersample", "--assembly", "--colors",
+    "--supersample", "--assembly", "--colors",  "--rotate", "--zoom",   "--component",  "--out-dir",
+    "--inputs",      "-j",         "--jobs",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -89,6 +113,14 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     const o = &args.options;
     if (eql(u8, name, "-o") or eql(u8, name, "--output")) {
         args.output = value;
+    } else if (eql(u8, name, "--out-dir")) {
+        args.out_dir = value;
+    } else if (eql(u8, name, "--inputs")) {
+        args.input_list = value;
+    } else if (eql(u8, name, "-j") or eql(u8, name, "--jobs")) {
+        const n = std.fmt.parseInt(usize, value, 10) catch return false;
+        if (n == 0 or n > 1024) return false;
+        args.jobs = n;
     } else if (eql(u8, name, "--format")) {
         args.format = std.meta.stringToEnum(zmolsnap.Format, value) orelse return false;
     } else if (eql(u8, name, "--width")) {
@@ -111,6 +143,22 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.colors = n;
     } else if (eql(u8, name, "--assembly")) {
         o.assembly = value;
+    } else if (eql(u8, name, "--component")) {
+        if (eql(u8, value, "all")) args.all_components = true else o.component = value;
+    } else if (eql(u8, name, "--rotate")) {
+        var degrees: [3]f32 = .{ 0, 0, 0 };
+        var parts = std.mem.splitScalar(u8, value, ',');
+        for (&degrees) |*d| {
+            const part = parts.next() orelse break;
+            d.* = std.fmt.parseFloat(f32, std.mem.trim(u8, part, " ")) catch return false;
+            if (!std.math.isFinite(d.*)) return false;
+        }
+        if (parts.next() != null) return false;
+        o.turn = zmolsnap.turnFromDegrees(degrees);
+    } else if (eql(u8, name, "--zoom")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.1 and v <= 20)) return false;
+        o.zoom = v;
     } else if (eql(u8, name, "--smooth")) {
         const n = std.fmt.parseInt(u8, value, 10) catch return false;
         if (n > 8) return false;
@@ -133,9 +181,87 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     return true;
 }
 
+/// The input's file name without its directory and without the extensions
+/// that say what it is: `dir/4hhb.cif.gz` gives `4hhb`.
+fn stem(path: []const u8) []const u8 {
+    var name = std.fs.path.basename(path);
+    if (std.ascii.endsWithIgnoreCase(name, ".gz")) name = name[0 .. name.len - 3];
+    for ([_][]const u8{ ".cif", ".mmcif", ".pdb", ".ent" }) |extension| {
+        if (std.ascii.endsWithIgnoreCase(name, extension)) return name[0 .. name.len - extension.len];
+    }
+    return name;
+}
+
+/// One image to make: an input, or one component of an input.
+const Job = struct {
+    path: []const u8,
+    /// Text of the input when it is already in memory (a dictionary's
+    /// blocks); otherwise the worker reads `path`.
+    source: ?[]const u8 = null,
+    /// Output file name without directory or extension.
+    name: []const u8,
+};
+
+const Batch = struct {
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    jobs: []const Job,
+    options: zmolsnap.Options,
+    out_dir: std.Io.Dir,
+    verbose: bool,
+    next: std.atomic.Value(usize) = .init(0),
+    failed: std.atomic.Value(usize) = .init(0),
+
+    fn work(self: *Batch) void {
+        while (true) {
+            const index = self.next.fetchAdd(1, .monotonic);
+            if (index >= self.jobs.len) return;
+            self.one(self.jobs[index]) catch |err| {
+                _ = self.failed.fetchAdd(1, .monotonic);
+                fail(self.io, "{s}: {s}", .{ self.jobs[index].name, @errorName(err) });
+            };
+        }
+    }
+
+    fn one(self: *Batch, job: Job) !void {
+        const gpa = self.gpa;
+        const owned: ?[]u8 = if (job.source == null) try zmolsnap.input.readFile(gpa, self.io, job.path) else null;
+        defer if (owned) |bytes| gpa.free(bytes);
+        const source = job.source orelse owned.?;
+
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        const summary = try zmolsnap.render(gpa, source, &out.writer, self.options);
+
+        var name_buffer: [512]u8 = undefined;
+        const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
+        try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = out.written() });
+        if (self.verbose) report(self.io, job.name, summary, out.written().len);
+    }
+};
+
+fn report(io: std.Io, name: []const u8, summary: zmolsnap.Summary, bytes: usize) void {
+    if (summary.chains == 0 and summary.residues == 0 and summary.hetero_atoms == 0) {
+        fail(io, "{s}: component, {d} atoms, style {s}, look {s}, {d} bytes", .{
+            name, summary.atoms, @tagName(summary.style), @tagName(summary.look), bytes,
+        });
+        return;
+    }
+    fail(io, "{s}: {d} chains, {d} residues, {d} atoms ({d} hetero), style {s}, look {s}, secondary structure {s}, {d} bytes", .{
+        name,                   summary.chains,
+        summary.residues,       summary.atoms,
+        summary.hetero_atoms,   @tagName(summary.style),
+        @tagName(summary.look), if (summary.assigned_ss) "assigned" else "recorded",
+        bytes,
+    });
+}
+
 pub fn main(init: std.process.Init) !u8 {
     const io = init.io;
     const gpa = init.gpa;
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
 
     var args: Args = .{};
     var iterator = std.process.Args.Iterator.init(init.minimal.args);
@@ -154,6 +280,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.reassign_ss = true;
         } else if (eql(u8, arg, "--no-shadow")) {
             args.options.shadow = false;
+        } else if (eql(u8, arg, "--hydrogens")) {
+            args.options.hydrogens = true;
         } else if (isValued(arg)) {
             const value = iterator.next() orelse {
                 fail(io, "{s} needs a value", .{arg});
@@ -166,22 +294,103 @@ pub fn main(init: std.process.Init) !u8 {
         } else if (arg.len > 1 and arg[0] == '-') {
             fail(io, "unknown option: {s}", .{arg});
             return Exit.usage_error;
-        } else if (args.input == null) {
-            args.input = arg;
         } else {
-            fail(io, "more than one input: {s}", .{arg});
-            return Exit.usage_error;
+            try args.inputs.append(arena, arg);
         }
     }
-    const path = args.input orelse {
+    if (args.input_list) |list_path| {
+        const text = std.Io.Dir.cwd().readFileAlloc(io, list_path, arena, .limited(1 << 30)) catch |err| {
+            fail(io, "cannot read {s}: {s}", .{ list_path, @errorName(err) });
+            return Exit.failure;
+        };
+        var lines = std.mem.tokenizeAny(u8, text, "\r\n");
+        while (lines.next()) |line| {
+            const path = std.mem.trim(u8, line, " \t");
+            if (path.len > 0 and path[0] != '#') try args.inputs.append(arena, path);
+        }
+    }
+    const inputs = args.inputs.items;
+    if (inputs.len == 0) {
         fail(io, "no input file (see --help)", .{});
         return Exit.usage_error;
-    };
+    }
+    const many = inputs.len > 1 or args.all_components;
+    if (many and args.out_dir == null) {
+        fail(io, "several images need --out-dir", .{});
+        return Exit.usage_error;
+    }
+    if (args.out_dir != null and args.output != null) {
+        fail(io, "--output and --out-dir cannot be combined", .{});
+        return Exit.usage_error;
+    }
+    if (args.all_components and inputs.len > 1) {
+        fail(io, "--component all takes one input", .{});
+        return Exit.usage_error;
+    }
     args.options.format = args.format orelse blk: {
         const output = args.output orelse break :blk .png;
         break :blk if (std.ascii.endsWithIgnoreCase(output, ".svg")) .svg else .png;
     };
 
+    const dir_path = args.out_dir orelse return single(io, gpa, &args);
+
+    std.Io.Dir.cwd().createDirPath(io, dir_path) catch |err| {
+        fail(io, "cannot create {s}: {s}", .{ dir_path, @errorName(err) });
+        return Exit.failure;
+    };
+    var out_dir = std.Io.Dir.cwd().openDir(io, dir_path, .{}) catch |err| {
+        fail(io, "cannot open {s}: {s}", .{ dir_path, @errorName(err) });
+        return Exit.failure;
+    };
+    defer out_dir.close(io);
+
+    var jobs: std.ArrayList(Job) = .empty;
+    if (args.all_components) {
+        const text = zmolsnap.input.readFile(arena, io, inputs[0]) catch |err| {
+            fail(io, "cannot read {s}: {s}", .{ inputs[0], @errorName(err) });
+            return Exit.failure;
+        };
+        var blocks = zmolsnap.compound.BlockIterator.init(text);
+        while (blocks.next()) |block| {
+            if (block.id.len == 0 or std.mem.indexOfAny(u8, block.id, "/\\") != null) continue;
+            try jobs.append(arena, .{ .path = inputs[0], .source = block.text, .name = block.id });
+        }
+    } else {
+        for (inputs) |path| {
+            const name = if (args.options.component) |id| try std.fmt.allocPrint(arena, "{s}-{s}", .{ stem(path), id }) else stem(path);
+            try jobs.append(arena, .{ .path = path, .name = name });
+        }
+    }
+
+    var batch: Batch = .{
+        .io = io,
+        .gpa = gpa,
+        .jobs = jobs.items,
+        .options = args.options,
+        .out_dir = out_dir,
+        .verbose = args.verbose,
+    };
+    const cpus = std.Thread.getCpuCount() catch 1;
+    const workers = @max(1, @min(args.jobs orelse cpus, jobs.items.len));
+    const threads = try arena.alloc(std.Thread, workers - 1);
+    var started: usize = 0;
+    for (threads) |*thread| {
+        thread.* = std.Thread.spawn(.{}, Batch.work, .{&batch}) catch break;
+        started += 1;
+    }
+    batch.work();
+    for (threads[0..started]) |thread| thread.join();
+
+    const failed = batch.failed.load(.monotonic);
+    if (args.verbose or failed > 0) {
+        fail(io, "{d} of {d} images written to {s}", .{ jobs.items.len - failed, jobs.items.len, dir_path });
+    }
+    return if (failed > 0) Exit.failure else Exit.success;
+}
+
+/// One input to one output file or to standard output.
+fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
+    const path = args.inputs.items[0];
     const source = zmolsnap.input.readFile(gpa, io, path) catch |err| {
         fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
         return Exit.failure;
@@ -196,27 +405,14 @@ pub fn main(init: std.process.Init) !u8 {
     };
 
     if (args.output) |output| {
-        const file = std.Io.Dir.cwd().createFile(io, output, .{}) catch |err| {
-            fail(io, "cannot write {s}: {s}", .{ output, @errorName(err) });
-            return Exit.failure;
-        };
-        defer file.close(io);
-        file.writeStreamingAll(io, out.written()) catch |err| {
+        std.Io.Dir.cwd().writeFile(io, .{ .sub_path = output, .data = out.written() }) catch |err| {
             fail(io, "cannot write {s}: {s}", .{ output, @errorName(err) });
             return Exit.failure;
         };
     } else {
         try std.Io.File.stdout().writeStreamingAll(io, out.written());
     }
-
-    if (args.verbose) {
-        fail(io, "{d} chains, {d} residues, {d} atoms ({d} hetero), style {s}, look {s}, secondary structure {s}, {d} bytes", .{
-            summary.chains,                                      summary.residues,
-            summary.atoms,                                       summary.hetero_atoms,
-            @tagName(summary.style),                             @tagName(summary.look),
-            if (summary.assigned_ss) "assigned" else "recorded", out.written().len,
-        });
-    }
+    if (args.verbose) report(io, stem(path), summary, out.written().len);
     return Exit.success;
 }
 

@@ -32,6 +32,18 @@ pub const Look = enum {
     soft,
     /// Ink on paper: outlines and hatching-free shading in grey.
     sketch,
+    /// Pixel art: large square pixels and a short palette.
+    pixel,
+    /// Saturated colour, heavy black ink and a screen of dots for shade.
+    comic,
+    /// An engraving: tone built from crossed lines on cream paper.
+    hatch,
+    /// White line on drafting blue, over a grid.
+    blueprint,
+    /// Coloured chalk on a blackboard.
+    chalk,
+    /// Glowing outlines on black.
+    neon,
 };
 
 pub const ColorBy = enum {
@@ -159,7 +171,10 @@ pub fn elementColor(element: [2]u8) Rgb {
         .{ "CL", .{ 0x3f, 0xc0, 0x4f } }, .{ "NA", .{ 0xab, 0x5c, 0xf2 } },
         .{ "K ", .{ 0x8f, 0x40, 0xd4 } }, .{ "CU", .{ 0xc8, 0x80, 0x33 } },
         .{ "F ", .{ 0x7f, 0xc8, 0x4f } }, .{ "BR", .{ 0xa6, 0x29, 0x29 } },
-        .{ "I ", .{ 0x94, 0x00, 0x94 } },
+        .{ "I ", .{ 0x94, 0x00, 0x94 } }, .{ "H ", .{ 0xf2, 0xf2, 0xf2 } },
+        .{ "D ", .{ 0xf2, 0xf2, 0xf2 } }, .{ "B ", .{ 0xf0, 0xb0, 0xa8 } },
+        .{ "SE", .{ 0xe8, 0xa0, 0x20 } }, .{ "SI", .{ 0xd8, 0xc0, 0x98 } },
+        .{ "CO", .{ 0xe0, 0x80, 0x98 } }, .{ "NI", .{ 0x60, 0xc0, 0x60 } },
     };
     for (table) |entry| {
         if (std.mem.eql(u8, entry[0], &element)) return entry[1];
@@ -173,7 +188,7 @@ pub fn vdwRadius(element: [2]u8) f32 {
     const table = [_]Entry{
         .{ "C ", 1.70 }, .{ "N ", 1.55 }, .{ "O ", 1.52 }, .{ "S ", 1.80 },
         .{ "P ", 1.80 }, .{ "F ", 1.47 }, .{ "CL", 1.75 }, .{ "BR", 1.85 },
-        .{ "I ", 1.98 }, .{ "SE", 1.90 },
+        .{ "I ", 1.98 }, .{ "SE", 1.90 }, .{ "H ", 1.10 }, .{ "D ", 1.10 },
     };
     for (table) |entry| {
         if (std.mem.eql(u8, entry[0], &element)) return entry[1];
@@ -216,21 +231,41 @@ pub const Scheme = struct {
         };
     }
 
-    /// Colour of an atom in a space-filling picture: its chain's colour,
-    /// with carbon a little lighter than the rest so that the surface has
-    /// texture without a second hue. Hetero atoms take a contrasting set.
-    pub fn atom(self: Scheme, a: structure.Atom, chain_index: ?usize) Rgb {
+    /// Colour of an atom in a space-filling picture: the colour of its
+    /// residue (`residue_index` in its chain, when known) or else of its
+    /// chain, with carbon a little lighter than the rest so that the
+    /// surface has texture without a second hue. Hetero atoms take a
+    /// contrasting set.
+    pub fn atom(self: Scheme, a: structure.Atom, s: *const structure.Structure, chain_index: ?usize, residue_index: ?usize) Rgb {
         if (a.hetero or chain_index == null) {
             const base: Rgb = .{ 0xe8, 0x4a, 0x4a };
             if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.25);
             if (isMetalOrHeavy(a.element)) return elementColor(a.element);
             return base;
         }
-        const base = paletteColor(self.palette, if (self.by == .entity) a.entity else chain_index.?);
+        const base = if (residue_index) |r|
+            self.residue(s.chains[chain_index.?], chain_index.?, r)
+        else
+            paletteColor(self.palette, if (self.by == .entity) a.entity else chain_index.?);
         if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.22);
         return mix(base, .{ 0, 0, 0 }, 0.06);
     }
 };
+
+/// Colour of an atom of a chemical component: by element, with carbon in
+/// the palette's first colour when a colour mode other than `auto` asks.
+pub fn compoundColor(element: [2]u8, options: Options) Rgb {
+    if (std.mem.eql(u8, &element, "C ")) {
+        return if (options.color == .auto) .{ 0x8e, 0x94, 0x9c } else paletteColor(options.palette, 0);
+    }
+    return elementColor(element);
+}
+
+/// Radius of an atom's ball in a ball-and-stick drawing.
+pub fn ballRadius(element: [2]u8) f32 {
+    if (std.mem.eql(u8, &element, "H ") or std.mem.eql(u8, &element, "D ")) return 0.22;
+    return 0.36 + 0.22 * (vdwRadius(element) - 1.5);
+}
 
 /// Parses `#rgb` or `#rrggbb`.
 pub fn parseColor(text: []const u8) ?Rgb {

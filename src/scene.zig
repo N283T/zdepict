@@ -20,6 +20,7 @@ const structure = @import("structure.zig");
 const style = @import("style.zig");
 const ribbon = @import("ribbon.zig");
 const bonds = @import("bonds.zig");
+const compound = @import("compound.zig");
 
 const Allocator = std.mem.Allocator;
 const Vec3 = vec.Vec3;
@@ -248,6 +249,46 @@ const PieceDrawer = struct {
     }
 };
 
+/// Finds the residue an atom belongs to while walking atoms in file order.
+pub const ResidueCursor = struct {
+    chain: ?usize = null,
+    ordinal: ?u32 = null,
+    residue: usize = 0,
+
+    /// Index of `atom`'s chain among the polymer chains.
+    pub fn chainOf(self: *ResidueCursor, s: *const structure.Structure, atom: structure.Atom) ?usize {
+        if (self.ordinal == null or self.ordinal.? != atom.chain) {
+            self.ordinal = atom.chain;
+            self.chain = chainIndexOf(s, atom.chain);
+            self.residue = 0;
+        }
+        return self.chain;
+    }
+
+    /// Index of `atom`'s residue in its chain, or `null` when the residue
+    /// could not be traced and so is not in the chain.
+    pub fn residueOf(self: *ResidueCursor, s: *const structure.Structure, atom: structure.Atom) ?usize {
+        const chain = self.chainOf(s, atom) orelse return null;
+        if (atom.hetero) return null;
+        const residues = s.chains[chain].residues;
+        if (self.residue < residues.len and residues[self.residue].seq == atom.seq) return self.residue;
+        // Atoms and residues are in the same order, so look ahead first.
+        for (self.residue..residues.len) |i| {
+            if (residues[i].seq == atom.seq) {
+                self.residue = i;
+                return i;
+            }
+        }
+        for (0..@min(self.residue, residues.len)) |i| {
+            if (residues[i].seq == atom.seq) {
+                self.residue = i;
+                return i;
+            }
+        }
+        return null;
+    }
+};
+
 /// Index of the polymer chain with asym ordinal `ordinal`, if any.
 pub fn chainIndexOf(s: *const structure.Structure, ordinal: u32) ?usize {
     for (s.chains, 0..) |chain, i| {
@@ -283,14 +324,12 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             }
         },
         .atoms => {
-            var chain_index: ?usize = null;
-            var last_ordinal: ?u32 = null;
+            var cursor: ResidueCursor = .{};
+            const by_residue = scheme.by == .ss or scheme.by == .rainbow or scheme.by == .plddt;
             for (s.atoms) |atom| {
-                if (last_ordinal == null or last_ordinal.? != atom.chain) {
-                    last_ordinal = atom.chain;
-                    chain_index = chainIndexOf(s, atom.chain);
-                }
-                try b.ball(view.apply(atom.pos), style.vdwRadius(atom.element) * 0.92, scheme.atom(atom, chain_index));
+                const chain_index = cursor.chainOf(s, atom);
+                const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
+                try b.ball(view.apply(atom.pos), style.vdwRadius(atom.element) * 0.92, scheme.atom(atom, s, chain_index, residue_index));
             }
         },
     }
@@ -319,6 +358,42 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
 
     const prims = try b.prims.toOwnedSlice(gpa);
     var scene: Scene = .{ .prims = prims, .min = .{ 0, 0 }, .max = .{ 0, 0 }, .style = chosen };
+    finish(&scene);
+    return scene;
+}
+
+/// Builds the scene of a chemical component: balls and sticks, or
+/// van der Waals discs for `atoms`. A double bond is two thin sticks.
+pub fn buildCompound(gpa: Allocator, c: *const compound.Compound, view: orient.View, options: style.Options) Allocator.Error!Scene {
+    var scratch_arena = std.heap.ArenaAllocator.init(gpa);
+    defer scratch_arena.deinit();
+    var b: Builder = .{ .gpa = gpa, .scratch = scratch_arena.allocator() };
+    errdefer b.prims.deinit(gpa);
+
+    const spacefill = options.style == .atoms;
+    if (!spacefill) {
+        for (c.bonds) |bond| {
+            const a = c.atoms[bond.a];
+            const d = c.atoms[bond.b];
+            const pa = view.apply(a.pos);
+            const pd = view.apply(d.pos);
+            const offsets = compound.bondOffsets(c, bond, view);
+            for (offsets.slice()) |offset| {
+                const from = vec.add(pa, offset);
+                const to = vec.add(pd, offset);
+                const mid = vec.lerp(from, to, 0.5);
+                const width: f32 = if (bond.order == 1) 0.30 else 0.17;
+                try b.stick(from, mid, width, style.compoundColor(a.element, options));
+                try b.stick(mid, to, width, style.compoundColor(d.element, options));
+            }
+        }
+    }
+    for (c.atoms) |atom| {
+        const radius = if (spacefill) style.vdwRadius(atom.element) * 0.92 else style.ballRadius(atom.element);
+        try b.ball(view.apply(atom.pos), radius, style.compoundColor(atom.element, options));
+    }
+    const prims = try b.prims.toOwnedSlice(gpa);
+    var scene: Scene = .{ .prims = prims, .min = .{ 0, 0 }, .max = .{ 0, 0 }, .style = if (spacefill) .atoms else .cartoon };
     finish(&scene);
     return scene;
 }

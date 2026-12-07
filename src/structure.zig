@@ -1,4 +1,6 @@
 //! What a drawing needs from a PDBx/mmCIF entry, and the reader that fills it.
+//! (`read` also takes the legacy PDB format; see `pdb.zig` for how that
+//! differs.)
 //!
 //! The reader is specific to drawing. Per polymer residue it keeps the few
 //! atoms a cartoon is built from; per atom it keeps a position, an element and
@@ -37,6 +39,7 @@
 
 const std = @import("std");
 const cif = @import("cif.zig");
+const pdb = @import("pdb.zig");
 const vec = @import("vec.zig");
 
 const Allocator = std.mem.Allocator;
@@ -80,6 +83,8 @@ pub const Atom = struct {
     hetero: bool,
     /// Residue ordinal; atoms of one residue are consecutive.
     group: u32,
+    /// `label_seq_id` of a polymer atom, 0 for a hetero atom.
+    seq: i32 = 0,
 };
 
 pub const Structure = struct {
@@ -206,9 +211,35 @@ const Range = struct {
     ss: SecondaryStructure,
 };
 
+/// One coordinate row, whatever format it came from.
+pub const AtomRow = struct {
+    pos: Vec3,
+    /// Chain identity: `label_asym_id`, or the chain ID of a PDB file.
+    asym: []const u8,
+    name: []const u8 = "",
+    comp: []const u8 = "",
+    element: [2]u8,
+    /// Position in the polymer, or `null` for an atom outside one.
+    seq: ?i32,
+    /// Anything that differs between two residues of one chain.
+    residue_key: u64,
+    alt: ?[]const u8 = null,
+    /// `null` stands for "the chain is its own entity".
+    entity: ?[]const u8 = null,
+    /// Anything that differs between two models.
+    model: ?u64 = null,
+    b_factor: f32 = 0,
+};
+
+pub fn key(text: []const u8) u64 {
+    return std.hash.Wyhash.hash(0, text);
+}
+
 const Pending = struct {
     asym: []const u8,
     seq: i32,
+    /// First atom of the residue in `Builder.atoms`.
+    first_atom: usize,
     ca: ?Vec3 = null,
     o: ?Vec3 = null,
     p: ?Vec3 = null,
@@ -223,8 +254,13 @@ const Pending = struct {
 
 const ChainSpan = struct { asym: []const u8, entity: u32, ordinal: u32, start: usize, len: usize };
 
-const Builder = struct {
+pub const Builder = struct {
     scratch: Allocator,
+    /// Two residues with the same chain and sequence number are still two
+    /// residues when their keys differ (PDB insertion codes), and a polymer
+    /// residue that cannot be traced becomes a hetero group (a ligand
+    /// written inside a chain). mmCIF needs neither.
+    pdb_rules: bool = false,
     residues: std.ArrayList(Residue) = .empty,
     spans: std.ArrayList(ChainSpan) = .empty,
     atoms: std.ArrayList(Atom) = .empty,
@@ -233,13 +269,13 @@ const Builder = struct {
     gens: std.ArrayList(Gen) = .empty,
     opers: std.ArrayList(Oper) = .empty,
     pending: ?Pending = null,
-    first_model: ?[]const u8 = null,
+    first_model: ?u64 = null,
     asyms: std.StringHashMapUnmanaged(u32) = .empty,
     entities: std.StringHashMapUnmanaged(u32) = .empty,
     group: u32 = 0,
     // Identity of the residue the previous atom belonged to.
     last_asym: []const u8 = "",
-    last_seq: []const u8 = "",
+    last_key: u64 = 0,
     last_comp: []const u8 = "",
     /// The alternate location kept for the current residue.
     kept_alt: ?[]const u8 = null,
@@ -293,6 +329,25 @@ const Builder = struct {
         }
     }
 
+    pub fn addRange(self: *Builder, ss: SecondaryStructure, asym: []const u8, beg: i32, end: i32) Allocator.Error!void {
+        try self.ranges.append(self.scratch, .{ .asym = asym, .beg = @min(beg, end), .end = @max(beg, end), .ss = ss });
+    }
+
+    pub fn addGen(self: *Builder, assembly: []const u8, expression: []const u8, asyms: []const u8) Allocator.Error!void {
+        try self.gens.append(self.scratch, .{ .assembly = assembly, .expression = expression, .asyms = asyms });
+    }
+
+    /// `numbers` is the 3x4 matrix row by row, rotation then translation.
+    pub fn addOper(self: *Builder, id: []const u8, numbers: [12]f32) Allocator.Error!void {
+        try self.opers.append(self.scratch, .{
+            .id = id,
+            .transform = .{
+                .m = .{ numbers[0..3].*, numbers[4..7].*, numbers[8..11].* },
+                .t = .{ numbers[3], numbers[7], numbers[11] },
+            },
+        });
+    }
+
     fn range(
         self: *Builder,
         ss: SecondaryStructure,
@@ -307,81 +362,105 @@ const Builder = struct {
     }
 
     fn atom(self: *Builder, values: *const Row) Allocator.Error!void {
-        if (get(values, AtomField.pdbx_PDB_model_num)) |model| {
+        const name = get(values, AtomField.label_atom_id) orelse "";
+        const seq_text = get(values, AtomField.label_seq_id);
+        try self.atomRow(.{
+            .pos = .{
+                std.fmt.parseFloat(f32, get(values, AtomField.Cartn_x) orelse return) catch return,
+                std.fmt.parseFloat(f32, get(values, AtomField.Cartn_y) orelse return) catch return,
+                std.fmt.parseFloat(f32, get(values, AtomField.Cartn_z) orelse return) catch return,
+            },
+            .asym = get(values, AtomField.label_asym_id) orelse return,
+            .name = name,
+            .comp = get(values, AtomField.label_comp_id) orelse "",
+            .element = elementOf(get(values, AtomField.type_symbol), name),
+            .seq = if (seq_text) |text| std.fmt.parseInt(i32, text, 10) catch null else null,
+            .residue_key = key(seq_text orelse get(values, AtomField.auth_seq_id) orelse ""),
+            .alt = get(values, AtomField.label_alt_id),
+            .entity = get(values, AtomField.label_entity_id),
+            .model = if (get(values, AtomField.pdbx_PDB_model_num)) |model| key(model) else null,
+            .b_factor = std.fmt.parseFloat(f32, get(values, AtomField.B_iso_or_equiv) orelse "0") catch 0,
+        });
+    }
+
+    /// Adds one atom. Text in `row` must outlive the builder.
+    pub fn atomRow(self: *Builder, a: AtomRow) Allocator.Error!void {
+        if (a.model) |model| {
             if (self.first_model) |first| {
-                if (!std.mem.eql(u8, first, model)) return;
+                if (first != model) return;
             } else self.first_model = model;
         }
-        const pos: Vec3 = .{
-            std.fmt.parseFloat(f32, get(values, AtomField.Cartn_x) orelse return) catch return,
-            std.fmt.parseFloat(f32, get(values, AtomField.Cartn_y) orelse return) catch return,
-            std.fmt.parseFloat(f32, get(values, AtomField.Cartn_z) orelse return) catch return,
-        };
-        const asym = get(values, AtomField.label_asym_id) orelse return;
-        const name = get(values, AtomField.label_atom_id) orelse "";
-        const comp = get(values, AtomField.label_comp_id) orelse "";
+        const asym = a.asym;
+        const comp = a.comp;
         if (std.mem.eql(u8, comp, "HOH") or std.mem.eql(u8, comp, "DOD")) return;
-        const element = elementOf(get(values, AtomField.type_symbol), name);
-        if (std.mem.eql(u8, &element, "H ") or std.mem.eql(u8, &element, "D ")) return;
+        if (std.mem.eql(u8, &a.element, "H ") or std.mem.eql(u8, &a.element, "D ")) return;
 
-        const seq_text = get(values, AtomField.label_seq_id);
-        const seq: ?i32 = if (seq_text) |text| std.fmt.parseInt(i32, text, 10) catch null else null;
-        const residue_text = seq_text orelse get(values, AtomField.auth_seq_id) orelse "";
-        if (!std.mem.eql(u8, asym, self.last_asym) or !std.mem.eql(u8, residue_text, self.last_seq) or
+        var new_group = false;
+        if (!std.mem.eql(u8, asym, self.last_asym) or a.residue_key != self.last_key or
             !std.mem.eql(u8, comp, self.last_comp))
         {
+            new_group = true;
             self.group += 1;
             self.last_asym = asym;
-            self.last_seq = residue_text;
+            self.last_key = a.residue_key;
             self.last_comp = comp;
             self.kept_alt = null;
         }
-        if (get(values, AtomField.label_alt_id)) |alt| {
+        if (a.alt) |alt| {
             if (self.kept_alt) |kept| {
                 if (!std.mem.eql(u8, kept, alt)) return;
             } else self.kept_alt = alt;
         }
         const chain_ordinal = try self.ordinal(&self.asyms, asym);
-        const entity = try self.ordinal(&self.entities, get(values, AtomField.label_entity_id) orelse asym);
-        try self.atoms.append(self.scratch, .{
-            .pos = pos,
-            .element = element,
-            .chain = chain_ordinal,
-            .entity = entity,
-            .hetero = seq == null,
-            .group = self.group,
-        });
+        const entity = try self.ordinal(&self.entities, a.entity orelse asym);
 
-        const s = seq orelse {
+        const s = a.seq orelse {
             try self.flush();
+            try self.atoms.append(self.scratch, .{
+                .pos = a.pos,
+                .element = a.element,
+                .chain = chain_ordinal,
+                .entity = entity,
+                .hetero = true,
+                .group = self.group,
+            });
             self.hetero_count += 1;
             return;
         };
-        const same = if (self.pending) |p| p.seq == s and std.mem.eql(u8, p.asym, asym) else false;
+        var same = if (self.pending) |p| p.seq == s and std.mem.eql(u8, p.asym, asym) else false;
+        if (self.pdb_rules and new_group) same = false;
         if (!same) {
             try self.flush();
-            self.pending = .{ .asym = asym, .seq = s };
+            self.pending = .{ .asym = asym, .seq = s, .first_atom = self.atoms.items.len };
             self.pending_entity = entity;
             self.pending_ordinal = chain_ordinal;
         }
+        try self.atoms.append(self.scratch, .{
+            .pos = a.pos,
+            .element = a.element,
+            .chain = chain_ordinal,
+            .entity = entity,
+            .hetero = false,
+            .group = self.group,
+            .seq = s,
+        });
         const p = &self.pending.?;
-        const b_factor = std.fmt.parseFloat(f32, get(values, AtomField.B_iso_or_equiv) orelse "0") catch 0;
         const slots = [_]struct { []const u8, *?Vec3 }{
             .{ "CA", &p.ca },  .{ "O", &p.o },   .{ "P", &p.p },   .{ "C4'", &p.c4 },
             .{ "C1'", &p.c1 }, .{ "N1", &p.n1 }, .{ "N3", &p.n3 }, .{ "N9", &p.n9 },
         };
         for (slots) |slot| {
-            if (!std.mem.eql(u8, name, slot[0])) continue;
+            if (!std.mem.eql(u8, a.name, slot[0])) continue;
             if (slot[1].* == null) {
-                slot[1].* = pos;
-                if (slot[1] == &p.ca) p.b_ca = b_factor;
-                if (slot[1] == &p.p) p.b_p = b_factor;
+                slot[1].* = a.pos;
+                if (slot[1] == &p.ca) p.b_ca = a.b_factor;
+                if (slot[1] == &p.p) p.b_p = a.b_factor;
             }
             break;
         }
     }
 
-    fn flush(self: *Builder) Allocator.Error!void {
+    pub fn flush(self: *Builder) Allocator.Error!void {
         const p = self.pending orelse return;
         self.pending = null;
         const residue: Residue = if (p.ca) |ca|
@@ -396,8 +475,16 @@ const Builder = struct {
                 .sugar = p.c1,
                 .base_tip = if (p.n9 != null) p.n1 else p.n3,
             }
-        else
+        else {
+            if (self.pdb_rules) {
+                for (self.atoms.items[p.first_atom..]) |*orphan| {
+                    orphan.hetero = true;
+                    orphan.seq = 0;
+                }
+                self.hetero_count += self.atoms.items.len - p.first_atom;
+            }
             return;
+        };
 
         const continues = if (self.spans.items.len > 0)
             std.mem.eql(u8, self.spans.items[self.spans.items.len - 1].asym, p.asym)
@@ -418,7 +505,7 @@ const Builder = struct {
     }
 };
 
-fn elementOf(type_symbol: ?[]const u8, atom_name: []const u8) [2]u8 {
+pub fn elementOf(type_symbol: ?[]const u8, atom_name: []const u8) [2]u8 {
     var out: [2]u8 = .{ ' ', ' ' };
     const text = type_symbol orelse blk: {
         // No type_symbol column: the first letter of the atom name is right
@@ -565,6 +652,12 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
     const scratch = scratch_arena.allocator();
 
     var builder: Builder = .{ .scratch = scratch };
+    if (pdb.looksLike(source)) try pdb.parse(&builder, source) else try parse(&builder, source);
+    return finish(gpa, &builder, options);
+}
+
+fn parse(builder: *Builder, source: []const u8) ReadError!void {
+    const scratch = builder.scratch;
     var tokens = cif.Tokenizer.init(source);
     var columns: std.ArrayList(?usize) = .empty;
 
@@ -631,6 +724,11 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
         }
     }
     if (pair_category) |c| try builder.row(c, &pair_row);
+}
+
+/// Turns what a builder collected into a structure.
+pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Structure {
+    const scratch = builder.scratch;
     try builder.flush();
 
     if (builder.atoms.items.len == 0) return error.NoCoordinates;
@@ -665,7 +763,7 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
     result.atoms = try arena.dupe(Atom, builder.atoms.items);
     result.hetero_count = builder.hetero_count;
     result.recorded_ss = builder.ranges.items.len > 0;
-    if (options.assembly) |assembly| try buildAssembly(&result, scratch, &builder, assembly);
+    if (options.assembly) |assembly| try buildAssembly(&result, scratch, builder, assembly);
     return result;
 }
 

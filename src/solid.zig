@@ -19,6 +19,7 @@ const style = @import("style.zig");
 const ribbon = @import("ribbon.zig");
 const bonds = @import("bonds.zig");
 const scene = @import("scene.zig");
+const compound = @import("compound.zig");
 const raster = @import("raster.zig");
 
 const Allocator = std.mem.Allocator;
@@ -232,7 +233,7 @@ pub fn resolveStyle(s: *const structure.Structure, requested: style.Style) style
 }
 
 /// View-space extent of what `draw` will draw for `chosen`.
-pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.Style, ligands: style.Ligands) struct { min: [2]f32, max: [2]f32 } {
+pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.Style, ligands: style.Ligands) Box {
     var min: [2]f32 = @splat(std.math.inf(f32));
     var max: [2]f32 = @splat(-std.math.inf(f32));
     const grow = struct {
@@ -302,20 +303,16 @@ pub fn draw(
             }
         },
         .atoms => {
-            var chain_index: ?usize = null;
-            var last_ordinal: ?u32 = null;
+            var cursor: scene.ResidueCursor = .{};
+            const by_residue = scheme.by == .ss or scheme.by == .rainbow or scheme.by == .plddt;
             for (s.atoms) |atom| {
-                if (last_ordinal == null or last_ordinal.? != atom.chain) {
-                    last_ordinal = atom.chain;
-                    chain_index = scene.chainIndexOf(s, atom.chain);
-                }
+                const chain_index = cursor.chainOf(s, atom);
+                const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
                 const polymer = !atom.hetero and chain_index != null;
-                // Residue-level colour modes apply to atoms through the
-                // chain colour only; an atom has no residue index here.
                 target.sphere(
                     view.apply(atom.pos),
                     style.vdwRadius(atom.element),
-                    scheme.atom(atom, chain_index),
+                    scheme.atom(atom, s, chain_index, residue_index),
                     if (polymer) atom.chain + 1 else hetero_id_base + atom.group,
                 );
             }
@@ -345,4 +342,58 @@ pub fn draw(
         }
     }
     return .{ .style = chosen };
+}
+
+pub const Box = struct { min: [2]f32, max: [2]f32 };
+
+/// View-space extent of what `drawCompound` will draw.
+pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: style.Style) Box {
+    var min: [2]f32 = @splat(std.math.inf(f32));
+    var max: [2]f32 = @splat(-std.math.inf(f32));
+    for (c.atoms) |atom| {
+        const p = view.apply(atom.pos);
+        const pad = if (chosen == .atoms) style.vdwRadius(atom.element) else style.ballRadius(atom.element) + 0.1;
+        for (0..2) |k| {
+            min[k] = @min(min[k], p[k] - pad);
+            max[k] = @max(max[k], p[k] + pad);
+        }
+    }
+    // A lone ion would otherwise fill the whole picture.
+    for (0..2) |k| {
+        const short = 6 - (max[k] - min[k]);
+        if (short > 0) {
+            min[k] -= 0.5 * short;
+            max[k] += 0.5 * short;
+        }
+    }
+    return .{ .min = min, .max = max };
+}
+
+/// Draws a chemical component as balls and sticks, or as van der Waals
+/// spheres for the `atoms` style. Every atom is an object of its own, and so
+/// are the first, second and third sticks of all bonds, so ink separates each
+/// ball from its bonds and the sticks of a double bond from each other.
+pub fn drawCompound(target: *Target, c: *const compound.Compound, view: orient.View, options: style.Options) void {
+    const spacefill = options.style == .atoms;
+    if (!spacefill) {
+        for (c.bonds) |bond| {
+            const a = c.atoms[bond.a];
+            const d = c.atoms[bond.b];
+            const pa = view.apply(a.pos);
+            const pd = view.apply(d.pos);
+            const radius: f32 = if (bond.order == 1) 0.15 else 0.08;
+            const offsets = compound.bondOffsets(c, bond, view);
+            for (offsets.slice(), 1..) |offset, id| {
+                const from = vec.add(pa, offset);
+                const to = vec.add(pd, offset);
+                const mid = vec.lerp(from, to, 0.5);
+                rod(target, from, mid, radius, style.compoundColor(a.element, options), @intCast(id));
+                rod(target, mid, to, radius, style.compoundColor(d.element, options), @intCast(id));
+            }
+        }
+    }
+    for (c.atoms, 0..) |atom, i| {
+        const radius = if (spacefill) style.vdwRadius(atom.element) else style.ballRadius(atom.element);
+        target.sphere(view.apply(atom.pos), radius, style.compoundColor(atom.element, options), @intCast(i + 4));
+    }
 }
