@@ -10,6 +10,7 @@ const usage =
     \\Draws biomolecular structures and chemical components as 2D images.
     \\Input is PDBx/mmCIF, BinaryCIF or PDB format, or a Chemical Component
     \\Dictionary file; any of them may be compressed with gzip or Zstandard.
+    \\A single GROMACS .gro file is read too.
     \\
     \\Output:
     \\  -o, --output <file>     Write the image here (default: standard output)
@@ -64,7 +65,8 @@ const usage =
     \\                          input may then also be .gro or .prmtop.
     \\                          Without a trajectory a movie turns the
     \\                          structure once around. With --out-dir and
-    \\                          png or svg, numbered frames are written.
+    \\                          png or svg, numbered frames are written;
+    \\                          with html, a viewer that plays the frames.
     \\      --fps <n>           Frames per second (default: 20)
     \\      --first <n>         First frame of the trajectory (default: 1)
     \\      --last <n>          Last frame (default: the last one)
@@ -289,7 +291,7 @@ const Batch = struct {
             defer page.deinit();
             const raw: ?[]u8 = if (job.source == null) try std.Io.Dir.cwd().readFileAlloc(self.io, job.path, gpa, .limited(zmolsnap.input.max_bytes)) else null;
             defer if (raw) |bytes| gpa.free(bytes);
-            try html.write(&page.writer, job.source orelse raw.?, initialOf(&self.options, job.name));
+            try html.write(&page.writer, job.source orelse raw.?, "", initialOf(&self.options, job.name));
             var html_name: [512]u8 = undefined;
             try self.out_dir.writeFile(self.io, .{ .sub_path = try std.fmt.bufPrint(&html_name, "{s}.html", .{job.name}), .data = page.written() });
             return;
@@ -482,8 +484,8 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         fail(io, "a movie takes one input", .{});
         return Exit.usage_error;
     }
-    if (args.html or args.all_components) {
-        fail(io, "a movie cannot be combined with html or --component all", .{});
+    if (args.all_components) {
+        fail(io, "a movie cannot be combined with --component all", .{});
         return Exit.usage_error;
     }
     var request: movie.Request = .{
@@ -501,6 +503,24 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         .turn_frames = args.turn_frames,
         .workers = args.jobs orelse (std.Thread.getCpuCount() catch 1),
     };
+    if (args.html) {
+        // A viewer that plays the trajectory.
+        var packed_ = movie.pack(io, gpa, &request) catch |err| {
+            switch (err) {
+                error.AtomCountMismatch => fail(io, "{s} and its trajectory do not have the same number of atoms", .{inputs[0]}),
+                else => fail(io, "cannot read the trajectory of {s}: {s}", .{ inputs[0], @errorName(err) }),
+            }
+            return Exit.failure;
+        };
+        defer packed_.deinit(gpa);
+        var initial = initialOf(&args.options, std.fs.path.basename(inputs[0]));
+        initial.fps = args.fps;
+        var page: std.Io.Writer.Allocating = .init(gpa);
+        defer page.deinit();
+        try html.write(&page.writer, packed_.data, packed_.frames, initial);
+        if (args.verbose) fail(io, "{s}: {d} frames, {d} bytes", .{ stem(inputs[0]), packed_.count, page.written().len });
+        return emit(io, args, page.written());
+    }
     var out_dir: ?std.Io.Dir = null;
     defer if (out_dir) |*dir| dir.close(io);
     if (request.kind == .frames) {
@@ -548,6 +568,7 @@ fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
         .color = @tagName(options.draw.color),
         .palette = @tagName(options.draw.palette),
         .ligands = @tagName(options.draw.ligands),
+        .links = @tagName(options.draw.links),
         .assembly = options.assembly orelse "",
         .component = options.component orelse "",
     };
@@ -587,13 +608,13 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
         initial.component = "";
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        try html.write(&out.writer, found.text, initial);
+        try html.write(&out.writer, found.text, "", initial);
         return emit(io, args, out.written());
     }
 
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try html.write(&out.writer, data, initial);
+    try html.write(&out.writer, data, "", initial);
     return emit(io, args, out.written());
 }
 
@@ -612,18 +633,28 @@ fn emit(io: std.Io, args: *const Args, bytes: []const u8) !u8 {
 /// One input to one output file or to standard output.
 fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     const path = args.inputs.items[0];
-    const source = zmolsnap.input.readFile(gpa, io, path) catch |err| {
-        fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
-        return Exit.failure;
-    };
-    defer gpa.free(source);
-
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    const summary = zmolsnap.render(gpa, source, &out.writer, args.options) catch |err| {
-        fail(io, "cannot draw {s}: {s}", .{ path, @errorName(err) });
-        return Exit.failure;
-    };
+    var summary: zmolsnap.Summary = undefined;
+    if (movie.isForeign(path)) {
+        // A format ztraj reads for us.
+        var loaded = movie.loadStill(io, gpa, path, args.options) catch |err| {
+            fail(io, "cannot draw {s}: {s}", .{ path, @errorName(err) });
+            return Exit.failure;
+        };
+        defer loaded.deinit();
+        summary = try zmolsnap.write(gpa, &loaded, &out.writer, args.options);
+    } else {
+        const source = zmolsnap.input.readFile(gpa, io, path) catch |err| {
+            fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
+            return Exit.failure;
+        };
+        defer gpa.free(source);
+        summary = zmolsnap.render(gpa, source, &out.writer, args.options) catch |err| {
+            fail(io, "cannot draw {s}: {s}", .{ path, @errorName(err) });
+            return Exit.failure;
+        };
+    }
 
     if (args.output) |output| {
         std.Io.Dir.cwd().writeFile(io, .{ .sub_path = output, .data = out.written() }) catch |err| {

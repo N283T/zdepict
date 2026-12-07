@@ -27,6 +27,13 @@
     border-radius: 6px; color: var(--dim); max-width: calc(100% - 40px); }
   #status:empty { display: none; }
   #status b { color: var(--text); font-weight: 600; }
+  #player { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); display: none; gap: 8px; align-items: center;
+    width: min(560px, calc(100% - 40px)); box-sizing: border-box; padding: 6px 10px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; color: var(--dim); backdrop-filter: blur(6px); }
+  #player button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 5px;
+    padding: 2px 10px; cursor: pointer; min-width: 3.2em; }
+  #player input { flex: 1; min-width: 0; }
+  #player span { font-variant-numeric: tabular-nums; white-space: nowrap; }
   #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font-size: 20px;
     background: rgba(60, 120, 220, 0.18); border: 3px dashed #3c78dc; pointer-events: none; }
   #empty { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
@@ -42,6 +49,7 @@
   <label>Colour <select id="color"></select></label>
   <label>Palette <select id="palette"></select></label>
   <label>Ligands <select id="ligands"></select></label>
+  <label title="Bonds between residues: glycans, disulfides, metals">Links <select id="links"></select></label>
   <label title="Biological assembly id; empty for the deposited coordinates">Assembly <input id="assembly" type="text"></label>
   <label><input id="spin" type="checkbox"> Spin</label>
   <button id="reset" title="Back to the automatic view">Reset</button>
@@ -49,13 +57,18 @@
   <button id="save">Save PNG</button>
   <input id="file" type="file" hidden>
 </div>
+<div id="player">
+  <button id="play" title="Play or pause (space)">Play</button>
+  <input id="seek" type="range" min="0" max="0" value="0" title="Frame (left and right arrow keys)">
+  <span id="count"></span>
+</div>
 <div id="status"></div>
 <div id="drop">Drop to open</div>
 <script id="worker" type="text/plain">
 "use strict";
 // The renderer runs here, off the page's thread, so that the page stays
 // responsive while a picture is drawn.
-let wasm = null, slot = {};
+let wasm = null, slot = {}, shown = -1;
 
 function text(ptr, len) {
   return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
@@ -84,10 +97,22 @@ onmessage = async event => {
     const assembly = pass(encoder.encode(m.assembly)), component = pass(encoder.encode(m.component));
     const ok = wasm.zs_load(data[0], data[1], assembly[0], assembly[1], component[0], component[1]);
     for (const [ptr, len] of [data, assembly, component]) if (ptr) wasm.zs_free(ptr, len);
-    postMessage(ok
-      ? { kind: "loaded", ok: true, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) }
-      : { kind: "loaded", ok: false, message: message() });
+    if (!ok) { postMessage({ kind: "loaded", ok: false, message: message() }); return; }
+    let frames = 0;
+    shown = -1;
+    if (m.frames && m.frames.length) {
+      const packed = pass(m.frames);
+      frames = packed[0] ? wasm.zs_frames(packed[0], packed[1]) : 0;
+      if (packed[0]) wasm.zs_free(packed[0], packed[1]);
+      if (!frames) { postMessage({ kind: "loaded", ok: false, message: "trajectory: " + message() }); return; }
+      shown = 0;
+    }
+    postMessage({ kind: "loaded", ok: true, frames, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
   } else if (m.kind === "draw") {
+    if (m.frame >= 0 && m.frame !== shown) {
+      if (!wasm.zs_frame(m.frame)) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
+      shown = m.frame;
+    }
     const ptr = wasm.zs_slots(), count = wasm.zs_slot_count();
     const u = new Uint32Array(wasm.memory.buffer, ptr, count), f = new Float32Array(wasm.memory.buffer, ptr, count);
     for (const [name, value] of Object.entries(m.ints)) u[slot[name]] = value;
@@ -106,13 +131,14 @@ onmessage = async event => {
 "use strict";
 const WASM_BASE64 = "/*WASM*/";
 const DATA_BASE64 = "/*DATA*/";
+const FRAMES_BASE64 = "/*FRAMES*/";
 const INITIAL = /*INITIAL*/{};
 
 const canvas = document.getElementById("view");
 const context = canvas.getContext("2d");
 const draftCanvas = document.createElement("canvas");
 const statusLine = document.getElementById("status");
-const controls = ["style", "look", "color", "palette", "ligands"];
+const controls = ["style", "look", "color", "palette", "ligands", "links"];
 const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 function fromBase64(text) {
@@ -126,6 +152,9 @@ const worker = new Worker(URL.createObjectURL(new Blob([document.getElementById(
 let names = null;
 let fileBytes = null, fileName = INITIAL.name || "", component = INITIAL.component || "";
 let hasModel = false, info = null;
+// An embedded trajectory: its bytes, and which frame is on show.
+let frameBytes = null, frameCount = 0, frame = 0, playing = false, playedAt = 0, playedFrom = 0;
+const framesPerSecond = INITIAL.fps > 0 ? INITIAL.fps : 20;
 let turn = identity.slice(), zoom = 1;
 // One picture is drawn at a time. A request made meanwhile waits, and a
 // newer one replaces it: only the latest view is worth drawing.
@@ -174,7 +203,7 @@ function request(quality, then) {
   const ints = { supersample: samples, shadow: 1, has_background: 0, smooth: 1 };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
   const m = {
-    kind: "draw", id: nextId++, draft: quality === "draft",
+    kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
     ints, floats: { outline: 1.4 * (quality === "draft" ? 1 : devicePixelRatio), fog: 0.3, zoom }, turn: turn.slice(),
   };
@@ -221,7 +250,7 @@ function spinning() { return document.getElementById("spin").checked; }
 function interact() {
   request("draft");
   clearTimeout(settleTimer);
-  settleTimer = setTimeout(() => { if (!spinning()) request("settled"); }, 160);
+  settleTimer = setTimeout(() => { if (!spinning() && !playing) request("settled"); }, 160);
 }
 
 function refresh() { clearTimeout(settleTimer); request("settled"); }
@@ -230,10 +259,42 @@ function load() {
   if (!fileBytes) return;
   hasModel = false;
   setStatus(`reading ${fileName}…`);
-  worker.postMessage({ kind: "load", bytes: fileBytes, assembly: document.getElementById("assembly").value.trim(), component });
+  worker.postMessage({
+    kind: "load", bytes: fileBytes, frames: frameBytes,
+    // A trajectory moves the deposited atoms, not an assembly's copies.
+    assembly: frameBytes ? "" : document.getElementById("assembly").value.trim(), component,
+  });
+}
+
+function showFrame() {
+  document.getElementById("seek").value = frame;
+  document.getElementById("count").textContent = `${frame + 1} / ${frameCount}`;
+}
+
+function setPlaying(on) {
+  playing = on && frameCount > 1;
+  document.getElementById("play").textContent = playing ? "Pause" : "Play";
+  if (playing) { playedAt = performance.now(); playedFrom = frame; request("draft"); } else refresh();
+}
+
+// The frame the clock says is due, so that a slow machine skips frames
+// instead of playing slowly.
+function advance() {
+  const due = playedFrom + Math.floor((performance.now() - playedAt) * framesPerSecond / 1000);
+  frame = due % frameCount;
+  showFrame();
+}
+
+function step(by) {
+  if (frameCount < 2) return;
+  if (playing) setPlaying(false);
+  frame = (frame + by + frameCount) % frameCount;
+  showFrame();
+  interact();
 }
 
 async function openFile(file) {
+  frameBytes = null;
   fileBytes = new Uint8Array(await file.arrayBuffer());
   fileName = file.name;
   component = "";
@@ -245,11 +306,22 @@ worker.onmessage = event => {
   if (m.kind === "started") {
     names = m.names;
     wire();
-    if (DATA_BASE64.length > 0) { fileBytes = fromBase64(DATA_BASE64); load(); }
+    if (DATA_BASE64.length > 0) {
+      fileBytes = fromBase64(DATA_BASE64);
+      if (FRAMES_BASE64.length > 0) frameBytes = fromBase64(FRAMES_BASE64);
+      load();
+    }
     else document.getElementById("empty").style.display = "flex";
   } else if (m.kind === "loaded") {
     hasModel = m.ok;
     document.getElementById("empty").style.display = hasModel ? "none" : "flex";
+    frameCount = m.ok ? (m.frames || 0) : 0;
+    frame = 0;
+    playing = false;
+    document.getElementById("player").style.display = frameCount > 1 ? "flex" : "none";
+    document.getElementById("seek").max = Math.max(frameCount - 1, 0);
+    document.getElementById("play").textContent = "Play";
+    showFrame();
     if (!m.ok) {
       info = null;
       context.clearRect(0, 0, canvas.width, canvas.height);
@@ -267,7 +339,11 @@ worker.onmessage = event => {
     afterDraw.delete(m.id);
     if (then && !m.failed) then();
     if (waiting) { const next = waiting; waiting = null; busy = true; worker.postMessage(next); }
-    else if (spinning() && hasModel) { rotate(0, 0.03, 0); request("draft"); }
+    else if ((spinning() || playing) && hasModel) {
+      if (spinning()) rotate(0, 0.03, 0);
+      if (playing) advance();
+      request("draft");
+    }
   }
 };
 
@@ -281,7 +357,22 @@ function wire() {
   document.getElementById("assembly").value = INITIAL.assembly || "";
   document.getElementById("assembly").addEventListener("change", load);
   document.getElementById("reset").addEventListener("click", () => { turn = identity.slice(); zoom = 1; refresh(); });
-  document.getElementById("spin").addEventListener("change", () => { if (spinning()) { rotate(0, 0.03, 0); request("draft"); } else refresh(); });
+  document.getElementById("spin").addEventListener("change", () => {
+    if (spinning()) { rotate(0, 0.03, 0); request("draft"); } else if (!playing) refresh();
+  });
+  document.getElementById("play").addEventListener("click", () => setPlaying(!playing));
+  document.getElementById("seek").addEventListener("input", event => {
+    if (playing) setPlaying(false);
+    frame = Number(event.target.value);
+    showFrame();
+    interact();
+  });
+  addEventListener("keydown", event => {
+    if (event.target.tagName === "INPUT" && event.target.type === "text" || event.target.tagName === "SELECT") return;
+    if (event.key === " ") { event.preventDefault(); setPlaying(!playing); }
+    else if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
+    else if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
+  });
   document.getElementById("open").addEventListener("click", () => document.getElementById("file").click());
   document.getElementById("file").addEventListener("change", event => { if (event.target.files[0]) openFile(event.target.files[0]); });
   document.getElementById("save").addEventListener("click", () => {

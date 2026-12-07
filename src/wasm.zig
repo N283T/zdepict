@@ -5,6 +5,16 @@
 //! of 32-bit slots the page writes directly; `zs_names` tells it which
 //! number stands for which style, look, colouring and palette, so the page
 //! holds no copy of those lists.
+//!
+//! A trajectory of the loaded structure may follow (`zs_frames`), after
+//! which `zs_frame` moves the atoms to any of its frames. Its bytes, which
+//! `movie.pack` writes and which may be gzipped, are little-endian:
+//! `"ZSF1"`, the file's number of coordinate rows, the number of atoms
+//! kept, the number of frames (all u32), the origin (three f32), the step
+//! (f32), the coordinate row of each kept atom (u32 each), then for every
+//! frame three i16 per kept atom: x, y and z in steps from the origin,
+//! minus the same of the frame before (wrapping; the first frame minus
+//! nothing). Rows that are not kept are atoms the reader drops anyway.
 
 const std = @import("std");
 const zmolsnap = @import("root.zig");
@@ -22,6 +32,7 @@ const Slot = enum(usize) {
     color,
     palette,
     ligands,
+    links,
     supersample,
     shadow,
     has_background,
@@ -40,6 +51,126 @@ const slot_count = @backingInt(Slot.turn) + 9;
 
 var slots: [slot_count]u32 = @splat(0);
 var loaded: ?zmolsnap.Loaded = null;
+/// Text of the loaded file, for rebuilding it in another frame.
+var source: []u8 = &.{};
+
+const Frames = struct {
+    count: usize,
+    rows: []u32,
+    /// Absolute steps: frame, then atom, then axis.
+    steps: []i16,
+    origin: [3]f32,
+    step: f32,
+    x: []f32,
+    y: []f32,
+    z: []f32,
+
+    fn deinit(self: *Frames) void {
+        gpa.free(self.rows);
+        gpa.free(self.steps);
+        gpa.free(self.x);
+        gpa.free(self.y);
+        gpa.free(self.z);
+    }
+};
+var frames: ?Frames = null;
+/// The first frame, whose view, scale and secondary structure the others
+/// take.
+var reference: ?zmolsnap.Loaded = null;
+
+fn dropFrames() void {
+    if (frames) |*old| old.deinit();
+    frames = null;
+    if (reference) |*old| old.deinit();
+    reference = null;
+}
+
+fn buildFrame(index: usize) !zmolsnap.Loaded {
+    const f = &frames.?;
+    const base = index * f.rows.len * 3;
+    for (f.rows, 0..) |row, i| {
+        f.x[row] = f.origin[0] + f.step * @as(f32, @floatFromInt(f.steps[base + i * 3]));
+        f.y[row] = f.origin[1] + f.step * @as(f32, @floatFromInt(f.steps[base + i * 3 + 1]));
+        f.z[row] = f.origin[2] + f.step * @as(f32, @floatFromInt(f.steps[base + i * 3 + 2]));
+    }
+    const model = try zmolsnap.structure.read(gpa, source, .{
+        .positions = .{ .x = f.x, .y = f.y, .z = f.z },
+        .solvent_names = true,
+    });
+    return zmolsnap.adopt(gpa, model, .{}, if (reference) |*first| first else null);
+}
+
+fn readFrames(bytes: []const u8) !void {
+    const text = try zmolsnap.input.decode(gpa, bytes);
+    defer gpa.free(text);
+    if (text.len < 32 or !std.mem.eql(u8, text[0..4], "ZSF1")) return error.BadFrames;
+    const rows_total = std.mem.readInt(u32, text[4..8], .little);
+    const kept = std.mem.readInt(u32, text[8..12], .little);
+    const count = std.mem.readInt(u32, text[12..16], .little);
+    const values = @as(usize, kept) * 3 * count;
+    if (count == 0 or text.len != 32 + @as(usize, kept) * 4 + values * 2) return error.BadFrames;
+
+    var f: Frames = .{
+        .count = count,
+        .rows = try gpa.alloc(u32, kept),
+        .steps = &.{},
+        .origin = undefined,
+        .step = @bitCast(std.mem.readInt(u32, text[28..32], .little)),
+        .x = &.{},
+        .y = &.{},
+        .z = &.{},
+    };
+    errdefer f.deinit();
+    for (&f.origin, 0..) |*value, k| value.* = @bitCast(std.mem.readInt(u32, text[16 + k * 4 ..][0..4], .little));
+    for (f.rows, 0..) |*row, i| {
+        row.* = std.mem.readInt(u32, text[32 + i * 4 ..][0..4], .little);
+        if (row.* >= rows_total) return error.BadFrames;
+    }
+    f.steps = try gpa.alloc(i16, values);
+    const body = text[32 + @as(usize, kept) * 4 ..];
+    const per_frame = @as(usize, kept) * 3;
+    for (f.steps, 0..) |*value, i| {
+        const delta = std.mem.readInt(i16, body[i * 2 ..][0..2], .little);
+        value.* = if (i >= per_frame) f.steps[i - per_frame] +% delta else delta;
+    }
+    f.x = try gpa.alloc(f32, rows_total);
+    f.y = try gpa.alloc(f32, rows_total);
+    f.z = try gpa.alloc(f32, rows_total);
+    @memset(f.x, 0);
+    @memset(f.y, 0);
+    @memset(f.z, 0);
+
+    dropFrames();
+    frames = f;
+    errdefer dropFrames();
+    reference = try buildFrame(0);
+    const first = try buildFrame(0);
+    if (loaded) |*old| old.deinit();
+    loaded = first;
+}
+
+/// Takes a trajectory of the loaded structure and shows its first frame.
+/// Returns the number of frames, or 0 with `zs_message` saying why not.
+export fn zs_frames(ptr: [*]const u8, len: usize) u32 {
+    if (loaded == null) return 0;
+    readFrames(ptr[0..len]) catch |err| {
+        message = @errorName(err);
+        return 0;
+    };
+    return @intCast(frames.?.count);
+}
+
+/// Moves the atoms to a frame of the trajectory. Returns 1 on success.
+export fn zs_frame(index: u32) u32 {
+    const f = &(frames orelse return 0);
+    const next = buildFrame(@min(index, f.count - 1)) catch |err| {
+        message = @errorName(err);
+        return 0;
+    };
+    if (loaded) |*old| old.deinit();
+    loaded = next;
+    return 1;
+}
 var image: []u8 = &.{};
 var message: []const u8 = "";
 var info_buffer: [512]u8 = undefined;
@@ -70,6 +201,7 @@ fn options(width: u32, height: u32) zmolsnap.Options {
             .color = enumOf(zmolsnap.style.ColorBy, .color),
             .palette = enumOf(zmolsnap.style.Palette, .palette),
             .ligands = enumOf(zmolsnap.style.Ligands, .ligands),
+            .links = enumOf(zmolsnap.bonds.Links, .links),
             .loop_smoothing = @intCast(@min(int(.smooth), 8)),
         },
         .turn = turn,
@@ -114,11 +246,14 @@ export fn zs_load(
 ) u32 {
     if (loaded) |*old| old.deinit();
     loaded = null;
+    dropFrames();
+    gpa.free(source);
+    source = &.{};
     const text = zmolsnap.input.decode(gpa, ptr[0..len]) catch |err| {
         message = @errorName(err);
         return 0;
     };
-    defer gpa.free(text);
+    source = text;
     loaded = zmolsnap.load(gpa, text, .{
         .assembly = if (assembly_len > 0) assembly_ptr[0..assembly_len] else null,
         .component = if (component_len > 0) component_ptr[0..component_len] else null,
@@ -165,6 +300,7 @@ const names = blk: {
         .{ "color", zmolsnap.style.ColorBy },
         .{ "palette", zmolsnap.style.Palette },
         .{ "ligands", zmolsnap.style.Ligands },
+        .{ "links", zmolsnap.bonds.Links },
         .{ "slot", Slot },
     };
     for (lists, 0..) |list, i| {

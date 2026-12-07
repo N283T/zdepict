@@ -14,6 +14,9 @@ pub const Initial = struct {
     color: []const u8 = "",
     palette: []const u8 = "",
     ligands: []const u8 = "",
+    links: []const u8 = "",
+    /// Frames per second of an embedded trajectory.
+    fps: f32 = 20,
     assembly: []const u8 = "",
     component: []const u8 = "",
 };
@@ -31,16 +34,18 @@ fn base64(w: *std.Io.Writer, bytes: []const u8) std.Io.Writer.Error!void {
 
 /// Writes the viewer. `data` is the bytes of a structure file exactly as
 /// they are on disk (the viewer decompresses them itself), or empty for a
-/// viewer that waits for a file to be dropped on it.
-pub fn write(w: *std.Io.Writer, data: []const u8, initial: Initial) std.Io.Writer.Error!void {
+/// viewer that waits for a file to be dropped on it. `frames` is a
+/// trajectory of that structure as `movie.pack` makes it, or empty.
+pub fn write(w: *std.Io.Writer, data: []const u8, frames: []const u8, initial: Initial) std.Io.Writer.Error!void {
     var rest: []const u8 = template;
-    const marks = [_][]const u8{ "/*WASM*/", "/*DATA*/", "/*INITIAL*/{}" };
+    const marks = [_][]const u8{ "/*WASM*/", "/*DATA*/", "/*FRAMES*/", "/*INITIAL*/{}" };
     for (marks, 0..) |mark, index| {
         const at = std.mem.indexOf(u8, rest, mark) orelse unreachable;
         try w.writeAll(rest[0..at]);
         switch (index) {
             0 => try base64(w, wasm),
             1 => try base64(w, data),
+            2 => try base64(w, frames),
             else => try std.json.Stringify.value(initial, .{}, w),
         }
         rest = rest[at + mark.len ..];

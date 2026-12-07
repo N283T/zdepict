@@ -109,6 +109,8 @@ pub const Atom = struct {
     /// the atom up in the component's bonds.
     name_key: u32 = 0,
     comp_key: u32 = 0,
+    /// The atom's coordinate row in the file's first model, from 0.
+    row: u32 = 0,
 };
 
 /// A bond of a component as its dictionary records it: the two atom names
@@ -643,6 +645,7 @@ pub const Builder = struct {
                 .group = self.group,
                 .name_key = nameKey(a.name),
                 .comp_key = nameKey(comp),
+                .row = @intCast(@min(this_row, std.math.maxInt(u32))),
             });
             self.hetero_count += 1;
             return;
@@ -666,6 +669,7 @@ pub const Builder = struct {
             .seq = s,
             .name_key = nameKey(a.name),
             .comp_key = nameKey(comp),
+            .row = @intCast(@min(this_row, std.math.maxInt(u32))),
         });
         const p = &self.pending.?;
         const slots = [_]struct { []const u8, *?Vec3 }{

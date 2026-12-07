@@ -59,6 +59,7 @@ Usage: zmolsnap [options] <input>...
 Draws biomolecular structures and chemical components as 2D images.
 Input is PDBx/mmCIF, BinaryCIF or PDB format, or a Chemical Component
 Dictionary file; any of them may be compressed with gzip or Zstandard.
+A single GROMACS .gro file is read too.
 
 Output:
   -o, --output <file>     Write the image here (default: standard output)
@@ -113,7 +114,8 @@ Movies:
                           input may then also be .gro or .prmtop.
                           Without a trajectory a movie turns the
                           structure once around. With --out-dir and
-                          png or svg, numbered frames are written.
+                          png or svg, numbered frames are written;
+                          with html, a viewer that plays the frames.
       --fps <n>           Frames per second (default: 20)
       --first <n>         First frame of the trajectory (default: 1)
       --last <n>          Last frame (default: the last one)
@@ -147,6 +149,10 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   gzip or Zstandard.
 - A file with `chem_comp_atom` and no `atom_site` is a chemical component
   (below).
+- GROMACS `.gro` is recognised by its extension and read by ztraj, as a
+  still picture or with a trajectory. It names neither chains nor polymers:
+  a residue with a `CA`, `P` or `C4'` is traced and anything else is a
+  hetero group. The viewer does not open `.gro` files dropped on it.
 
 ### Styles
 
@@ -215,7 +221,13 @@ An `.html` output is one self-contained file: the page, a WebAssembly build
 of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
 the wheel zooms, and the controls change style, look, colouring, palette and
 assembly, spin it, open another file (also by dropping it on the page) and
-save a PNG. It needs no server and no network. `zmolsnap --format html -o
+save a PNG. It needs no server and no network.
+
+With `--trajectory` the viewer carries the frames too and gets a player:
+Play (or the space bar), a slider, and the arrow keys to step. The frames
+are superposed and reduced to the atoms that are drawn, positions to 0.01 A:
+250 frames of a 2,500-atom protein add 3 MB to the page. The viewer plays
+only a trajectory it was made with; it cannot open trajectory files itself. `zmolsnap --format html -o
 viewer.html` without an input writes an empty viewer;
 [docs/viewer.html](docs/viewer.html) is one.
 
@@ -251,6 +263,8 @@ then also be GROMACS `.gro` or AMBER `.prmtop`.
   frame has 256 colours of its own.
 - `--out-dir frames -t md.xtc md.pdb` writes numbered PNG (or SVG) frames
   instead, for your own encoder.
+- `-o md.html -t md.xtc md.pdb` writes a viewer that plays the trajectory
+  (below).
 
 ### PNG or SVG
 

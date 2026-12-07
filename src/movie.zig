@@ -154,6 +154,167 @@ const Topology = union(enum) {
     }
 };
 
+/// Whether `path` is a file only ztraj reads.
+pub fn isForeign(path: []const u8) bool {
+    const ends = std.ascii.endsWithIgnoreCase;
+    return ends(path, ".gro") or ends(path, ".prmtop") or ends(path, ".parm7");
+}
+
+/// Reads a GROMACS `.gro` file as a still structure.
+pub fn loadStill(io: std.Io, gpa: Allocator, path: []const u8, options: zmolsnap.Options) !zmolsnap.Loaded {
+    if (!std.ascii.endsWithIgnoreCase(path, ".gro")) return error.NoCoordinates;
+    const text = try zmolsnap.input.readFile(gpa, io, path);
+    defer gpa.free(text);
+    var parsed = try ztraj.gro.parse(gpa, text);
+    defer parsed.deinit();
+    const topology: Topology = .{ .foreign = parsed.topology };
+    const model = try topology.build(gpa, .{ .x = parsed.frame.x, .y = parsed.frame.y, .z = parsed.frame.z });
+    return zmolsnap.adopt(gpa, model, options, null);
+}
+
+/// A trajectory made ready for the HTML viewer.
+pub const Packed = struct {
+    /// The structure file to embed.
+    data: []u8,
+    /// The frames, as `wasm.zig` reads them.
+    frames: []u8,
+    count: usize,
+
+    pub fn deinit(self: *Packed, gpa: Allocator) void {
+        gpa.free(self.data);
+        gpa.free(self.frames);
+    }
+};
+
+/// The frames of a trajectory, superposed and reduced to the atoms that
+/// are drawn, for the viewer to play. Positions are kept as 16-bit steps
+/// (0.01 A, or coarser for a system too large for that) from the first
+/// frame's centre, each frame as its difference from the one before, and
+/// the whole is gzipped: layout in `wasm.zig`.
+pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
+    var topology = try Topology.open(io, gpa, request.input);
+    defer topology.deinit(gpa);
+    var trajectory = try Trajectory.open(io, gpa, request.trajectory.?);
+    defer trajectory.deinit();
+
+    var reference: ?zmolsnap.Loaded = null;
+    defer if (reference) |*loaded| loaded.deinit();
+    var rows: []u32 = &.{};
+    defer gpa.free(rows);
+    var fixed: []vec.Vec3 = &.{};
+    defer gpa.free(fixed);
+    var moving: []vec.Vec3 = &.{};
+    defer gpa.free(moving);
+    var origin: vec.Vec3 = .{ 0, 0, 0 };
+    var step: f32 = 0.01;
+    var rows_total: usize = 0;
+    var previous: []i16 = &.{};
+    defer gpa.free(previous);
+    var body: std.Io.Writer.Allocating = .init(gpa);
+    defer body.deinit();
+    var count: usize = 0;
+
+    var index: usize = 0;
+    while (try trajectory.next()) |frame| {
+        index += 1;
+        if (index < request.first) continue;
+        if (request.last) |last| {
+            if (index > last) break;
+        }
+        if ((index - request.first) % @max(request.stride, 1) != 0) continue;
+
+        var motion: zmolsnap.fit.Motion = .{};
+        if (reference == null) {
+            const model = try topology.build(gpa, .{ .x = frame.x, .y = frame.y, .z = frame.z });
+            reference = try zmolsnap.adopt(gpa, model, request.options, null);
+            const entry = &reference.?.subject.entry;
+            rows_total = frame.x.len;
+            rows = try gpa.alloc(u32, entry.atoms.len);
+            var far: f32 = 0;
+            for (entry.atoms, rows) |atom, *row| {
+                row.* = atom.row;
+                for (0..3) |k| origin[k] += atom.pos[k] / @as(f32, @floatFromInt(entry.atoms.len));
+            }
+            for (entry.atoms) |atom| far = @max(far, vec.distance(atom.pos, origin));
+            // Room for the molecule to move three times its own size.
+            step = @max(0.01, 3 * far / 32000);
+            if (request.superpose and entry.trace_rows.len >= 3) {
+                fixed = try gpa.alloc(vec.Vec3, entry.trace_rows.len);
+                moving = try gpa.alloc(vec.Vec3, entry.trace_rows.len);
+                for (entry.trace_rows, fixed) |row, *point| point.* = .{ frame.x[row], frame.y[row], frame.z[row] };
+            }
+            previous = try gpa.alloc(i16, rows.len * 3);
+            @memset(previous, 0);
+        } else {
+            if (frame.x.len != rows_total) return error.AtomCountMismatch;
+            if (fixed.len > 0) {
+                for (reference.?.subject.entry.trace_rows, moving) |row, *point| point.* = .{ frame.x[row], frame.y[row], frame.z[row] };
+                motion = zmolsnap.fit.superpose(fixed, moving);
+            }
+        }
+        for (rows, 0..) |row, i| {
+            const p = motion.apply(.{ frame.x[row], frame.y[row], frame.z[row] });
+            for (0..3) |k| {
+                const q: i16 = @intFromFloat(std.math.clamp(@round((p[k] - origin[k]) / step), -32767, 32767));
+                try body.writer.writeInt(i16, q -% previous[i * 3 + k], .little);
+                previous[i * 3 + k] = q;
+            }
+        }
+        count += 1;
+    }
+    if (reference == null) return error.NoFrames;
+
+    // A file the viewer cannot read is replaced by a PDB file of the atoms
+    // that are drawn, in the order of `rows`.
+    var data: []u8 = undefined;
+    switch (topology) {
+        .own => data = try std.Io.Dir.cwd().readFileAlloc(io, request.input, gpa, .limited(zmolsnap.input.max_bytes)),
+        .foreign => |*foreign| {
+            var text: std.Io.Writer.Allocating = .init(gpa);
+            defer text.deinit();
+            for (rows, 0..) |row, i| {
+                const atom = &foreign.atoms[row];
+                const residue = &foreign.residues[atom.residue_index];
+                const name = atom.name.slice();
+                const symbol = atom.element.symbol();
+                var padded: [4]u8 = @splat(' ');
+                // A one-letter element's name starts in the second column.
+                const at: usize = if (name.len < 4 and symbol.len < 2) 1 else 0;
+                @memcpy(padded[at..][0..@min(name.len, 4 - at)], name[0..@min(name.len, 4 - at)]);
+                const res = residue.name.slice();
+                try text.writer.print("ATOM  {d:>5} {s} {s:>3} A{d:>4}    {d:>8.3}{d:>8.3}{d:>8.3}  1.00  0.00          {s:>2}\n", .{
+                    (i + 1) % 100000, &padded, res[0..@min(res.len, 3)], @mod(residue.resid, 10000), 0.0, 0.0, 0.0, symbol[0..@min(symbol.len, 2)],
+                });
+            }
+            data = try gpa.dupe(u8, text.written());
+            for (rows, 0..) |*row, i| row.* = @intCast(i);
+            rows_total = rows.len;
+        },
+    }
+    errdefer gpa.free(data);
+
+    var raw: std.Io.Writer.Allocating = .init(gpa);
+    defer raw.deinit();
+    const w = &raw.writer;
+    try w.writeAll("ZSF1");
+    try w.writeInt(u32, @intCast(rows_total), .little);
+    try w.writeInt(u32, @intCast(rows.len), .little);
+    try w.writeInt(u32, @intCast(count), .little);
+    for (origin) |value| try w.writeInt(u32, @bitCast(value), .little);
+    try w.writeInt(u32, @bitCast(step), .little);
+    for (rows) |row| try w.writeInt(u32, row, .little);
+    try w.writeAll(body.written());
+
+    var zipped: std.Io.Writer.Allocating = .init(gpa);
+    defer zipped.deinit();
+    const window = try gpa.alloc(u8, std.compress.flate.max_window_len);
+    defer gpa.free(window);
+    var compress = try std.compress.flate.Compress.init(&zipped.writer, window, .gzip, .default);
+    try compress.writer.writeAll(raw.written());
+    try compress.finish();
+    return .{ .data = data, .frames = try gpa.dupe(u8, zipped.written()), .count = count };
+}
+
 /// One frame to draw and what came of it.
 const Shot = struct {
     x: []f32 = &.{},
