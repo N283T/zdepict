@@ -31,6 +31,9 @@ pub const Format = enum { svg, png };
 pub const Options = struct {
     format: Format = .png,
     draw: style.Options = .{},
+    /// Assign secondary structure from geometry even when the entry
+    /// records it.
+    reassign_ss: bool = false,
     /// Biological assembly to draw, or `null` for the deposited coordinates.
     assembly: ?[]const u8 = null,
     width: u32 = 800,
@@ -65,8 +68,8 @@ pub const RenderError = structure.ReadError || std.Io.Writer.Error;
 pub fn render(gpa: std.mem.Allocator, source: []const u8, w: *std.Io.Writer, options: Options) RenderError!Summary {
     var model = try structure.read(gpa, source, .{ .assembly = options.assembly });
     defer model.deinit();
-    const assigned = !model.recorded_ss;
-    if (assigned) secondary.assign(&model);
+    const assigned = !model.recorded_ss or options.reassign_ss;
+    if (assigned) try secondary.assign(gpa, &model);
 
     // The view is fitted to the backbone and the ligands, which is what
     // gives a structure its shape; side chains do not change it.

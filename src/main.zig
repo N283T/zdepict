@@ -25,6 +25,8 @@ const usage =
     \\      --palette <name>    default, pastel, vivid or earth
     \\      --ligands <name>    auto, sticks, spheres or none
     \\      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
+    \\      --reassign-ss       Assign helices and strands from geometry even
+    \\                          when the entry records them
     \\      --assembly <id>     Draw this biological assembly instead of the
     \\                          deposited coordinates
     \\
@@ -148,6 +150,8 @@ pub fn main(init: std.process.Init) !u8 {
             return Exit.success;
         } else if (eql(u8, arg, "-v") or eql(u8, arg, "--verbose")) {
             args.verbose = true;
+        } else if (eql(u8, arg, "--reassign-ss")) {
+            args.options.reassign_ss = true;
         } else if (eql(u8, arg, "--no-shadow")) {
             args.options.shadow = false;
         } else if (isValued(arg)) {
