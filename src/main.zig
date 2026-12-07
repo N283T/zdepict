@@ -75,6 +75,9 @@ const usage =
     \\      --last <n>          Last frame (default: the last one)
     \\      --stride <n>        Draw every n-th frame (default: 1)
     \\      --no-align          Do not superpose the frames on the first
+    \\      --smooth-frames <n> Average each frame with its neighbours, n
+    \\                          frames in all, to calm a jittery simulation
+    \\                          (default: 1, none)
     \\      --frames <n>        Frames of a full turn (default: 72)
     \\
     \\PNG only:
@@ -122,6 +125,7 @@ const Args = struct {
     last: ?usize = null,
     stride: usize = 1,
     superpose: bool = true,
+    smooth_frames: usize = 1,
     turn_frames: usize = 72,
 };
 
@@ -132,11 +136,11 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",        "--output",      "--format",   "--width",  "--height", "--background", "--style",
-    "--color",   "--palette",     "--ligands",  "--links",  "--smooth", "--look",       "--outline",
-    "--fog",     "--supersample", "--assembly", "--colors", "--rotate", "--zoom",       "--component",
-    "--out-dir", "--inputs",      "-j",         "--jobs",   "-t",       "--trajectory", "--fps",
-    "--first",   "--last",        "--stride",   "--frames",
+    "-o",        "--output",      "--format",   "--width",  "--height",        "--background", "--style",
+    "--color",   "--palette",     "--ligands",  "--links",  "--smooth",        "--look",       "--outline",
+    "--fog",     "--supersample", "--assembly", "--colors", "--rotate",        "--zoom",       "--component",
+    "--out-dir", "--inputs",      "-j",         "--jobs",   "-t",              "--trajectory", "--fps",
+    "--first",   "--last",        "--stride",   "--frames", "--smooth-frames",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -167,6 +171,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.1 and v <= 120)) return false;
         args.fps = v;
+    } else if (eql(u8, name, "--smooth-frames")) {
+        const n = std.fmt.parseInt(usize, value, 10) catch return false;
+        if (n == 0 or n > 1001) return false;
+        args.smooth_frames = n;
     } else if (eql(u8, name, "--first") or eql(u8, name, "--last") or eql(u8, name, "--stride") or eql(u8, name, "--frames")) {
         const n = std.fmt.parseInt(usize, value, 10) catch return false;
         if (n == 0) return false;
@@ -511,6 +519,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         .last = args.last,
         .stride = args.stride,
         .superpose = args.superpose,
+        .smooth = args.smooth_frames,
         .turn_frames = args.turn_frames,
         .workers = args.jobs orelse (std.Thread.getCpuCount() catch 1),
     };

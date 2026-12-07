@@ -62,6 +62,9 @@ pub const Request = struct {
     last: ?usize = null,
     stride: usize = 1,
     superpose: bool = true,
+    /// Frames each picture is averaged over, itself in the middle; 1 for
+    /// none. Takes the jitter out of a simulation.
+    smooth: usize = 1,
     turn_frames: usize = 72,
     workers: usize = 1,
 };
@@ -371,6 +374,50 @@ const Shot = struct {
     }
 };
 
+/// Averages each frame with the frames around it.
+const Smoother = struct {
+    /// Frames taken on either side.
+    half: usize,
+    queue: std.ArrayList(Shot) = .empty,
+    /// Number of the frame at the head of the queue, and of the next
+    /// picture.
+    base: usize = 0,
+    next: usize = 0,
+
+    fn deinit(self: *Smoother, gpa: Allocator) void {
+        for (self.queue.items) |*shot| shot.free(gpa);
+        self.queue.deinit(gpa);
+    }
+
+    /// The next picture, once the frames after it are in; with `flush`,
+    /// from the frames there are, at the end of the trajectory.
+    fn pull(self: *Smoother, gpa: Allocator, flush: bool) Allocator.Error!?Shot {
+        const seen = self.base + self.queue.items.len;
+        if (self.next >= seen) return null;
+        if (!flush and self.next + self.half >= seen) return null;
+        const from = self.next -| self.half;
+        const to = @min(self.next + self.half + 1, seen);
+        while (self.base < from) : (self.base += 1) {
+            var old = self.queue.orderedRemove(0);
+            old.free(gpa);
+        }
+        const span = self.queue.items[0 .. to - self.base];
+        var out: Shot = .{ .turn = span[0].turn };
+        errdefer out.free(gpa);
+        const scale = 1 / @as(f32, @floatFromInt(span.len));
+        inline for (.{ "x", "y", "z" }) |axis| {
+            const sum = try gpa.alloc(f32, @field(span[0], axis).len);
+            @field(out, axis) = sum;
+            @memset(sum, 0);
+            for (span) |*shot| {
+                for (sum, @field(shot, axis)) |*total, value| total.* += value * scale;
+            }
+        }
+        self.next += 1;
+        return out;
+    }
+};
+
 const Studio = struct {
     gpa: Allocator,
     kind: Kind,
@@ -527,6 +574,10 @@ const Sink = struct {
                 const term = try child.wait(self.io);
                 self.child = null;
                 if (term != .exited or term.exited != 0) return error.FfmpegFailed;
+                if (request.output) |output| {
+                    const stat = std.Io.Dir.cwd().statFile(self.io, output, .{}) catch return;
+                    self.bytes = @intCast(stat.size);
+                }
                 return;
             },
         }
@@ -623,6 +674,9 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
     var moving: []vec.Vec3 = &.{};
     defer gpa.free(moving);
 
+    var smoother: ?Smoother = if (request.smooth > 1) .{ .half = request.smooth / 2 } else null;
+    defer if (smoother) |*s| s.deinit(gpa);
+
     var index: usize = 0;
     var ended = false;
     while (!ended) {
@@ -642,7 +696,8 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
             if ((index - request.first) % @max(request.stride, 1) != 0) continue;
 
             var shot: Shot = .{ .turn = request.options.turn };
-            errdefer shot.free(gpa);
+            var owned = true;
+            errdefer if (owned) shot.free(gpa);
             shot.x = try gpa.dupe(f32, frame.x);
             shot.y = try gpa.dupe(f32, frame.y);
             shot.z = try gpa.dupe(f32, frame.z);
@@ -663,7 +718,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
                     for (rows, fixed) |row, *point| point.* = .{ shot.x[row], shot.y[row], shot.z[row] };
                 }
                 studio = .{ .gpa = gpa, .kind = request.kind, .options = options, .topology = &topology, .reference = &reference.? };
-                shot.still = true;
+                shot.still = smoother == null;
                 try sink.begin();
             } else if (fixed.len > 0) {
                 if (shot.x.len != frame.x.len or frame.x.len <= std.mem.max(u32, reference.?.subject.entry.trace_rows)) return error.AtomCountMismatch;
@@ -676,7 +731,25 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
                     z.* = moved[2];
                 }
             }
-            try shots.append(gpa, shot);
+            if (smoother) |*s| {
+                if (s.queue.items.len > 0 and s.queue.items[0].x.len != shot.x.len) return error.AtomCountMismatch;
+                try s.queue.append(gpa, shot);
+                owned = false;
+                while (try s.pull(gpa, false)) |smoothed| {
+                    var out = smoothed;
+                    errdefer out.free(gpa);
+                    try shots.append(gpa, out);
+                }
+            } else try shots.append(gpa, shot);
+        }
+        if (ended) {
+            if (smoother) |*s| {
+                while (try s.pull(gpa, true)) |smoothed| {
+                    var out = smoothed;
+                    errdefer out.free(gpa);
+                    try shots.append(gpa, out);
+                }
+            }
         }
         if (shots.items.len == 0) break;
         studio.?.develop(shots.items, workers, threads);
@@ -721,4 +794,27 @@ test "the memory readers agree with ztraj" {
         try std.testing.expect(!try mine.next());
         try std.testing.expect(frames > 0);
     }
+}
+
+test "smoothing averages a frame with its neighbours" {
+    const gpa = std.testing.allocator;
+    var smoother: Smoother = .{ .half = 1 };
+    defer smoother.deinit(gpa);
+    var seen: [4]f32 = undefined;
+    var count: usize = 0;
+    for ([_]f32{ 0, 3, 6, 30 }, 0..) |value, i| {
+        var shot: Shot = .{ .turn = vec.identity };
+        shot.x = try gpa.dupe(f32, &.{value});
+        shot.y = try gpa.dupe(f32, &.{0});
+        shot.z = try gpa.dupe(f32, &.{0});
+        try smoother.queue.append(gpa, shot);
+        while (try smoother.pull(gpa, i == 3)) |out| {
+            var smoothed = out;
+            seen[count] = smoothed.x[0];
+            count += 1;
+            smoothed.free(gpa);
+        }
+    }
+    // The ends have a neighbour on one side only.
+    try std.testing.expectEqualSlices(f32, &.{ 1.5, 3, 13, 18 }, seen[0..count]);
 }
