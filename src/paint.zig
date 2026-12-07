@@ -195,11 +195,18 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const ink_source = try gpa.alloc(u32, n);
     defer gpa.free(ink_source);
     @memset(ink_source, 0);
-    const outline_px = options.outline * @as(f32, @floatFromInt(ss));
+    // An outline is never wider than 0.6 A of structure: at the scale of a
+    // virus capsid a 1.4 px line would be wider than the atoms it outlines
+    // and the picture would be all ink.
+    const requested_px = options.outline * @as(f32, @floatFromInt(ss));
+    const outline_px = if (requested_px > 0) @min(requested_px, @max(0.6 * target.scale, 1.0)) else 0;
     if (outline_px > 0 and tune.ink_strength > 0 and !empty) {
         const reach: isize = @intFromFloat(@ceil(outline_px));
-        const from = tune.ink_from;
-        const full = tune.ink_full;
+        // Likewise a depth step only counts as an edge if it is large for
+        // the pixels it is seen through.
+        const footprint = 1.2 * @as(f32, @floatFromInt(ss)) / target.scale;
+        const from = @max(tune.ink_from, footprint);
+        const full = @max(tune.ink_full, from + 2 * footprint + 0.3);
         // Ink spreads from edge pixels: those with a 4-neighbour that is
         // farther by a real step or belongs to another object. A smooth
         // slope has no such pixel however steep it is, so it stays clean.
