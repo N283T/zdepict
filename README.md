@@ -126,9 +126,9 @@ Movies:
       --last <n>          Last frame (default: the last one)
       --stride <n>        Draw every n-th frame (default: 1)
       --no-align          Do not superpose the frames on the first
-      --smooth-frames <n> Average each frame with its neighbours, n
-                          frames in all, to calm a jittery simulation
-                          (default: 1, none)
+      --smooth-frames <n> Average each drawn frame with its neighbours,
+                          n frames in all (an odd number), to calm a
+                          jittery simulation (default: 1, none)
       --frames <n>        Frames of a full turn (default: 72)
 
 PNG only:
@@ -277,7 +277,9 @@ then also be GROMACS `.gro` or AMBER `.prmtop`.
 - `--first`, `--last` and `--stride` choose frames, `--fps` the speed. Every
   drawing option applies, looks included.
 - `--smooth-frames 9` draws each frame as the average of nine, itself in the
-  middle (fewer at the two ends), after the superposition. It takes out the
+  middle (fewer at the two ends), after the superposition; an even number
+  counts as the next odd one, and with `--stride` the neighbours are the
+  frames drawn. It takes out the
   thermal jitter; a group that spins within the window is drawn shrunk.
 - `--models` plays the models of the input itself instead of a trajectory:
   `zmolsnap --models -o 1l2y.gif 1l2y.cif.gz` is the NMR ensemble, model by

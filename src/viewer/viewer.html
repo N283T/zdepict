@@ -125,7 +125,7 @@ onmessage = async event => {
       frames = packed[0] ? wasm.zs_frames(packed[0], packed[1]) : 0;
       if (packed[0]) wasm.zs_free(packed[0], packed[1]);
       // The structure stays up when its trajectory cannot be read.
-      if (frames) shown = 0; else note = message();
+      if (frames) shown = 0; else note = message() || "OutOfMemory";
     } else if (!m.assembly && !m.component) {
       // An NMR ensemble plays as a trajectory of its first model.
       frames = wasm.zs_models();
@@ -133,6 +133,7 @@ onmessage = async event => {
     }
     postMessage({ kind: "loaded", ok: true, frames, note, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
   } else if (m.kind === "pick") {
+    if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
     setSlots(m);
     const length = wasm.zs_pick(m.x, m.y, m.width, m.height);
     postMessage({ kind: "picked", found: length ? JSON.parse(text(wasm.zs_pick_text(), length)) : null, at: m.at });

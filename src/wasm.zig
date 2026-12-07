@@ -120,7 +120,8 @@ fn readFrames(bytes: []const u8) !void {
         .y = &.{},
         .z = &.{},
     };
-    errdefer f.deinit();
+    var handed = false;
+    errdefer if (!handed) f.deinit();
     for (&f.origin, 0..) |*value, k| value.* = @bitCast(std.mem.readInt(u32, text[16 + k * 4 ..][0..4], .little));
     for (f.rows, 0..) |*row, i| {
         row.* = std.mem.readInt(u32, text[32 + i * 4 ..][0..4], .little);
@@ -142,6 +143,7 @@ fn readFrames(bytes: []const u8) !void {
 
     dropFrames();
     frames = f;
+    handed = true;
     errdefer dropFrames();
     reference = try buildFrame(0);
     const first = try buildFrame(0);
@@ -195,12 +197,14 @@ fn play(reader: anytype) !void {
         .solvent_names = true,
     });
     var first = try zmolsnap.adopt(gpa, model, .{}, null);
-    errdefer first.deinit();
+    // Until the globals take them over.
+    var handed = false;
+    errdefer if (!handed) first.deinit();
     const entry = &first.subject.entry;
     if (entry.atoms.len == 0) return error.NoAtoms;
 
     var f: Frames = .{ .count = 0, .rows = &.{}, .steps = &.{}, .origin = .{ 0, 0, 0 }, .step = 0.01, .x = &.{}, .y = &.{}, .z = &.{} };
-    errdefer f.deinit();
+    errdefer if (!handed) f.deinit();
     f.rows = try gpa.alloc(u32, entry.atoms.len);
     for (entry.atoms, f.rows) |atom, *row| {
         row.* = atom.row;
@@ -232,7 +236,9 @@ fn play(reader: anytype) !void {
         for (f.rows) |row| {
             const p = motion.apply(.{ reader.x[row], reader.y[row], reader.z[row] });
             for (0..3) |k| {
-                steps.appendAssumeCapacity(@intFromFloat(std.math.clamp(@round((p[k] - f.origin[k]) / f.step), -32767, 32767)));
+                const q = @round((p[k] - f.origin[k]) / f.step);
+                // A frame that blew up has positions that are no numbers.
+                steps.appendAssumeCapacity(if (std.math.isFinite(q)) @intFromFloat(std.math.clamp(q, -32767, 32767)) else 0);
             }
         }
         f.count += 1;
@@ -249,6 +255,7 @@ fn play(reader: anytype) !void {
     dropFrames();
     frames = f;
     reference = first;
+    handed = true;
     errdefer dropFrames();
     const shown = try buildFrame(0);
     if (loaded) |*old| old.deinit();

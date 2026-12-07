@@ -62,8 +62,8 @@ pub const Request = struct {
     last: ?usize = null,
     stride: usize = 1,
     superpose: bool = true,
-    /// Frames each picture is averaged over, itself in the middle; 1 for
-    /// none. Takes the jitter out of a simulation.
+    /// Frames each picture is averaged over, itself in the middle (an even
+    /// number counts as the next odd one); 1 for none. Takes the jitter out of a simulation.
     smooth: usize = 1,
     turn_frames: usize = 72,
     workers: usize = 1,
@@ -293,7 +293,8 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
         for (rows, 0..) |row, i| {
             const p = motion.apply(.{ frame.x[row], frame.y[row], frame.z[row] });
             for (0..3) |k| {
-                const q: i16 = @intFromFloat(std.math.clamp(@round((p[k] - origin[k]) / step), -32767, 32767));
+                const steps = @round((p[k] - origin[k]) / step);
+                const q: i16 = if (std.math.isFinite(steps)) @intFromFloat(std.math.clamp(steps, -32767, 32767)) else 0;
                 try body.writer.writeInt(i16, q -% previous[i * 3 + k], .little);
                 previous[i * 3 + k] = q;
             }
@@ -371,6 +372,13 @@ const Shot = struct {
         gpa.free(self.z);
         gpa.free(self.bytes);
         gpa.free(self.palette);
+        // Freed twice does no harm: a batch is freed shot by shot and, on
+        // an error, once more as a whole.
+        self.x = &.{};
+        self.y = &.{};
+        self.z = &.{};
+        self.bytes = &.{};
+        self.palette = &.{};
     }
 };
 

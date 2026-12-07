@@ -75,9 +75,9 @@ const usage =
     \\      --last <n>          Last frame (default: the last one)
     \\      --stride <n>        Draw every n-th frame (default: 1)
     \\      --no-align          Do not superpose the frames on the first
-    \\      --smooth-frames <n> Average each frame with its neighbours, n
-    \\                          frames in all, to calm a jittery simulation
-    \\                          (default: 1, none)
+    \\      --smooth-frames <n> Average each drawn frame with its neighbours,
+    \\                          n frames in all (an odd number), to calm a
+    \\                          jittery simulation (default: 1, none)
     \\      --frames <n>        Frames of a full turn (default: 72)
     \\
     \\PNG only:

@@ -43,6 +43,16 @@ fn integer(line: []const u8, start: usize, end: usize) ?i32 {
     return std.fmt.parseInt(i32, field(line, start, end), 10) catch null;
 }
 
+/// The key of the residue whose number and insertion code are in the five
+/// columns from `start`, as `ATOM` records give it; a line cut short of a
+/// blank insertion code is filled out.
+fn residueKey(line: []const u8, start: usize) u64 {
+    var text: [5]u8 = @splat(' ');
+    const end = @min(start + 5, line.len);
+    @memcpy(text[0 .. end - start], line[start..end]);
+    return structure.key(&text);
+}
+
 /// The symmetry operator in the six columns from `start`, as mmCIF writes
 /// it; `null` for the identity or none.
 fn symmetry(line: []const u8, start: usize) ?[]const u8 {
@@ -60,14 +70,17 @@ fn isMetalName(raw: []const u8) bool {
         "LI", "NA", "MG", "AL", "CA", "MN", "FE", "CO", "NI", "CU", "ZN", "GA", "RB", "SR", "MO", "RU", "RH", "PD",
         "AG", "CD", "CS", "BA", "LA", "SM", "EU", "GD", "TB", "YB", "IR", "PT", "AU", "HG", "PB", "CR",
     };
-    if (std.ascii.isAlphabetic(raw[0])) {
-        for (two) |symbol| {
-            if (name.len >= 2 and std.ascii.eqlIgnoreCase(name[0..2], symbol)) return true;
-        }
-        return false;
-    }
     for ([_][]const u8{ "K", "V", "W", "Y", "U" }) |symbol| {
         if (std.mem.eql(u8, name, symbol)) return true;
+    }
+    if (name.len < 2 or !std.ascii.isAlphabetic(raw[0])) return false;
+    // `FE`, or `FE1` of a cluster; `HG1` and `HG11` are hydrogens.
+    for (name[2..]) |c| {
+        if (!std.ascii.isDigit(c)) return false;
+    }
+    if (name.len > 2 and std.ascii.eqlIgnoreCase(name[0..2], "HG")) return false;
+    for (two) |symbol| {
+        if (std.ascii.eqlIgnoreCase(name[0..2], symbol)) return true;
     }
     return false;
 }
@@ -158,34 +171,34 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Allocator.Error!vo
                 }
             }
         } else if (std.mem.eql(u8, record, "LINK  ")) {
-            if (line.len < 57) continue;
+            if (line.len < 56) continue;
             const metal = isMetalName(line[12..16]) or isMetalName(line[42..46]);
             try builder.addLink(if (metal) "metalc" else "covale", "", .{
                 .asym = line[21..22],
                 .comp = field(line, 17, 20),
                 .atom = field(line, 12, 16),
-                .residue_key = structure.key(line[22..27]),
+                .residue_key = residueKey(line, 22),
                 .symmetry = symmetry(line, 59),
             }, .{
                 .asym = line[51..52],
                 .comp = field(line, 47, 50),
                 .atom = field(line, 42, 46),
-                .residue_key = structure.key(line[52..57]),
+                .residue_key = residueKey(line, 52),
                 .symmetry = symmetry(line, 66),
             });
         } else if (std.mem.eql(u8, record, "SSBOND")) {
-            if (line.len < 36) continue;
+            if (line.len < 35) continue;
             try builder.addLink("disulf", "", .{
                 .asym = line[15..16],
                 .comp = field(line, 11, 14),
                 .atom = "SG",
-                .residue_key = structure.key(line[17..22]),
+                .residue_key = residueKey(line, 17),
                 .symmetry = symmetry(line, 59),
             }, .{
                 .asym = line[29..30],
                 .comp = field(line, 25, 28),
                 .atom = "SG",
-                .residue_key = structure.key(line[31..36]),
+                .residue_key = residueKey(line, 31),
                 .symmetry = symmetry(line, 66),
             });
         } else if (std.mem.eql(u8, record, "MODEL ")) {
@@ -296,7 +309,8 @@ test "parse reads atoms, insertion codes, ligands and BIOMT" {
     try std.testing.expectEqual(@as(f32, 11), s.chains[0].residues[0].b_factor);
     try std.testing.expectEqual(@as(usize, 2), s.hetero_count);
     try std.testing.expectEqualStrings("ZN", &s.atoms[s.atoms.len - 1].element);
-    // The disulfide names residues the file does not have and is dropped.
+    // The disulfide, on a line cut short, names residues the file does not
+    // have and is dropped.
     try std.testing.expectEqual(@as(usize, 2), s.links.len);
     try std.testing.expectEqual(structure.LinkKind.metal, s.links[0].kind);
     try std.testing.expectEqual(structure.LinkKind.covalent, s.links[1].kind);
@@ -307,4 +321,24 @@ test "parse reads atoms, insertion codes, ligands and BIOMT" {
     defer doubled.deinit();
     try std.testing.expectEqual(@as(usize, 2), doubled.chains.len);
     try std.testing.expectEqual(@as(f32, 99), doubled.chains[1].residues[0].trace[0]);
+}
+
+test "a disulfide on a line without its trailing blanks is kept" {
+    const gpa = std.testing.allocator;
+    var scratch_arena = std.heap.ArenaAllocator.init(gpa);
+    defer scratch_arena.deinit();
+    var builder: structure.Builder = .{ .scratch = scratch_arena.allocator() };
+    try parse(&builder,
+        \\SSBOND   1 CYS A    1    CYS A    2
+        \\ATOM      1  CA  CYS A   1       0.000   0.000   0.000  1.00 10.00           C
+        \\ATOM      2  SG  CYS A   1       1.000   1.000   0.000  1.00 10.00           S
+        \\ATOM      3  CA  CYS A   2       4.000   0.000   0.000  1.00 10.00           C
+        \\ATOM      4  SG  CYS A   2       2.500   1.500   0.000  1.00 10.00           S
+        \\END
+    );
+    var s = try structure.finish(gpa, &builder, .{});
+    defer s.deinit();
+    try std.testing.expectEqual(@as(usize, 1), s.links.len);
+    try std.testing.expectEqual(structure.LinkKind.disulfide, s.links[0].kind);
+    try std.testing.expect(isMetalName("FE1 ") and isMetalName(" K  ") and !isMetalName("HG11") and !isMetalName(" CA "));
 }
