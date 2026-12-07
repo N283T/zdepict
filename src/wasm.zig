@@ -149,11 +149,86 @@ fn readFrames(bytes: []const u8) !void {
     loaded = first;
 }
 
-/// Takes a trajectory of the loaded structure and shows its first frame.
+/// Reads a trajectory file as it comes from a simulation (XTC, TRR or
+/// DCD), fitting each frame onto the first as `movie.pack` does.
+fn readTrajectory(bytes: []const u8) !void {
+    const vec = zmolsnap.vec;
+    var reader = try zmolsnap.trajectory.Reader.init(gpa, bytes);
+    defer reader.deinit();
+    if (!try reader.next()) return error.NoFrames;
+
+    const model = try zmolsnap.structure.read(gpa, source, .{
+        .positions = .{ .x = reader.x, .y = reader.y, .z = reader.z },
+        .solvent_names = true,
+    });
+    var first = try zmolsnap.adopt(gpa, model, .{}, null);
+    errdefer first.deinit();
+    const entry = &first.subject.entry;
+    if (entry.atoms.len == 0) return error.NoAtoms;
+
+    var f: Frames = .{ .count = 0, .rows = &.{}, .steps = &.{}, .origin = .{ 0, 0, 0 }, .step = 0.01, .x = &.{}, .y = &.{}, .z = &.{} };
+    errdefer f.deinit();
+    f.rows = try gpa.alloc(u32, entry.atoms.len);
+    for (entry.atoms, f.rows) |atom, *row| {
+        row.* = atom.row;
+        for (0..3) |k| f.origin[k] += atom.pos[k] / @as(f32, @floatFromInt(entry.atoms.len));
+    }
+    var far: f32 = 0;
+    for (entry.atoms) |atom| far = @max(far, vec.distance(atom.pos, f.origin));
+    f.step = @max(0.01, 3 * far / 32000);
+
+    var fixed: []vec.Vec3 = &.{};
+    defer gpa.free(fixed);
+    var moving: []vec.Vec3 = &.{};
+    defer gpa.free(moving);
+    if (entry.trace_rows.len >= 3) {
+        fixed = try gpa.alloc(vec.Vec3, entry.trace_rows.len);
+        moving = try gpa.alloc(vec.Vec3, entry.trace_rows.len);
+        for (entry.trace_rows, fixed) |row, *point| point.* = .{ reader.x[row], reader.y[row], reader.z[row] };
+    }
+
+    var steps: std.ArrayList(i16) = .empty;
+    defer steps.deinit(gpa);
+    while (true) {
+        var motion: zmolsnap.fit.Motion = .{};
+        if (f.count > 0 and fixed.len > 0) {
+            for (entry.trace_rows, moving) |row, *point| point.* = .{ reader.x[row], reader.y[row], reader.z[row] };
+            motion = zmolsnap.fit.superpose(fixed, moving);
+        }
+        try steps.ensureUnusedCapacity(gpa, f.rows.len * 3);
+        for (f.rows) |row| {
+            const p = motion.apply(.{ reader.x[row], reader.y[row], reader.z[row] });
+            for (0..3) |k| {
+                steps.appendAssumeCapacity(@intFromFloat(std.math.clamp(@round((p[k] - f.origin[k]) / f.step), -32767, 32767)));
+            }
+        }
+        f.count += 1;
+        if (!try reader.next()) break;
+    }
+    f.steps = try steps.toOwnedSlice(gpa);
+    f.x = try gpa.alloc(f32, reader.atoms);
+    f.y = try gpa.alloc(f32, reader.atoms);
+    f.z = try gpa.alloc(f32, reader.atoms);
+    @memset(f.x, 0);
+    @memset(f.y, 0);
+    @memset(f.z, 0);
+
+    dropFrames();
+    frames = f;
+    reference = first;
+    errdefer dropFrames();
+    const shown = try buildFrame(0);
+    if (loaded) |*old| old.deinit();
+    loaded = shown;
+}
+
+/// Takes a trajectory of the loaded structure and shows its first frame:
+/// either the packed form above or an XTC, TRR or DCD file.
 /// Returns the number of frames, or 0 with `zs_message` saying why not.
 export fn zs_frames(ptr: [*]const u8, len: usize) u32 {
     if (loaded == null) return 0;
-    readFrames(ptr[0..len]) catch |err| {
+    const bytes = ptr[0..len];
+    (if (zmolsnap.trajectory.detect(bytes) != null) readTrajectory(bytes) else readFrames(bytes)) catch |err| {
         message = @errorName(err);
         return 0;
     };

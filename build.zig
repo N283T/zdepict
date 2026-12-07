@@ -60,5 +60,10 @@ pub fn build(b: *std.Build) void {
     b.step("run", "Run zmolsnap").dependOn(&run_cmd.step);
 
     const tests = b.addTest(.{ .root_module = mod });
-    b.step("test", "Run unit tests").dependOn(&b.addRunArtifact(tests).step);
+    const test_step = b.step("test", "Run unit tests");
+    test_step.dependOn(&b.addRunArtifact(tests).step);
+    // The program's own tests; the one that compares the trajectory readers
+    // with ztraj runs when ZTRAJ_DATA names ztraj's test data.
+    const exe_tests = b.addTest(.{ .root_module = exe.root_module });
+    test_step.dependOn(&b.addRunArtifact(exe_tests).step);
 }

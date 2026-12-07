@@ -668,3 +668,34 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
     try sink.finish();
     return .{ .frames = sink.frames, .bytes = sink.bytes };
 }
+
+test "the memory readers agree with ztraj" {
+    // Needs ztraj's test data: set ZTRAJ_DATA to its test_data directory.
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    const dir_c = std.c.getenv("ZTRAJ_DATA") orelse return error.SkipZigTest;
+    const dir = std.mem.span(dir_c);
+    for ([_][]const u8{ "1l2y.xtc", "frame0.trr" }) |name| {
+        const path = try std.fs.path.join(gpa, &.{ dir, name });
+        defer gpa.free(path);
+        const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited);
+        defer gpa.free(bytes);
+        var mine = try zmolsnap.trajectory.Reader.init(gpa, bytes);
+        defer mine.deinit();
+        var theirs = try Trajectory.open(io, gpa, path);
+        defer theirs.deinit();
+        var frames: usize = 0;
+        while (try theirs.next()) |frame| {
+            try std.testing.expect(try mine.next());
+            try std.testing.expectEqual(frame.x.len, mine.atoms);
+            for (frame.x, frame.y, frame.z, mine.x, mine.y, mine.z) |x, y, z, mx, my, mz| {
+                try std.testing.expectApproxEqAbs(x, mx, 2e-3);
+                try std.testing.expectApproxEqAbs(y, my, 2e-3);
+                try std.testing.expectApproxEqAbs(z, mz, 2e-3);
+            }
+            frames += 1;
+        }
+        try std.testing.expect(!try mine.next());
+        try std.testing.expect(frames > 0);
+    }
+}

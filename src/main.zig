@@ -673,3 +673,7 @@ fn parseSize(text: []const u8) ?u32 {
     if (value == 0 or value > 8192) return null;
     return value;
 }
+
+test {
+    _ = movie;
+}

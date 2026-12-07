@@ -45,7 +45,7 @@
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or a chemical component, optionally .gz or .zst</div>
+<div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or a chemical component, optionally .gz or .zst<br>then, or together with it, a trajectory: XTC, TRR or DCD</div>
 <div id="panel">
   <label>Style <select id="style"></select></label>
   <label>Look <select id="look"></select></label>
@@ -58,7 +58,7 @@
   <button id="reset" title="Back to the automatic view">Reset</button>
   <button id="open">Open…</button>
   <button id="save">Save PNG</button>
-  <input id="file" type="file" hidden>
+  <input id="file" type="file" multiple hidden>
 </div>
 <div id="player">
   <button id="play" title="Play or pause (space)">Play</button>
@@ -110,16 +110,16 @@ onmessage = async event => {
     const ok = wasm.zs_load(data[0], data[1], assembly[0], assembly[1], component[0], component[1]);
     for (const [ptr, len] of [data, assembly, component]) if (ptr) wasm.zs_free(ptr, len);
     if (!ok) { postMessage({ kind: "loaded", ok: false, message: message() }); return; }
-    let frames = 0;
+    let frames = 0, note = "";
     shown = -1;
     if (m.frames && m.frames.length) {
       const packed = pass(m.frames);
       frames = packed[0] ? wasm.zs_frames(packed[0], packed[1]) : 0;
       if (packed[0]) wasm.zs_free(packed[0], packed[1]);
-      if (!frames) { postMessage({ kind: "loaded", ok: false, message: "trajectory: " + message() }); return; }
-      shown = 0;
+      // The structure stays up when its trajectory cannot be read.
+      if (frames) shown = 0; else note = message();
     }
-    postMessage({ kind: "loaded", ok: true, frames, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
+    postMessage({ kind: "loaded", ok: true, frames, note, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
   } else if (m.kind === "pick") {
     setSlots(m);
     const length = wasm.zs_pick(m.x, m.y, m.width, m.height);
@@ -165,6 +165,7 @@ let names = null;
 let fileBytes = null, fileName = INITIAL.name || "", component = INITIAL.component || "";
 let hasModel = false, info = null, picked = null;
 // An embedded trajectory: its bytes, and which frame is on show.
+let frameName = "", notice = "";
 let frameBytes = null, frameCount = 0, frame = 0, playing = false, playedAt = 0, playedFrom = 0;
 const framesPerSecond = INITIAL.fps > 0 ? INITIAL.fps : 20;
 let turn = identity.slice(), zoom = 1;
@@ -250,7 +251,18 @@ function show(m) {
   else setStatus(null, m.elapsed);
 }
 
+function explain(reason) {
+  return {
+    AtomCountMismatch: "it has a different number of atoms than the structure",
+    UnknownTrajectoryFormat: "not an XTC, TRR or DCD file",
+    BadTrajectory: "the file is damaged or of an unknown variant",
+    FixedAtomsNotSupported: "DCD files with fixed atoms are not read",
+    OutOfMemory: "it is too large for the browser",
+  }[reason] || reason;
+}
+
 function setStatus(message, ms) {
+  if (!message && notice) message = notice;
   if (message) { statusLine.textContent = message; return; }
   if (!info) { statusLine.textContent = ""; return; }
   const what = info.component
@@ -288,6 +300,7 @@ function hideTag() { document.getElementById("tag").style.display = "none"; }
 function spinning() { return document.getElementById("spin").checked; }
 
 function interact() {
+  notice = "";
   hideTag();
   request("draft");
   clearTimeout(settleTimer);
@@ -334,11 +347,25 @@ function step(by) {
   interact();
 }
 
-async function openFile(file) {
-  frameBytes = null;
-  fileBytes = new Uint8Array(await file.arrayBuffer());
-  fileName = file.name;
-  component = "";
+const trajectoryName = /\.(xtc|trr|dcd)$/i;
+
+// A structure, a trajectory of the structure that is up, or both at once.
+async function openFiles(files) {
+  const list = [...files];
+  const structure = list.find(file => !trajectoryName.test(file.name));
+  const trajectory = list.find(file => trajectoryName.test(file.name));
+  if (!structure && !fileBytes) { setStatus(`open the structure before its trajectory ${trajectory.name}`); return; }
+  if (structure) {
+    fileBytes = new Uint8Array(await structure.arrayBuffer());
+    fileName = structure.name;
+    component = "";
+    frameBytes = null;
+    frameName = "";
+  }
+  if (trajectory) {
+    frameBytes = new Uint8Array(await trajectory.arrayBuffer());
+    frameName = trajectory.name;
+  }
   load();
 }
 
@@ -369,6 +396,10 @@ worker.onmessage = event => {
       setStatus(`cannot read ${fileName}: ${m.message}`);
       return;
     }
+    if (m.note) {
+      frameBytes = null;
+      notice = `cannot play ${frameName || "the trajectory"}: ${explain(m.note)}`;
+    } else notice = "";
     info = m.info;
     picked = null;
     hideTag();
@@ -427,7 +458,7 @@ function wire() {
     else if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
   });
   document.getElementById("open").addEventListener("click", () => document.getElementById("file").click());
-  document.getElementById("file").addEventListener("change", event => { if (event.target.files[0]) openFile(event.target.files[0]); });
+  document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
   document.getElementById("save").addEventListener("click", () => {
     clearTimeout(settleTimer);
     request("best", () => canvas.toBlob(blob => {
@@ -488,7 +519,7 @@ function wire() {
   addEventListener("drop", event => {
     event.preventDefault();
     drop.style.display = "none";
-    if (event.dataTransfer.files[0]) openFile(event.dataTransfer.files[0]);
+    if (event.dataTransfer.files.length) openFiles(event.dataTransfer.files);
   });
 }
 

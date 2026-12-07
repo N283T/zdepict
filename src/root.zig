@@ -29,6 +29,7 @@ pub const solid = @import("solid.zig");
 pub const structure = @import("structure.zig");
 pub const style = @import("style.zig");
 pub const svg = @import("svg.zig");
+pub const trajectory = @import("trajectory.zig");
 pub const vec = @import("vec.zig");
 
 pub const Format = enum { svg, png };
