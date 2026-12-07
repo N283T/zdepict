@@ -44,6 +44,16 @@
 //!   those read and neither is a symmetry copy (`ptnr*_symmetry` other than
 //!   `1_555`). The category has to come before `atom_site`, as wwPDB writes
 //!   it. In an assembly each copy carries its own links.
+//! - With `Options.positions` set, the file gives the atoms and the
+//!   positions come from elsewhere (a trajectory frame): the n-th coordinate
+//!   row of the first model takes the n-th position, waters and hydrogens
+//!   counted. It is `AtomCountMismatch` when the numbers differ. Such a
+//!   file comes out of a simulation, so its solvent goes by other names:
+//!   `Options.solvent_names` also drops `SOL`, `WAT`, `TIP3` and the like,
+//!   and the lone ions of the bath (`NA`, `CL`, `SOD`, `CLA`, `K`, `POT`
+//!   with or without a charge sign).
+//! - `Structure.trace_rows` is the coordinate row of each residue's trace
+//!   atom, in the order of the residues, for superposing frames.
 //! - Tag names are matched case-sensitively, as wwPDB writes them.
 
 const std = @import("std");
@@ -155,6 +165,9 @@ pub const Structure = struct {
     component_bonds: []ComponentBond = &.{},
     /// Bonds between residues.
     links: []Link = &.{},
+    /// Coordinate row of each residue's trace atom, chain after chain. Not
+    /// kept for an assembly.
+    trace_rows: []u32 = &.{},
 
     pub fn deinit(self: *Structure) void {
         self.arena.deinit();
@@ -181,12 +194,23 @@ pub const Structure = struct {
     }
 };
 
-pub const ReadError = cif.Error || bcif.Error || Allocator.Error || error{ NoCoordinates, AssemblyNotFound, BadAssembly };
+pub const ReadError = cif.Error || bcif.Error || Allocator.Error || error{ NoCoordinates, AssemblyNotFound, BadAssembly, AtomCountMismatch };
+
+/// Positions for every coordinate row of a file, one array per axis.
+pub const Positions = struct {
+    x: []const f32,
+    y: []const f32,
+    z: []const f32,
+};
 
 pub const Options = struct {
     /// `pdbx_struct_assembly.id` to build, or `null` for the deposited
     /// coordinates.
     assembly: ?[]const u8 = null,
+    /// Take the atoms' positions from here instead of from the file.
+    positions: ?Positions = null,
+    /// Drop what a simulation calls its water and bath ions.
+    solvent_names: bool = false,
 };
 
 const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond, struct_conn };
@@ -334,6 +358,9 @@ const Pending = struct {
     seq: i32,
     /// First atom of the residue in `Builder.atoms`.
     first_atom: usize,
+    ca_row: u32 = 0,
+    p_row: u32 = 0,
+    c4_row: u32 = 0,
     ca: ?Vec3 = null,
     o: ?Vec3 = null,
     p: ?Vec3 = null,
@@ -358,6 +385,11 @@ pub const Builder = struct {
     /// residue that cannot be traced becomes a hetero group (a ligand
     /// written inside a chain). mmCIF needs neither.
     pdb_rules: bool = false,
+    positions: ?Positions = null,
+    solvent_names: bool = false,
+    /// Coordinate rows of the first model seen so far.
+    rows: usize = 0,
+    trace_rows: std.ArrayList(u32) = .empty,
     residues: std.ArrayList(Residue) = .empty,
     spans: std.ArrayList(ChainSpan) = .empty,
     atoms: std.ArrayList(Atom) = .empty,
@@ -561,15 +593,23 @@ pub const Builder = struct {
     }
 
     /// Adds one atom. Text in `row` must outlive the builder.
-    pub fn atomRow(self: *Builder, a: AtomRow) Allocator.Error!void {
+    pub fn atomRow(self: *Builder, given: AtomRow) Allocator.Error!void {
+        var a = given;
         if (a.model) |model| {
             if (self.first_model) |first| {
                 if (first != model) return;
             } else self.first_model = model;
         }
+        const this_row = self.rows;
+        self.rows += 1;
+        if (self.positions) |positions| {
+            if (this_row >= positions.x.len) return;
+            a.pos = .{ positions.x[this_row], positions.y[this_row], positions.z[this_row] };
+        }
         const asym = a.asym;
         const comp = a.comp;
         if (std.mem.eql(u8, comp, "HOH") or std.mem.eql(u8, comp, "DOD")) return;
+        if (self.solvent_names and isSolventName(comp)) return;
         if (std.mem.eql(u8, &a.element, "H ") or std.mem.eql(u8, &a.element, "D ")) return;
 
         var new_group = false;
@@ -636,8 +676,16 @@ pub const Builder = struct {
             if (!std.mem.eql(u8, a.name, slot[0])) continue;
             if (slot[1].* == null) {
                 slot[1].* = a.pos;
-                if (slot[1] == &p.ca) p.b_ca = a.b_factor;
-                if (slot[1] == &p.p) p.b_p = a.b_factor;
+                const row_index: u32 = @intCast(@min(this_row, std.math.maxInt(u32)));
+                if (slot[1] == &p.ca) {
+                    p.b_ca = a.b_factor;
+                    p.ca_row = row_index;
+                }
+                if (slot[1] == &p.p) {
+                    p.b_p = a.b_factor;
+                    p.p_row = row_index;
+                }
+                if (slot[1] == &p.c4) p.c4_row = row_index;
             }
             break;
         }
@@ -685,8 +733,21 @@ pub const Builder = struct {
             });
         }
         try self.residues.append(self.scratch, residue);
+        try self.trace_rows.append(self.scratch, if (p.ca != null) p.ca_row else if (p.p != null) p.p_row else p.c4_row);
     }
 };
+
+/// Residue names simulation packages give water and the ions of the bath.
+fn isSolventName(comp: []const u8) bool {
+    const names = [_][]const u8{
+        "SOL", "WAT", "TIP3", "TIP4", "TIP5", "TIP", "TP3", "T3P", "T4P", "SPC", "H2O", "OPC",
+        "NA",  "CL",  "K",    "SOD",  "CLA",  "POT", "NA+", "CL-", "K+",  "Na+", "Cl-",
+    };
+    for (names) |name| {
+        if (std.mem.eql(u8, comp, name)) return true;
+    }
+    return false;
+}
 
 /// Whether an atom name is a hydrogen's: `H` or `D` first, after any
 /// leading digit, as the dictionary names them. (No heavy element's atoms
@@ -854,7 +915,7 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
     defer scratch_arena.deinit();
     const scratch = scratch_arena.allocator();
 
-    var builder: Builder = .{ .scratch = scratch };
+    var builder: Builder = .{ .scratch = scratch, .positions = options.positions, .solvent_names = options.solvent_names };
     if (bcif.looksLike(source))
         try bcif.parse(&builder, source)
     else if (pdb.looksLike(source))
@@ -939,6 +1000,9 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     const scratch = builder.scratch;
     try builder.flush();
 
+    if (builder.positions) |positions| {
+        if (builder.rows != positions.x.len) return error.AtomCountMismatch;
+    }
     if (builder.atoms.items.len == 0) return error.NoCoordinates;
 
     var result: Structure = .{ .arena = std.heap.ArenaAllocator.init(gpa) };
@@ -971,6 +1035,7 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     result.atoms = try arena.dupe(Atom, builder.atoms.items);
     result.hetero_count = builder.hetero_count;
     result.recorded_ss = builder.ranges.items.len > 0;
+    if (options.assembly == null) result.trace_rows = try arena.dupe(u32, builder.trace_rows.items);
     const component_bonds = try arena.dupe(ComponentBond, builder.comp_bonds.items);
     std.mem.sort(ComponentBond, component_bonds, {}, struct {
         fn less(_: void, x: ComponentBond, y: ComponentBond) bool {
@@ -1158,4 +1223,20 @@ test "struct_conn links atoms of two residues" {
     try std.testing.expectEqual(@as(u32, 1), s.links[0].a);
     try std.testing.expectEqual(@as(u32, 2), s.links[0].b);
     try std.testing.expectEqual(LinkKind.covalent, s.links[0].kind);
+}
+
+test "positions replace the file's coordinates, row by row" {
+    // Rows of the first model: 11, of which the water and the hydrogen are
+    // counted but not kept.
+    var x: [11]f32 = undefined;
+    for (&x, 0..) |*value, i| value.* = @floatFromInt(100 + i);
+    const zero: [11]f32 = @splat(0);
+    var s = try read(std.testing.allocator, demo, .{ .positions = .{ .x = &x, .y = &zero, .z = &zero } });
+    defer s.deinit();
+    try std.testing.expectEqual(@as(f32, 101), s.chains[0].residues[0].trace[0]);
+    try std.testing.expectEqual(@as(f32, 108), s.atoms[s.atoms.len - 1].pos[0]);
+    try std.testing.expectEqualSlices(u32, &.{ 1, 4, 5, 6 }, s.trace_rows);
+    try std.testing.expectError(error.AtomCountMismatch, read(std.testing.allocator, demo, .{
+        .positions = .{ .x = x[0..5], .y = zero[0..5], .z = zero[0..5] },
+    }));
 }

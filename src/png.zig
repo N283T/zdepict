@@ -36,6 +36,103 @@ fn paeth(a: u8, b: u8, c: u8) u8 {
 
 /// Writes `rgba` (`width * height * 4` bytes, straight alpha) as a PNG.
 pub fn write(gpa: Allocator, w: *Writer, width: u32, height: u32, rgba: []const u8) Error!void {
+    const data = try pack(gpa, width, height, rgba);
+    defer gpa.free(data);
+    try w.writeAll(signature);
+    try chunk(w, "IHDR", &header(width, height, 6));
+    try chunk(w, "IDAT", data);
+    try chunk(w, "IEND", "");
+}
+
+fn header(width: u32, height: u32, color_type: u8) [13]u8 {
+    var out: [13]u8 = undefined;
+    std.mem.writeInt(u32, out[0..4], width, .big);
+    std.mem.writeInt(u32, out[4..8], height, .big);
+    out[8] = 8; // bit depth
+    out[9] = color_type;
+    out[10] = 0;
+    out[11] = 0;
+    out[12] = 0;
+    return out;
+}
+
+/// An animated PNG (APNG) of full-colour frames. Frames are kept
+/// compressed until `finish`, because the file states their number before
+/// the first of them.
+pub const Animation = struct {
+    gpa: Allocator,
+    width: u32,
+    height: u32,
+    frames: std.ArrayList([]u8) = .empty,
+
+    pub fn deinit(self: *Animation) void {
+        for (self.frames.items) |frame| self.gpa.free(frame);
+        self.frames.deinit(self.gpa);
+    }
+
+    pub fn add(self: *Animation, rgba: []const u8) Error!void {
+        const data = try pack(self.gpa, self.width, self.height, rgba);
+        errdefer self.gpa.free(data);
+        try self.frames.append(self.gpa, data);
+    }
+
+    /// Takes a frame already compressed with `packFrame`.
+    pub fn addPacked(self: *Animation, data: []u8) Allocator.Error!void {
+        try self.frames.append(self.gpa, data);
+    }
+
+    /// Each frame is shown for `delay_num / delay_den` seconds; the
+    /// animation loops for ever.
+    pub fn finish(self: *Animation, w: *Writer, delay_num: u16, delay_den: u16) Writer.Error!void {
+        try w.writeAll(signature);
+        try chunk(w, "IHDR", &header(self.width, self.height, 6));
+        var control: [8]u8 = undefined;
+        std.mem.writeInt(u32, control[0..4], @intCast(self.frames.items.len), .big);
+        std.mem.writeInt(u32, control[4..8], 0, .big);
+        try chunk(w, "acTL", &control);
+        var sequence: u32 = 0;
+        for (self.frames.items, 0..) |data, index| {
+            var frame: [26]u8 = undefined;
+            std.mem.writeInt(u32, frame[0..4], sequence, .big);
+            sequence += 1;
+            std.mem.writeInt(u32, frame[4..8], self.width, .big);
+            std.mem.writeInt(u32, frame[8..12], self.height, .big);
+            std.mem.writeInt(u32, frame[12..16], 0, .big);
+            std.mem.writeInt(u32, frame[16..20], 0, .big);
+            std.mem.writeInt(u16, frame[20..22], delay_num, .big);
+            std.mem.writeInt(u16, frame[22..24], delay_den, .big);
+            frame[24] = 0; // leave the frame in place
+            frame[25] = 0; // replace what is under it
+            try chunk(w, "fcTL", &frame);
+            if (index == 0) {
+                try chunk(w, "IDAT", data);
+                continue;
+            }
+            // fdAT is IDAT with a sequence number in front.
+            try w.writeInt(u32, @intCast(data.len + 4), .big);
+            var number: [4]u8 = undefined;
+            std.mem.writeInt(u32, &number, sequence, .big);
+            sequence += 1;
+            var crc = std.hash.Crc32.init();
+            crc.update("fdAT");
+            crc.update(&number);
+            crc.update(data);
+            try w.writeAll("fdAT");
+            try w.writeAll(&number);
+            try w.writeAll(data);
+            try w.writeInt(u32, crc.final(), .big);
+        }
+        try chunk(w, "IEND", "");
+    }
+};
+
+/// The compressed image data of one RGBA frame, for `Animation.addPacked`.
+pub fn packFrame(gpa: Allocator, width: u32, height: u32, rgba: []const u8) Error![]u8 {
+    return pack(gpa, width, height, rgba);
+}
+
+/// Filters and compresses `rgba` into a zlib stream.
+fn pack(gpa: Allocator, width: u32, height: u32, rgba: []const u8) Error![]u8 {
     const bpp = 4;
     const stride = @as(usize, width) * bpp;
     std.debug.assert(rgba.len == stride * height);
@@ -92,18 +189,7 @@ pub fn write(gpa: Allocator, w: *Writer, width: u32, height: u32, rgba: []const 
         try compress.finish();
     }
 
-    try w.writeAll(signature);
-    var header: [13]u8 = undefined;
-    std.mem.writeInt(u32, header[0..4], width, .big);
-    std.mem.writeInt(u32, header[4..8], height, .big);
-    header[8] = 8; // bit depth
-    header[9] = 6; // colour type: RGBA
-    header[10] = 0;
-    header[11] = 0;
-    header[12] = 0;
-    try chunk(w, "IHDR", &header);
-    try chunk(w, "IDAT", compressed.written());
-    try chunk(w, "IEND", "");
+    return gpa.dupe(u8, compressed.written());
 }
 
 /// Writes an indexed PNG: one palette index per pixel, RGBA palette entries.
@@ -130,15 +216,7 @@ pub fn writeIndexed(gpa: Allocator, w: *Writer, width: u32, height: u32, indices
     }
 
     try w.writeAll(signature);
-    var header: [13]u8 = undefined;
-    std.mem.writeInt(u32, header[0..4], width, .big);
-    std.mem.writeInt(u32, header[4..8], height, .big);
-    header[8] = 8; // bit depth
-    header[9] = 3; // colour type: palette
-    header[10] = 0;
-    header[11] = 0;
-    header[12] = 0;
-    try chunk(w, "IHDR", &header);
+    try chunk(w, "IHDR", &header(width, height, 3));
     var colors: [256 * 3]u8 = undefined;
     var alphas: [256]u8 = undefined;
     var opaque_all = true;

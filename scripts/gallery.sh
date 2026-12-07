@@ -74,5 +74,16 @@ comp ccd-b12-hatch.png B12 --look hatch
 comp ccd-atp-hydrogens.png ATP --hydrogens
 comp ccd-taxol.svg TA1
 
+# Bonds between residues: the glycans of the spike and their asparagines.
+snap 6vxx-glycans.png 6vxx --zoom 2.4
+
+# Movies. A turn needs nothing but the entry; the trajectory is ztraj's
+# test data, drawn when ZTRAJ_DATA points at it.
+snap 4hhb-turn.gif 4hhb --width 320 --height 240 --frames 48
+if [ -n "${ZTRAJ_DATA:-}" ]; then
+    "$bin" --width 320 --height 240 -o "$out/1l2y-trajectory.gif" \
+        -t "$ZTRAJ_DATA/1l2y.xtc" "$ZTRAJ_DATA/1l2y.pdb"
+fi
+
 # The viewer, empty: open it and drop a file on it.
 "$bin" --format html -o docs/viewer.html

@@ -11,6 +11,8 @@ const std = @import("std");
 
 pub const bcif = @import("bcif.zig");
 pub const bonds = @import("bonds.zig");
+pub const fit = @import("fit.zig");
+pub const gif = @import("gif.zig");
 pub const cif = @import("cif.zig");
 pub const compound = @import("compound.zig");
 pub const input = @import("input.zig");
@@ -52,6 +54,9 @@ pub const Options = struct {
     /// Fit the picture to the sphere around the structure instead of to its
     /// outline, so that the scale does not change as the view turns.
     steady: bool = false,
+    /// Fit the picture to this part of the view plane instead (see
+    /// `extent`), so that a sequence of pictures shares one scale.
+    box: ?solid.Box = null,
     width: u32 = 800,
     height: u32 = 600,
     /// Empty margin on every side, in pixels.
@@ -131,13 +136,32 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) (struc
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    var model = try structure.read(gpa, source, .{ .assembly = options.assembly });
+    const model = try structure.read(gpa, source, .{ .assembly = options.assembly });
+    return adopt(gpa, model, options, null);
+}
+
+/// Makes a structure ready to be drawn; it is freed if that fails. With
+/// `like`, a structure of the same atoms in another conformation (an
+/// earlier frame of a trajectory), the result takes its view, its scale
+/// and its secondary structure, so that a sequence of frames holds still.
+pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Options, like: ?*const Loaded) std.mem.Allocator.Error!Loaded {
+    var model = given;
     errdefer model.deinit();
+    if (like) |reference| {
+        if (reference.subject == .entry and sameShape(&reference.subject.entry, &model)) {
+            for (reference.subject.entry.chains, model.chains) |from, to| {
+                for (from.residues, to.residues) |a, *b| b.ss = a.ss;
+            }
+            return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss };
+        }
+    }
     const assigned = !model.recorded_ss or options.reassign_ss;
     if (assigned) try secondary.assign(gpa, &model);
 
     // The view is fitted to the backbone and the ligands, which is what
     // gives a structure its shape; side chains do not change it.
+    var points: std.ArrayList(vec.Vec3) = .empty;
+    defer points.deinit(gpa);
     try points.ensureTotalCapacity(gpa, model.residueCount() + model.hetero_count);
     for (model.chains) |chain| {
         for (chain.residues) |residue| points.appendAssumeCapacity(residue.trace);
@@ -147,6 +171,14 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) (struc
     }
     const view = orient.principalView(points.items);
     return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points.items, 4.0), .assigned_ss = assigned };
+}
+
+fn sameShape(a: *const structure.Structure, b: *const structure.Structure) bool {
+    if (a.chains.len != b.chains.len) return false;
+    for (a.chains, b.chains) |x, y| {
+        if (x.residues.len != y.residues.len) return false;
+    }
+    return true;
 }
 
 fn radiusOf(view: orient.View, points: []const vec.Vec3, pad: f32) f32 {
@@ -212,6 +244,16 @@ fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) st
     };
 }
 
+/// What `loaded` covers of the view plane, in the view's own coordinates:
+/// what a picture of it is fitted to.
+pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
+    const view = turned(loaded.view, options.turn);
+    return switch (loaded.subject) {
+        .entry => |*model| solid.extent(model, view, solid.resolveStyle(model, options.draw.style), options.draw.ligands),
+        .compound => |*c| solid.compoundExtent(c, view, if (options.draw.style == .atoms) .atoms else .cartoon),
+    };
+}
+
 /// Draws `loaded` as pixels.
 pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
     const view = turned(loaded.view, options.turn);
@@ -238,6 +280,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         .compound => |*c| solid.compoundExtent(c, view, chosen),
     };
     if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
+    if (options.box) |given| box = given;
     // Leave room for the outline and the drop shadow.
     const shadow_room: f32 = if (shadow) 0.02 * @as(f32, @floatFromInt(width)) else 0;
     const margin = (options.margin / cell_f + outline + shadow_room) * @as(f32, @floatFromInt(ss));

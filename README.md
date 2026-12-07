@@ -1,13 +1,16 @@
 # zmolsnap
 
-Still images of biomolecular structures and chemical components. zmolsnap
-reads an entry (PDBx/mmCIF, BinaryCIF or PDB format) or a Chemical Component
-Dictionary block and writes a 2D picture of it as PNG or SVG, or a
+Pictures of biomolecular structures and chemical components. zmolsnap reads
+an entry (PDBx/mmCIF, BinaryCIF or PDB format) or a Chemical Component
+Dictionary block and writes a 2D picture of it as PNG or SVG, a movie of it
+turning or of a trajectory playing (GIF, APNG, MP4, WebM), or a
 self-contained HTML viewer that turns it with the mouse. The pictures are for
 looking at, not for measuring: shapes are simplified where that makes them
 read better.
 
-zmolsnap is part of ZBioKit and is written in Zig with no dependencies.
+zmolsnap is part of ZBioKit and is written in Zig. The library has no
+dependencies; the command-line program uses
+[ztraj](https://github.com/N283T/ztraj) to read trajectories.
 
 | | | |
 |---|---|---|
@@ -23,6 +26,8 @@ zmolsnap is part of ZBioKit and is written in Zig with no dependencies.
 | `--look chalk` | `1ehz --look neon` | `--look pixel` |
 | ![ATP](docs/gallery/ccd-atp.png) | ![HEM](docs/gallery/ccd-hem.png) | ![caffeine](docs/gallery/ccd-caffeine-atoms.png) |
 | `--component ATP` | `--component HEM` | `--component CFF --style atoms` |
+| ![glycans](docs/gallery/6vxx-glycans.png) | ![turn](docs/gallery/4hhb-turn.gif) | ![trajectory](docs/gallery/1l2y-trajectory.gif) |
+| `6vxx --zoom 2.4`: glycans and disulfides | `-o 4hhb.gif` | `-o 1l2y.gif -t 1l2y.xtc 1l2y.pdb` |
 
 Every picture in [docs/gallery](docs/gallery) is made by
 [scripts/gallery.sh](scripts/gallery.sh).
@@ -64,11 +69,13 @@ Output:
                           line
   -j, --jobs <n>          Draw this many images at once (default: one per
                           processor)
-      --format <name>     png, svg or html (default: from the output
-                          file's extension, else png). html is a
-                          self-contained viewer: drag to turn, change
-                          style and look, save PNG. Without an input it
-                          is an empty viewer to drop files on.
+      --format <name>     png, svg, html, gif, apng, mp4 or webm
+                          (default: from the output file's extension,
+                          else png). html is a self-contained viewer:
+                          drag to turn, change style and look, save
+                          PNG. Without an input it is an empty viewer
+                          to drop files on. gif, apng, mp4 and webm
+                          are movies (below).
       --width <px>        Image width (default: 800)
       --height <px>       Image height (default: 600)
       --background <hex>  Background colour such as '#ffffff'
@@ -90,12 +97,29 @@ Drawing:
                           rainbow for one)
       --palette <name>    default, pastel, vivid or earth
       --ligands <name>    auto, sticks, spheres or none
+      --links <name>      Bonds between residues, from struct_conn: all,
+                          covalent (no metal coordination) or none
+                          (default: all)
       --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
       --reassign-ss       Assign helices and strands from geometry even
                           when the entry records them
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
       --zoom <factor>     Enlarge about the centre (default: 1)
+
+Movies:
+  -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
+                          AMBER NetCDF .nc) on the input's atoms. The
+                          input may then also be .gro or .prmtop.
+                          Without a trajectory a movie turns the
+                          structure once around. With --out-dir and
+                          png or svg, numbered frames are written.
+      --fps <n>           Frames per second (default: 20)
+      --first <n>         First frame of the trajectory (default: 1)
+      --last <n>          Last frame (default: the last one)
+      --stride <n>        Draw every n-th frame (default: 1)
+      --no-align          Do not superpose the frames on the first
+      --frames <n>        Frames of a full turn (default: 72)
 
 PNG only:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
@@ -195,6 +219,39 @@ save a PNG. It needs no server and no network. `zmolsnap --format html -o
 viewer.html` without an input writes an empty viewer;
 [docs/viewer.html](docs/viewer.html) is one.
 
+### Movies
+
+```bash
+zmolsnap -o 4hhb.gif 4hhb.cif.gz
+```
+
+```bash
+zmolsnap -o md.mp4 -t md.xtc md.pdb
+```
+
+An output named `.gif`, `.apng`, `.mp4` or `.webm` is a movie. Without a
+trajectory the structure (or chemical component) turns once around; `--frames`
+sets how many frames the turn takes. With `--trajectory`, the input gives the
+atoms and the trajectory (`.xtc`, `.trr`, `.dcd`, AMBER NetCDF `.nc`) their
+positions, so both must hold the same atoms in the same order. The input may
+then also be GROMACS `.gro` or AMBER `.prmtop`.
+
+- Frames are superposed on the first one over the CA (or P) atoms, so the
+  molecule holds still while it moves internally; `--no-align` shows them as
+  stored. Molecules broken across periodic boundaries are not made whole: do
+  that first (`gmx trjconv -pbc mol`, `cpptraj autoimage`).
+- The view, the scale and the secondary structure are those of the first
+  frame drawn. Water and bath ions (`SOL`, `WAT`, `TIP3`, `NA`, `CL`, ...) are
+  left out.
+- `--first`, `--last` and `--stride` choose frames, `--fps` the speed. Every
+  drawing option applies, looks included.
+- GIF and APNG are written by zmolsnap; MP4 and WebM need `ffmpeg` on the
+  PATH. APNG keeps the transparent background and full colour and is the
+  largest; the others are laid on `--background` (white by default). A GIF
+  frame has 256 colours of its own.
+- `--out-dir frames -t md.xtc md.pdb` writes numbered PNG (or SVG) frames
+  instead, for your own encoder.
+
 ### PNG or SVG
 
 PNG is the default because it is smaller and looks the same everywhere. For
@@ -212,6 +269,8 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
 | `3j3q` (2.4 million atoms) | 1.9 s |
 | 40 entries at 400x300, `--out-dir` | 0.30 s (2.3 s with `--jobs 1`) |
 | all 49,549 drawable components at 256x256 | 185 s |
+| `4hhb` turning, 72 frames at 480x360, GIF | 1.1 s |
+| 250 frames of a 5,000-atom trajectory at 640x480, MP4 | 2.6 s |
 
 ## How it draws
 
@@ -235,6 +294,10 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
 7. The viewer is `src/wasm.zig` (the renderer's WebAssembly exports) and
    `src/viewer/viewer.html`, put together by `src/html.zig`. The page runs
    the renderer in a worker and draws a small draft while the view moves.
+8. Movies are `src/movie.zig`, part of the program and not of the library:
+   it reads frames with ztraj, superposes them (`src/fit.zig`), draws them on
+   all processors and passes them to `src/gif.zig`, the APNG writer in
+   `src/png.zig`, or `ffmpeg`.
 
 ## Limits
 
@@ -246,7 +309,14 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
 - Ligands inside an entry are bonded from the entry's `chem_comp_bond`,
   with bond orders, where it has that category (current wwPDB mmCIF and
   BinaryCIF do). Otherwise, and always for PDB format, bonds are inferred
-  from distances and drawn single. Bonds between residues are not drawn.
+  from distances and drawn single.
+- Bonds between residues (glycan linkages, covalent ligands, disulfides,
+  metal coordination) come from `struct_conn`, with the side chain of a
+  polymer residue they end on; `--links` chooses which. PDB format's `LINK`
+  and `SSBOND` records are not read, and neither is `struct_conn` when it
+  comes after `atom_site`.
+- A trajectory's frames are drawn as they are apart from the superposition:
+  no smoothing over time and no repair of periodic boundaries.
 - BinaryCIF is read for entries, not for chemical components.
 - In SVG, painting is by depth order, so two ribbons that pass through each
   other's depth range can be layered wrongly where they cross.

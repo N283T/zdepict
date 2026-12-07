@@ -35,6 +35,10 @@ pub fn build(b: *std.Build) void {
     wasm.entry = .disabled;
     wasm.rdynamic = true;
 
+    // Trajectory readers, for the command-line program's movies. The
+    // library itself has no dependencies.
+    const ztraj = b.dependency("ztraj", .{ .target = target, .io_only = true });
+
     const exe = b.addExecutable(.{
         .name = "zmolsnap",
         .root_module = b.createModule(.{
@@ -44,6 +48,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "zmolsnap", .module = mod },
                 .{ .name = "build_options", .module = options.createModule() },
+                .{ .name = "ztraj-io", .module = ztraj.module("ztraj-io") },
             },
         }),
     });

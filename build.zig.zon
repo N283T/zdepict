@@ -3,7 +3,12 @@
     .version = "0.1.0",
     .fingerprint = 0x939a55c9f78bd2,
     .minimum_zig_version = "0.17.1",
-    .dependencies = .{},
+    .dependencies = .{
+        .ztraj = .{
+            .url = "git+https://github.com/N283T/ztraj#782d596bc2eb951bb178ea20e5a609df5981b774",
+            .hash = "ztraj-0.10.0-gW3cDOmeDwCy10abtoyjL4gCIfsgUioxBupNgcxt0GTK",
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",

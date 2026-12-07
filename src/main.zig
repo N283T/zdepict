@@ -2,6 +2,7 @@ const std = @import("std");
 const zmolsnap = @import("zmolsnap");
 const build_options = @import("build_options");
 const html = @import("html.zig");
+const movie = @import("movie.zig");
 
 const usage =
     \\Usage: zmolsnap [options] <input>...
@@ -19,11 +20,13 @@ const usage =
     \\                          line
     \\  -j, --jobs <n>          Draw this many images at once (default: one per
     \\                          processor)
-    \\      --format <name>     png, svg or html (default: from the output
-    \\                          file's extension, else png). html is a
-    \\                          self-contained viewer: drag to turn, change
-    \\                          style and look, save PNG. Without an input it
-    \\                          is an empty viewer to drop files on.
+    \\      --format <name>     png, svg, html, gif, apng, mp4 or webm
+    \\                          (default: from the output file's extension,
+    \\                          else png). html is a self-contained viewer:
+    \\                          drag to turn, change style and look, save
+    \\                          PNG. Without an input it is an empty viewer
+    \\                          to drop files on. gif, apng, mp4 and webm
+    \\                          are movies (below).
     \\      --width <px>        Image width (default: 800)
     \\      --height <px>       Image height (default: 600)
     \\      --background <hex>  Background colour such as '#ffffff'
@@ -54,6 +57,20 @@ const usage =
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
+    \\
+    \\Movies:
+    \\  -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
+    \\                          AMBER NetCDF .nc) on the input's atoms. The
+    \\                          input may then also be .gro or .prmtop.
+    \\                          Without a trajectory a movie turns the
+    \\                          structure once around. With --out-dir and
+    \\                          png or svg, numbered frames are written.
+    \\      --fps <n>           Frames per second (default: 20)
+    \\      --first <n>         First frame of the trajectory (default: 1)
+    \\      --last <n>          Last frame (default: the last one)
+    \\      --stride <n>        Draw every n-th frame (default: 1)
+    \\      --no-align          Do not superpose the frames on the first
+    \\      --frames <n>        Frames of a full turn (default: 72)
     \\
     \\PNG only:
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
@@ -92,6 +109,14 @@ const Args = struct {
     verbose: bool = false,
     all_components: bool = false,
     options: zmolsnap.Options = .{},
+    movie: ?movie.Kind = null,
+    trajectory: ?[]const u8 = null,
+    fps: f32 = 20,
+    first: usize = 1,
+    last: ?usize = null,
+    stride: usize = 1,
+    superpose: bool = true,
+    turn_frames: usize = 72,
 };
 
 fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
@@ -104,7 +129,8 @@ const valued = [_][]const u8{
     "-o",        "--output",      "--format",   "--width",  "--height", "--background", "--style",
     "--color",   "--palette",     "--ligands",  "--links",  "--smooth", "--look",       "--outline",
     "--fog",     "--supersample", "--assembly", "--colors", "--rotate", "--zoom",       "--component",
-    "--out-dir", "--inputs",      "-j",         "--jobs",
+    "--out-dir", "--inputs",      "-j",         "--jobs",   "-t",       "--trajectory", "--fps",
+    "--first",   "--last",        "--stride",   "--frames",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -129,9 +155,25 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const n = std.fmt.parseInt(usize, value, 10) catch return false;
         if (n == 0 or n > 1024) return false;
         args.jobs = n;
+    } else if (eql(u8, name, "-t") or eql(u8, name, "--trajectory")) {
+        args.trajectory = value;
+    } else if (eql(u8, name, "--fps")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.1 and v <= 120)) return false;
+        args.fps = v;
+    } else if (eql(u8, name, "--first") or eql(u8, name, "--last") or eql(u8, name, "--stride") or eql(u8, name, "--frames")) {
+        const n = std.fmt.parseInt(usize, value, 10) catch return false;
+        if (n == 0) return false;
+        if (eql(u8, name, "--first")) args.first = n else if (eql(u8, name, "--last")) args.last = n else if (eql(u8, name, "--stride")) args.stride = n else {
+            if (n > 100000) return false;
+            args.turn_frames = n;
+        }
     } else if (eql(u8, name, "--format")) {
         if (eql(u8, value, "html")) {
             args.html = true;
+        } else if (std.meta.stringToEnum(movie.Kind, value)) |kind| {
+            if (kind == .frames) return false;
+            args.movie = kind;
         } else {
             args.format = std.meta.stringToEnum(zmolsnap.Format, value) orelse return false;
         }
@@ -202,7 +244,7 @@ fn stem(path: []const u8) []const u8 {
     for ([_][]const u8{ ".gz", ".zst" }) |extension| {
         if (std.ascii.endsWithIgnoreCase(name, extension)) name = name[0 .. name.len - extension.len];
     }
-    for ([_][]const u8{ ".cif", ".mmcif", ".bcif", ".pdb", ".ent" }) |extension| {
+    for ([_][]const u8{ ".cif", ".mmcif", ".bcif", ".pdb", ".ent", ".gro", ".prmtop", ".parm7" }) |extension| {
         if (std.ascii.endsWithIgnoreCase(name, extension)) return name[0 .. name.len - extension.len];
     }
     return name;
@@ -307,6 +349,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.reassign_ss = true;
         } else if (eql(u8, arg, "--no-shadow")) {
             args.options.shadow = false;
+        } else if (eql(u8, arg, "--no-align")) {
+            args.superpose = false;
         } else if (eql(u8, arg, "--hydrogens")) {
             args.options.hydrogens = true;
         } else if (isValued(arg)) {
@@ -340,6 +384,14 @@ pub fn main(init: std.process.Init) !u8 {
     if (args.format == null and !args.html) {
         if (args.output) |output| args.html = std.ascii.endsWithIgnoreCase(output, ".html");
     }
+    if (args.format == null and !args.html and args.movie == null) {
+        if (args.output) |output| {
+            inline for (.{ "gif", "apng", "mp4", "webm" }) |extension| {
+                if (std.ascii.endsWithIgnoreCase(output, "." ++ extension)) args.movie = @field(movie.Kind, extension);
+            }
+        }
+    }
+    if (args.movie != null or args.trajectory != null) return film(io, gpa, &args);
     if (inputs.len == 0) {
         if (args.html and args.out_dir == null) return viewer(io, gpa, &args, null);
         fail(io, "no input file (see --help)", .{});
@@ -421,6 +473,71 @@ pub fn main(init: std.process.Init) !u8 {
         fail(io, "{d} of {d} images written to {s}", .{ jobs.items.len - failed, jobs.items.len, dir_path });
     }
     return if (failed > 0) Exit.failure else Exit.success;
+}
+
+/// A movie, or the numbered frames of one.
+fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
+    const inputs = args.inputs.items;
+    if (inputs.len != 1) {
+        fail(io, "a movie takes one input", .{});
+        return Exit.usage_error;
+    }
+    if (args.html or args.all_components) {
+        fail(io, "a movie cannot be combined with html or --component all", .{});
+        return Exit.usage_error;
+    }
+    var request: movie.Request = .{
+        .input = inputs[0],
+        .trajectory = args.trajectory,
+        .output = args.output,
+        .name = stem(inputs[0]),
+        .kind = args.movie orelse .frames,
+        .options = args.options,
+        .frames_per_second = args.fps,
+        .first = args.first,
+        .last = args.last,
+        .stride = args.stride,
+        .superpose = args.superpose,
+        .turn_frames = args.turn_frames,
+        .workers = args.jobs orelse (std.Thread.getCpuCount() catch 1),
+    };
+    var out_dir: ?std.Io.Dir = null;
+    defer if (out_dir) |*dir| dir.close(io);
+    if (request.kind == .frames) {
+        const dir_path = args.out_dir orelse {
+            fail(io, "a trajectory needs a movie output (.gif, .apng, .mp4, .webm) or --out-dir for numbered frames", .{});
+            return Exit.usage_error;
+        };
+        request.options.format = args.format orelse .png;
+        std.Io.Dir.cwd().createDirPath(io, dir_path) catch |err| {
+            fail(io, "cannot create {s}: {s}", .{ dir_path, @errorName(err) });
+            return Exit.failure;
+        };
+        out_dir = std.Io.Dir.cwd().openDir(io, dir_path, .{}) catch |err| {
+            fail(io, "cannot open {s}: {s}", .{ dir_path, @errorName(err) });
+            return Exit.failure;
+        };
+        request.out_dir = out_dir;
+    } else {
+        if (args.out_dir != null) {
+            fail(io, "a movie is one file: use --output, not --out-dir", .{});
+            return Exit.usage_error;
+        }
+        if ((request.kind == .mp4 or request.kind == .webm) and args.output == null) {
+            fail(io, "{s} needs --output", .{@tagName(request.kind)});
+            return Exit.usage_error;
+        }
+    }
+    const report_ = movie.run(io, gpa, &request) catch |err| {
+        switch (err) {
+            error.AtomCountMismatch => fail(io, "{s} and its trajectory do not have the same number of atoms", .{inputs[0]}),
+            error.FileNotFound => fail(io, "cannot make the movie: FileNotFound (the input, the trajectory, or ffmpeg for mp4 and webm)", .{}),
+            else => fail(io, "cannot make the movie from {s}: {s}", .{ inputs[0], @errorName(err) }),
+        }
+        return Exit.failure;
+    };
+    if (args.verbose) fail(io, "{s}: {d} frames, {d} bytes", .{ stem(inputs[0]), report_.frames, report_.bytes });
+    return Exit.success;
 }
 
 fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
