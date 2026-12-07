@@ -539,11 +539,11 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         // drop shadow over the paper.
                         var shade: f32 = 0;
                         if (use_shadow) {
-                            const sx_i = @as(isize, @intCast(x)) - shadow_dx;
-                            const sy_i = @as(isize, @intCast(y)) - shadow_dy;
-                            if (sx_i >= 0 and sy_i >= 0 and sx_i < w and sy_i < h) {
-                                shade = 0.26 * shadow[@as(usize, @intCast(sy_i)) * w + @as(usize, @intCast(sx_i))];
-                            }
+                            // Past the picture's edge the shadow is that of
+                            // the edge: what is cut off there goes on.
+                            const from_x: usize = @intCast(std.math.clamp(@as(isize, @intCast(x)) - shadow_dx, 0, @as(isize, @intCast(w)) - 1));
+                            const from_y: usize = @intCast(std.math.clamp(@as(isize, @intCast(y)) - shadow_dy, 0, @as(isize, @intCast(h)) - 1));
+                            shade = 0.26 * shadow[from_y * w + from_x];
                         }
                         if (background != null) {
                             var lift: f32 = 0;
