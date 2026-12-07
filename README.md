@@ -1,9 +1,11 @@
 # zmolsnap
 
-Still images of biomolecular structures. zmolsnap reads a PDBx/mmCIF entry and
-writes a 2D picture of it as PNG or SVG. It is not an interactive viewer, and
-the pictures are for looking at, not for measuring: shapes are simplified where
-that makes them read better.
+Still images of biomolecular structures and chemical components. zmolsnap
+reads an entry (PDBx/mmCIF, BinaryCIF or PDB format) or a Chemical Component
+Dictionary block and writes a 2D picture of it as PNG or SVG, or a
+self-contained HTML viewer that turns it with the mouse. The pictures are for
+looking at, not for measuring: shapes are simplified where that makes them
+read better.
 
 zmolsnap is part of ZBioKit and is written in Zig with no dependencies.
 
@@ -15,6 +17,12 @@ zmolsnap is part of ZBioKit and is written in Zig with no dependencies.
 | `2rh1` | `1gfl --color ss` | `1ehz` |
 | ![1aon](docs/gallery/1aon-groel.png) | ![1stm](docs/gallery/1stm-capsid.png) | ![3j3q](docs/gallery/3j3q-hiv-capsid.png) |
 | `1aon --palette earth` | `1stm --assembly 1` | `3j3q --palette earth` (2.4 million atoms) |
+| ![comic](docs/gallery/4hhb-comic.png) | ![hatch](docs/gallery/1igt-hatch.png) | ![blueprint](docs/gallery/6vxx-blueprint.png) |
+| `--look comic` | `1igt --look hatch` | `6vxx --look blueprint` |
+| ![chalk](docs/gallery/4hhb-chalk.png) | ![neon](docs/gallery/1ehz-neon.png) | ![pixel](docs/gallery/4hhb-pixel.png) |
+| `--look chalk` | `1ehz --look neon` | `--look pixel` |
+| ![ATP](docs/gallery/ccd-atp.png) | ![HEM](docs/gallery/ccd-hem.png) | ![caffeine](docs/gallery/ccd-caffeine-atoms.png) |
+| `--component ATP` | `--component HEM` | `--component CFF --style atoms` |
 
 Every picture in [docs/gallery](docs/gallery) is made by
 [scripts/gallery.sh](scripts/gallery.sh).
@@ -41,16 +49,38 @@ The format follows the output file's extension. The same input and options
 always give the same bytes.
 
 ```text
-Usage: zmolsnap [options] <input.cif[.gz]>
+Usage: zmolsnap [options] <input>...
+
+Draws biomolecular structures and chemical components as 2D images.
+Input is PDBx/mmCIF, BinaryCIF or PDB format, or a Chemical Component
+Dictionary file; any of them may be compressed with gzip or Zstandard.
 
 Output:
   -o, --output <file>     Write the image here (default: standard output)
-      --format <name>     png or svg (default: from the output file's
-                          extension, else png)
+      --out-dir <dir>     Write one image per input into this directory,
+                          named after the input. Required with several
+                          inputs or several components.
+      --inputs <file>     Read more input paths from this file, one per
+                          line
+  -j, --jobs <n>          Draw this many images at once (default: one per
+                          processor)
+      --format <name>     png, svg or html (default: from the output
+                          file's extension, else png). html is a
+                          self-contained viewer: drag to turn, change
+                          style and look, save PNG. Without an input it
+                          is an empty viewer to drop files on.
       --width <px>        Image width (default: 800)
       --height <px>       Image height (default: 600)
       --background <hex>  Background colour such as '#ffffff'
-                          (default: transparent)
+                          (default: transparent, or the look's own)
+
+What to draw:
+      --assembly <id>     Draw this biological assembly instead of the
+                          deposited coordinates
+      --component <id>    Draw this chemical component of a dictionary
+                          file, or 'all' for every one (default: the
+                          first)
+      --hydrogens         Keep the hydrogens of a chemical component
 
 Drawing:
       --style <name>      auto, cartoon, atoms or residues (default: auto;
@@ -63,11 +93,13 @@ Drawing:
       --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
       --reassign-ss       Assign helices and strands from geometry even
                           when the entry records them
-      --assembly <id>     Draw this biological assembly instead of the
-                          deposited coordinates
+      --rotate <x,y,z>    Turn the automatic view by these degrees about
+                          the picture's x, y and z axes, in that order
+      --zoom <factor>     Enlarge about the centre (default: 1)
 
 PNG only:
-      --look <name>       auto, toon, flat, soft or sketch (default: auto;
+      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
+                          blueprint, chalk, neon or pixel (default: auto;
                           toon for cartoons, flat otherwise)
       --outline <px>      Ink width; 0 for none (default: 1.4)
       --no-shadow         No drop shadow
@@ -77,16 +109,26 @@ PNG only:
                           (default: 256; a palette makes a smaller file)
 
   -v, --verbose           Report what was drawn on standard error
+  -h, --help              Show this help
+  -V, --version           Show the version
+
+Exit status: 0 on success, 1 if any input cannot be read or drawn,
+2 on a usage error.
 ```
 
-Exit status is 0 on success, 1 if the input cannot be read or drawn, and 2 on
-a usage error.
+### Input
+
+- PDBx/mmCIF text, BinaryCIF and the legacy PDB format are told apart by
+  their content, not by the file name. Any of them may be compressed with
+  gzip or Zstandard.
+- A file with `chem_comp_atom` and no `atom_site` is a chemical component
+  (below).
 
 ### Styles
 
 - `cartoon`: helices as ribbons, strands as arrows, coil and nucleic acid
   backbone as tubes with a rod per base, ligands as ball and stick.
-- `atoms`: one sphere per heavy atom, coloured by chain.
+- `atoms`: one sphere per heavy atom.
 - `residues`: one sphere per residue.
 - `auto`: cartoon, or atoms above 3500 residues, where a cartoon stops being
   readable. The SVG writer uses one disc per residue above 6000 residues.
@@ -99,24 +141,88 @@ a usage error.
 - `soft`: smooth shading without hard ink. Use `--colors 0` with it; a
   palette bands the gradients.
 - `sketch`: pale colour under a pencil-like outline.
+- `comic`: saturated colour, heavy black ink, shade as a screen of dots.
+- `hatch`: an engraving on cream paper, tone built from crossed lines.
+- `blueprint`: white line on drafting blue, over a grid.
+- `chalk`: coloured chalk on a blackboard.
+- `neon`: glowing outlines on black. Use `--colors 0` for a smooth glow.
+- `pixel`: pixel art, large square pixels and 28 colours.
+
+`hatch`, `blueprint`, `chalk` and `neon` bring their own background;
+`--background` replaces it.
+
+### View
+
+The view is chosen from the shape: the structure is laid with its longest
+extent across the picture and its thinnest toward the reader. `--rotate
+x,y,z` turns that view by degrees about the picture's axes and `--zoom`
+enlarges it about the centre.
+
+### Chemical components
+
+```bash
+zmolsnap --component ATP -o atp.png components.cif.gz
+```
+
+A Chemical Component Dictionary block is drawn as balls and sticks from its
+ideal coordinates, with double and triple bonds as two and three sticks.
+`--style atoms` gives a space-filling picture, `--hydrogens` keeps the
+hydrogens, and every look applies. `--component all --out-dir <dir>` draws
+every component of the file.
+
+### Many files
+
+```bash
+zmolsnap --out-dir pictures --width 400 --height 300 entries/*.cif.gz
+```
+
+With `--out-dir` each input becomes `<name>.<format>` in that directory,
+drawn on all processors (`--jobs` to change that). `--inputs <file>` reads
+the list of inputs from a file. An input that fails is reported and the rest
+go on; the exit status is 1 if any failed.
+
+### Viewer
+
+```bash
+zmolsnap -o 4hhb.html 4hhb.cif.gz
+```
+
+An `.html` output is one self-contained file: the page, a WebAssembly build
+of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
+the wheel zooms, and the controls change style, look, colouring, palette and
+assembly, spin it, open another file (also by dropping it on the page) and
+save a PNG. It needs no server and no network. `zmolsnap --format html -o
+viewer.html` without an input writes an empty viewer;
+[docs/viewer.html](docs/viewer.html) is one.
 
 ### PNG or SVG
 
 PNG is the default because it is smaller and looks the same everywhere. For
-`4hhb` at 640x480 the PNG is 70 kB and the SVG 437 kB. SVG scales without
-loss and can be edited, but its ribbons are flat and it has no shading,
-shadows or looks.
+`4hhb` at 640x480 the PNG is about 70 kB and the SVG 437 kB. SVG scales
+without loss and can be edited, but its ribbons are flat and it has no
+shading, shadows or looks.
+
+## Speed
+
+On an Apple M-series laptop with 12 cores, ReleaseFast, 800x600 PNG:
+
+| Input | Time |
+|---|---|
+| `4hhb` (4558 atoms) | 0.20 s |
+| `3j3q` (2.4 million atoms) | 1.9 s |
+| 40 entries at 400x300, `--out-dir` | 0.30 s (2.3 s with `--jobs 1`) |
+| all 49,549 drawable components at 256x256 | 185 s |
 
 ## How it draws
 
-1. `src/structure.zig` reads only what a drawing needs from `atom_site`,
-   `struct_conf`, `struct_sheet_range` and the assembly categories, with a
-   tokenizer of its own (`src/cif.zig`). The definitions and edge cases are
-   at the top of that file.
+1. `src/structure.zig` holds what a drawing needs from an entry and reads it
+   from mmCIF with a tokenizer of its own (`src/cif.zig`); `src/bcif.zig` and
+   `src/pdb.zig` feed the same builder from the other formats, and
+   `src/compound.zig` reads chemical components. The definitions and edge
+   cases are at the top of each file.
 2. `src/secondary.zig` assigns helices and strands from CA positions when the
    entry records none, as predicted models often do not.
-3. `src/orient.zig` picks the view: it looks down the axis along which the
-   structure is thinnest.
+3. `src/orient.zig` picks the view.
 4. `src/ribbon.zig` turns each chain into a smooth path with a width
    direction; both painters use it.
 5. For PNG, `src/solid.zig` draws solid geometry into a depth buffer
@@ -126,20 +232,20 @@ shadows or looks.
    `src/png.zig` writes it.
 6. For SVG, `src/scene.zig` makes flat primitives and `src/svg.zig` paints
    them far to near, merging primitives that continue each other.
+7. The viewer is `src/wasm.zig` (the renderer's WebAssembly exports) and
+   `src/viewer/viewer.html`, put together by `src/html.zig`.
 
 ## Limits
 
-- Input is mmCIF text, optionally gzipped. BinaryCIF and PDB format are not
-  read.
 - The first model is drawn, with the first alternate location of each
-  residue. Water and hydrogen are left out.
-- The view is chosen from the shape alone and cannot be set.
+  residue. Water is left out, and so is hydrogen except in chemical
+  components.
 - Secondary structure assigned from geometry uses CA distances only. It is
   good enough to draw and should not be quoted.
-- Ligand bonds are inferred from distances.
-- `atoms` colours by chain or entity only; `ss`, `rainbow` and `plddt` do
-  not apply to it.
-- A 256-colour palette can band the soft drop shadow slightly; `--colors 0`
-  avoids it at several times the size.
+- Bonds of ligands inside an entry are inferred from distances and drawn
+  single; only chemical components have bond orders.
+- BinaryCIF is read for entries, not for chemical components.
 - In SVG, painting is by depth order, so two ribbons that pass through each
   other's depth range can be layered wrongly where they cross.
+- The viewer draws on the page's main thread: a settled picture of a large
+  assembly takes about a second, during which the page does not respond.

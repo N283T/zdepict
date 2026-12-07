@@ -3,7 +3,8 @@
 #
 #   PDB_MIRROR=/path/to/pdb scripts/gallery.sh
 #
-# PDB_MIRROR is the directory that holds data/structures/divided/mmCIF.
+# PDB_MIRROR is the directory that holds data/structures/divided/mmCIF and
+# data/monomers/components.cif.gz.
 set -eu
 
 mirror="${PDB_MIRROR:?set PDB_MIRROR to a local PDB mirror}"
@@ -42,3 +43,36 @@ snap 4v9d-ribosome.png 4v9d --palette pastel
 snap 4rhv-capsid.png 4rhv --assembly 1 --color entity --palette pastel
 snap 1stm-capsid.png 1stm --assembly 1
 snap 3j3q-hiv-capsid.png 3j3q --palette earth
+
+# Looks.
+snap 4hhb-comic.png 4hhb --look comic
+snap 4hhb-hatch.png 4hhb --look hatch
+snap 4hhb-blueprint.png 4hhb --look blueprint
+snap 4hhb-chalk.png 4hhb --look chalk
+snap 4hhb-neon.png 4hhb --look neon --colors 0
+snap 4hhb-pixel.png 4hhb --look pixel
+snap 1ehz-neon.png 1ehz --look neon --colors 0
+snap 6vxx-blueprint.png 6vxx --look blueprint
+snap 1igt-hatch.png 1igt --look hatch
+snap 4hhb-atoms-ss.png 4hhb --style atoms --color ss
+snap 4hhb-turned.png 4hhb --rotate 0,90,0
+
+# Chemical components.
+ccd="$mirror/data/monomers/components.cif.gz"
+comp() {
+    name="$1"
+    id="$2"
+    shift 2
+    "$bin" --width 480 --height 360 --component "$id" "$@" -o "$out/$name" "$ccd"
+}
+comp ccd-atp.png ATP
+comp ccd-hem.png HEM
+comp ccd-nad-neon.png NAD --look neon --colors 0
+comp ccd-caffeine-atoms.png CFF --style atoms
+comp ccd-cholesterol-comic.png CLR --look comic
+comp ccd-b12-hatch.png B12 --look hatch
+comp ccd-atp-hydrogens.png ATP --hydrogens
+comp ccd-taxol.svg TA1
+
+# The viewer, empty: open it and drop a file on it.
+"$bin" --format html -o docs/viewer.html
