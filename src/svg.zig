@@ -15,6 +15,7 @@ const scene_mod = @import("scene.zig");
 const Allocator = std.mem.Allocator;
 const Prim = scene_mod.Prim;
 const Rgb = scene_mod.Rgb;
+const style = @import("style.zig");
 const Writer = std.Io.Writer;
 
 pub const Options = struct {
@@ -361,29 +362,4 @@ const Hex = struct {
 
 fn hex(rgb: Rgb) Hex {
     return .{ .rgb = rgb };
-}
-
-/// Parses `#rgb` or `#rrggbb`.
-pub fn parseColor(text: []const u8) ?Rgb {
-    if (text.len == 0 or text[0] != '#') return null;
-    const digits = text[1..];
-    var out: Rgb = undefined;
-    if (digits.len == 3) {
-        for (0..3) |k| {
-            const v = std.fmt.charToDigit(digits[k], 16) catch return null;
-            out[k] = v * 17;
-        }
-        return out;
-    }
-    if (digits.len == 6) {
-        for (0..3) |k| out[k] = std.fmt.parseInt(u8, digits[2 * k ..][0..2], 16) catch return null;
-        return out;
-    }
-    return null;
-}
-
-test "parseColor" {
-    try std.testing.expectEqual(Rgb{ 255, 255, 255 }, parseColor("#fff").?);
-    try std.testing.expectEqual(Rgb{ 0x12, 0xab, 0xef }, parseColor("#12ABef").?);
-    try std.testing.expect(parseColor("white") == null);
 }
