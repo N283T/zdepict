@@ -1,0 +1,389 @@
+//! The SVG painter.
+//!
+//! Primitives are painted far to near (painter's algorithm); each one covers
+//! what lies behind it. A coil is drawn as an ink-coloured line under a
+//! slightly narrower coloured one, which gives it an outline and a gap where
+//! it crosses something further away. Primitives that continue each other
+//! and share a colour are written as one path where the paint order allows
+//! it (see `Plan`), which keeps the file small and the outlines unbroken.
+//!
+//! Output is deterministic: the same scene and options give the same bytes.
+
+const std = @import("std");
+const scene_mod = @import("scene.zig");
+
+const Allocator = std.mem.Allocator;
+const Prim = scene_mod.Prim;
+const Rgb = scene_mod.Rgb;
+const Writer = std.Io.Writer;
+
+pub const Options = struct {
+    width: u32 = 800,
+    height: u32 = 600,
+    /// Empty margin on every side, in pixels.
+    margin: f32 = 16,
+    /// `null` leaves the background transparent.
+    background: ?Rgb = null,
+};
+
+const Transform = struct {
+    scale: f32,
+    cx: f32,
+    cy: f32,
+    half_w: f32,
+    half_h: f32,
+
+    fn x(self: Transform, v: f32) f32 {
+        return (v - self.cx) * self.scale + self.half_w;
+    }
+
+    fn y(self: Transform, v: f32) f32 {
+        return self.half_h - (v - self.cy) * self.scale;
+    }
+};
+
+fn farToNear(_: void, a: Prim, b: Prim) bool {
+    if (a.z != b.z) return a.z < b.z;
+    if (a.strip != b.strip) return a.strip < b.strip;
+    return a.index < b.index;
+}
+
+/// Sorts `scene.prims` in place and writes the picture.
+pub fn write(gpa: Allocator, w: *Writer, scene: *scene_mod.Scene, options: Options) (Allocator.Error || Writer.Error)!void {
+    const width: f32 = @floatFromInt(options.width);
+    const height: f32 = @floatFromInt(options.height);
+    const extent_x = @max(scene.max[0] - scene.min[0], 1e-3);
+    const extent_y = @max(scene.max[1] - scene.min[1], 1e-3);
+    const room_x = @max(width - 2 * options.margin, 1);
+    const room_y = @max(height - 2 * options.margin, 1);
+    const t: Transform = .{
+        .scale = @min(room_x / extent_x, room_y / extent_y),
+        .cx = 0.5 * (scene.min[0] + scene.max[0]),
+        .cy = 0.5 * (scene.min[1] + scene.max[1]),
+        .half_w = 0.5 * width,
+        .half_h = 0.5 * height,
+    };
+    const outline = std.math.clamp(t.scale * 0.14, 0.5, 1.5);
+
+    try w.print(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {d} {d}\" width=\"{d}\" height=\"{d}\">\n",
+        .{ options.width, options.height, options.width, options.height },
+    );
+    try w.print(
+        "<style>.e,.h,.t{{fill:none}}.e,.b,.t{{stroke-linecap:round;stroke-linejoin:round}}" ++
+            ".e,.b{{stroke-width:{d:.2}}}.f{{stroke-width:.6;stroke-linejoin:round}}.h{{stroke-linejoin:round}}</style>\n",
+        .{outline},
+    );
+    if (options.background) |bg| {
+        try w.print("<rect width=\"100%\" height=\"100%\" fill=\"{f}\"/>\n", .{hex(bg)});
+    }
+
+    var points: std.ArrayList([2]f32) = .empty;
+    defer points.deinit(gpa);
+    var members: std.ArrayList(Prim) = .empty;
+    defer members.deinit(gpa);
+
+    var plan = try Plan.build(gpa, scene.prims, outline / t.scale);
+    defer plan.deinit(gpa);
+
+    for (plan.runs.items) |planned| {
+        members.clearRetainingCapacity();
+        var at: u32 = planned.head;
+        while (at != none) : (at = plan.next[at]) try members.append(gpa, scene.prims[at]);
+        const run = members.items;
+        const first = run[0];
+        switch (first.kind) {
+            .ribbon => try writeRibbon(gpa, w, t, run, &points),
+            .tube => try writeTube(gpa, w, t, run, &points, outline, scene.prims, &plan),
+            .ink => {
+                try w.print("<path class=\"e\" stroke=\"{f}\" d=\"", .{hex(first.color)});
+                try writePolyline(w, t, first.points[0..2]);
+                try w.writeAll("\"/>\n");
+            },
+            .ball => try w.print(
+                "<circle class=\"b\" cx=\"{d:.1}\" cy=\"{d:.1}\" r=\"{d:.1}\" fill=\"{f}\" stroke=\"{f}\"/>\n",
+                .{ t.x(first.points[0][0]), t.y(first.points[0][1]), @max(first.size * t.scale, 0.8), hex(first.color), hex(first.ink) },
+            ),
+        }
+    }
+    try w.writeAll("</svg>\n");
+}
+
+const none = std.math.maxInt(u32);
+
+const Box = struct {
+    min: [2]f32,
+    max: [2]f32,
+
+    fn of(prim: Prim, pad: f32) Box {
+        const count: usize = switch (prim.kind) {
+            .ribbon => 4,
+            .tube, .ink => 2,
+            .ball => 1,
+        };
+        const grow = pad + switch (prim.kind) {
+            .ribbon, .ink => 0,
+            .tube => 0.5 * prim.size,
+            .ball => prim.size,
+        };
+        var box: Box = .{ .min = prim.points[0], .max = prim.points[0] };
+        for (prim.points[1..count]) |p| {
+            for (0..2) |k| {
+                box.min[k] = @min(box.min[k], p[k]);
+                box.max[k] = @max(box.max[k], p[k]);
+            }
+        }
+        for (0..2) |k| {
+            box.min[k] -= grow;
+            box.max[k] += grow;
+        }
+        return box;
+    }
+
+    fn overlaps(a: Box, b: Box) bool {
+        return a.min[0] <= b.max[0] and b.min[0] <= a.max[0] and a.min[1] <= b.max[1] and b.min[1] <= a.max[1];
+    }
+
+    fn include(self: *Box, other: Box) void {
+        for (0..2) |k| {
+            self.min[k] = @min(self.min[k], other.min[k]);
+            self.max[k] = @max(self.max[k], other.max[k]);
+        }
+    }
+};
+
+/// The paint order, as runs of primitives that are written as one path.
+///
+/// Sorting by depth alone scatters a strip across the order, because
+/// primitives elsewhere in the picture fall between its segments. Paint order
+/// only matters between primitives that overlap on the page, so a primitive
+/// joins the run its strip neighbour ends when nothing painted after that run
+/// touches it. Overlap is tested on bounding boxes, which can only refuse a
+/// legal merge, never allow a wrong one.
+const Plan = struct {
+    const Run = struct {
+        head: u32,
+        tail: u32,
+        box: Box,
+        step: i8 = 0,
+    };
+
+    /// How many later runs a merge may look past before giving up.
+    const lookback = 4096;
+
+    runs: std.ArrayList(Run) = .empty,
+    /// Next primitive of the same run, or `none`.
+    next: []u32 = &.{},
+    /// Where each tube segment is, by (strip, index).
+    tubes: std.AutoHashMapUnmanaged(u64, u32) = .empty,
+
+    fn deinit(self: *Plan, gpa: Allocator) void {
+        self.runs.deinit(gpa);
+        self.tubes.deinit(gpa);
+        gpa.free(self.next);
+    }
+
+    fn key(strip: u32, index: i64) u64 {
+        return (@as(u64, strip) << 32) | @as(u32, @intCast(index));
+    }
+
+    fn build(gpa: Allocator, prims: []Prim, pad: f32) Allocator.Error!Plan {
+        std.mem.sort(Prim, prims, {}, farToNear);
+
+        var plan: Plan = .{};
+        errdefer plan.deinit(gpa);
+        plan.next = try gpa.alloc(u32, prims.len);
+        @memset(plan.next, none);
+        const boxes = try gpa.alloc(Box, prims.len);
+        defer gpa.free(boxes);
+        // Run that currently ends at a given (strip, index).
+        var tails: std.AutoHashMapUnmanaged(u64, u32) = .empty;
+        defer tails.deinit(gpa);
+
+        for (prims, 0..) |prim, i| {
+            const box = Box.of(prim, pad);
+            boxes[i] = box;
+            if (prim.kind == .tube) try plan.tubes.put(gpa, key(prim.strip, prim.index), @intCast(i));
+            const mergeable = prim.kind == .ribbon or prim.kind == .tube;
+
+            var joined = false;
+            if (mergeable) {
+                for ([_]i8{ 1, -1 }) |step| {
+                    const neighbour = @as(i64, prim.index) - step;
+                    if (neighbour < 0) continue;
+                    const run_index = tails.get(key(prim.strip, neighbour)) orelse continue;
+                    const run = &plan.runs.items[run_index];
+                    if (run.step != 0 and run.step != step) continue;
+                    const tail = prims[run.tail];
+                    if (tail.kind != prim.kind or tail.size != prim.size) continue;
+                    if (!std.mem.eql(u8, &tail.color, &prim.color) or !std.mem.eql(u8, &tail.ink, &prim.ink)) continue;
+                    if (plan.runs.items.len - run_index > lookback) continue;
+                    if (plan.blocked(run_index, box, boxes)) continue;
+
+                    _ = tails.remove(key(prim.strip, neighbour));
+                    plan.next[run.tail] = @intCast(i);
+                    run.tail = @intCast(i);
+                    run.step = step;
+                    run.box.include(box);
+                    try tails.put(gpa, key(prim.strip, prim.index), run_index);
+                    joined = true;
+                    break;
+                }
+            }
+            if (joined) continue;
+
+            try plan.runs.append(gpa, .{ .head = @intCast(i), .tail = @intCast(i), .box = box });
+            if (mergeable) try tails.put(gpa, key(prim.strip, prim.index), @intCast(plan.runs.items.len - 1));
+        }
+        return plan;
+    }
+
+    /// Whether anything painted after run `run_index` touches `box`.
+    fn blocked(self: *const Plan, run_index: u32, box: Box, boxes: []const Box) bool {
+        for (self.runs.items[run_index + 1 ..]) |later| {
+            if (!later.box.overlaps(box)) continue;
+            var at = later.head;
+            while (at != none) : (at = self.next[at]) {
+                if (boxes[at].overlaps(box)) return true;
+            }
+        }
+        return false;
+    }
+};
+
+/// A run in paint order may walk its strip backward; `ordered` yields it in
+/// strip order either way.
+fn ordered(run: []const Prim, k: usize) Prim {
+    const backward = run.len > 1 and run[1].index < run[0].index;
+    return if (backward) run[run.len - 1 - k] else run[k];
+}
+
+fn same(a: [2]f32, b: [2]f32) bool {
+    return a[0] == b[0] and a[1] == b[1];
+}
+
+fn writeRibbon(gpa: Allocator, w: *Writer, t: Transform, run: []const Prim, points: *std.ArrayList([2]f32)) !void {
+    const first = run[0];
+    // Left side forward, then right side forward; the fill walks the right
+    // side backward to close the outline.
+    points.clearRetainingCapacity();
+    for (0..run.len) |k| {
+        const q = ordered(run, k);
+        if (points.items.len == 0 or !same(points.items[points.items.len - 1], q.points[0])) try points.append(gpa, q.points[0]);
+        try points.append(gpa, q.points[3]);
+    }
+    const left_len = points.items.len;
+    for (0..run.len) |k| {
+        const q = ordered(run, k);
+        if (points.items.len == left_len or !same(points.items[points.items.len - 1], q.points[1])) try points.append(gpa, q.points[1]);
+        try points.append(gpa, q.points[2]);
+    }
+    const left = points.items[0..left_len];
+    const right = points.items[left_len..];
+
+    try w.print("<path class=\"f\" fill=\"{f}\" stroke=\"{f}\" d=\"", .{ hex(first.color), hex(first.color) });
+    try writePolyline(w, t, left);
+    var k = right.len;
+    while (k > 0) {
+        k -= 1;
+        try w.print("L{d:.1} {d:.1}", .{ t.x(right[k][0]), t.y(right[k][1]) });
+    }
+    try w.writeAll("Z\"/>\n");
+
+    try w.print("<path class=\"e\" stroke=\"{f}\" d=\"", .{hex(first.ink)});
+    try writePolyline(w, t, left);
+    try writePolyline(w, t, right);
+    try w.writeAll("\"/>\n");
+}
+
+fn writeTube(
+    gpa: Allocator,
+    w: *Writer,
+    t: Transform,
+    run: []const Prim,
+    points: *std.ArrayList([2]f32),
+    outline: f32,
+    prims: []const Prim,
+    plan: *const Plan,
+) !void {
+    const first = run[0];
+    const head = ordered(run, 0);
+    const tail = ordered(run, run.len - 1);
+    points.clearRetainingCapacity();
+
+    // Where the tube continues in another run, this run reaches a little way
+    // along it. The outline is cut square at its ends, and a square cut at a
+    // bend leaves a notch on the outside; reaching past the bend puts the cut
+    // on a straight stretch.
+    const reach = 2.5 * outline / t.scale;
+    if (head.index > 0) {
+        if (plan.tubes.get(Plan.key(head.strip, @as(i64, head.index) - 1))) |at| {
+            try points.append(gpa, toward(head.points[0], prims[at].points[0], reach));
+        }
+    }
+    try points.append(gpa, head.points[0]);
+    for (0..run.len) |k| try points.append(gpa, ordered(run, k).points[1]);
+    if (plan.tubes.get(Plan.key(tail.strip, @as(i64, tail.index) + 1))) |at| {
+        try points.append(gpa, toward(tail.points[1], prims[at].points[1], reach));
+    }
+
+    const width = @max(first.size * t.scale, 1.0);
+    try w.print("<path class=\"h\" stroke=\"{f}\" stroke-width=\"{d:.1}\" d=\"", .{ hex(first.ink), width + 2 * outline });
+    try writePolyline(w, t, points.items);
+    try w.print("\"/>\n<path class=\"t\" stroke=\"{f}\" stroke-width=\"{d:.1}\" d=\"", .{ hex(first.color), width });
+    try writePolyline(w, t, points.items);
+    try w.writeAll("\"/>\n");
+}
+
+/// The point `distance` from `from` toward `to`, or `to` if that is nearer.
+fn toward(from: [2]f32, to: [2]f32, distance: f32) [2]f32 {
+    const dx = to[0] - from[0];
+    const dy = to[1] - from[1];
+    const len = @sqrt(dx * dx + dy * dy);
+    if (len <= distance or len == 0) return to;
+    const f = distance / len;
+    return .{ from[0] + dx * f, from[1] + dy * f };
+}
+
+fn writePolyline(w: *Writer, t: Transform, points: []const [2]f32) Writer.Error!void {
+    for (points, 0..) |p, k| {
+        try w.print("{c}{d:.1} {d:.1}", .{ @as(u8, if (k == 0) 'M' else 'L'), t.x(p[0]), t.y(p[1]) });
+    }
+}
+
+const Hex = struct {
+    rgb: Rgb,
+
+    pub fn format(self: Hex, w: *Writer) Writer.Error!void {
+        try w.print("#{x:0>2}{x:0>2}{x:0>2}", .{ self.rgb[0], self.rgb[1], self.rgb[2] });
+    }
+};
+
+fn hex(rgb: Rgb) Hex {
+    return .{ .rgb = rgb };
+}
+
+/// Parses `#rgb` or `#rrggbb`.
+pub fn parseColor(text: []const u8) ?Rgb {
+    if (text.len == 0 or text[0] != '#') return null;
+    const digits = text[1..];
+    var out: Rgb = undefined;
+    if (digits.len == 3) {
+        for (0..3) |k| {
+            const v = std.fmt.charToDigit(digits[k], 16) catch return null;
+            out[k] = v * 17;
+        }
+        return out;
+    }
+    if (digits.len == 6) {
+        for (0..3) |k| out[k] = std.fmt.parseInt(u8, digits[2 * k ..][0..2], 16) catch return null;
+        return out;
+    }
+    return null;
+}
+
+test "parseColor" {
+    try std.testing.expectEqual(Rgb{ 255, 255, 255 }, parseColor("#fff").?);
+    try std.testing.expectEqual(Rgb{ 0x12, 0xab, 0xef }, parseColor("#12ABef").?);
+    try std.testing.expect(parseColor("white") == null);
+}
