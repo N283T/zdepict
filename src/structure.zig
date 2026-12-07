@@ -28,6 +28,11 @@
 //! - Secondary structure comes from `struct_conf` (types starting with
 //!   `HELX`) and `struct_sheet_range`. `recorded_ss` says whether the entry
 //!   had either; `secondary.zig` assigns it from geometry when it had not.
+//! - With `Options.assembly` set, the result is that biological assembly:
+//!   every `pdbx_struct_assembly_gen` row of the assembly is expanded, each
+//!   listed chain being copied once per operator. In an operator expression
+//!   such as `(1-60)(61-88)` the rightmost group is applied first. Each copy
+//!   is a chain of its own with the entity of its original.
 //! - Tag names are matched case-sensitively, as wwPDB writes them.
 
 const std = @import("std");
@@ -96,9 +101,15 @@ pub const Structure = struct {
     }
 };
 
-pub const ReadError = cif.Error || Allocator.Error || error{NoCoordinates};
+pub const ReadError = cif.Error || Allocator.Error || error{ NoCoordinates, AssemblyNotFound, BadAssembly };
 
-const Category = enum { atom_site, struct_conf, struct_sheet_range };
+pub const Options = struct {
+    /// `pdbx_struct_assembly.id` to build, or `null` for the deposited
+    /// coordinates.
+    assembly: ?[]const u8 = null,
+};
+
+const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list };
 
 const AtomField = enum {
     type_symbol,
@@ -117,16 +128,59 @@ const AtomField = enum {
 };
 const ConfField = enum { conf_type_id, beg_label_asym_id, beg_label_seq_id, end_label_seq_id };
 const SheetField = enum { beg_label_asym_id, beg_label_seq_id, end_label_seq_id };
+const GenField = enum { assembly_id, oper_expression, asym_id_list };
+const OperField = enum {
+    id,
+    @"matrix[1][1]",
+    @"matrix[1][2]",
+    @"matrix[1][3]",
+    @"vector[1]",
+    @"matrix[2][1]",
+    @"matrix[2][2]",
+    @"matrix[2][3]",
+    @"vector[2]",
+    @"matrix[3][1]",
+    @"matrix[3][2]",
+    @"matrix[3][3]",
+    @"vector[3]",
+};
+
+/// Rigid transform `x -> m x + t`, rows of `m` then `t`.
+const Transform = struct {
+    m: [3]Vec3 = vec.identity,
+    t: Vec3 = .{ 0, 0, 0 },
+
+    fn apply(self: Transform, p: Vec3) Vec3 {
+        return vec.add(vec.apply(self.m, p), self.t);
+    }
+
+    /// The transform that applies `inner` first and then `self`.
+    fn after(self: Transform, inner: Transform) Transform {
+        var out: Transform = undefined;
+        for (0..3) |i| {
+            for (0..3) |j| {
+                out.m[i][j] = self.m[i][0] * inner.m[0][j] + self.m[i][1] * inner.m[1][j] + self.m[i][2] * inner.m[2][j];
+            }
+        }
+        out.t = self.apply(inner.t);
+        return out;
+    }
+};
+
+const Oper = struct { id: []const u8, transform: Transform };
+const Gen = struct { assembly: []const u8, expression: []const u8, asyms: []const u8 };
 
 fn FieldOf(comptime category: Category) type {
     return switch (category) {
         .atom_site => AtomField,
         .struct_conf => ConfField,
         .struct_sheet_range => SheetField,
+        .pdbx_struct_assembly_gen => GenField,
+        .pdbx_struct_oper_list => OperField,
     };
 }
 
-const max_fields = std.enums.values(AtomField).len;
+const max_fields = @max(std.enums.values(AtomField).len, std.enums.values(OperField).len);
 const Row = [max_fields]?cif.Value;
 const empty_row: Row = @splat(null);
 
@@ -176,6 +230,8 @@ const Builder = struct {
     atoms: std.ArrayList(Atom) = .empty,
     hetero_count: usize = 0,
     ranges: std.ArrayList(Range) = .empty,
+    gens: std.ArrayList(Gen) = .empty,
+    opers: std.ArrayList(Oper) = .empty,
     pending: ?Pending = null,
     first_model: ?[]const u8 = null,
     asyms: std.StringHashMapUnmanaged(u32) = .empty,
@@ -215,6 +271,25 @@ const Builder = struct {
                 get(values, SheetField.beg_label_seq_id),
                 get(values, SheetField.end_label_seq_id),
             ),
+            .pdbx_struct_assembly_gen => try self.gens.append(self.scratch, .{
+                .assembly = get(values, GenField.assembly_id) orelse return,
+                .expression = get(values, GenField.oper_expression) orelse return,
+                .asyms = get(values, GenField.asym_id_list) orelse return,
+            }),
+            .pdbx_struct_oper_list => {
+                var numbers: [12]f32 = undefined;
+                for (&numbers, 1..) |*number, index| {
+                    const text = if (values[index]) |v| v.text else return;
+                    number.* = std.fmt.parseFloat(f32, text) catch return;
+                }
+                try self.opers.append(self.scratch, .{
+                    .id = get(values, OperField.id) orelse return,
+                    .transform = .{
+                        .m = .{ numbers[0..3].*, numbers[4..7].*, numbers[8..11].* },
+                        .t = .{ numbers[3], numbers[7], numbers[11] },
+                    },
+                });
+            },
         }
     }
 
@@ -356,9 +431,135 @@ fn elementOf(type_symbol: ?[]const u8, atom_name: []const u8) [2]u8 {
     return out;
 }
 
+/// Expands one group of an operator expression (`1`, `1,3`, `1-60`, or a
+/// mix) into transforms.
+fn expandGroup(scratch: Allocator, opers: []const Oper, group: []const u8) ReadError![]Transform {
+    var out: std.ArrayList(Transform) = .empty;
+    var items = std.mem.tokenizeScalar(u8, group, ',');
+    while (items.next()) |raw| {
+        const item = std.mem.trim(u8, raw, " ");
+        const dash = std.mem.indexOfScalar(u8, item, '-');
+        const numeric_range = if (dash) |d| d > 0 and d + 1 < item.len else false;
+        if (numeric_range) {
+            const first = std.fmt.parseInt(u32, item[0..dash.?], 10) catch return error.BadAssembly;
+            const last = std.fmt.parseInt(u32, item[dash.? + 1 ..], 10) catch return error.BadAssembly;
+            if (last < first or last - first > 100_000) return error.BadAssembly;
+            var id = first;
+            while (id <= last) : (id += 1) {
+                var buffer: [16]u8 = undefined;
+                const text = std.fmt.bufPrint(&buffer, "{d}", .{id}) catch unreachable;
+                try out.append(scratch, try findOper(opers, text));
+            }
+        } else {
+            try out.append(scratch, try findOper(opers, item));
+        }
+    }
+    return out.items;
+}
+
+fn findOper(opers: []const Oper, id: []const u8) ReadError!Transform {
+    for (opers) |oper| {
+        if (std.mem.eql(u8, oper.id, id)) return oper.transform;
+    }
+    return error.BadAssembly;
+}
+
+/// All transforms an operator expression stands for.
+fn expandExpression(scratch: Allocator, opers: []const Oper, expression: []const u8) ReadError![]Transform {
+    var result: []Transform = try scratch.dupe(Transform, &.{Transform{}});
+    var rest = std.mem.trim(u8, expression, " ");
+    if (std.mem.indexOfScalar(u8, rest, '(') == null) return expandGroup(scratch, opers, rest);
+    while (rest.len > 0) {
+        const open = std.mem.indexOfScalar(u8, rest, '(') orelse break;
+        const close = std.mem.indexOfScalarPos(u8, rest, open, ')') orelse return error.BadAssembly;
+        const group = try expandGroup(scratch, opers, rest[open + 1 .. close]);
+        // Groups to the right are applied first: T = left * right.
+        const product = try scratch.alloc(Transform, result.len * group.len);
+        for (result, 0..) |left, i| {
+            for (group, 0..) |right, j| product[i * group.len + j] = left.after(right);
+        }
+        result = product;
+        rest = rest[close + 1 ..];
+    }
+    return result;
+}
+
+fn inList(list: []const u8, asym: []const u8) bool {
+    var items = std.mem.tokenizeScalar(u8, list, ',');
+    while (items.next()) |item| {
+        if (std.mem.eql(u8, std.mem.trim(u8, item, " "), asym)) return true;
+    }
+    return false;
+}
+
+/// Replaces the deposited chains and atoms of `s` with those of an assembly.
+fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, assembly: []const u8) ReadError!void {
+    const arena = s.arena.allocator();
+    var chains: std.ArrayList(Chain) = .empty;
+    var atoms: std.ArrayList(Atom) = .empty;
+    var found = false;
+    var next_ordinal: u32 = 0;
+    var next_group: u32 = 0;
+    var hetero_count: usize = 0;
+
+    // Asym id of each atom, by ordinal.
+    const asym_names = try scratch.alloc([]const u8, builder.asyms.count());
+    var it = builder.asyms.iterator();
+    while (it.next()) |entry| asym_names[entry.value_ptr.*] = entry.key_ptr.*;
+
+    for (builder.gens.items) |gen| {
+        if (!std.mem.eql(u8, gen.assembly, assembly)) continue;
+        found = true;
+        const transforms = try expandExpression(scratch, builder.opers.items, gen.expression);
+        // Which asym ordinals this row covers.
+        const selected = try scratch.alloc(bool, asym_names.len);
+        for (asym_names, selected) |name, *flag| flag.* = inList(gen.asyms, name);
+
+        for (transforms) |transform| {
+            const ordinal_base = next_ordinal;
+            next_ordinal += @intCast(asym_names.len);
+            for (s.chains) |chain| {
+                if (!selected[chain.ordinal]) continue;
+                const residues = try arena.dupe(Residue, chain.residues);
+                for (residues) |*r| {
+                    r.trace = transform.apply(r.trace);
+                    if (r.guide) |p| r.guide = transform.apply(p);
+                    if (r.sugar) |p| r.sugar = transform.apply(p);
+                    if (r.base_tip) |p| r.base_tip = transform.apply(p);
+                }
+                try chains.append(scratch, .{
+                    .asym = chain.asym,
+                    .entity = chain.entity,
+                    .ordinal = ordinal_base + chain.ordinal,
+                    .residues = residues,
+                });
+            }
+            var last_group: ?u32 = null;
+            for (s.atoms) |atom| {
+                if (!selected[atom.chain]) continue;
+                if (last_group == null or last_group.? != atom.group) {
+                    last_group = atom.group;
+                    next_group += 1;
+                }
+                var copy = atom;
+                copy.pos = transform.apply(atom.pos);
+                copy.chain = ordinal_base + atom.chain;
+                copy.group = next_group;
+                if (copy.hetero) hetero_count += 1;
+                try atoms.append(scratch, copy);
+            }
+        }
+    }
+    if (!found) return error.AssemblyNotFound;
+    if (atoms.items.len == 0) return error.NoCoordinates;
+    s.chains = try arena.dupe(Chain, chains.items);
+    s.atoms = try arena.dupe(Atom, atoms.items);
+    s.hetero_count = hetero_count;
+}
+
 /// Reads the drawing model from mmCIF text. `source` only has to live until
 /// this returns.
-pub fn read(gpa: Allocator, source: []const u8) ReadError!Structure {
+pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Structure {
     var scratch_arena = std.heap.ArenaAllocator.init(gpa);
     defer scratch_arena.deinit();
     const scratch = scratch_arena.allocator();
@@ -464,6 +665,7 @@ pub fn read(gpa: Allocator, source: []const u8) ReadError!Structure {
     result.atoms = try arena.dupe(Atom, builder.atoms.items);
     result.hetero_count = builder.hetero_count;
     result.recorded_ss = builder.ranges.items.len > 0;
+    if (options.assembly) |assembly| try buildAssembly(&result, scratch, &builder, assembly);
     return result;
 }
 
@@ -505,7 +707,7 @@ const demo =
 ;
 
 test "read keeps traces, hetero atoms and helix ranges of the first model" {
-    var s = try read(std.testing.allocator, demo);
+    var s = try read(std.testing.allocator, demo, .{});
     defer s.deinit();
 
     try std.testing.expectEqual(@as(usize, 2), s.chains.len);
@@ -535,5 +737,57 @@ test "read keeps traces, hetero atoms and helix ranges of the first model" {
 }
 
 test "read rejects text without coordinates" {
-    try std.testing.expectError(error.NoCoordinates, read(std.testing.allocator, "data_X\n_entry.id X\n"));
+    try std.testing.expectError(error.NoCoordinates, read(std.testing.allocator, "data_X\n_entry.id X\n", .{}));
+}
+
+test "an assembly copies its chains once per operator" {
+    const source = demo ++
+        \\loop_
+        \\_pdbx_struct_oper_list.id
+        \\_pdbx_struct_oper_list.matrix[1][1]
+        \\_pdbx_struct_oper_list.matrix[1][2]
+        \\_pdbx_struct_oper_list.matrix[1][3]
+        \\_pdbx_struct_oper_list.vector[1]
+        \\_pdbx_struct_oper_list.matrix[2][1]
+        \\_pdbx_struct_oper_list.matrix[2][2]
+        \\_pdbx_struct_oper_list.matrix[2][3]
+        \\_pdbx_struct_oper_list.vector[2]
+        \\_pdbx_struct_oper_list.matrix[3][1]
+        \\_pdbx_struct_oper_list.matrix[3][2]
+        \\_pdbx_struct_oper_list.matrix[3][3]
+        \\_pdbx_struct_oper_list.vector[3]
+        \\1 1 0 0 0 0 1 0 0 0 0 1 0
+        \\2 -1 0 0 100 0 -1 0 0 0 0 1 0
+        \\_pdbx_struct_assembly_gen.assembly_id 1
+        \\_pdbx_struct_assembly_gen.oper_expression 1,2
+        \\_pdbx_struct_assembly_gen.asym_id_list A,C
+        \\
+    ;
+    var s = try read(std.testing.allocator, source, .{ .assembly = "1" });
+    defer s.deinit();
+    // Chain A twice; chain B is not part of the assembly.
+    try std.testing.expectEqual(@as(usize, 2), s.chains.len);
+    try std.testing.expectEqual(@as(f32, 1.0), s.chains[0].residues[0].trace[0]);
+    try std.testing.expectEqual(@as(f32, 99.0), s.chains[1].residues[0].trace[0]);
+    try std.testing.expect(s.chains[0].ordinal != s.chains[1].ordinal);
+    try std.testing.expectEqual(s.chains[0].entity, s.chains[1].entity);
+    try std.testing.expectEqual(@as(usize, 2), s.hetero_count);
+    // 5 atoms of chain A and the zinc, twice.
+    try std.testing.expectEqual(@as(usize, 12), s.atoms.len);
+
+    try std.testing.expectError(error.AssemblyNotFound, read(std.testing.allocator, source, .{ .assembly = "9" }));
+}
+
+test "operator groups multiply, rightmost first" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const shift: Transform = .{ .t = .{ 10, 0, 0 } };
+    const flip: Transform = .{ .m = .{ .{ -1, 0, 0 }, .{ 0, -1, 0 }, .{ 0, 0, 1 } } };
+    const opers = [_]Oper{ .{ .id = "1", .transform = shift }, .{ .id = "2", .transform = flip }, .{ .id = "3", .transform = .{} } };
+    const all = try expandExpression(arena_state.allocator(), &opers, "(1)(2,3)");
+    try std.testing.expectEqual(@as(usize, 2), all.len);
+    // flip first, then shift: (1,0,0) -> (-1,0,0) -> (9,0,0)
+    try std.testing.expectEqual(@as(f32, 9), all[0].apply(.{ 1, 0, 0 })[0]);
+    const ranged = try expandExpression(arena_state.allocator(), &opers, "1-3");
+    try std.testing.expectEqual(@as(usize, 3), ranged.len);
 }

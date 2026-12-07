@@ -53,7 +53,7 @@ const Tuning = struct {
 fn tuning(look: style.Look) Tuning {
     return switch (look) {
         .auto, .toon => .{ .ao_small = 0.30, .ao_large = 0.40, .ao_limit = 0.42, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 0.9, .ink_strength = 1.0 },
-        .flat => .{ .ao_small = 0.45, .ao_large = 0.60, .ao_limit = 0.55, .ink_from = 0.9, .ink_full = 3.2, .id_ink = 1.0, .ink_strength = 1.0 },
+        .flat => .{ .ao_small = 0.45, .ao_large = 0.60, .ao_limit = 0.55, .ink_from = 0.25, .ink_full = 2.6, .id_ink = 1.0, .ink_strength = 1.0 },
         .soft => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
         .sketch => .{ .ao_small = 0.35, .ao_large = 0.50, .ao_limit = 0.50, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0 },
     };

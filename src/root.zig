@@ -30,6 +30,8 @@ pub const Format = enum { svg, png };
 pub const Options = struct {
     format: Format = .png,
     draw: style.Options = .{},
+    /// Biological assembly to draw, or `null` for the deposited coordinates.
+    assembly: ?[]const u8 = null,
     width: u32 = 800,
     height: u32 = 600,
     /// Empty margin on every side, in pixels.
@@ -58,7 +60,7 @@ pub const RenderError = structure.ReadError || std.Io.Writer.Error;
 
 /// Renders mmCIF text as an image in `options.format`.
 pub fn render(gpa: std.mem.Allocator, source: []const u8, w: *std.Io.Writer, options: Options) RenderError!Summary {
-    var model = try structure.read(gpa, source);
+    var model = try structure.read(gpa, source, .{ .assembly = options.assembly });
     defer model.deinit();
     const assigned = !model.recorded_ss;
     if (assigned) secondary.assign(&model);

@@ -25,6 +25,8 @@ const usage =
     \\      --palette <name>    default, pastel, vivid or earth
     \\      --ligands <name>    auto, sticks, spheres or none
     \\      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
+    \\      --assembly <id>     Draw this biological assembly instead of the
+    \\                          deposited coordinates
     \\
     \\PNG only:
     \\      --look <name>       auto, toon, flat, soft or sketch (default: auto;
@@ -66,7 +68,7 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 const valued = [_][]const u8{
     "-o",            "--output",  "--format",  "--width",  "--height", "--background", "--style",
     "--color",       "--palette", "--ligands", "--smooth", "--look",   "--outline",    "--fog",
-    "--supersample",
+    "--supersample", "--assembly",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -99,6 +101,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.palette = std.meta.stringToEnum(style.Palette, value) orelse return false;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
+    } else if (eql(u8, name, "--assembly")) {
+        o.assembly = value;
     } else if (eql(u8, name, "--smooth")) {
         const n = std.fmt.parseInt(u8, value, 10) catch return false;
         if (n > 8) return false;
