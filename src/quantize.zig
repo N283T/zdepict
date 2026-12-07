@@ -31,13 +31,15 @@ const Entry = struct {
     box: u16 = 0,
 };
 
+const alpha_emphasis = 5;
+
 const Box = struct {
     start: usize,
     end: usize,
     weight: u64,
     /// Channel with the widest spread, and that spread.
     channel: u2,
-    spread: u8,
+    spread: u16,
 
     fn measure(entries: []const Entry, start: usize, end: usize) Box {
         var lo: [4]u8 = @splat(255);
@@ -51,10 +53,15 @@ const Box = struct {
             }
         }
         var channel: u2 = 0;
-        var spread: u8 = 0;
+        var spread: u16 = 0;
         for (0..4) |k| {
-            if (hi[k] - lo[k] > spread) {
-                spread = hi[k] - lo[k];
+            // Steps in alpha show as rings in a soft shadow long before
+            // steps of the same size in a colour show, so alpha counts for
+            // more when choosing what to split.
+            const factor: u16 = if (k == 3) alpha_emphasis else 1;
+            const value = @as(u16, hi[k] - lo[k]) * factor;
+            if (value > spread) {
+                spread = value;
                 channel = @intCast(k);
             }
         }

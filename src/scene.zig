@@ -176,9 +176,8 @@ const PieceDrawer = struct {
         const b = self.b;
         if (p.kind == .nucleic) {
             for (residues, 0..) |residue, i| {
-                const from = residue.sugar orelse continue;
                 const to = residue.base_tip orelse continue;
-                try b.stick(self.view.apply(from), self.view.apply(to), 0.7, p.color[i]);
+                try b.stick(p.trace[i], self.view.apply(to), 0.7, p.color[i]);
             }
         }
         if (p.trace.len == 1) return b.ball(p.trace[0], 0.9, p.color[0]);

@@ -36,6 +36,9 @@ pub const Options = struct {
     shadow: bool = true,
     /// 0 disables the depth cue.
     fog: f32 = 0.30,
+    /// How much an outline takes the colour of the object it outlines:
+    /// 0 is plain dark ink, 1 a dark shade of the object's own colour.
+    ink_tint: f32 = 0.45,
 };
 
 const Tuning = struct {
@@ -188,6 +191,10 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const ink = try gpa.alloc(f32, n);
     defer gpa.free(ink);
     @memset(ink, 0);
+    // Pixel whose edge inked each pixel, for tinting.
+    const ink_source = try gpa.alloc(u32, n);
+    defer gpa.free(ink_source);
+    @memset(ink_source, 0);
     const outline_px = options.outline * @as(f32, @floatFromInt(ss));
     if (outline_px > 0 and tune.ink_strength > 0 and !empty) {
         const reach: isize = @intFromFloat(@ceil(outline_px));
@@ -238,7 +245,10 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             if (there_id != source_id and step > 0) strength = @max(strength, tune.id_ink);
                         }
                         const amount = strength * weight * tune.ink_strength;
-                        if (amount > ink[j]) ink[j] = amount;
+                        if (amount > ink[j]) {
+                            ink[j] = amount;
+                            ink_source[j] = @intCast(i);
+                        }
                     }
                 }
             }
@@ -267,6 +277,16 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                     const i = y * w + x;
                     var rgb: [3]f32 = undefined;
                     var alpha: f32 = 0;
+                    // Ink colour here: dark, leaning toward the colour of
+                    // the object whose edge it is.
+                    var ink_here: [3]f32 = ink_rgb;
+                    if (ink[i] > 0 and options.ink_tint > 0 and look != .sketch) {
+                        const source = target.albedo[ink_source[i]];
+                        for (0..3) |k| {
+                            const tinted = 0.30 * @as(f32, @floatFromInt(source[k]));
+                            ink_here[k] += (tinted - ink_here[k]) * options.ink_tint;
+                        }
+                    }
                     if (target.id[i] != raster.background) {
                         const normal = target.normal[i];
                         const albedo = target.albedo[i];
@@ -304,8 +324,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             var c = base[k] * lit * (1 - occlusion);
                             c += (255 - c) * highlight;
                             c += (255 - c) * fog;
-                            const ink_here = ink_rgb[k] + (255 - ink_rgb[k]) * fog * 0.8;
-                            rgb[k] = c + (ink_here - c) * e;
+                            const faded = ink_here[k] + (255 - ink_here[k]) * fog * 0.8;
+                            rgb[k] = c + (faded - c) * e;
                         }
                         alpha = 1;
                     } else {
@@ -323,13 +343,13 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         if (options.background != null) {
                             for (0..3) |k| {
                                 const c = paper[k] * (1 - shade);
-                                rgb[k] = c + (ink_rgb[k] - c) * e;
+                                rgb[k] = c + (ink_here[k] - c) * e;
                             }
                             alpha = 1;
                         } else {
                             // Ink over a translucent black shadow.
                             alpha = e + shade * (1 - e);
-                            for (0..3) |k| rgb[k] = if (alpha > 0) ink_rgb[k] * e / alpha else 0;
+                            for (0..3) |k| rgb[k] = if (alpha > 0) ink_here[k] * e / alpha else 0;
                         }
                     }
                     for (0..3) |k| acc[k] += rgb[k] * alpha;
