@@ -71,6 +71,8 @@ pub const Options = struct {
     color: ColorBy = .auto,
     palette: Palette = .default,
     ligands: Ligands = .auto,
+    /// Which bonds between residues are drawn with the ligands.
+    links: @import("bonds.zig").Links = .all,
     /// How many times coil residues are averaged with their neighbours.
     /// 0 keeps loops through their CA atoms; more makes them flow.
     loop_smoothing: u8 = 1,

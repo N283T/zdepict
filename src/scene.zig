@@ -337,7 +337,12 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const found = try bonds.find(scratch, s);
+            const all = try bonds.find(scratch, s, options.links);
+            const found = all.bonds;
+            for (all.shown) |index| {
+                const atom = s.atoms[index];
+                try b.ball(view.apply(atom.pos), 0.3, style.elementColor(atom.element));
+            }
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
@@ -347,7 +352,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
                     (if (bonds.neighbourOf(found, bond_index)) |n| view.apply(s.atoms[n].pos) else null)
                 else
                     null;
-                const width: f32 = if (bond.order == 1) 0.42 else 0.22;
+                const width: f32 = if (bond.kind == .metal) 0.18 else if (bond.order == 1) 0.42 else 0.22;
                 for (bonds.offsets(pa, pc, bond.order, neighbour, 0.44).slice()) |offset| {
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);

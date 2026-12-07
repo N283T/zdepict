@@ -322,25 +322,39 @@ pub fn draw(
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const found = try bonds.find(scratch, s);
+            const all = try bonds.find(scratch, s, options.links);
+            const found = all.bonds;
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
                 const pa = view.apply(a.pos);
                 const pc = view.apply(c.pos);
-                const id = hetero_id_base + a.group;
                 const neighbour: ?Vec3 = if (bond.order > 1)
                     (if (bonds.neighbourOf(found, bond_index)) |n| view.apply(s.atoms[n].pos) else null)
                 else
                     null;
-                const radius: f32 = if (bond.order == 1) 0.22 else 0.12;
+                const radius: f32 = if (bond.kind == .metal) 0.1 else if (bond.order == 1) 0.22 else 0.12;
                 for (bonds.offsets(pa, pc, bond.order, neighbour, 0.46).slice()) |offset| {
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
                     const mid = vec.lerp(from, to, 0.5);
-                    rod(target, from, mid, radius, style.elementColor(a.element), id);
-                    rod(target, mid, to, radius, style.elementColor(c.element), id);
+                    rod(target, from, mid, radius, style.elementColor(a.element), hetero_id_base + a.group);
+                    rod(target, mid, to, radius, style.elementColor(c.element), hetero_id_base + c.group);
                 }
+            }
+            // Polymer atoms a link reaches. The trace atom lies in the
+            // ribbon and only needs its stick closed off.
+            for (all.shown) |index| {
+                const atom = s.atoms[index];
+                const on_trace = for ([_][]const u8{ "CA", "P", "C4'" }) |name| {
+                    if (atom.name_key == structure.nameKey(name)) break true;
+                } else false;
+                target.sphere(
+                    view.apply(atom.pos),
+                    if (on_trace) 0.24 else 0.45,
+                    style.elementColor(atom.element),
+                    hetero_id_base + atom.group,
+                );
             }
         }
         for (s.atoms, 0..) |atom, i| {

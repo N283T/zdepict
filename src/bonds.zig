@@ -9,8 +9,14 @@
 //! a drawing heuristic: it draws coordination to a metal as bonds and can
 //! miss an unusually long bond.
 //!
-//! Bonds between groups (a glycan's links, a ligand's covalent attachment)
-//! are not drawn either way.
+//! Bonds between residues come from the entry's `struct_conn`
+//! (`Structure.links`): a glycan's linkages, a ligand's covalent attachment,
+//! disulfide bridges and coordination to a metal. Where such a link ends on
+//! a polymer residue, which a cartoon draws no atoms of, the part of that
+//! residue from the linked atom up to its trace atom (`CA`, or `P`/`C4'`) is
+//! bonded too, so that the link is seen to reach the chain: the side chain
+//! of a glycosylated asparagine, both cysteines of a disulfide, the
+//! histidine under a haem's iron. `Found.shown` lists those polymer atoms.
 
 const std = @import("std");
 const structure = @import("structure.zig");
@@ -19,15 +25,44 @@ const vec = @import("vec.zig");
 
 const Vec3 = vec.Vec3;
 
+pub const Kind = enum {
+    /// Inside one residue.
+    inner,
+    /// Between residues: covalent (disulfides included), or to a metal.
+    link,
+    metal,
+};
+
 pub const Bond = struct {
     a: u32,
     b: u32,
     /// 1, 2 or 3.
     order: u8 = 1,
+    kind: Kind = .inner,
 };
 
-/// Returns bonds as index pairs into `s.atoms`. Only hetero atoms are bonded.
-pub fn find(gpa: std.mem.Allocator, s: *const structure.Structure) std.mem.Allocator.Error![]Bond {
+pub const Found = struct {
+    bonds: []Bond,
+    /// Polymer atoms that take part in `bonds`, ascending.
+    shown: []u32,
+
+    pub fn deinit(self: *Found, gpa: std.mem.Allocator) void {
+        gpa.free(self.bonds);
+        gpa.free(self.shown);
+    }
+};
+
+pub const Links = enum {
+    /// Covalent links and coordination to metals.
+    all,
+    /// No coordination to metals.
+    covalent,
+    none,
+};
+
+/// Returns bonds as index pairs into `s.atoms`: those inside hetero groups,
+/// then the links between residues with what they need of polymer residues.
+pub fn find(gpa: std.mem.Allocator, s: *const structure.Structure, links: Links) std.mem.Allocator.Error!Found {
     const atoms = s.atoms;
     var out: std.ArrayList(Bond) = .empty;
     errdefer out.deinit(gpa);
@@ -65,7 +100,140 @@ pub fn find(gpa: std.mem.Allocator, s: *const structure.Structure) std.mem.Alloc
             }
         }
     }
-    return out.toOwnedSlice(gpa);
+    var shown: std.ArrayList(u32) = .empty;
+    errdefer shown.deinit(gpa);
+    if (links != .none and s.links.len > 0) {
+        var seen: std.AutoHashMapUnmanaged(u64, void) = .empty;
+        defer seen.deinit(gpa);
+        var marked: std.AutoHashMapUnmanaged(u32, void) = .empty;
+        defer marked.deinit(gpa);
+        for (s.links) |link| {
+            if (link.kind == .metal and links == .covalent) continue;
+            if (link.a >= atoms.len or link.b >= atoms.len) continue;
+            // A link along the chain (a modified residue's peptide bond) is
+            // already what the cartoon shows.
+            if (isBackboneLink(atoms[link.a], atoms[link.b])) continue;
+            if ((try seen.getOrPut(gpa, pairKey(link.a, link.b))).found_existing) continue;
+            try out.append(gpa, .{
+                .a = link.a,
+                .b = link.b,
+                .order = link.order,
+                .kind = if (link.kind == .metal) .metal else .link,
+            });
+            for ([_]u32{ link.a, link.b }) |end| {
+                if (!atoms[end].hetero) try reach(gpa, s, end, &out, &seen, &marked);
+            }
+        }
+        try shown.ensureTotalCapacity(gpa, marked.count());
+        var it = marked.keyIterator();
+        while (it.next()) |index| shown.appendAssumeCapacity(index.*);
+        std.mem.sort(u32, shown.items, {}, std.sort.asc(u32));
+    }
+    const bond_list = try out.toOwnedSlice(gpa);
+    errdefer gpa.free(bond_list);
+    return .{ .bonds = bond_list, .shown = try shown.toOwnedSlice(gpa) };
+}
+
+fn pairKey(a: u32, b: u32) u64 {
+    return (@as(u64, @min(a, b)) << 32) | @max(a, b);
+}
+
+fn named(atom: structure.Atom, comptime name: []const u8) bool {
+    return atom.name_key == comptime structure.nameKey(name);
+}
+
+fn isBackboneLink(a: structure.Atom, b: structure.Atom) bool {
+    if (a.hetero or b.hetero) return false;
+    return (named(a, "C") and named(b, "N")) or (named(a, "N") and named(b, "C")) or
+        (named(a, "O3'") and named(b, "P")) or (named(a, "P") and named(b, "O3'"));
+}
+
+/// Bonds the part of a polymer residue between `from` and its trace atom:
+/// every atom reached from `from` without passing through the trace atom,
+/// and the trace atom itself.
+fn reach(
+    gpa: std.mem.Allocator,
+    s: *const structure.Structure,
+    from: u32,
+    out: *std.ArrayList(Bond),
+    seen: *std.AutoHashMapUnmanaged(u64, void),
+    marked: *std.AutoHashMapUnmanaged(u32, void),
+) std.mem.Allocator.Error!void {
+    const atoms = s.atoms;
+    var start: usize = from;
+    while (start > 0 and atoms[start - 1].group == atoms[from].group) start -= 1;
+    var end: usize = from + 1;
+    while (end < atoms.len and atoms[end].group == atoms[from].group) end += 1;
+    const n = end - start;
+    try marked.put(gpa, from, {});
+    const max = 96;
+    if (n > max) return;
+
+    var trace: ?usize = null;
+    inline for (.{ "CA", "P", "C4'" }) |name| {
+        if (trace == null) {
+            for (start..end) |i| {
+                if (named(atoms[i], name)) {
+                    trace = i - start;
+                    break;
+                }
+            }
+        }
+    }
+
+    // The residue's own bonds, as local index pairs.
+    var pairs: std.ArrayList(Bond) = .empty;
+    defer pairs.deinit(gpa);
+    const known = s.componentBonds(atoms[start].comp_key);
+    if (known.len > 0) {
+        for (known) |bond| {
+            var a: ?u32 = null;
+            var b: ?u32 = null;
+            for (start..end) |i| {
+                if (atoms[i].name_key == bond.a) a = @intCast(i - start);
+                if (atoms[i].name_key == bond.b) b = @intCast(i - start);
+            }
+            if (a != null and b != null) try pairs.append(gpa, .{ .a = a.?, .b = b.?, .order = bond.order });
+        }
+    } else {
+        for (start..end) |i| {
+            for (i + 1..end) |j| {
+                const heavy = style.isMetalOrHeavy(atoms[i].element) or style.isMetalOrHeavy(atoms[j].element);
+                const limit: f32 = if (heavy) 2.2 else 1.95;
+                if (vec.distance(atoms[i].pos, atoms[j].pos) < limit) {
+                    try pairs.append(gpa, .{ .a = @intCast(i - start), .b = @intCast(j - start) });
+                }
+            }
+        }
+    }
+
+    var reached: [max]bool = @splat(false);
+    var queue: [max]u32 = undefined;
+    var head: usize = 0;
+    var tail: usize = 0;
+    reached[from - start] = true;
+    queue[tail] = @intCast(from - start);
+    tail += 1;
+    while (head < tail) : (head += 1) {
+        const at = queue[head];
+        if (trace != null and at == trace.?) continue;
+        for (pairs.items) |pair| {
+            const other = if (pair.a == at) pair.b else if (pair.b == at) pair.a else continue;
+            if (reached[other]) continue;
+            reached[other] = true;
+            queue[tail] = other;
+            tail += 1;
+        }
+    }
+    for (pairs.items) |pair| {
+        if (!reached[pair.a] or !reached[pair.b]) continue;
+        const a: u32 = @intCast(start + pair.a);
+        const b: u32 = @intCast(start + pair.b);
+        if ((try seen.getOrPut(gpa, pairKey(a, b))).found_existing) continue;
+        try out.append(gpa, .{ .a = a, .b = b, .order = pair.order });
+        try marked.put(gpa, a, {});
+        try marked.put(gpa, b, {});
+    }
 }
 
 /// Whether `atoms[index]` is the only atom of its group, as an ion is.
@@ -145,8 +313,9 @@ test "find bonds within a hetero group only" {
     var s: structure.Structure = .{ .arena = std.heap.ArenaAllocator.init(std.testing.allocator) };
     defer s.deinit();
     s.atoms = @constCast(&atoms);
-    const found = try find(std.testing.allocator, &s);
-    defer std.testing.allocator.free(found);
+    var all = try find(std.testing.allocator, &s, .all);
+    defer all.deinit(std.testing.allocator);
+    const found = all.bonds;
     try std.testing.expectEqual(@as(usize, 1), found.len);
     try std.testing.expectEqual(@as(u32, 0), found[0].a);
     try std.testing.expectEqual(@as(u32, 1), found[0].b);
@@ -162,4 +331,29 @@ test "a double bond is two sticks spread toward the neighbour" {
     try std.testing.expectApproxEqAbs(@as(f32, 0.2), two.items[0][2], 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, -0.2), two.items[1][2], 1e-5);
     try std.testing.expectEqual(@as(usize, 1), offsets(.{ 0, 0, 0 }, .{ 1, 0, 0 }, 1, null, 0.4).len);
+}
+
+test "a link to a polymer residue brings its side chain" {
+    const k = structure.nameKey;
+    const atoms = [_]structure.Atom{
+        .{ .pos = .{ 0, 0, 0 }, .element = "N ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1, .seq = 1, .name_key = k("N") },
+        .{ .pos = .{ 1.5, 0, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1, .seq = 1, .name_key = k("CA") },
+        .{ .pos = .{ 3.0, 0, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1, .seq = 1, .name_key = k("CB") },
+        .{ .pos = .{ 4.8, 0, 0 }, .element = "S ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1, .seq = 1, .name_key = k("SG") },
+        .{ .pos = .{ 6.6, 0, 0 }, .element = "C ".*, .chain = 1, .entity = 1, .hetero = true, .group = 2, .name_key = k("C1") },
+    };
+    const links = [_]structure.Link{.{ .a = 3, .b = 4, .kind = .covalent }};
+    var s: structure.Structure = .{ .arena = std.heap.ArenaAllocator.init(std.testing.allocator) };
+    defer s.deinit();
+    s.atoms = @constCast(&atoms);
+    s.links = @constCast(&links);
+    var found = try find(std.testing.allocator, &s, .all);
+    defer found.deinit(std.testing.allocator);
+    // The link, SG-CB and CB-CA; not CA-N, which is beyond the trace atom.
+    try std.testing.expectEqual(@as(usize, 3), found.bonds.len);
+    try std.testing.expectEqual(Kind.link, found.bonds[0].kind);
+    try std.testing.expectEqualSlices(u32, &.{ 1, 2, 3 }, found.shown);
+    var none = try find(std.testing.allocator, &s, .none);
+    defer none.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(usize, 0), none.bonds.len);
 }

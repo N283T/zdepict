@@ -406,6 +406,37 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Error!void {
     if (blocks != .array or blocks.array.len == 0) return error.BadBinaryCif;
     const block = blocks.array[0];
 
+    // Links first: the builder resolves them as the atoms arrive.
+    if (try findCategory(scratch, block, "struct_conn")) |category| {
+        const kind = try category.column("conn_type_id");
+        const order = try category.column("pdbx_value_order");
+        const Partner = struct { asym: Column, comp: Column, seq: Column, auth_seq: Column, atom: Column, symmetry: Column };
+        var partners: [2]Partner = undefined;
+        inline for (.{ "ptnr1", "ptnr2" }, &partners) |prefix, *partner| {
+            partner.* = .{
+                .asym = try category.column(prefix ++ "_label_asym_id"),
+                .comp = try category.column(prefix ++ "_label_comp_id"),
+                .seq = try category.column(prefix ++ "_label_seq_id"),
+                .auth_seq = try category.column(prefix ++ "_auth_seq_id"),
+                .atom = try category.column(prefix ++ "_label_atom_id"),
+                .symmetry = try category.column(prefix ++ "_symmetry"),
+            };
+        }
+        rows: for (0..category.rows) |row| {
+            var ends: [2]structure.LinkEnd = undefined;
+            for (&ends, &partners) |*end, *partner| {
+                end.* = .{
+                    .asym = (try partner.asym.str(row)) orelse continue :rows,
+                    .comp = (try partner.comp.str(row)) orelse continue :rows,
+                    .atom = (try partner.atom.str(row)) orelse continue :rows,
+                    .residue_key = intKey(partner.seq.int(row) orelse partner.auth_seq.int(row) orelse 0),
+                    .symmetry = try partner.symmetry.str(row),
+                };
+            }
+            try builder.addLink((try kind.str(row)) orelse continue, (try order.str(row)) orelse "sing", ends[0], ends[1]);
+        }
+    }
+
     if (try findCategory(scratch, block, "atom_site")) |category| {
         const x = try category.column("Cartn_x");
         const y = try category.column("Cartn_y");

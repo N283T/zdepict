@@ -45,6 +45,9 @@ const usage =
     \\                          rainbow for one)
     \\      --palette <name>    default, pastel, vivid or earth
     \\      --ligands <name>    auto, sticks, spheres or none
+    \\      --links <name>      Bonds between residues, from struct_conn: all,
+    \\                          covalent (no metal coordination) or none
+    \\                          (default: all)
     \\      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
     \\      --reassign-ss       Assign helices and strands from geometry even
     \\                          when the entry records them
@@ -98,10 +101,10 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",            "--output",   "--format",  "--width",  "--height", "--background", "--style",
-    "--color",       "--palette",  "--ligands", "--smooth", "--look",   "--outline",    "--fog",
-    "--supersample", "--assembly", "--colors",  "--rotate", "--zoom",   "--component",  "--out-dir",
-    "--inputs",      "-j",         "--jobs",
+    "-o",        "--output",      "--format",   "--width",  "--height", "--background", "--style",
+    "--color",   "--palette",     "--ligands",  "--links",  "--smooth", "--look",       "--outline",
+    "--fog",     "--supersample", "--assembly", "--colors", "--rotate", "--zoom",       "--component",
+    "--out-dir", "--inputs",      "-j",         "--jobs",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -144,6 +147,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.color = std.meta.stringToEnum(style.ColorBy, value) orelse return false;
     } else if (eql(u8, name, "--palette")) {
         o.draw.palette = std.meta.stringToEnum(style.Palette, value) orelse return false;
+    } else if (eql(u8, name, "--links")) {
+        o.draw.links = std.meta.stringToEnum(zmolsnap.bonds.Links, value) orelse return false;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
     } else if (eql(u8, name, "--colors")) {

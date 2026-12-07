@@ -37,6 +37,13 @@
 //!   is a chain of its own with the entity of its original.
 //! - `chem_comp_bond`, where the entry has it, gives the bonds of its
 //!   ligands (`bonds.zig`); bonds to hydrogen are not kept.
+//! - `struct_conn` gives the bonds between residues (`Structure.links`): a
+//!   glycan's linkages, a covalently attached ligand, disulfide bridges and
+//!   coordination to a metal (`covale`, `disulf`, `metalc`; hydrogen bonds
+//!   and the rest are ignored). A row is kept when both its atoms are among
+//!   those read and neither is a symmetry copy (`ptnr*_symmetry` other than
+//!   `1_555`). The category has to come before `atom_site`, as wwPDB writes
+//!   it. In an assembly each copy carries its own links.
 //! - Tag names are matched case-sensitively, as wwPDB writes them.
 
 const std = @import("std");
@@ -103,6 +110,36 @@ pub const ComponentBond = struct {
     order: u8,
 };
 
+pub const LinkKind = enum { covalent, disulfide, metal };
+
+/// A bond between atoms of two residues, as indices into `Structure.atoms`.
+pub const Link = struct {
+    a: u32,
+    b: u32,
+    kind: LinkKind,
+    order: u8 = 1,
+};
+
+/// One end of a `struct_conn` row.
+pub const LinkEnd = struct {
+    asym: []const u8,
+    comp: []const u8,
+    atom: []const u8,
+    /// As `AtomRow.residue_key` of the atom's row.
+    residue_key: u64,
+    symmetry: ?[]const u8 = null,
+};
+
+fn siteKey(asym: []const u8, residue_key: u64, comp: []const u8, name: []const u8) u64 {
+    var hasher = std.hash.Wyhash.init(residue_key);
+    hasher.update(asym);
+    hasher.update("\x00");
+    hasher.update(comp);
+    hasher.update("\x00");
+    hasher.update(name);
+    return hasher.final();
+}
+
 pub fn nameKey(text: []const u8) u32 {
     return @truncate(std.hash.Wyhash.hash(0x6e616d65, text));
 }
@@ -116,6 +153,8 @@ pub const Structure = struct {
     recorded_ss: bool = false,
     /// Bonds of the components the entry describes, sorted by component.
     component_bonds: []ComponentBond = &.{},
+    /// Bonds between residues.
+    links: []Link = &.{},
 
     pub fn deinit(self: *Structure) void {
         self.arena.deinit();
@@ -150,7 +189,7 @@ pub const Options = struct {
     assembly: ?[]const u8 = null,
 };
 
-const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond };
+const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond, struct_conn };
 
 const AtomField = enum {
     type_symbol,
@@ -171,6 +210,22 @@ const ConfField = enum { conf_type_id, beg_label_asym_id, beg_label_seq_id, end_
 const SheetField = enum { beg_label_asym_id, beg_label_seq_id, end_label_seq_id };
 const GenField = enum { assembly_id, oper_expression, asym_id_list };
 const BondField = enum { comp_id, atom_id_1, atom_id_2, value_order };
+const ConnField = enum {
+    conn_type_id,
+    pdbx_value_order,
+    ptnr1_label_asym_id,
+    ptnr1_label_comp_id,
+    ptnr1_label_seq_id,
+    ptnr1_auth_seq_id,
+    ptnr1_label_atom_id,
+    ptnr1_symmetry,
+    ptnr2_label_asym_id,
+    ptnr2_label_comp_id,
+    ptnr2_label_seq_id,
+    ptnr2_auth_seq_id,
+    ptnr2_label_atom_id,
+    ptnr2_symmetry,
+};
 const OperField = enum {
     id,
     @"matrix[1][1]",
@@ -220,10 +275,11 @@ fn FieldOf(comptime category: Category) type {
         .pdbx_struct_assembly_gen => GenField,
         .pdbx_struct_oper_list => OperField,
         .chem_comp_bond => BondField,
+        .struct_conn => ConnField,
     };
 }
 
-const max_fields = @max(std.enums.values(AtomField).len, std.enums.values(OperField).len);
+const max_fields = @max(std.enums.values(AtomField).len, std.enums.values(OperField).len, std.enums.values(ConnField).len);
 const Row = [max_fields]?cif.Value;
 const empty_row: Row = @splat(null);
 
@@ -290,6 +346,9 @@ const Pending = struct {
     b_p: f32 = 0,
 };
 
+const PendingLink = struct { a: u64, b: u64, kind: LinkKind, order: u8 };
+const no_atom = std.math.maxInt(u32);
+
 const ChainSpan = struct { asym: []const u8, entity: u32, ordinal: u32, start: usize, len: usize };
 
 pub const Builder = struct {
@@ -307,6 +366,9 @@ pub const Builder = struct {
     gens: std.ArrayList(Gen) = .empty,
     opers: std.ArrayList(Oper) = .empty,
     comp_bonds: std.ArrayList(ComponentBond) = .empty,
+    links: std.ArrayList(PendingLink) = .empty,
+    /// Atom index of each site a link names, once its row has been read.
+    sites: std.AutoHashMapUnmanaged(u64, u32) = .empty,
     pending: ?Pending = null,
     first_model: ?u64 = null,
     asyms: std.StringHashMapUnmanaged(u32) = .empty,
@@ -357,6 +419,27 @@ pub const Builder = struct {
                 get(values, BondField.atom_id_2) orelse return,
                 get(values, BondField.value_order) orelse "sing",
             ),
+            .struct_conn => {
+                const F = ConnField;
+                try self.addLink(
+                    get(values, F.conn_type_id) orelse return,
+                    get(values, F.pdbx_value_order) orelse "sing",
+                    .{
+                        .asym = get(values, F.ptnr1_label_asym_id) orelse return,
+                        .comp = get(values, F.ptnr1_label_comp_id) orelse return,
+                        .atom = get(values, F.ptnr1_label_atom_id) orelse return,
+                        .residue_key = key(get(values, F.ptnr1_label_seq_id) orelse get(values, F.ptnr1_auth_seq_id) orelse ""),
+                        .symmetry = get(values, F.ptnr1_symmetry),
+                    },
+                    .{
+                        .asym = get(values, F.ptnr2_label_asym_id) orelse return,
+                        .comp = get(values, F.ptnr2_label_comp_id) orelse return,
+                        .atom = get(values, F.ptnr2_label_atom_id) orelse return,
+                        .residue_key = key(get(values, F.ptnr2_label_seq_id) orelse get(values, F.ptnr2_auth_seq_id) orelse ""),
+                        .symmetry = get(values, F.ptnr2_symmetry),
+                    },
+                );
+            },
             .pdbx_struct_oper_list => {
                 var numbers: [12]f32 = undefined;
                 for (&numbers, 1..) |*number, index| {
@@ -388,6 +471,43 @@ pub const Builder = struct {
             .b = nameKey(b),
             .order = if (std.ascii.eqlIgnoreCase(order, "doub")) 2 else if (std.ascii.eqlIgnoreCase(order, "trip")) 3 else 1,
         });
+    }
+
+    /// `kind` is `conn_type_id` text and `order` is `pdbx_value_order`
+    /// text. Rows that are not drawn are ignored. Must be called before the
+    /// atoms the link names are added.
+    pub fn addLink(self: *Builder, kind: []const u8, order: []const u8, a: LinkEnd, b: LinkEnd) Allocator.Error!void {
+        const link_kind: LinkKind = if (std.ascii.eqlIgnoreCase(kind, "covale"))
+            .covalent
+        else if (std.ascii.eqlIgnoreCase(kind, "disulf"))
+            .disulfide
+        else if (std.ascii.eqlIgnoreCase(kind, "metalc"))
+            .metal
+        else
+            return;
+        for ([_]LinkEnd{ a, b }) |end| {
+            if (end.symmetry) |symmetry| {
+                if (!std.mem.eql(u8, symmetry, "1_555")) return;
+            }
+        }
+        const ka = siteKey(a.asym, a.residue_key, a.comp, a.atom);
+        const kb = siteKey(b.asym, b.residue_key, b.comp, b.atom);
+        for ([_]u64{ ka, kb }) |site| {
+            const entry = try self.sites.getOrPut(self.scratch, site);
+            if (!entry.found_existing) entry.value_ptr.* = no_atom;
+        }
+        try self.links.append(self.scratch, .{
+            .a = ka,
+            .b = kb,
+            .kind = link_kind,
+            .order = if (std.ascii.eqlIgnoreCase(order, "doub")) 2 else if (std.ascii.eqlIgnoreCase(order, "trip")) 3 else 1,
+        });
+    }
+
+    fn noteSite(self: *Builder, a: AtomRow) void {
+        if (self.sites.count() == 0) return;
+        const slot = self.sites.getPtr(siteKey(a.asym, a.residue_key, a.comp, a.name)) orelse return;
+        if (slot.* == no_atom) slot.* = @intCast(self.atoms.items.len);
     }
 
     pub fn addGen(self: *Builder, assembly: []const u8, expression: []const u8, asyms: []const u8) Allocator.Error!void {
@@ -473,6 +593,7 @@ pub const Builder = struct {
 
         const s = a.seq orelse {
             try self.flush();
+            self.noteSite(a);
             try self.atoms.append(self.scratch, .{
                 .pos = a.pos,
                 .element = a.element,
@@ -494,6 +615,7 @@ pub const Builder = struct {
             self.pending_entity = entity;
             self.pending_ordinal = chain_ordinal;
         }
+        self.noteSite(a);
         try self.atoms.append(self.scratch, .{
             .pos = a.pos,
             .element = a.element,
@@ -659,6 +781,9 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
     var next_ordinal: u32 = 0;
     var next_group: u32 = 0;
     var hetero_count: usize = 0;
+    var links: std.ArrayList(Link) = .empty;
+    // Where each deposited atom went in the copy being made.
+    const moved = try scratch.alloc(u32, s.atoms.len);
 
     // Asym id of each atom, by ordinal.
     const asym_names = try scratch.alloc([]const u8, builder.asyms.count());
@@ -693,8 +818,10 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
                 });
             }
             var last_group: ?u32 = null;
-            for (s.atoms) |atom| {
+            @memset(moved, no_atom);
+            for (s.atoms, moved) |atom, *to| {
                 if (!selected[atom.chain]) continue;
+                to.* = @intCast(atoms.items.len);
                 if (last_group == null or last_group.? != atom.group) {
                     last_group = atom.group;
                     next_group += 1;
@@ -706,6 +833,10 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
                 if (copy.hetero) hetero_count += 1;
                 try atoms.append(scratch, copy);
             }
+            for (s.links) |link| {
+                if (moved[link.a] == no_atom or moved[link.b] == no_atom) continue;
+                try links.append(scratch, .{ .a = moved[link.a], .b = moved[link.b], .kind = link.kind, .order = link.order });
+            }
         }
     }
     if (!found) return error.AssemblyNotFound;
@@ -713,6 +844,7 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
     s.chains = try arena.dupe(Chain, chains.items);
     s.atoms = try arena.dupe(Atom, atoms.items);
     s.hetero_count = hetero_count;
+    s.links = try arena.dupe(Link, links.items);
 }
 
 /// Reads the drawing model from mmCIF text. `source` only has to live until
@@ -846,6 +978,14 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
         }
     }.less);
     result.component_bonds = component_bonds;
+    var links: std.ArrayList(Link) = .empty;
+    for (builder.links.items) |link| {
+        const a = builder.sites.get(link.a) orelse continue;
+        const b = builder.sites.get(link.b) orelse continue;
+        if (a == no_atom or b == no_atom or a == b) continue;
+        try links.append(scratch, .{ .a = a, .b = b, .kind = link.kind, .order = link.order });
+    }
+    result.links = try arena.dupe(Link, links.items);
     if (options.assembly) |assembly| try buildAssembly(&result, scratch, builder, assembly);
     return result;
 }
@@ -971,4 +1111,51 @@ test "operator groups multiply, rightmost first" {
     try std.testing.expectEqual(@as(f32, 9), all[0].apply(.{ 1, 0, 0 })[0]);
     const ranged = try expandExpression(arena_state.allocator(), &opers, "1-3");
     try std.testing.expectEqual(@as(usize, 3), ranged.len);
+}
+
+test "struct_conn links atoms of two residues" {
+    const source =
+        \\data_LINK
+        \\loop_
+        \\_struct_conn.id
+        \\_struct_conn.conn_type_id
+        \\_struct_conn.ptnr1_label_asym_id
+        \\_struct_conn.ptnr1_label_comp_id
+        \\_struct_conn.ptnr1_label_seq_id
+        \\_struct_conn.ptnr1_label_atom_id
+        \\_struct_conn.ptnr1_auth_seq_id
+        \\_struct_conn.ptnr1_symmetry
+        \\_struct_conn.ptnr2_label_asym_id
+        \\_struct_conn.ptnr2_label_comp_id
+        \\_struct_conn.ptnr2_label_seq_id
+        \\_struct_conn.ptnr2_label_atom_id
+        \\_struct_conn.ptnr2_auth_seq_id
+        \\_struct_conn.ptnr2_symmetry
+        \\covale1 covale A ASN 1 ND2 17 1_555 B NAG . C1 501 1_555
+        \\metalc1 metalc A ASN 1 OD1 17 1_555 C ZN . ZN 601 2_655
+        \\hydrog1 hydrog A ASN 1 N 17 1_555 B NAG . O3 501 1_555
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.auth_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ASN A 1 17 0.0 0.0 0.0
+        \\N ND2 ASN A 1 17 2.0 0.0 0.0
+        \\C C1 NAG B . 501 3.4 0.0 0.0
+        \\ZN ZN ZN C . 601 9.0 0.0 0.0
+        \\#
+        \\
+    ;
+    var s = try read(std.testing.allocator, source, .{});
+    defer s.deinit();
+    // The symmetry copy and the hydrogen bond are not kept.
+    try std.testing.expectEqual(@as(usize, 1), s.links.len);
+    try std.testing.expectEqual(@as(u32, 1), s.links[0].a);
+    try std.testing.expectEqual(@as(u32, 2), s.links[0].b);
+    try std.testing.expectEqual(LinkKind.covalent, s.links[0].kind);
 }
