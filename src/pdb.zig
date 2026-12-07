@@ -1,7 +1,8 @@
 //! Reading the legacy PDB format into the drawing model.
 //!
 //! Only what a drawing needs is read: `ATOM` and `HETATM` of the first
-//! model, `HELIX`, `SHEET`, and the `BIOMT` matrices of `REMARK 350`.
+//! model, `HELIX`, `SHEET`, `LINK`, `SSBOND` and the `BIOMT` matrices of
+//! `REMARK 350`.
 //!
 //! Differences from the mmCIF reader, all following from what the format
 //! does not say:
@@ -17,6 +18,10 @@
 //!   for a `HETATM` whose name starts in column 13, one letter otherwise.
 //! - `HELIX` and `SHEET` ranges are matched by chain and residue number;
 //!   insertion codes in them are ignored.
+//! - `LINK` does not say what kind of bond it is: it is taken as
+//!   coordination when one of its atoms is a metal by its name, and as a
+//!   covalent bond otherwise. Links to a symmetry copy are dropped, as in
+//!   mmCIF.
 //! - A biological assembly is one `BIOMOLECULE` of `REMARK 350`; its id is
 //!   that number.
 
@@ -36,6 +41,35 @@ fn number(line: []const u8, start: usize, end: usize) ?f32 {
 
 fn integer(line: []const u8, start: usize, end: usize) ?i32 {
     return std.fmt.parseInt(i32, field(line, start, end), 10) catch null;
+}
+
+/// The symmetry operator in the six columns from `start`, as mmCIF writes
+/// it; `null` for the identity or none.
+fn symmetry(line: []const u8, start: usize) ?[]const u8 {
+    const text = field(line, start, start + 6);
+    if (text.len == 0 or std.mem.eql(u8, text, "1555")) return null;
+    return text;
+}
+
+/// Whether an atom name, in its four columns, is a metal's: an element
+/// with two letters starts in the first column, where a carbon named for
+/// its place (the alpha carbon ` CA `) starts in the second.
+fn isMetalName(raw: []const u8) bool {
+    const name = std.mem.trim(u8, raw, " ");
+    const two = [_][]const u8{
+        "LI", "NA", "MG", "AL", "CA", "MN", "FE", "CO", "NI", "CU", "ZN", "GA", "RB", "SR", "MO", "RU", "RH", "PD",
+        "AG", "CD", "CS", "BA", "LA", "SM", "EU", "GD", "TB", "YB", "IR", "PT", "AU", "HG", "PB", "CR",
+    };
+    if (std.ascii.isAlphabetic(raw[0])) {
+        for (two) |symbol| {
+            if (name.len >= 2 and std.ascii.eqlIgnoreCase(name[0..2], symbol)) return true;
+        }
+        return false;
+    }
+    for ([_][]const u8{ "K", "V", "W", "Y", "U" }) |symbol| {
+        if (std.mem.eql(u8, name, symbol)) return true;
+    }
+    return false;
 }
 
 /// Whether `source` looks like a PDB file rather than mmCIF: its first
@@ -123,6 +157,37 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Allocator.Error!vo
                     }
                 }
             }
+        } else if (std.mem.eql(u8, record, "LINK  ")) {
+            if (line.len < 57) continue;
+            const metal = isMetalName(line[12..16]) or isMetalName(line[42..46]);
+            try builder.addLink(if (metal) "metalc" else "covale", "", .{
+                .asym = line[21..22],
+                .comp = field(line, 17, 20),
+                .atom = field(line, 12, 16),
+                .residue_key = structure.key(line[22..27]),
+                .symmetry = symmetry(line, 59),
+            }, .{
+                .asym = line[51..52],
+                .comp = field(line, 47, 50),
+                .atom = field(line, 42, 46),
+                .residue_key = structure.key(line[52..57]),
+                .symmetry = symmetry(line, 66),
+            });
+        } else if (std.mem.eql(u8, record, "SSBOND")) {
+            if (line.len < 36) continue;
+            try builder.addLink("disulf", "", .{
+                .asym = line[15..16],
+                .comp = field(line, 11, 14),
+                .atom = "SG",
+                .residue_key = structure.key(line[17..22]),
+                .symmetry = symmetry(line, 59),
+            }, .{
+                .asym = line[29..30],
+                .comp = field(line, 25, 28),
+                .atom = "SG",
+                .residue_key = structure.key(line[31..36]),
+                .symmetry = symmetry(line, 66),
+            });
         } else if (std.mem.eql(u8, record, "MODEL ")) {
             model += 1;
         } else if (std.mem.eql(u8, record, "ENDMDL")) {
@@ -198,6 +263,9 @@ const demo =
     \\REMARK 350   BIOMT2   2  0.000000 -1.000000  0.000000        0.00000
     \\REMARK 350   BIOMT3   2  0.000000  0.000000  1.000000        0.00000
     \\HELIX    1   1 ALA A    1  GLY A    2  1                                   2
+    \\SSBOND   1 CYS A    7    CYS A    9
+    \\LINK         O   ALA A   1                ZN    ZN A 101     1555   1555  2.10
+    \\LINK         C1  LIG A   3                 N   ALA A   1     1555   1555  2.10
     \\ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00 10.00           N
     \\ATOM      2  CA  ALA A   1       1.000   0.000   0.000  1.00 11.00           C
     \\ATOM      3  O   ALA A   1       1.000   1.000   0.000  1.00 10.00           O
@@ -228,6 +296,10 @@ test "parse reads atoms, insertion codes, ligands and BIOMT" {
     try std.testing.expectEqual(@as(f32, 11), s.chains[0].residues[0].b_factor);
     try std.testing.expectEqual(@as(usize, 2), s.hetero_count);
     try std.testing.expectEqualStrings("ZN", &s.atoms[s.atoms.len - 1].element);
+    // The disulfide names residues the file does not have and is dropped.
+    try std.testing.expectEqual(@as(usize, 2), s.links.len);
+    try std.testing.expectEqual(structure.LinkKind.metal, s.links[0].kind);
+    try std.testing.expectEqual(structure.LinkKind.covalent, s.links[1].kind);
 
     var builder2: structure.Builder = .{ .scratch = scratch_arena.allocator() };
     try parse(&builder2, demo);
