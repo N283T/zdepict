@@ -204,7 +204,7 @@ shading, shadows or looks.
 
 ## Speed
 
-On an Apple M-series laptop with 12 cores, ReleaseFast, 800x600 PNG:
+On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
 
 | Input | Time |
 |---|---|
@@ -233,7 +233,8 @@ On an Apple M-series laptop with 12 cores, ReleaseFast, 800x600 PNG:
 6. For SVG, `src/scene.zig` makes flat primitives and `src/svg.zig` paints
    them far to near, merging primitives that continue each other.
 7. The viewer is `src/wasm.zig` (the renderer's WebAssembly exports) and
-   `src/viewer/viewer.html`, put together by `src/html.zig`.
+   `src/viewer/viewer.html`, put together by `src/html.zig`. The page runs
+   the renderer in a worker and draws a small draft while the view moves.
 
 ## Limits
 
@@ -242,10 +243,10 @@ On an Apple M-series laptop with 12 cores, ReleaseFast, 800x600 PNG:
   components.
 - Secondary structure assigned from geometry uses CA distances only. It is
   good enough to draw and should not be quoted.
-- Bonds of ligands inside an entry are inferred from distances and drawn
-  single; only chemical components have bond orders.
+- Ligands inside an entry are bonded from the entry's `chem_comp_bond`,
+  with bond orders, where it has that category (current wwPDB mmCIF and
+  BinaryCIF do). Otherwise, and always for PDB format, bonds are inferred
+  from distances and drawn single. Bonds between residues are not drawn.
 - BinaryCIF is read for entries, not for chemical components.
 - In SVG, painting is by depth order, so two ribbons that pass through each
   other's depth range can be layered wrongly where they cross.
-- The viewer draws on the page's main thread: a settled picture of a large
-  assembly takes about a second, during which the page does not respond.

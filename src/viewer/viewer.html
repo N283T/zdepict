@@ -51,6 +51,57 @@
 </div>
 <div id="status"></div>
 <div id="drop">Drop to open</div>
+<script id="worker" type="text/plain">
+"use strict";
+// The renderer runs here, off the page's thread, so that the page stays
+// responsive while a picture is drawn.
+let wasm = null, slot = {};
+
+function text(ptr, len) {
+  return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
+}
+function message() { return text(wasm.zs_message(), wasm.zs_message_len()); }
+function pass(bytes) {
+  if (!bytes.length) return [0, 0];
+  const ptr = wasm.zs_alloc(bytes.length);
+  if (!ptr) return [0, 0];
+  new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
+  return [ptr, bytes.length];
+}
+
+onmessage = async event => {
+  const m = event.data;
+  if (m.kind === "start") {
+    const module = await WebAssembly.instantiate(m.wasm, {});
+    wasm = module.instance.exports;
+    const names = JSON.parse(text(wasm.zs_names(), wasm.zs_names_len()));
+    names.slot.forEach((name, index) => { slot[name] = index; });
+    postMessage({ kind: "started", names });
+  } else if (m.kind === "load") {
+    const data = pass(m.bytes);
+    if (!data[0]) { postMessage({ kind: "loaded", ok: false, message: "OutOfMemory" }); return; }
+    const encoder = new TextEncoder();
+    const assembly = pass(encoder.encode(m.assembly)), component = pass(encoder.encode(m.component));
+    const ok = wasm.zs_load(data[0], data[1], assembly[0], assembly[1], component[0], component[1]);
+    for (const [ptr, len] of [data, assembly, component]) if (ptr) wasm.zs_free(ptr, len);
+    postMessage(ok
+      ? { kind: "loaded", ok: true, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) }
+      : { kind: "loaded", ok: false, message: message() });
+  } else if (m.kind === "draw") {
+    const ptr = wasm.zs_slots(), count = wasm.zs_slot_count();
+    const u = new Uint32Array(wasm.memory.buffer, ptr, count), f = new Float32Array(wasm.memory.buffer, ptr, count);
+    for (const [name, value] of Object.entries(m.ints)) u[slot[name]] = value;
+    for (const [name, value] of Object.entries(m.floats)) f[slot[name]] = value;
+    for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
+    const started = performance.now();
+    const image = wasm.zs_render(m.width, m.height);
+    const elapsed = performance.now() - started;
+    if (!image) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
+    const pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
+    postMessage({ kind: "drawn", id: m.id, pixels, width: m.width, height: m.height, elapsed, draft: m.draft }, [pixels.buffer]);
+  }
+};
+</script>
 <script>
 "use strict";
 const WASM_BASE64 = "/*WASM*/";
@@ -59,8 +110,10 @@ const INITIAL = /*INITIAL*/{};
 
 const canvas = document.getElementById("view");
 const context = canvas.getContext("2d");
+const draftCanvas = document.createElement("canvas");
 const statusLine = document.getElementById("status");
 const controls = ["style", "look", "color", "palette", "ligands"];
+const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 function fromBase64(text) {
   const binary = atob(text);
@@ -69,21 +122,15 @@ function fromBase64(text) {
   return bytes;
 }
 
-let wasm, names, slot = {};
-let fileBytes = null, fileName = INITIAL.name || "";
+const worker = new Worker(URL.createObjectURL(new Blob([document.getElementById("worker").textContent], { type: "text/javascript" })));
+let names = null;
+let fileBytes = null, fileName = INITIAL.name || "", component = INITIAL.component || "";
 let hasModel = false, info = null;
-let turn = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-let zoom = 1;
-let pending = 0, settleTimer = 0, lastMs = 0;
-
-function text(ptr, len) {
-  return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
-}
-
-function slots() {
-  const ptr = wasm.zs_slots(), count = wasm.zs_slot_count();
-  return { u: new Uint32Array(wasm.memory.buffer, ptr, count), f: new Float32Array(wasm.memory.buffer, ptr, count) };
-}
+let turn = identity.slice(), zoom = 1;
+// One picture is drawn at a time. A request made meanwhile waits, and a
+// newer one replaces it: only the latest view is worth drawing.
+let busy = false, waiting = null, nextId = 1, lastMs = 0, settleTimer = 0;
+const afterDraw = new Map();
 
 function multiply(a, b) {
   const out = new Array(9);
@@ -94,13 +141,11 @@ function multiply(a, b) {
 
 // Keeps the matrix a rotation after many small turns.
 function orthonormal(m) {
-  const x = [m[0], m[1], m[2]], y = [m[3], m[4], m[5]];
   const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
-  const nx = norm(x);
-  const d = nx[0] * y[0] + nx[1] * y[1] + nx[2] * y[2];
-  const ny = norm([y[0] - d * nx[0], y[1] - d * nx[1], y[2] - d * nx[2]]);
-  const nz = [nx[1] * ny[2] - nx[2] * ny[1], nx[2] * ny[0] - nx[0] * ny[2], nx[0] * ny[1] - nx[1] * ny[0]];
-  return [...nx, ...ny, ...nz];
+  const x = norm([m[0], m[1], m[2]]), y = [m[3], m[4], m[5]];
+  const d = x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+  const ny = norm([y[0] - d * x[0], y[1] - d * x[1], y[2] - d * x[2]]);
+  return [...x, ...ny, x[1] * ny[2] - x[2] * ny[1], x[2] * ny[0] - x[0] * ny[2], x[0] * ny[1] - x[1] * ny[0]];
 }
 
 function rotate(ax, ay, az) {
@@ -111,61 +156,53 @@ function rotate(ax, ay, az) {
   turn = orthonormal(multiply(rz, multiply(ry, multiply(rx, turn))));
 }
 
-// Samples per pixel edge. A settled picture on a dense screen already has
-// two device pixels per CSS pixel, so it needs no more; a saved PNG gets
-// the most.
-function sampling(draft, best) {
-  if (draft) return 1;
-  if (best) return 3;
-  return devicePixelRatio >= 2 ? 1 : 2;
+function fullSize() {
+  return [Math.max(1, Math.round(innerWidth * devicePixelRatio)), Math.max(1, Math.round(innerHeight * devicePixelRatio))];
 }
 
-function writeOptions(draft, best) {
-  const s = slots();
-  for (const name of controls) s.u[slot[name]] = document.getElementById(name).selectedIndex;
-  s.u[slot.supersample] = sampling(draft, best);
-  s.u[slot.shadow] = 1;
-  s.u[slot.has_background] = 0;
-  s.u[slot.smooth] = 1;
-  s.f[slot.outline] = 1.4 * (draft ? 1 : devicePixelRatio);
-  s.f[slot.fog] = 0.3;
-  s.f[slot.zoom] = zoom;
-  for (let i = 0; i < 9; i++) s.f[slot.turn + i] = turn[i];
-}
-
-function draw(draft, best) {
-  const full = [Math.max(1, Math.round(innerWidth * devicePixelRatio)), Math.max(1, Math.round(innerHeight * devicePixelRatio))];
-  if (canvas.width !== full[0] || canvas.height !== full[1]) { canvas.width = full[0]; canvas.height = full[1]; }
-  context.clearRect(0, 0, canvas.width, canvas.height);
+// quality: "draft" while the view is moving (drawn small and stretched, so
+// that it keeps up with the hand), "settled" once it rests, "best" for a
+// saved PNG.
+function request(quality, then) {
   if (!hasModel) return;
-  // A draft is drawn small and stretched, so that it keeps up with the hand.
+  const full = fullSize();
   let shrink = 1;
-  if (draft) {
-    const budget = lastMs > 0 ? Math.sqrt(40 / lastMs) : 0.5;
-    shrink = Math.min(1, Math.max(0.2, budget * (draft.scale || 0.5)));
-  }
-  const width = Math.max(16, Math.round(full[0] * shrink)), height = Math.max(16, Math.round(full[1] * shrink));
-  writeOptions(!!draft, !!best);
-  const started = performance.now();
-  const ptr = wasm.zs_render(width, height);
-  const elapsed = performance.now() - started;
-  if (!ptr) { setStatus("cannot draw: " + text(wasm.zs_message(), wasm.zs_message_len())); return; }
-  const pixels = new Uint8ClampedArray(wasm.memory.buffer, ptr, width * height * 4);
-  const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
-  if (draft) {
-    lastMs = elapsed / (shrink * shrink) * 0.25 + lastMs * 0.75 || elapsed / (shrink * shrink);
-    draftCanvas.width = width; draftCanvas.height = height;
+  if (quality === "draft") shrink = Math.min(1, Math.max(0.2, lastMs > 0 ? Math.sqrt(30 / lastMs) : 0.4));
+  // A settled picture on a dense screen already has two device pixels per
+  // CSS pixel and needs no more samples.
+  const samples = quality === "draft" ? 1 : quality === "best" ? 3 : (devicePixelRatio >= 2 ? 1 : 2);
+  const ints = { supersample: samples, shadow: 1, has_background: 0, smooth: 1 };
+  for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
+  const m = {
+    kind: "draw", id: nextId++, draft: quality === "draft",
+    width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
+    ints, floats: { outline: 1.4 * (quality === "draft" ? 1 : devicePixelRatio), fog: 0.3, zoom }, turn: turn.slice(),
+  };
+  if (then) afterDraw.set(m.id, then);
+  if (busy) { if (waiting) afterDraw.delete(waiting.id); waiting = m; return; }
+  busy = true;
+  worker.postMessage(m);
+}
+
+function show(m) {
+  const full = fullSize();
+  if (canvas.width !== full[0] || canvas.height !== full[1]) { canvas.width = full[0]; canvas.height = full[1]; }
+  const image = new ImageData(m.pixels, m.width, m.height);
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  if (m.width === canvas.width && m.height === canvas.height) {
+    context.putImageData(image, 0, 0);
+  } else {
+    draftCanvas.width = m.width; draftCanvas.height = m.height;
     draftCanvas.getContext("2d").putImageData(image, 0, 0);
     context.imageSmoothingEnabled = true;
     context.drawImage(draftCanvas, 0, 0, canvas.width, canvas.height);
-  } else {
-    context.putImageData(image, 0, 0);
-    setStatus(null, elapsed);
   }
   // Dark looks bring their own background; let the page match it.
-  document.body.style.background = pixels[3] === 255 ? `rgb(${pixels[0]},${pixels[1]},${pixels[2]})` : "";
+  document.body.style.background = m.pixels[3] === 255 ? `rgb(${m.pixels[0]},${m.pixels[1]},${m.pixels[2]})` : "";
+  const perFullFrame = m.elapsed * (full[0] * full[1]) / (m.width * m.height);
+  if (m.draft) lastMs = lastMs > 0 ? 0.7 * lastMs + 0.3 * perFullFrame : perFullFrame;
+  else setStatus(null, m.elapsed);
 }
-const draftCanvas = document.createElement("canvas");
 
 function setStatus(message, ms) {
   if (message) { statusLine.textContent = message; return; }
@@ -179,57 +216,60 @@ function setStatus(message, ms) {
   statusLine.append(bold, ` · ${what}` + (ms ? ` · ${ms.toFixed(0)} ms` : "") + " · drag to turn, shift-drag to roll, wheel to zoom");
 }
 
+function spinning() { return document.getElementById("spin").checked; }
+
 function interact() {
-  cancelAnimationFrame(pending);
-  pending = requestAnimationFrame(() => draw({ scale: 0.6 }));
+  request("draft");
   clearTimeout(settleTimer);
-  settleTimer = setTimeout(() => { if (!spinning()) draw(null); }, 160);
+  settleTimer = setTimeout(() => { if (!spinning()) request("settled"); }, 160);
 }
 
-function refresh() { clearTimeout(settleTimer); cancelAnimationFrame(pending); pending = requestAnimationFrame(() => draw(null)); }
+function refresh() { clearTimeout(settleTimer); request("settled"); }
 
-function passString(value) {
-  const bytes = new TextEncoder().encode(value);
-  const ptr = bytes.length ? wasm.zs_alloc(bytes.length) : 0;
-  if (ptr) new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
-  return [ptr, ptr ? bytes.length : 0];
-}
-
-function load(resetView) {
+function load() {
   if (!fileBytes) return;
-  const ptr = wasm.zs_alloc(fileBytes.length);
-  if (!ptr) { setStatus("out of memory"); return; }
-  new Uint8Array(wasm.memory.buffer, ptr, fileBytes.length).set(fileBytes);
-  const assembly = passString(document.getElementById("assembly").value.trim());
-  const component = passString(INITIAL.component || "");
-  const ok = wasm.zs_load(ptr, fileBytes.length, assembly[0], assembly[1], component[0], component[1]);
-  wasm.zs_free(ptr, fileBytes.length);
-  if (assembly[0]) wasm.zs_free(assembly[0], assembly[1]);
-  if (component[0]) wasm.zs_free(component[0], component[1]);
-  hasModel = !!ok;
-  document.getElementById("empty").style.display = hasModel ? "none" : "flex";
-  if (!ok) { info = null; setStatus(`cannot read ${fileName}: ` + text(wasm.zs_message(), wasm.zs_message_len())); draw(null); return; }
-  info = JSON.parse(text(wasm.zs_info(), wasm.zs_info_len()));
-  document.title = fileName + " · zmolsnap";
-  if (resetView) { turn = [1, 0, 0, 0, 1, 0, 0, 0, 1]; zoom = 1; }
-  lastMs = 0;
-  refresh();
+  hasModel = false;
+  setStatus(`reading ${fileName}…`);
+  worker.postMessage({ kind: "load", bytes: fileBytes, assembly: document.getElementById("assembly").value.trim(), component });
 }
 
 async function openFile(file) {
   fileBytes = new Uint8Array(await file.arrayBuffer());
   fileName = file.name;
-  INITIAL.component = "";
-  load(true);
+  component = "";
+  load();
 }
 
-function spinning() { return document.getElementById("spin").checked; }
-function spinStep() {
-  if (!spinning()) return;
-  rotate(0, 0.02, 0);
-  draw({ scale: 0.8 });
-  requestAnimationFrame(spinStep);
-}
+worker.onmessage = event => {
+  const m = event.data;
+  if (m.kind === "started") {
+    names = m.names;
+    wire();
+    if (DATA_BASE64.length > 0) { fileBytes = fromBase64(DATA_BASE64); load(); }
+    else document.getElementById("empty").style.display = "flex";
+  } else if (m.kind === "loaded") {
+    hasModel = m.ok;
+    document.getElementById("empty").style.display = hasModel ? "none" : "flex";
+    if (!m.ok) {
+      info = null;
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      setStatus(`cannot read ${fileName}: ${m.message}`);
+      return;
+    }
+    info = m.info;
+    document.title = fileName + " · zmolsnap";
+    turn = identity.slice(); zoom = 1; lastMs = 0;
+    refresh();
+  } else if (m.kind === "drawn") {
+    busy = false;
+    if (m.failed) setStatus("cannot draw: " + m.failed); else show(m);
+    const then = afterDraw.get(m.id);
+    afterDraw.delete(m.id);
+    if (then && !m.failed) then();
+    if (waiting) { const next = waiting; waiting = null; busy = true; worker.postMessage(next); }
+    else if (spinning() && hasModel) { rotate(0, 0.03, 0); request("draft"); }
+  }
+};
 
 function wire() {
   for (const name of controls) {
@@ -239,21 +279,20 @@ function wire() {
     select.addEventListener("change", refresh);
   }
   document.getElementById("assembly").value = INITIAL.assembly || "";
-  document.getElementById("assembly").addEventListener("change", () => load(true));
-  document.getElementById("reset").addEventListener("click", () => { turn = [1, 0, 0, 0, 1, 0, 0, 0, 1]; zoom = 1; refresh(); });
-  document.getElementById("spin").addEventListener("change", () => { if (spinning()) spinStep(); else refresh(); });
+  document.getElementById("assembly").addEventListener("change", load);
+  document.getElementById("reset").addEventListener("click", () => { turn = identity.slice(); zoom = 1; refresh(); });
+  document.getElementById("spin").addEventListener("change", () => { if (spinning()) { rotate(0, 0.03, 0); request("draft"); } else refresh(); });
   document.getElementById("open").addEventListener("click", () => document.getElementById("file").click());
   document.getElementById("file").addEventListener("change", event => { if (event.target.files[0]) openFile(event.target.files[0]); });
   document.getElementById("save").addEventListener("click", () => {
-    if (!hasModel) return;
-    draw(null, true);
-    canvas.toBlob(blob => {
+    clearTimeout(settleTimer);
+    request("best", () => canvas.toBlob(blob => {
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
       link.download = (fileName.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "zmolsnap") + ".png";
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    });
+    }));
   });
 
   const pointers = new Map();
@@ -301,15 +340,8 @@ function wire() {
   });
 }
 
-(async () => {
-  const module = await WebAssembly.instantiate(fromBase64(WASM_BASE64), {});
-  wasm = module.instance.exports;
-  names = JSON.parse(text(wasm.zs_names(), wasm.zs_names_len()));
-  names.slot.forEach((name, index) => { slot[name] = index; });
-  wire();
-  if (DATA_BASE64.length > 0) { fileBytes = fromBase64(DATA_BASE64); load(true); }
-  else { document.getElementById("empty").style.display = "flex"; }
-})().catch(error => { statusLine.textContent = "viewer failed to start: " + error; });
+worker.onerror = event => { statusLine.textContent = "viewer failed to start: " + event.message; };
+worker.postMessage({ kind: "start", wasm: fromBase64(WASM_BASE64) });
 </script>
 </body>
 </html>
