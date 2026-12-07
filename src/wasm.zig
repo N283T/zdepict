@@ -174,6 +174,10 @@ export fn zs_frame(index: u32) u32 {
 var image: []u8 = &.{};
 var message: []const u8 = "";
 var info_buffer: [512]u8 = undefined;
+/// The atom picked out, kept across frames of a trajectory.
+var mark: ?u32 = null;
+var pick_buffer: [256]u8 = undefined;
+var pick_len: usize = 0;
 
 fn int(slot: Slot) u32 {
     return slots[@backingInt(slot)];
@@ -203,6 +207,7 @@ fn options(width: u32, height: u32) zmolsnap.Options {
             .ligands = enumOf(zmolsnap.style.Ligands, .ligands),
             .links = enumOf(zmolsnap.bonds.Links, .links),
             .loop_smoothing = @intCast(@min(int(.smooth), 8)),
+            .mark = mark,
         },
         .turn = turn,
         .zoom = float(.zoom, 0),
@@ -246,6 +251,7 @@ export fn zs_load(
 ) u32 {
     if (loaded) |*old| old.deinit();
     loaded = null;
+    mark = null;
     dropFrames();
     gpa.free(source);
     source = &.{};
@@ -290,6 +296,27 @@ export fn zs_render(width: u32, height: u32) ?[*]const u8 {
     }
     image = drawn.rgba;
     return image.ptr;
+}
+
+/// Picks out what is drawn at pixel (`x`, `y`) of a `width` by `height`
+/// picture made with the options now in the slots, and highlights it in
+/// the pictures that follow. Returns the length of a JSON description at
+/// `zs_pick_text`, or 0 (and clears the highlight) where there is nothing.
+export fn zs_pick(x: f32, y: f32, width: u32, height: u32) usize {
+    mark = null;
+    pick_len = 0;
+    const subject = &(loaded orelse return 0);
+    const found = zmolsnap.pick(subject, options(width, height), x, y) orelse return 0;
+    mark = found.atom;
+    const text = std.fmt.bufPrint(&pick_buffer, "{{\"component\":\"{s}\",\"number\":{d},\"chain\":\"{s}\",\"hetero\":{}}}", .{
+        found.component, found.number, found.chain, found.hetero,
+    }) catch return 0;
+    pick_len = text.len;
+    return pick_len;
+}
+
+export fn zs_pick_text() [*]const u8 {
+    return &pick_buffer;
 }
 
 const names = blk: {

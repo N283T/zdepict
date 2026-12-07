@@ -480,6 +480,7 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Error!void {
                 .entity = entity_text,
                 .model = if (model.int(row)) |m| intKey(m) else null,
                 .b_factor = b_factor.float(row) orelse 0,
+                .number = auth_seq.int(row),
             });
         }
     }

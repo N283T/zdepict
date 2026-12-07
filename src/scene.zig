@@ -310,7 +310,8 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
         .auto => if (s.residueCount() > residue_threshold) .residues else .cartoon,
         else => |given| given,
     };
-    const scheme = style.Scheme.init(options.color, options.palette, s);
+    var scheme = style.Scheme.init(options.color, options.palette, s);
+    scheme.setMark(s, options.mark);
 
     switch (chosen) {
         .auto => unreachable,
@@ -341,7 +342,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             const found = all.bonds;
             for (all.shown) |index| {
                 const atom = s.atoms[index];
-                try b.ball(view.apply(atom.pos), 0.3, style.elementColor(atom.element));
+                try b.ball(view.apply(atom.pos), 0.3, scheme.ligand(atom));
             }
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
@@ -357,8 +358,8 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
                     const mid = vec.lerp(from, to, 0.5);
-                    try b.stick(from, mid, width, style.elementColor(a.element));
-                    try b.stick(mid, to, width, style.elementColor(c.element));
+                    try b.stick(from, mid, width, scheme.ligand(a));
+                    try b.stick(mid, to, width, scheme.ligand(c));
                 }
             }
         }
@@ -366,7 +367,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             if (!atom.hetero) continue;
             const lone = bonds.isLone(s.atoms, i);
             const radius: f32 = if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) 1.15 else 0.36;
-            try b.ball(view.apply(atom.pos), radius, style.elementColor(atom.element));
+            try b.ball(view.apply(atom.pos), radius, scheme.ligand(atom));
         }
     }
 

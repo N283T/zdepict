@@ -34,6 +34,9 @@
     padding: 2px 10px; cursor: pointer; min-width: 3.2em; }
   #player input { flex: 1; min-width: 0; }
   #player span { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #tag { position: fixed; display: none; padding: 2px 8px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; color: var(--text); font-weight: 600; pointer-events: none; transform: translate(12px, -130%);
+    white-space: nowrap; }
   #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font-size: 20px;
     background: rgba(60, 120, 220, 0.18); border: 3px dashed #3c78dc; pointer-events: none; }
   #empty { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
@@ -62,6 +65,7 @@
   <input id="seek" type="range" min="0" max="0" value="0" title="Frame (left and right arrow keys)">
   <span id="count"></span>
 </div>
+<div id="tag"></div>
 <div id="status"></div>
 <div id="drop">Drop to open</div>
 <script id="worker" type="text/plain">
@@ -80,6 +84,14 @@ function pass(bytes) {
   if (!ptr) return [0, 0];
   new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
   return [ptr, bytes.length];
+}
+
+function setSlots(m) {
+  const ptr = wasm.zs_slots(), count = wasm.zs_slot_count();
+  const u = new Uint32Array(wasm.memory.buffer, ptr, count), f = new Float32Array(wasm.memory.buffer, ptr, count);
+  for (const [name, value] of Object.entries(m.ints)) u[slot[name]] = value;
+  for (const [name, value] of Object.entries(m.floats)) f[slot[name]] = value;
+  for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
 }
 
 onmessage = async event => {
@@ -108,16 +120,16 @@ onmessage = async event => {
       shown = 0;
     }
     postMessage({ kind: "loaded", ok: true, frames, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
+  } else if (m.kind === "pick") {
+    setSlots(m);
+    const length = wasm.zs_pick(m.x, m.y, m.width, m.height);
+    postMessage({ kind: "picked", found: length ? JSON.parse(text(wasm.zs_pick_text(), length)) : null, at: m.at });
   } else if (m.kind === "draw") {
     if (m.frame >= 0 && m.frame !== shown) {
       if (!wasm.zs_frame(m.frame)) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
       shown = m.frame;
     }
-    const ptr = wasm.zs_slots(), count = wasm.zs_slot_count();
-    const u = new Uint32Array(wasm.memory.buffer, ptr, count), f = new Float32Array(wasm.memory.buffer, ptr, count);
-    for (const [name, value] of Object.entries(m.ints)) u[slot[name]] = value;
-    for (const [name, value] of Object.entries(m.floats)) f[slot[name]] = value;
-    for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
+    setSlots(m);
     const started = performance.now();
     const image = wasm.zs_render(m.width, m.height);
     const elapsed = performance.now() - started;
@@ -151,7 +163,7 @@ function fromBase64(text) {
 const worker = new Worker(URL.createObjectURL(new Blob([document.getElementById("worker").textContent], { type: "text/javascript" })));
 let names = null;
 let fileBytes = null, fileName = INITIAL.name || "", component = INITIAL.component || "";
-let hasModel = false, info = null;
+let hasModel = false, info = null, picked = null;
 // An embedded trajectory: its bytes, and which frame is on show.
 let frameBytes = null, frameCount = 0, frame = 0, playing = false, playedAt = 0, playedFrom = 0;
 const framesPerSecond = INITIAL.fps > 0 ? INITIAL.fps : 20;
@@ -192,8 +204,7 @@ function fullSize() {
 // quality: "draft" while the view is moving (drawn small and stretched, so
 // that it keeps up with the hand), "settled" once it rests, "best" for a
 // saved PNG.
-function request(quality, then) {
-  if (!hasModel) return;
+function describe(quality) {
   const full = fullSize();
   let shrink = 1;
   if (quality === "draft") shrink = Math.min(1, Math.max(0.2, lastMs > 0 ? Math.sqrt(30 / lastMs) : 0.4));
@@ -207,6 +218,12 @@ function request(quality, then) {
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
     ints, floats: { outline: 1.4 * (quality === "draft" ? 1 : devicePixelRatio), fog: 0.3, zoom }, turn: turn.slice(),
   };
+  return m;
+}
+
+function request(quality, then) {
+  if (!hasModel) return;
+  const m = describe(quality);
   if (then) afterDraw.set(m.id, then);
   if (busy) { if (waiting) afterDraw.delete(waiting.id); waiting = m; return; }
   busy = true;
@@ -242,12 +259,36 @@ function setStatus(message, ms) {
   statusLine.innerHTML = "";
   const bold = document.createElement("b");
   bold.textContent = fileName;
+  if (picked) {
+    const name = document.createElement("b");
+    name.textContent = label(picked);
+    statusLine.append(name, " · ");
+  }
   statusLine.append(bold, ` · ${what}` + (ms ? ` · ${ms.toFixed(0)} ms` : "") + " · drag to turn, shift-drag to roll, wheel to zoom");
 }
+
+function label(found) {
+  return `${found.component} ${found.number}` + (found.chain ? ` · chain ${found.chain}` : "");
+}
+
+// What is under a point of the page is picked out: named, and highlighted
+// in the pictures that follow. A click on nothing clears it.
+function pick(clientX, clientY) {
+  if (!hasModel || info.component) return;
+  const m = describe("settled");
+  m.kind = "pick";
+  m.x = clientX * devicePixelRatio;
+  m.y = clientY * devicePixelRatio;
+  m.at = [clientX, clientY];
+  worker.postMessage(m);
+}
+
+function hideTag() { document.getElementById("tag").style.display = "none"; }
 
 function spinning() { return document.getElementById("spin").checked; }
 
 function interact() {
+  hideTag();
   request("draft");
   clearTimeout(settleTimer);
   settleTimer = setTimeout(() => { if (!spinning() && !playing) request("settled"); }, 160);
@@ -329,9 +370,21 @@ worker.onmessage = event => {
       return;
     }
     info = m.info;
+    picked = null;
+    hideTag();
     document.title = fileName + " · zmolsnap";
     turn = identity.slice(); zoom = 1; lastMs = 0;
     refresh();
+  } else if (m.kind === "picked") {
+    picked = m.found;
+    const tag = document.getElementById("tag");
+    if (picked) {
+      tag.textContent = label(picked);
+      tag.style.left = m.at[0] + "px";
+      tag.style.top = m.at[1] + "px";
+      tag.style.display = "block";
+    } else hideTag();
+    if (!playing && !spinning()) refresh(); else setStatus(null);
   } else if (m.kind === "drawn") {
     busy = false;
     if (m.failed) setStatus("cannot draw: " + m.failed); else show(m);
@@ -387,9 +440,10 @@ function wire() {
   });
 
   const pointers = new Map();
-  let pinch = 0;
+  let pinch = 0, pressedAt = null;
   canvas.addEventListener("pointerdown", event => {
     canvas.setPointerCapture(event.pointerId);
+    pressedAt = pointers.size === 0 ? [event.clientX, event.clientY] : null;
     pointers.set(event.pointerId, [event.clientX, event.clientY]);
     canvas.classList.add("dragging");
     pinch = 0;
@@ -398,6 +452,9 @@ function wire() {
     const last = pointers.get(event.pointerId);
     if (!last) return;
     const dx = event.clientX - last[0], dy = event.clientY - last[1];
+    // A press that hardly moves is a click, not a turn.
+    if (pressedAt && Math.hypot(event.clientX - pressedAt[0], event.clientY - pressedAt[1]) < 4) return;
+    pressedAt = null;
     pointers.set(event.pointerId, [event.clientX, event.clientY]);
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
@@ -411,7 +468,11 @@ function wire() {
     interact();
   });
   const release = event => { pointers.delete(event.pointerId); pinch = 0; if (pointers.size === 0) canvas.classList.remove("dragging"); };
-  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointerup", event => {
+    if (pressedAt && pointers.size === 1) pick(event.clientX, event.clientY);
+    pressedAt = null;
+    release(event);
+  });
   canvas.addEventListener("pointercancel", release);
   canvas.addEventListener("wheel", event => {
     event.preventDefault();

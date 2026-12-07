@@ -110,6 +110,7 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Allocator.Error!vo
                 .alt = if (alt[0] == ' ') null else alt,
                 .model = model,
                 .b_factor = number(line, 60, 66) orelse 0,
+                .number = integer(line, 22, 26),
             });
         } else if (std.mem.eql(u8, record, "TER   ") or std.mem.eql(u8, line[0..3], "TER")) {
             if (line.len > 21) terminated[line[21]] = true else {

@@ -254,6 +254,97 @@ pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
     };
 }
 
+/// Where the view plane lies on the picture: view-space (x, y) is drawn at
+/// (`origin_x + x * scale`, `origin_y - y * scale`), in samples: `ss` to
+/// a pixel of the picture as it is drawn (for the `pixel` look, to one of
+/// its large pixels).
+const Placement = struct { scale: f32, origin_x: f32, origin_y: f32, cell: u32 };
+
+fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style, look: style.Look, ss: u32) Placement {
+    const cell: u32 = if (look == .pixel) pixelCell(options.width, options.height) else 1;
+    const width = @max(options.width / cell, 1);
+    const w: f32 = @floatFromInt(width * ss);
+    const h: f32 = @floatFromInt(@max(options.height / cell, 1) * ss);
+    const cell_f: f32 = @floatFromInt(cell);
+    const outline = if (look == .pixel and options.outline > 0) 0.8 else options.outline;
+    const shadow = options.shadow and look != .pixel;
+    var box: solid.Box = switch (loaded.subject) {
+        .entry => |*model| solid.extent(model, view, chosen, options.draw.ligands),
+        .compound => |*c| solid.compoundExtent(c, view, chosen),
+    };
+    if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
+    if (options.box) |given| box = given;
+    // Leave room for the outline and the drop shadow.
+    const shadow_room: f32 = if (shadow) 0.02 * @as(f32, @floatFromInt(width)) else 0;
+    const margin = (options.margin / cell_f + outline + shadow_room) * @as(f32, @floatFromInt(ss));
+    const extent_x = @max(box.max[0] - box.min[0], 1e-3);
+    const extent_y = @max(box.max[1] - box.min[1], 1e-3);
+    var out: Placement = .{ .scale = @min(@max(w - 2 * margin, 1) / extent_x, @max(h - 2 * margin, 1) / extent_y), .origin_x = 0, .origin_y = 0, .cell = cell };
+    out.origin_x = 0.5 * w - 0.5 * (box.min[0] + box.max[0]) * out.scale;
+    out.origin_y = 0.5 * h + 0.5 * (box.min[1] + box.max[1]) * out.scale;
+    if (options.zoom != 1) {
+        const zoom = std.math.clamp(options.zoom, 0.05, 50);
+        out.origin_x = 0.5 * w + (out.origin_x - 0.5 * w) * zoom;
+        out.origin_y = 0.5 * h + (out.origin_y - 0.5 * h) * zoom;
+        out.scale *= zoom;
+    }
+    return out;
+}
+
+/// What is under a point of the picture.
+pub const Picked = struct {
+    /// Index into the entry's atoms; pass it as `style.Options.mark`.
+    atom: u32,
+    hetero: bool,
+    /// Component id, such as `ASN` or `HEM`.
+    component: []const u8,
+    /// `auth_seq_id`, or `label_seq_id` where there is none.
+    number: i32,
+    /// `label_asym_id`.
+    chain: []const u8,
+};
+
+/// The residue or hetero group drawn at pixel (`x`, `y`) of the picture
+/// `options` describes, or `null` where there is none within reach. It is
+/// the atom nearest the reader among those whose centre is within about an
+/// atom's radius of the point, so in a cartoon, which draws no atoms of the
+/// polymer, it is the residue whose atoms lie there. Chemical components
+/// have nothing to pick.
+pub fn pick(loaded: *const Loaded, options: Options, x: f32, y: f32) ?Picked {
+    const model = switch (loaded.subject) {
+        .entry => |*entry| entry,
+        .compound => return null,
+    };
+    const view = turned(loaded.view, options.turn);
+    const chosen = solid.resolveStyle(model, options.draw.style);
+    const placed = place(loaded, options, view, chosen, resolveLook(options.draw.look, chosen, false), 1);
+    const px = x / @as(f32, @floatFromInt(placed.cell));
+    const py = y / @as(f32, @floatFromInt(placed.cell));
+    const reach = @max(1.9 * placed.scale, 5);
+    var best: ?usize = null;
+    var best_z: f32 = -std.math.inf(f32);
+    for (model.atoms, 0..) |atom, index| {
+        if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
+        const p = view.apply(atom.pos);
+        const dx = placed.origin_x + p[0] * placed.scale - px;
+        const dy = placed.origin_y - p[1] * placed.scale - py;
+        if (dx * dx + dy * dy > reach * reach) continue;
+        if (p[2] > best_z) {
+            best_z = p[2];
+            best = index;
+        }
+    }
+    const index = best orelse return null;
+    const atom = model.atoms[index];
+    return .{
+        .atom = @intCast(index),
+        .hetero = atom.hetero,
+        .component = model.componentId(atom.comp_key),
+        .number = atom.number,
+        .chain = model.asymName(atom.chain),
+    };
+}
+
 /// Draws `loaded` as pixels.
 pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
     const view = turned(loaded.view, options.turn);
@@ -268,31 +359,16 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const cell: u32 = if (look == .pixel) pixelCell(options.width, options.height) else 1;
     const width = @max(options.width / cell, 1);
     const height = @max(options.height / cell, 1);
-    const cell_f: f32 = @floatFromInt(cell);
     const outline = if (look == .pixel and options.outline > 0) 0.8 else options.outline;
     const shadow = options.shadow and look != .pixel;
 
     const ss = std.math.clamp(options.supersample, 1, 4);
     var target = try raster.Target.init(gpa, width * ss, height * ss);
     defer target.deinit(gpa);
-    var box: solid.Box = switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, chosen, options.draw.ligands),
-        .compound => |*c| solid.compoundExtent(c, view, chosen),
-    };
-    if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
-    if (options.box) |given| box = given;
-    // Leave room for the outline and the drop shadow.
-    const shadow_room: f32 = if (shadow) 0.02 * @as(f32, @floatFromInt(width)) else 0;
-    const margin = (options.margin / cell_f + outline + shadow_room) * @as(f32, @floatFromInt(ss));
-    target.fit(box.min, box.max, margin);
-    if (options.zoom != 1) {
-        const w: f32 = @floatFromInt(target.width);
-        const h: f32 = @floatFromInt(target.height);
-        const zoom = std.math.clamp(options.zoom, 0.05, 50);
-        target.origin_x = 0.5 * w + (target.origin_x - 0.5 * w) * zoom;
-        target.origin_y = 0.5 * h + (target.origin_y - 0.5 * h) * zoom;
-        target.scale *= zoom;
-    }
+    const placed = place(loaded, options, view, chosen, look, ss);
+    target.scale = placed.scale;
+    target.origin_x = placed.origin_x;
+    target.origin_y = placed.origin_y;
 
     var draw_options = options.draw;
     draw_options.style = chosen;

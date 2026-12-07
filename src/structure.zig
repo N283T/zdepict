@@ -111,7 +111,13 @@ pub const Atom = struct {
     comp_key: u32 = 0,
     /// The atom's coordinate row in the file's first model, from 0.
     row: u32 = 0,
+    /// The residue number people know it by: `auth_seq_id`, or failing
+    /// that `label_seq_id`.
+    number: i32 = 0,
 };
+
+/// The id of a component by the hash atoms carry.
+pub const Component = struct { key: u32, id: []const u8 };
 
 /// A bond of a component as its dictionary records it: the two atom names
 /// as `nameKey` hashes.
@@ -170,6 +176,24 @@ pub const Structure = struct {
     /// Coordinate row of each residue's trace atom, chain after chain. Not
     /// kept for an assembly.
     trace_rows: []u32 = &.{},
+    /// Ids of the components that occur, sorted by key.
+    components: []Component = &.{},
+    /// `label_asym_id` by ordinal. An assembly's copies continue the
+    /// ordinals, so take an atom's `chain` modulo the length.
+    asym_names: [][]const u8 = &.{},
+
+    /// The id of the component with this `comp_key`, or "".
+    pub fn componentId(self: *const Structure, comp: u32) []const u8 {
+        for (self.components) |component| {
+            if (component.key == comp) return component.id;
+        }
+        return "";
+    }
+
+    pub fn asymName(self: *const Structure, ordinal: u32) []const u8 {
+        if (self.asym_names.len == 0) return "";
+        return self.asym_names[ordinal % self.asym_names.len];
+    }
 
     pub fn deinit(self: *Structure) void {
         self.arena.deinit();
@@ -349,6 +373,8 @@ pub const AtomRow = struct {
     /// Anything that differs between two models.
     model: ?u64 = null,
     b_factor: f32 = 0,
+    /// `auth_seq_id`, when the format has one apart from `seq`.
+    number: ?i32 = null,
 };
 
 pub fn key(text: []const u8) u64 {
@@ -401,6 +427,7 @@ pub const Builder = struct {
     opers: std.ArrayList(Oper) = .empty,
     comp_bonds: std.ArrayList(ComponentBond) = .empty,
     links: std.ArrayList(PendingLink) = .empty,
+    components: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
     /// Atom index of each site a link names, once its row has been read.
     sites: std.AutoHashMapUnmanaged(u64, u32) = .empty,
     pending: ?Pending = null,
@@ -591,6 +618,7 @@ pub const Builder = struct {
             .entity = get(values, AtomField.label_entity_id),
             .model = if (get(values, AtomField.pdbx_PDB_model_num)) |model| key(model) else null,
             .b_factor = std.fmt.parseFloat(f32, get(values, AtomField.B_iso_or_equiv) orelse "0") catch 0,
+            .number = if (get(values, AtomField.auth_seq_id)) |text| std.fmt.parseInt(i32, text, 10) catch null else null,
         });
     }
 
@@ -624,6 +652,8 @@ pub const Builder = struct {
             self.last_key = a.residue_key;
             self.last_comp = comp;
             self.kept_alt = null;
+            const entry = try self.components.getOrPut(self.scratch, nameKey(comp));
+            if (!entry.found_existing) entry.value_ptr.* = comp;
         }
         if (a.alt) |alt| {
             if (self.kept_alt) |kept| {
@@ -646,6 +676,7 @@ pub const Builder = struct {
                 .name_key = nameKey(a.name),
                 .comp_key = nameKey(comp),
                 .row = @intCast(@min(this_row, std.math.maxInt(u32))),
+                .number = a.number orelse 0,
             });
             self.hetero_count += 1;
             return;
@@ -670,6 +701,7 @@ pub const Builder = struct {
             .name_key = nameKey(a.name),
             .comp_key = nameKey(comp),
             .row = @intCast(@min(this_row, std.math.maxInt(u32))),
+            .number = a.number orelse s,
         });
         const p = &self.pending.?;
         const slots = [_]struct { []const u8, *?Vec3 }{
@@ -1047,6 +1079,22 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
         }
     }.less);
     result.component_bonds = component_bonds;
+    const components = try arena.alloc(Component, builder.components.count());
+    var component_it = builder.components.iterator();
+    for (components) |*component| {
+        const entry = component_it.next().?;
+        component.* = .{ .key = entry.key_ptr.*, .id = try arena.dupe(u8, entry.value_ptr.*) };
+    }
+    std.mem.sort(Component, components, {}, struct {
+        fn less(_: void, x: Component, y: Component) bool {
+            return x.key < y.key;
+        }
+    }.less);
+    result.components = components;
+    const asym_names = try arena.alloc([]const u8, builder.asyms.count());
+    var asym_it = builder.asyms.iterator();
+    while (asym_it.next()) |entry| asym_names[entry.value_ptr.*] = try arena.dupe(u8, entry.key_ptr.*);
+    result.asym_names = asym_names;
     var links: std.ArrayList(Link) = .empty;
     for (builder.links.items) |link| {
         const a = builder.sites.get(link.a) orelse continue;

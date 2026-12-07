@@ -76,7 +76,12 @@ pub const Options = struct {
     /// How many times coil residues are averaged with their neighbours.
     /// 0 keeps loops through their CA atoms; more makes them flow.
     loop_smoothing: u8 = 1,
+    /// An atom (index into the structure's atoms) whose residue or hetero
+    /// group is picked out in the highlight colour.
+    mark: ?u32 = null,
 };
+
+pub const highlight: Rgb = .{ 0xff, 0xd2, 0x1f };
 
 pub const ink: Rgb = .{ 0x22, 0x22, 0x28 };
 
@@ -209,6 +214,28 @@ pub fn isMetalOrHeavy(element: [2]u8) bool {
 pub const Scheme = struct {
     by: ColorBy,
     palette: Palette,
+    /// The atom whose residue or group is highlighted.
+    mark: ?structure.Atom = null,
+
+    pub fn setMark(self: *Scheme, s: *const structure.Structure, atom_index: ?u32) void {
+        const index = atom_index orelse return;
+        if (index < s.atoms.len) self.mark = s.atoms[index];
+    }
+
+    fn marksResidue(self: Scheme, c: structure.Chain, seq: i32) bool {
+        const m = self.mark orelse return false;
+        return !m.hetero and m.chain == c.ordinal and m.seq == seq;
+    }
+
+    /// Colour of a ligand's atom: by element, or the highlight colour for
+    /// the group that is marked (and for the polymer residue that is,
+    /// where a link shows its side chain).
+    pub fn ligand(self: Scheme, a: structure.Atom) Rgb {
+        const base = elementColor(a.element);
+        const m = self.mark orelse return base;
+        const marked = if (a.hetero) m.hetero and m.group == a.group else !m.hetero and m.chain == a.chain and m.seq == a.seq;
+        return if (marked) mix(base, highlight, 0.7) else base;
+    }
 
     pub fn init(by: ColorBy, palette: Palette, s: *const structure.Structure) Scheme {
         const resolved: ColorBy = if (by == .auto) (if (s.chains.len > 1) .chain else .rainbow) else by;
@@ -222,6 +249,7 @@ pub const Scheme = struct {
     /// Colour of residue `index` of chain `c`, the `chain_index`-th chain.
     pub fn residue(self: Scheme, c: structure.Chain, chain_index: usize, index: usize) Rgb {
         const r = c.residues[index];
+        if (self.marksResidue(c, r.seq)) return highlight;
         return switch (self.by) {
             .auto, .chain, .entity => self.chain(c, chain_index),
             .ss => ssColor(r.ss, r.kind),
@@ -239,6 +267,10 @@ pub const Scheme = struct {
     /// surface has texture without a second hue. Hetero atoms take a
     /// contrasting set.
     pub fn atom(self: Scheme, a: structure.Atom, s: *const structure.Structure, chain_index: ?usize, residue_index: ?usize) Rgb {
+        if (self.mark) |m| {
+            const marked = if (a.hetero) m.hetero and m.group == a.group else !m.hetero and m.chain == a.chain and m.seq == a.seq;
+            if (marked) return highlight;
+        }
         if (a.hetero or chain_index == null) {
             const base: Rgb = .{ 0xe8, 0x4a, 0x4a };
             if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.25);

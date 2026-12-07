@@ -277,7 +277,8 @@ pub fn draw(
     const scratch = scratch_arena.allocator();
 
     const chosen = resolveStyle(s, options.style);
-    const scheme = style.Scheme.init(options.color, options.palette, s);
+    var scheme = style.Scheme.init(options.color, options.palette, s);
+    scheme.setMark(s, options.mark);
 
     switch (chosen) {
         .auto => unreachable,
@@ -338,8 +339,8 @@ pub fn draw(
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
                     const mid = vec.lerp(from, to, 0.5);
-                    rod(target, from, mid, radius, style.elementColor(a.element), hetero_id_base + a.group);
-                    rod(target, mid, to, radius, style.elementColor(c.element), hetero_id_base + c.group);
+                    rod(target, from, mid, radius, scheme.ligand(a), hetero_id_base + a.group);
+                    rod(target, mid, to, radius, scheme.ligand(c), hetero_id_base + c.group);
                 }
             }
             // Polymer atoms a link reaches. The trace atom lies in the
@@ -352,7 +353,7 @@ pub fn draw(
                 target.sphere(
                     view.apply(atom.pos),
                     if (on_trace) 0.24 else 0.45,
-                    style.elementColor(atom.element),
+                    scheme.ligand(atom),
                     hetero_id_base + atom.group,
                 );
             }
@@ -361,7 +362,7 @@ pub fn draw(
             if (!atom.hetero) continue;
             const lone = bonds.isLone(s.atoms, i);
             const radius: f32 = if (spheres) style.vdwRadius(atom.element) else if (lone) 1.25 else 0.45;
-            target.sphere(view.apply(atom.pos), radius, style.elementColor(atom.element), hetero_id_base + atom.group);
+            target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);
         }
     }
     return .{ .style = chosen };
