@@ -380,7 +380,7 @@ const Studio = struct {
             shot.bytes = try zmolsnap.png.packFrame(gpa, image.width, image.height, image.rgba);
             return;
         }
-        flatten(image.rgba, options.background orelse .{ 255, 255, 255 });
+        zmolsnap.flatten(image.rgba, options.background orelse .{ 255, 255, 255 });
         if (self.kind == .gif) {
             const reduced = try zmolsnap.quantize.reduce(gpa, image.rgba, 256);
             shot.bytes = reduced.indices;
@@ -406,18 +406,6 @@ const Studio = struct {
 };
 
 /// Lays straight-alpha pixels on a background colour.
-fn flatten(rgba: []u8, background: zmolsnap.style.Rgb) void {
-    var i: usize = 0;
-    while (i + 4 <= rgba.len) : (i += 4) {
-        const alpha: u32 = rgba[i + 3];
-        if (alpha == 255) continue;
-        for (0..3) |k| {
-            rgba[i + k] = @intCast((@as(u32, rgba[i + k]) * alpha + @as(u32, background[k]) * (255 - alpha) + 127) / 255);
-        }
-        rgba[i + 3] = 255;
-    }
-}
-
 fn product(a: vec.Mat3, b: vec.Mat3) vec.Mat3 {
     var out: vec.Mat3 = undefined;
     for (0..3) |i| {

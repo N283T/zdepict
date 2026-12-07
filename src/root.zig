@@ -554,3 +554,16 @@ test "turning the view by a full circle changes nothing" {
     // The picture's x axis now takes what was along -y.
     try std.testing.expectApproxEqAbs(@as(f32, -1), vec.apply(quarter, .{ 0, 1, 0 })[0], 1e-5);
 }
+
+/// Lays a picture with transparency onto a plain background, in place.
+pub fn flatten(rgba: []u8, background: style.Rgb) void {
+    var i: usize = 0;
+    while (i + 4 <= rgba.len) : (i += 4) {
+        const alpha: u32 = rgba[i + 3];
+        if (alpha == 255) continue;
+        for (0..3) |k| {
+            rgba[i + k] = @intCast((@as(u32, rgba[i + k]) * alpha + @as(u32, background[k]) * (255 - alpha) + 127) / 255);
+        }
+        rgba[i + 3] = 255;
+    }
+}

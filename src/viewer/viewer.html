@@ -21,6 +21,7 @@
   #panel select, #panel button, #panel input[type=text] { font: inherit; color: var(--text); background: transparent;
     border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; }
   #panel input[type=text] { width: 3.2em; }
+  #panel input[type=range] { width: 64px; }
   #panel button { cursor: pointer; }
   #panel button:hover { border-color: var(--dim); }
   #status { position: fixed; left: 10px; bottom: 10px; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line);
@@ -54,10 +55,17 @@
   <label>Ligands <select id="ligands"></select></label>
   <label title="Bonds between residues: glycans, disulfides, metals">Links <select id="links"></select></label>
   <label title="Biological assembly id; empty for the deposited coordinates">Assembly <input id="assembly" type="text"></label>
+  <label title="Colour behind the molecule">Back <select id="back">
+    <option value="">auto</option><option value="ffffff">white</option><option value="e8eaee">light</option>
+    <option value="2a2d34">dark</option><option value="000000">black</option></select></label>
+  <label title="Width of the outlines">Outline <input id="outline" type="range" min="0" max="3" step="0.1" value="1.4"></label>
+  <label title="Fading with depth">Fog <input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"></label>
+  <label><input id="shadow" type="checkbox" checked> Shadow</label>
   <label><input id="spin" type="checkbox"> Spin</label>
   <button id="reset" title="Back to the automatic view">Reset</button>
   <button id="open">Open…</button>
   <button id="save">Save PNG</button>
+  <button id="gif" title="An animation: the trajectory if there is one, else a full turn">Save GIF</button>
   <input id="file" type="file" multiple hidden>
 </div>
 <div id="player">
@@ -124,6 +132,24 @@ onmessage = async event => {
     setSlots(m);
     const length = wasm.zs_pick(m.x, m.y, m.width, m.height);
     postMessage({ kind: "picked", found: length ? JSON.parse(text(wasm.zs_pick_text(), length)) : null, at: m.at });
+  } else if (m.kind === "gif") {
+    setSlots(m);
+    let failed = wasm.zs_gif_begin(m.width, m.height, m.fps, m.flat) ? "" : message();
+    for (let i = 0; i < m.shots.length && !failed; i++) {
+      const shot = m.shots[i];
+      if (shot.frame >= 0 && shot.frame !== shown) {
+        if (!wasm.zs_frame(shot.frame)) { failed = message(); break; }
+        shown = shot.frame;
+      }
+      m.turn = shot.turn;
+      setSlots(m);
+      if (!wasm.zs_gif_add()) failed = message();
+      postMessage({ kind: "gifProgress", done: i + 1, of: m.shots.length });
+    }
+    const length = failed ? 0 : wasm.zs_gif_end();
+    if (!length) { postMessage({ kind: "gif", failed: failed || "OutOfMemory" }); return; }
+    const bytes = new Uint8Array(new Uint8Array(wasm.memory.buffer, wasm.zs_gif_bytes(), length));
+    postMessage({ kind: "gif", bytes }, [bytes.buffer]);
   } else if (m.kind === "draw") {
     if (m.frame >= 0 && m.frame !== shown) {
       if (!wasm.zs_frame(m.frame)) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
@@ -165,7 +191,7 @@ let names = null;
 let fileBytes = null, fileName = INITIAL.name || "", component = INITIAL.component || "";
 let hasModel = false, info = null, picked = null;
 // An embedded trajectory: its bytes, and which frame is on show.
-let frameName = "", notice = "";
+let frameName = "", notice = "", making = false;
 let frameBytes = null, frameCount = 0, frame = 0, playing = false, playedAt = 0, playedFrom = 0;
 const framesPerSecond = INITIAL.fps > 0 ? INITIAL.fps : 20;
 let turn = identity.slice(), zoom = 1;
@@ -212,12 +238,20 @@ function describe(quality) {
   // A settled picture on a dense screen already has two device pixels per
   // CSS pixel and needs no more samples.
   const samples = quality === "draft" ? 1 : quality === "best" ? 3 : (devicePixelRatio >= 2 ? 1 : 2);
-  const ints = { supersample: samples, shadow: 1, has_background: 0, smooth: 1 };
+  const back = document.getElementById("back").value;
+  const ints = {
+    supersample: samples, shadow: document.getElementById("shadow").checked ? 1 : 0,
+    has_background: back ? 1 : 0, background: back ? parseInt(back, 16) : 0, smooth: 1,
+  };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
   const m = {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
-    ints, floats: { outline: 1.4 * (quality === "draft" ? 1 : devicePixelRatio), fog: 0.3, zoom }, turn: turn.slice(),
+    ints, turn: turn.slice(),
+    floats: {
+      outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
+      fog: Number(document.getElementById("fog").value), zoom,
+    },
   };
   return m;
 }
@@ -293,6 +327,47 @@ function pick(clientX, clientY) {
   m.y = clientY * devicePixelRatio;
   m.at = [clientX, clientY];
   worker.postMessage(m);
+}
+
+// An animation of what is on show: the trajectory from its first frame to
+// its last, or a full turn of a structure that stands still.
+function saveGif() {
+  if (!hasModel || making) return;
+  if (playing) setPlaying(false);
+  const m = describe("settled");
+  const scale = Math.min(1, 720 / Math.max(innerWidth, innerHeight));
+  m.kind = "gif";
+  m.width = Math.max(16, Math.round(innerWidth * scale));
+  m.height = Math.max(16, Math.round(innerHeight * scale));
+  m.ints.supersample = 2;
+  m.floats.outline = Number(document.getElementById("outline").value) * scale;
+  const flat = getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255];
+  m.flat = (Number(flat[0]) << 16) | (Number(flat[1]) << 8) | Number(flat[2]);
+  m.shots = [];
+  if (frameCount > 1) {
+    const stride = Math.ceil(frameCount / 300);
+    for (let i = 0; i < frameCount; i += stride) m.shots.push({ frame: i, turn: m.turn });
+    m.fps = framesPerSecond / stride;
+  } else {
+    const count = 48, kept = turn;
+    for (let i = 0; i < count; i++) {
+      m.shots.push({ frame: m.frame, turn: turn.slice() });
+      rotate(0, 2 * Math.PI / count, 0);
+    }
+    turn = kept;
+    m.fps = 24;
+  }
+  making = true;
+  setStatus(`making a GIF of ${m.shots.length} frames…`);
+  worker.postMessage(m);
+}
+
+function download(blob, extension) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = (fileName.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "zmolsnap") + "." + extension;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 function hideTag() { document.getElementById("tag").style.display = "none"; }
@@ -416,6 +491,13 @@ worker.onmessage = event => {
       tag.style.display = "block";
     } else hideTag();
     if (!playing && !spinning()) refresh(); else setStatus(null);
+  } else if (m.kind === "gifProgress") {
+    setStatus(`making a GIF: frame ${m.done} of ${m.of}…`);
+  } else if (m.kind === "gif") {
+    making = false;
+    if (m.failed) { notice = "cannot make the GIF: " + explain(m.failed); setStatus(null); return; }
+    download(new Blob([m.bytes], { type: "image/gif" }), "gif");
+    setStatus(null);
   } else if (m.kind === "drawn") {
     busy = false;
     if (m.failed) setStatus("cannot draw: " + m.failed); else show(m);
@@ -461,14 +543,11 @@ function wire() {
   document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
   document.getElementById("save").addEventListener("click", () => {
     clearTimeout(settleTimer);
-    request("best", () => canvas.toBlob(blob => {
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = (fileName.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "zmolsnap") + ".png";
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-    }));
+    request("best", () => canvas.toBlob(blob => download(blob, "png")));
   });
+  document.getElementById("gif").addEventListener("click", saveGif);
+  for (const name of ["back", "shadow"]) document.getElementById(name).addEventListener("change", refresh);
+  for (const name of ["outline", "fog"]) document.getElementById(name).addEventListener("input", interact);
 
   const pointers = new Map();
   let pinch = 0, pressedAt = null;

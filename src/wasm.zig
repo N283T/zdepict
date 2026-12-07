@@ -394,6 +394,60 @@ export fn zs_pick_text() [*]const u8 {
     return &pick_buffer;
 }
 
+var gif_out: ?std.Io.Writer.Allocating = null;
+var gif_encoder: zmolsnap.gif.Encoder = undefined;
+var gif_size: [2]u32 = .{ 0, 0 };
+var gif_flat: zmolsnap.style.Rgb = .{ 255, 255, 255 };
+
+/// Starts an animated GIF of `width` by `height` pixels. `flat` (0xRRGGBB)
+/// goes behind pictures that have no background of their own. Returns 1
+/// on success.
+export fn zs_gif_begin(width: u32, height: u32, frames_per_second: f32, flat: u32) u32 {
+    if (gif_out) |*old| old.deinit();
+    gif_out = .init(gpa);
+    gif_size = .{ width, height };
+    gif_flat = .{ @truncate(flat >> 16), @truncate(flat >> 8), @truncate(flat) };
+    gif_encoder = zmolsnap.gif.Encoder.begin(&gif_out.?.writer, width, height, frames_per_second) catch {
+        message = "OutOfMemory";
+        return 0;
+    };
+    return 1;
+}
+
+fn gifFrame() !void {
+    const subject = &(loaded orelse return error.NothingLoaded);
+    var drawn = try zmolsnap.rasterize(gpa, subject, options(gif_size[0], gif_size[1]));
+    defer drawn.deinit(gpa);
+    if (drawn.width != gif_size[0] or drawn.height != gif_size[1]) return error.BadSize;
+    zmolsnap.flatten(drawn.rgba, gif_flat);
+    var reduced = try zmolsnap.quantize.reduce(gpa, drawn.rgba, 256);
+    defer reduced.deinit(gpa);
+    try gif_encoder.frame(reduced.indices, reduced.palette);
+}
+
+/// Adds what is loaded, drawn with the options now in the slots, as the
+/// next frame. Returns 1 on success.
+export fn zs_gif_add() u32 {
+    if (gif_out == null) return 0;
+    gifFrame() catch |err| {
+        message = @errorName(err);
+        return 0;
+    };
+    return 1;
+}
+
+/// Finishes the GIF. Returns its length; its bytes are at `zs_gif_bytes`
+/// until the next `zs_gif_begin`.
+export fn zs_gif_end() usize {
+    const out = &(gif_out orelse return 0);
+    gif_encoder.end() catch return 0;
+    return out.written().len;
+}
+
+export fn zs_gif_bytes() [*]const u8 {
+    return if (gif_out) |*out| out.written().ptr else &info_buffer;
+}
+
 const names = blk: {
     var text: []const u8 = "{";
     const lists = .{
