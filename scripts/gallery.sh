@@ -85,5 +85,8 @@ if [ -n "${ZTRAJ_DATA:-}" ]; then
         -t "$ZTRAJ_DATA/1l2y.xtc" "$ZTRAJ_DATA/1l2y.pdb"
 fi
 
+# An NMR ensemble, model by model.
+snap 1l2y-models.gif 1l2y --width 320 --height 240 --models --fps 8
+
 # The viewer, empty: open it and drop a file on it.
 "$bin" --format html -o docs/viewer.html

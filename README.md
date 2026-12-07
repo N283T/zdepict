@@ -28,6 +28,8 @@ dependencies; the command-line program uses
 | `--component ATP` | `--component HEM` | `--component CFF --style atoms` |
 | ![glycans](docs/gallery/6vxx-glycans.png) | ![turn](docs/gallery/4hhb-turn.gif) | ![trajectory](docs/gallery/1l2y-trajectory.gif) |
 | `6vxx --zoom 2.4`: glycans and disulfides | `-o 4hhb.gif` | `-o 1l2y.gif -t 1l2y.xtc 1l2y.pdb` |
+| ![models](docs/gallery/1l2y-models.gif) | | |
+| `1l2y --models`: an NMR ensemble | | |
 
 Every picture in [docs/gallery](docs/gallery) is made by
 [scripts/gallery.sh](scripts/gallery.sh).
@@ -116,11 +118,17 @@ Movies:
                           structure once around. With --out-dir and
                           png or svg, numbered frames are written;
                           with html, a viewer that plays the frames.
+      --models            Play the models of the input, such as an NMR
+                          ensemble, as its trajectory. (The HTML
+                          viewer does so by itself.)
       --fps <n>           Frames per second (default: 20)
       --first <n>         First frame of the trajectory (default: 1)
       --last <n>          Last frame (default: the last one)
       --stride <n>        Draw every n-th frame (default: 1)
       --no-align          Do not superpose the frames on the first
+      --smooth-frames <n> Average each frame with its neighbours, n
+                          frames in all, to calm a jittery simulation
+                          (default: 1, none)
       --frames <n>        Frames of a full turn (default: 72)
 
 PNG only:
@@ -219,17 +227,28 @@ zmolsnap -o 4hhb.html 4hhb.cif.gz
 
 An `.html` output is one self-contained file: the page, a WebAssembly build
 of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
-the wheel zooms, and the controls change style, look, colouring, palette and
-assembly, spin it, open another file (also by dropping it on the page) and
-save a PNG. It needs no server and no network.
+the wheel zooms, and the controls change style, look, colouring, palette,
+links, assembly, background, outline, fog and shadow, spin it, open another
+file (also by dropping it on the page) and save a PNG. It needs no server
+and no network.
 
-With `--trajectory` the viewer carries the frames too and gets a player:
-Play (or the space bar), a slider, and the arrow keys to step. The frames
-are superposed and reduced to the atoms that are drawn, positions to 0.01 A:
-250 frames of a 2,500-atom protein add 3 MB to the page. The viewer plays
-only a trajectory it was made with; it cannot open trajectory files itself. `zmolsnap --format html -o
-viewer.html` without an input writes an empty viewer;
-[docs/viewer.html](docs/viewer.html) is one.
+- A click on a residue or a ligand names it (`LYS 139 · chain C`) and
+  highlights it; a click on nothing clears that.
+- With `--trajectory` the viewer carries the frames too and gets a player:
+  Play (or the space bar), a slider, and the arrow keys to step. The frames
+  are superposed and reduced to the atoms that are drawn, positions to
+  0.01 A: 250 frames of a 2,500-atom protein add 3 MB to the page.
+- A trajectory file (`.xtc`, `.trr` or `.dcd`) dropped on the page, alone or
+  together with its structure, plays on the structure that is up. The page
+  reads it itself (`src/trajectory.zig`), so the atoms must be those of an
+  mmCIF, BinaryCIF or PDB file; AMBER NetCDF, `.gro` and `.prmtop` need the
+  command line.
+- A file with several models, such as an NMR ensemble, plays its models.
+- Save GIF writes the trajectory that is up, or one full turn of a
+  structure that stands still.
+
+`zmolsnap --format html -o viewer.html` without an input writes an empty
+viewer; [docs/viewer.html](docs/viewer.html) is one.
 
 ### Movies
 
@@ -257,6 +276,12 @@ then also be GROMACS `.gro` or AMBER `.prmtop`.
   left out.
 - `--first`, `--last` and `--stride` choose frames, `--fps` the speed. Every
   drawing option applies, looks included.
+- `--smooth-frames 9` draws each frame as the average of nine, itself in the
+  middle (fewer at the two ends), after the superposition. It takes out the
+  thermal jitter; a group that spins within the window is drawn shrunk.
+- `--models` plays the models of the input itself instead of a trajectory:
+  `zmolsnap --models -o 1l2y.gif 1l2y.cif.gz` is the NMR ensemble, model by
+  model. A model whose atoms are not those of the first is left out.
 - GIF and APNG are written by zmolsnap; MP4 and WebM need `ffmpeg` on the
   PATH. APNG keeps the transparent background and full colour and is the
   largest; the others are laid on `--background` (white by default). A GIF
@@ -311,7 +336,8 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
 8. Movies are `src/movie.zig`, part of the program and not of the library:
    it reads frames with ztraj, superposes them (`src/fit.zig`), draws them on
    all processors and passes them to `src/gif.zig`, the APNG writer in
-   `src/png.zig`, or `ffmpeg`.
+   `src/png.zig`, or `ffmpeg`. The viewer cannot use ztraj, which reads
+   files: `src/trajectory.zig` reads XTC, TRR and DCD from memory for it.
 
 ## Limits
 
@@ -326,11 +352,14 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
   from distances and drawn single.
 - Bonds between residues (glycan linkages, covalent ligands, disulfides,
   metal coordination) come from `struct_conn`, with the side chain of a
-  polymer residue they end on; `--links` chooses which. PDB format's `LINK`
-  and `SSBOND` records are not read, and neither is `struct_conn` when it
-  comes after `atom_site`.
-- A trajectory's frames are drawn as they are apart from the superposition:
-  no smoothing over time and no repair of periodic boundaries.
+  polymer residue they end on; `--links` chooses which. In PDB format they
+  come from `LINK` and `SSBOND`, where a `LINK` counts as coordination when
+  one of its atoms is a metal. `struct_conn` is not read when it comes
+  after `atom_site`.
+- Molecules a trajectory breaks across periodic boundaries are not made
+  whole.
+- The viewer's own trajectory readers take XTC, TRR and DCD without fixed
+  atoms; they are checked against ztraj's on its test files.
 - BinaryCIF is read for entries, not for chemical components.
 - In SVG, painting is by depth order, so two ribbons that pass through each
   other's depth range can be layered wrongly where they cross.
