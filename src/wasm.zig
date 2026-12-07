@@ -152,9 +152,42 @@ fn readFrames(bytes: []const u8) !void {
 /// Reads a trajectory file as it comes from a simulation (XTC, TRR or
 /// DCD), fitting each frame onto the first as `movie.pack` does.
 fn readTrajectory(bytes: []const u8) !void {
-    const vec = zmolsnap.vec;
     var reader = try zmolsnap.trajectory.Reader.init(gpa, bytes);
     defer reader.deinit();
+    return play(&reader);
+}
+
+/// The models of the loaded file, one after another.
+const Models = struct {
+    all: zmolsnap.structure.Ensemble,
+    at: usize = 0,
+    atoms: usize,
+    x: []const f32 = &.{},
+    y: []const f32 = &.{},
+    z: []const f32 = &.{},
+
+    fn next(self: *Models) !bool {
+        if (self.at >= self.all.count) return false;
+        const now = self.all.model(self.at);
+        self.at += 1;
+        self.x = now.x;
+        self.y = now.y;
+        self.z = now.z;
+        return true;
+    }
+};
+
+fn readModels() !void {
+    var all = try zmolsnap.structure.ensemble(gpa, source);
+    defer all.deinit(gpa);
+    if (all.count < 2) return error.OneModel;
+    var models: Models = .{ .all = all, .atoms = all.rows };
+    return play(&models);
+}
+
+/// Makes the frames `reader` gives the trajectory of the loaded file.
+fn play(reader: anytype) !void {
+    const vec = zmolsnap.vec;
     if (!try reader.next()) return error.NoFrames;
 
     const model = try zmolsnap.structure.read(gpa, source, .{
@@ -232,6 +265,14 @@ export fn zs_frames(ptr: [*]const u8, len: usize) u32 {
         message = @errorName(err);
         return 0;
     };
+    return @intCast(frames.?.count);
+}
+
+/// Makes the models of the loaded file, where it has several (an NMR
+/// ensemble), its trajectory. Returns their number, or 0.
+export fn zs_models() u32 {
+    if (loaded == null or source.len == 0) return 0;
+    readModels() catch return 0;
     return @intCast(frames.?.count);
 }
 

@@ -46,6 +46,8 @@ pub const Kind = enum { gif, apng, mp4, webm, frames };
 pub const Request = struct {
     input: []const u8,
     trajectory: ?[]const u8 = null,
+    /// Play the models of the input (an NMR ensemble) as the trajectory.
+    models: bool = false,
     /// The movie file; `null` writes GIF or APNG to standard output.
     output: ?[]const u8 = null,
     /// Where numbered frame images go (`Kind.frames`).
@@ -71,6 +73,31 @@ const Trajectory = union(enum) {
     trr: ztraj.trr.TrrReader,
     dcd: ztraj.dcd.DcdReader,
     nc: ztraj.nc.NcReader,
+    /// The models of the structure file itself.
+    models: Models,
+
+    const Models = struct {
+        gpa: Allocator,
+        all: structure.Ensemble,
+        at: usize = 0,
+
+        fn deinit(self: *Models) void {
+            self.all.deinit(self.gpa);
+        }
+    };
+
+    /// The trajectory the request names, or the models of its input.
+    fn of(io: std.Io, gpa: Allocator, request: *const Request) !Trajectory {
+        if (request.trajectory) |path| return open(io, gpa, path);
+        const text = try zmolsnap.input.readFile(gpa, io, request.input);
+        defer gpa.free(text);
+        var all = try structure.ensemble(gpa, text);
+        if (all.count < 2) {
+            all.deinit(gpa);
+            return error.OneModel;
+        }
+        return .{ .models = .{ .gpa = gpa, .all = all } };
+    }
 
     fn open(io: std.Io, gpa: Allocator, path: []const u8) !Trajectory {
         const ends = std.ascii.endsWithIgnoreCase;
@@ -87,10 +114,18 @@ const Trajectory = union(enum) {
         }
     }
 
-    fn next(self: *Trajectory) !?*const ztraj.types.Frame {
-        return switch (self.*) {
-            inline else => |*reader| try reader.next(),
-        };
+    fn next(self: *Trajectory) !?structure.Positions {
+        switch (self.*) {
+            .models => |*models| {
+                if (models.at >= models.all.count) return null;
+                defer models.at += 1;
+                return models.all.model(models.at);
+            },
+            inline else => |*reader| {
+                const frame = (try reader.next()) orelse return null;
+                return .{ .x = frame.x, .y = frame.y, .z = frame.z };
+            },
+        }
     }
 };
 
@@ -194,7 +229,7 @@ pub const Packed = struct {
 pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
     var topology = try Topology.open(io, gpa, request.input);
     defer topology.deinit(gpa);
-    var trajectory = try Trajectory.open(io, gpa, request.trajectory.?);
+    var trajectory = try Trajectory.of(io, gpa, request);
     defer trajectory.deinit();
 
     var reference: ?zmolsnap.Loaded = null;
@@ -533,7 +568,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
     }
     const batch = workers * 2;
 
-    const path = request.trajectory orelse {
+    if (request.trajectory == null and !request.models) {
         // A turntable.
         const source = try zmolsnap.input.readFile(gpa, io, request.input);
         defer gpa.free(source);
@@ -572,11 +607,11 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
         }
         try sink.finish();
         return .{ .frames = sink.frames, .bytes = sink.bytes };
-    };
+    }
 
     var topology = try Topology.open(io, gpa, request.input);
     defer topology.deinit(gpa);
-    var trajectory = try Trajectory.open(io, gpa, path);
+    var trajectory = try Trajectory.of(io, gpa, request);
     defer trajectory.deinit();
 
     var reference: ?zmolsnap.Loaded = null;

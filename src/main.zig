@@ -67,6 +67,9 @@ const usage =
     \\                          structure once around. With --out-dir and
     \\                          png or svg, numbered frames are written;
     \\                          with html, a viewer that plays the frames.
+    \\      --models            Play the models of the input, such as an NMR
+    \\                          ensemble, as its trajectory. (The HTML
+    \\                          viewer does so by itself.)
     \\      --fps <n>           Frames per second (default: 20)
     \\      --first <n>         First frame of the trajectory (default: 1)
     \\      --last <n>          Last frame (default: the last one)
@@ -113,6 +116,7 @@ const Args = struct {
     options: zmolsnap.Options = .{},
     movie: ?movie.Kind = null,
     trajectory: ?[]const u8 = null,
+    models: bool = false,
     fps: f32 = 20,
     first: usize = 1,
     last: ?usize = null,
@@ -353,6 +357,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.shadow = false;
         } else if (eql(u8, arg, "--no-align")) {
             args.superpose = false;
+        } else if (eql(u8, arg, "--models")) {
+            args.models = true;
         } else if (eql(u8, arg, "--hydrogens")) {
             args.options.hydrogens = true;
         } else if (isValued(arg)) {
@@ -393,7 +399,11 @@ pub fn main(init: std.process.Init) !u8 {
             }
         }
     }
-    if (args.movie != null or args.trajectory != null) return film(io, gpa, &args);
+    if (args.models and args.trajectory != null) {
+        fail(io, "--models and --trajectory cannot be combined", .{});
+        return Exit.usage_error;
+    }
+    if (args.movie != null or args.trajectory != null or (args.models and !args.html)) return film(io, gpa, &args);
     if (inputs.len == 0) {
         if (args.html and args.out_dir == null) return viewer(io, gpa, &args, null);
         fail(io, "no input file (see --help)", .{});
@@ -491,6 +501,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     var request: movie.Request = .{
         .input = inputs[0],
         .trajectory = args.trajectory,
+        .models = args.models,
         .output = args.output,
         .name = stem(inputs[0]),
         .kind = args.movie orelse .frames,
@@ -551,6 +562,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     const report_ = movie.run(io, gpa, &request) catch |err| {
         switch (err) {
             error.AtomCountMismatch => fail(io, "{s} and its trajectory do not have the same number of atoms", .{inputs[0]}),
+            error.OneModel => fail(io, "{s} has one model only", .{inputs[0]}),
             error.FileNotFound => fail(io, "cannot make the movie: FileNotFound (the input, the trajectory, or ffmpeg for mp4 and webm)", .{}),
             else => fail(io, "cannot make the movie from {s}: {s}", .{ inputs[0], @errorName(err) }),
         }

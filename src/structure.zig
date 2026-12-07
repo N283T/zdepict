@@ -52,6 +52,9 @@
 //!   `Options.solvent_names` also drops `SOL`, `WAT`, `TIP3` and the like,
 //!   and the lone ions of the bath (`NA`, `CL`, `SOD`, `CLA`, `K`, `POT`
 //!   with or without a charge sign).
+//! - `ensemble` gives the positions of every model of the file, for playing
+//!   an NMR ensemble as a trajectory of its first model. A model whose
+//!   number of coordinate rows differs from the first's is left out.
 //! - `Structure.trace_rows` is the coordinate row of each residue's trace
 //!   atom, in the order of the residues, for superposing frames.
 //! - Tag names are matched case-sensitively, as wwPDB writes them.
@@ -227,6 +230,37 @@ pub const Positions = struct {
     x: []const f32,
     y: []const f32,
     z: []const f32,
+};
+
+/// The coordinate rows of every model of a file, model after model.
+pub const Ensemble = struct {
+    /// Coordinate rows per model.
+    rows: usize = 0,
+    count: usize = 0,
+    x: []f32 = &.{},
+    y: []f32 = &.{},
+    z: []f32 = &.{},
+
+    pub fn deinit(self: *Ensemble, gpa: Allocator) void {
+        gpa.free(self.x);
+        gpa.free(self.y);
+        gpa.free(self.z);
+    }
+
+    pub fn model(self: *const Ensemble, index: usize) Positions {
+        const from = index * self.rows;
+        return .{ .x = self.x[from..][0..self.rows], .y = self.y[from..][0..self.rows], .z = self.z[from..][0..self.rows] };
+    }
+};
+
+/// Positions of the models as they are read.
+const Collected = struct {
+    x: std.ArrayList(f32) = .empty,
+    y: std.ArrayList(f32) = .empty,
+    z: std.ArrayList(f32) = .empty,
+    /// Where each model after the first starts.
+    starts: std.ArrayList(usize) = .empty,
+    last: ?u64 = null,
 };
 
 pub const Options = struct {
@@ -432,6 +466,8 @@ pub const Builder = struct {
     sites: std.AutoHashMapUnmanaged(u64, u32) = .empty,
     pending: ?Pending = null,
     first_model: ?u64 = null,
+    /// Set to keep the positions of every model (`ensemble`).
+    collected: ?*Collected = null,
     asyms: std.StringHashMapUnmanaged(u32) = .empty,
     entities: std.StringHashMapUnmanaged(u32) = .empty,
     group: u32 = 0,
@@ -627,11 +663,26 @@ pub const Builder = struct {
         var a = given;
         if (a.model) |model| {
             if (self.first_model) |first| {
-                if (first != model) return;
+                if (first != model) {
+                    const kept = self.collected orelse return;
+                    if (kept.last != model) {
+                        kept.last = model;
+                        try kept.starts.append(self.scratch, kept.x.items.len);
+                    }
+                    try kept.x.append(self.scratch, a.pos[0]);
+                    try kept.y.append(self.scratch, a.pos[1]);
+                    try kept.z.append(self.scratch, a.pos[2]);
+                    return;
+                }
             } else self.first_model = model;
         }
         const this_row = self.rows;
         self.rows += 1;
+        if (self.collected) |kept| {
+            try kept.x.append(self.scratch, a.pos[0]);
+            try kept.y.append(self.scratch, a.pos[1]);
+            try kept.z.append(self.scratch, a.pos[2]);
+        }
         if (self.positions) |positions| {
             if (this_row >= positions.x.len) return;
             a.pos = .{ positions.x[this_row], positions.y[this_row], positions.z[this_row] };
@@ -959,6 +1010,50 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
     else
         try parse(&builder, source);
     return finish(gpa, &builder, options);
+}
+
+/// Reads the positions of every model of a file. Rows of the first model
+/// come first within it, whatever their place in the file.
+pub fn ensemble(gpa: Allocator, source: []const u8) ReadError!Ensemble {
+    var scratch_arena = std.heap.ArenaAllocator.init(gpa);
+    defer scratch_arena.deinit();
+    var kept: Collected = .{};
+    var builder: Builder = .{ .scratch = scratch_arena.allocator(), .collected = &kept };
+    if (bcif.looksLike(source))
+        try bcif.parse(&builder, source)
+    else if (pdb.looksLike(source))
+        try pdb.parse(&builder, source)
+    else
+        try parse(&builder, source);
+    const rows = builder.rows;
+    if (rows == 0) return error.NoCoordinates;
+
+    var result: Ensemble = .{ .rows = rows };
+    errdefer result.deinit(gpa);
+    var count: usize = 1;
+    for (kept.starts.items, 0..) |start, i| {
+        const end = if (i + 1 < kept.starts.items.len) kept.starts.items[i + 1] else kept.x.items.len;
+        if (end - start == rows) count += 1;
+    }
+    // A file that goes back to its first model later on is not an ensemble.
+    if (kept.starts.items.len > 0 and kept.starts.items[0] != rows) return .{ .rows = rows, .count = 0 };
+    result.x = try gpa.alloc(f32, count * rows);
+    result.y = try gpa.alloc(f32, count * rows);
+    result.z = try gpa.alloc(f32, count * rows);
+    var at: usize = 0;
+    var start: usize = 0;
+    for (0..kept.starts.items.len + 1) |i| {
+        const end = if (i < kept.starts.items.len) kept.starts.items[i] else kept.x.items.len;
+        if (end - start == rows) {
+            @memcpy(result.x[at..][0..rows], kept.x.items[start..end]);
+            @memcpy(result.y[at..][0..rows], kept.y.items[start..end]);
+            @memcpy(result.z[at..][0..rows], kept.z.items[start..end]);
+            at += rows;
+        }
+        start = end;
+    }
+    result.count = at / rows;
+    return result;
 }
 
 fn parse(builder: *Builder, source: []const u8) ReadError!void {
@@ -1291,4 +1386,31 @@ test "positions replace the file's coordinates, row by row" {
     try std.testing.expectError(error.AtomCountMismatch, read(std.testing.allocator, demo, .{
         .positions = .{ .x = x[0..5], .y = zero[0..5], .z = zero[0..5] },
     }));
+}
+
+test "ensemble gives the positions of every model" {
+    const gpa = std.testing.allocator;
+    const source =
+        \\MODEL        1
+        \\ATOM      1  N   GLY A   1       1.000   2.000   3.000  1.00  0.00           N
+        \\ATOM      2  CA  GLY A   1       2.000   2.000   3.000  1.00  0.00           C
+        \\HETATM    3  O   HOH A   2       9.000   9.000   9.000  1.00  0.00           O
+        \\ENDMDL
+        \\MODEL        2
+        \\ATOM      1  N   GLY A   1       1.500   2.500   3.500  1.00  0.00           N
+        \\ATOM      2  CA  GLY A   1       2.500   2.500   3.500  1.00  0.00           C
+        \\HETATM    3  O   HOH A   2       8.000   8.000   8.000  1.00  0.00           O
+        \\ENDMDL
+        \\MODEL        3
+        \\ATOM      1  N   GLY A   1       1.500   2.500   3.500  1.00  0.00           N
+        \\ENDMDL
+        \\END
+    ;
+    var models = try ensemble(gpa, source);
+    defer models.deinit(gpa);
+    // The third model is short of atoms and left out.
+    try std.testing.expectEqual(@as(usize, 2), models.count);
+    try std.testing.expectEqual(@as(usize, 3), models.rows);
+    try std.testing.expectApproxEqAbs(@as(f32, 2.5), models.model(1).x[1], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 9), models.model(0).z[2], 1e-6);
 }

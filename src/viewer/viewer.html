@@ -126,6 +126,10 @@ onmessage = async event => {
       if (packed[0]) wasm.zs_free(packed[0], packed[1]);
       // The structure stays up when its trajectory cannot be read.
       if (frames) shown = 0; else note = message();
+    } else if (!m.assembly && !m.component) {
+      // An NMR ensemble plays as a trajectory of its first model.
+      frames = wasm.zs_models();
+      if (frames) shown = 0;
     }
     postMessage({ kind: "loaded", ok: true, frames, note, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
   } else if (m.kind === "pick") {
