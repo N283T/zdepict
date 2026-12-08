@@ -605,7 +605,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         }
                         lit = @max(1 - (1 - lit) * options.contrast, 0);
                         highlight = @min(highlight * options.gloss, 1);
-                        const shaded = if (look == .hatch) 1 else if (dark and look != .neon) 1 - 0.5 * occlusion else 1 - occlusion;
+                        const shaded: f32 = @max(if (look == .hatch) 1 else if (dark and look != .neon) 1 - 0.5 * occlusion else 1 - occlusion, 0);
                         for (0..3) |k| {
                             c[k] = base[k] * lit * shaded;
                             c[k] += (255 - c[k]) * highlight;

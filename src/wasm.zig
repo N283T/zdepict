@@ -713,6 +713,8 @@ export fn zs_svg_bytes() [*]const u8 {
 
 var geometry: ?zmolsnap.Solid = null;
 var geometry_info: [7]u32 = @splat(0);
+/// The turn the geometry was made with.
+var geometry_turn: zmolsnap.vec.Mat3 = zmolsnap.vec.identity;
 
 /// Makes the solid geometry of what is loaded, as the options now in the
 /// slots draw it and in the space of their view, for the page to draw with
@@ -724,7 +726,9 @@ var geometry_info: [7]u32 = @splat(0);
 export fn zs_mesh() ?[*]const u32 {
     const subject = &(loaded orelse return null);
     zs_mesh_free();
-    geometry = zmolsnap.solidOf(gpa, subject, options(16, 16)) catch {
+    const asked = options(16, 16);
+    geometry_turn = asked.turn;
+    geometry = zmolsnap.solidOf(gpa, subject, asked) catch {
         message = "OutOfMemory";
         return null;
     };
@@ -747,17 +751,24 @@ export fn zs_mesh_free() void {
 }
 
 /// Picks out what is drawn at pixel (`x`, `y`) of a `width` by `height`
-/// picture made with the options now in the slots, and highlights it in
-/// the pictures that follow. Returns the length of a JSON description at
-/// `zs_pick_text`, or 0 (and clears the highlight) where there is nothing.
-export fn zs_pick(x: f32, y: f32, width: u32, height: u32) usize {
-    mark = null;
+/// picture made with the options now in the slots. Unless `hover` is set
+/// it is highlighted in the pictures that follow, and a miss clears the
+/// highlight. `fresh` says that the geometry of the last `zs_mesh` still
+/// stands for these options, apart from their turn; otherwise it is made
+/// anew, and kept. Returns the length of a JSON description at
+/// `zs_pick_text`, or 0 where there is nothing.
+export fn zs_pick(x: f32, y: f32, width: u32, height: u32, fresh: u32, hover: u32) usize {
+    if (hover == 0) mark = null;
     pick_len = 0;
     const subject = &(loaded orelse return 0);
-    const found = zmolsnap.pick(subject, options(width, height), x, y) orelse return 0;
-    mark = found.atom;
-    const text = std.fmt.bufPrint(&pick_buffer, "{{\"component\":\"{s}\",\"number\":{d},\"chain\":\"{s}\",\"hetero\":{}}}", .{
-        found.component, found.number, found.chain, found.hetero,
+    if (fresh == 0 or geometry == null) {
+        // The highlight is colour alone: the geometry is the same without.
+        if (zs_mesh() == null) return 0;
+    }
+    const found = zmolsnap.pickOn(subject, options(width, height), &geometry.?.mesh, geometry_turn, x, y) orelse return 0;
+    if (hover == 0) mark = found.atom;
+    const text = std.fmt.bufPrint(&pick_buffer, "{{\"component\":\"{s}\",\"number\":{d},\"chain\":\"{s}\",\"hetero\":{},\"at\":[{d:.1},{d:.1}],\"reach\":{d:.1}}}", .{
+        found.component, found.number, found.chain, found.hetero, found.at[0], found.at[1], found.reach,
     }) catch return 0;
     pick_len = text.len;
     return pick_len;
