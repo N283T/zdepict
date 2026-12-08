@@ -33,6 +33,9 @@ const Target = raster.Target;
 /// cartoon of a ribosome is a tangle, its atoms are a shape.
 pub const atoms_threshold = 3500;
 
+/// Up to this many residues, ribbons are cut into more stations.
+const fine_ribbon_residues = 2000;
+
 const hetero_id_base: u32 = 1 << 20;
 const coil_radius: f32 = 0.32;
 const nucleic_radius: f32 = 0.62;
@@ -463,7 +466,12 @@ pub fn draw(
     const scratch = scratch_arena.allocator();
 
     const default = resolveStyle(s, options.style);
-    const params: ribbon.Params = .{ .loop_smoothing = options.loop_smoothing };
+    const params: ribbon.Params = .{
+        .loop_smoothing = options.loop_smoothing,
+        // A large structure's ribbons are small in the picture, and each
+        // station is a ring of triangles to draw.
+        .subdivisions = if (s.residueCount() > fine_ribbon_residues) 6 else 10,
+    };
     const passes: scene.Passes = try .init(scratch, s, options, default);
     // Ids of a cartoon's pieces, kept apart from pass to pass.
     var next_id: u32 = 0;
