@@ -93,6 +93,12 @@
     <input id="backColor" type="color" value="#ffffff" title="Background colour" hidden></label>
   <label title="Width of the outlines">Outline <input id="outline" type="range" min="0" max="3" step="0.1" value="1.4"></label>
   <label title="Fading with depth">Fog <input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"></label>
+  <label title="How readily a step in depth is inked: more lines to the right">Detail <input id="detail" type="range" min="0.25" max="3" step="0.05" value="1"></label>
+  <label title="How much an outline takes the colour of what it outlines">Tint <input id="tint" type="range" min="0" max="1" step="0.05" value="0.45"></label>
+  <label title="Contact shadows: the darkening of what lies behind its surroundings">Shade <input id="shade" type="range" min="0" max="1" step="0.05" value="1"></label>
+  <label title="Depth of the shading by light, where the look shades that way; flat colour at the left">Light <input id="contrast" type="range" min="0" max="2" step="0.05" value="1"></label>
+  <label title="Strength of the highlight; matt at the left">Gloss <input id="gloss" type="range" min="0" max="2" step="0.05" value="1"></label>
+  <button id="preset" title="The sliders back to what the look has by itself">Preset</button>
   <label><input id="shadow" type="checkbox" checked> Shadow</label>
   <label><input id="spin" type="checkbox"> Spin</label>
   <button id="colors" title="Each chain's colour and style, and the colour of the ligands">Chains…</button>
@@ -433,6 +439,18 @@ function fullSize() {
 // quality: "draft" while the view is moving (drawn small and stretched, so
 // that it keeps up with the hand), "settled" once it rests, "best" for a
 // saved PNG.
+// A look is a preset: the values its sliders start from.
+const SLIDERS = ["outline", "fog", "detail", "tint", "shade", "contrast", "gloss"];
+function slider(name) { return Number(document.getElementById(name).value); }
+function presetOf(look) {
+  const width = look === "pixel" ? 0.8 : 1.4 * (TUNING[look] || TUNING.toon).width;
+  return { outline: Math.round(width * 100) / 100, fog: 0.3, detail: 1, tint: 0.45, shade: 1, contrast: 1, gloss: 1 };
+}
+function preset() {
+  const values = presetOf(document.getElementById("look").value);
+  for (const name of SLIDERS) document.getElementById(name).value = values[name];
+}
+
 function describe(quality) {
   const full = fullSize();
   let shrink = 1;
@@ -456,9 +474,8 @@ function describe(quality) {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
       fog: Number(document.getElementById("fog").value), zoom, pan_x: pan[0], pan_y: pan[1],
       pocket: Number(document.getElementById("pocket").value),
-      // The Shadow box is for every shadow: the drop shadow and the
-      // contact shadows alike.
-      occlusion: document.getElementById("shadow").checked ? 1 : 0,
+      occlusion: slider("shade"), ink_tint: slider("tint"), detail: slider("detail"),
+      contrast: slider("contrast"), gloss: slider("gloss"),
     },
   };
   return m;
@@ -620,6 +637,7 @@ sticks <selection>           side chains: sticks within 4 of ligand
 paint off · sticks off · clear
 style, look, color, palette, helix, nucleic, ligands, links, pocket
   and a value set that control: look sticker · pocket 5
+outline, fog, detail, tint, shade, light, gloss and a number; preset
 A selection is /chain, :number, :from-to or :NAME, @atom, joined as in
 /A:10-20@CA; all, protein, nucleic, polymer, ligand, ion or hetero;
 within <A> of <selection>; and ~ & | with parentheses.`;
@@ -687,7 +705,17 @@ async function run(line) {
     refresh();
     return say(`${verb === "paint" ? "Painted" : "Side chains of"} ${selection}: ${count} atoms.`);
   }
-  const control = verb === "colour" ? "color" : verb === "bases" ? "nucleic" : verb;
+  const control = verb === "colour" ? "color" : verb === "bases" ? "nucleic" : verb === "light" ? "contrast" : verb;
+  if (SLIDERS.includes(control)) {
+    const range = document.getElementById(control), value = Number(rest);
+    if (rest === "" || !(value >= Number(range.min) && value <= Number(range.max))) {
+      return say(`${verb} takes a number from ${range.min} to ${range.max}.`, true);
+    }
+    range.value = value;
+    refresh();
+    return say(`${verb}: ${range.value}`);
+  }
+  if (control === "preset") { preset(); refresh(); return say("The look's own values."); }
   const select = (controls.includes(control) || control === "pocket") ? document.getElementById(control) : null;
   if (select) {
     const wanted = rest.toLowerCase().replace(/\s*å$/, "");
@@ -1071,6 +1099,8 @@ uniform vec3 uOcclusion;     // small, large, limit
 uniform vec4 uInk;           // width in samples, from, full, id ink
 uniform float uInkStrength;
 uniform float uInkTint;
+uniform float uContrast;
+uniform float uGloss;
 uniform float uFog;
 uniform float uShadow;
 uniform float uHasPaper;
@@ -1212,6 +1242,8 @@ void main() {
     } else {
       lit = 0.10 + 0.07 * smooth_(0.24, 0.30, lambert) + 0.08 * smooth_(0.66, 0.72, lambert);
     }
+    lit = max(1.0 - (1.0 - lit) * uContrast, 0.0);
+    highlight = min(highlight * uGloss, 1.0);
     float shaded = uLook == HATCH ? 1.0 : (dark && uLook != NEON) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion;
     vec3 c = base * lit * shaded;
     c += (1.0 - c) * highlight;
@@ -1513,11 +1545,12 @@ function gpuDraw(g) {
 
   // An outline is never wider than 0.6 A of structure, and a depth step
   // only counts as an edge if it is large for the pixels it is seen through.
-  const requested = outline * tune.width * samples;
+  const requested = outline * samples;
   const inkWidth = requested > 0 ? Math.min(requested, Math.max(0.6 * scale, 1), 10) : 0;
   const footprint = 1.2 * samples / scale;
-  const inkFrom = Math.max(tune.from, footprint);
-  const inkFull = Math.max(tune.full, inkFrom + 2 * footprint + 0.3);
+  const detail = slider("detail");
+  const inkFrom = Math.max(tune.from / detail, footprint);
+  const inkFull = Math.max(tune.full / detail, inkFrom + 2 * footprint + 0.3);
   gl.bindFramebuffer(gl.FRAMEBUFFER, g.edgeFrame);
   gl.viewport(0, 0, width, height);
   gl.useProgram(g.edge.program);
@@ -1560,11 +1593,13 @@ function gpuDraw(g) {
   gl.uniform1f(u.uScale, scale);
   gl.uniform1f(u.uSamples, samples);
   gl.uniform1i(u.uLook, LOOKS.indexOf(look));
-  // Without the Shadow box there are no contact shadows either.
-  gl.uniform3f(u.uOcclusion, shadow ? tune.ao[0] : 0, shadow ? tune.ao[1] : 0, tune.ao[2]);
+  const shade = slider("shade");
+  gl.uniform3f(u.uOcclusion, shade * tune.ao[0], shade * tune.ao[1], shade * tune.ao[2]);
   gl.uniform4f(u.uInk, inkWidth, inkFrom, inkFull, tune.idInk);
   gl.uniform1f(u.uInkStrength, tune.strength);
-  gl.uniform1f(u.uInkTint, 0.45);
+  gl.uniform1f(u.uInkTint, slider("tint"));
+  gl.uniform1f(u.uContrast, slider("contrast"));
+  gl.uniform1f(u.uGloss, slider("gloss"));
   gl.uniform1f(u.uFog, Number(document.getElementById("fog").value));
   gl.uniform1f(u.uShadow, shadow ? 1 : 0);
   gl.uniform1f(u.uHasPaper, paper ? 1 : 0);
@@ -1891,8 +1926,10 @@ function wire() {
     }
     document.getElementById("back").value = "";
     document.getElementById("backColor").hidden = true;
-    document.getElementById("outline").value = 1.4;
-    document.getElementById("fog").value = 0.3;
+    preset();
+    for (const name of SLIDERS) {
+      if (INITIAL[name] != null) document.getElementById(name).value = INITIAL[name];
+    }
     const pocket = document.getElementById("pocket");
     pocket.value = "0";
     // A distance the list does not have is added to it.
@@ -1993,7 +2030,10 @@ function wire() {
     if (what === "ligand") { ligandCarbon = ""; document.getElementById("ligandCarbon").value = "#9a9a9a"; refresh(); }
     if (what === "chains") { tints.clear(); shows.clear(); showChains(); refresh(); }
   });
-  for (const name of ["outline", "fog"]) document.getElementById(name).addEventListener("input", interact);
+  for (const name of SLIDERS) document.getElementById(name).addEventListener("input", interact);
+  // Another look brings its own values.
+  document.getElementById("look").addEventListener("change", () => { preset(); refresh(); });
+  document.getElementById("preset").addEventListener("click", () => { preset(); refresh(); });
 
   const pointers = new Map();
   let pinch = 0, pinchAt = null, pressedAt = null;

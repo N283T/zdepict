@@ -41,7 +41,23 @@ pub const Options = struct {
     /// How much an outline takes the colour of the object it outlines:
     /// 0 is plain dark ink, 1 a dark shade of the object's own colour.
     ink_tint: f32 = 0.45,
+    /// How readily a step in depth is inked: the look's own thresholds
+    /// divided by this, so 2 draws lines at half the step and 0.5 only at
+    /// twice it.
+    detail: f32 = 1,
+    /// How far the shading by light departs from flat colour, where the
+    /// look shades that way: 0 is flat, 1 the look's own, 2 twice as deep.
+    contrast: f32 = 1,
+    /// Multiplies the look's highlight; 0 is matt.
+    gloss: f32 = 1,
 };
+
+/// The outline width, in pixels, a look is drawn with unless another is
+/// asked for.
+pub fn outlineOf(look: style.Look) f32 {
+    if (look == .pixel) return 0.8;
+    return 1.4 * tuning(look).ink_width;
+}
 
 const Tuning = struct {
     ao_small: f32,
@@ -53,7 +69,7 @@ const Tuning = struct {
     /// Ink between different objects at the same depth.
     id_ink: f32,
     ink_strength: f32,
-    /// Multiplies the requested outline width.
+    /// The look's own outline, in units of 1.4 pixels (see `outlineOf`).
     ink_width: f32 = 1,
 };
 
@@ -345,15 +361,16 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     // An outline is never wider than 0.6 A of structure: at the scale of a
     // virus capsid a 1.4 px line would be wider than the atoms it outlines
     // and the picture would be all ink.
-    const requested_px = options.outline * tune.ink_width * @as(f32, @floatFromInt(ss));
+    const requested_px = options.outline * @as(f32, @floatFromInt(ss));
     const outline_px = if (requested_px > 0) @min(requested_px, @max(0.6 * target.scale, 1.0)) else 0;
     if (outline_px > 0 and tune.ink_strength > 0 and !empty) {
         const reach: isize = @intFromFloat(@ceil(outline_px));
         // Likewise a depth step only counts as an edge if it is large for
         // the pixels it is seen through.
         const footprint = 1.2 * @as(f32, @floatFromInt(ss)) / target.scale;
-        const from = @max(tune.ink_from, footprint);
-        const full = @max(tune.ink_full, from + 2 * footprint + 0.3);
+        const detail = std.math.clamp(options.detail, 0.1, 10);
+        const from = @max(tune.ink_from / detail, footprint);
+        const full = @max(tune.ink_full / detail, from + 2 * footprint + 0.3);
         // Ink spreads from edge pixels: those with a 4-neighbour that is
         // farther by a real step or belongs to another object. A smooth
         // slope has no such pixel however steep it is, so it stays clean.
@@ -586,6 +603,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             },
                             .neon => lit = 0.10 + 0.07 * smoothstep(0.24, 0.30, lambert) + 0.08 * smoothstep(0.66, 0.72, lambert),
                         }
+                        lit = @max(1 - (1 - lit) * options.contrast, 0);
+                        highlight = @min(highlight * options.gloss, 1);
                         const shaded = if (look == .hatch) 1 else if (dark and look != .neon) 1 - 0.5 * occlusion else 1 - occlusion;
                         for (0..3) |k| {
                             c[k] = base[k] * lit * shaded;

@@ -22,6 +22,14 @@ pub const Initial = struct {
     /// A; 0 for no pocket.
     pocket: f32 = 0,
     sticks: []const u8 = "",
+    /// The look's own when `null`.
+    outline: ?f32 = null,
+    fog: f32 = 0.30,
+    shade: f32 = 1,
+    tint: f32 = 0.45,
+    detail: f32 = 1,
+    contrast: f32 = 1,
+    gloss: f32 = 1,
     paints: []const style.Paint = &.{},
     /// Frames per second of an embedded trajectory.
     fps: f32 = 20,

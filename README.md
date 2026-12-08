@@ -182,7 +182,18 @@ PNG only:
                           flat otherwise). sticker adds a white
                           border around the whole shape; silhouette
                           is flat shapes. These two apply to SVG too.
-      --outline <px>      Ink width; 0 for none (default: 1.4)
+      --outline <px>      Ink width; 0 for none (default: the look's own,
+                          1.4 for most)
+      --detail <0.25-4>   How readily a step in depth is inked: 2 draws
+                          lines at half the step, 0.5 at twice it
+                          (default: 1)
+      --ink-tint <0-1>    How much an outline takes the colour of what
+                          it outlines; 0 is plain dark ink (default:
+                          0.45)
+      --contrast <0-2>    Depth of the shading by light: 0 is flat
+                          colour, 1 the look's own (default: 1)
+      --gloss <0-2>       Strength of the highlight; 0 is matt
+                          (default: 1)
       --no-shadow         No drop shadow
       --occlusion <0-1>   Contact shadows: darkens what lies behind its
                           surroundings; 0 for none (default: 1)
@@ -346,6 +357,17 @@ gives one chain a colour of its own, over any colouring, and
   |---|---|
   | `--look sticker` | `--look silhouette --style surface -o 4hhb.svg` |
 
+A look is a preset, and five options adjust what it starts from:
+`--outline` (the ink's width in pixels; each look has its own, 1.4 for
+most, 2.1 for `comic`), `--detail` (how small a step in depth is inked),
+`--ink-tint` (how much the ink takes the colour of what it outlines),
+`--contrast` (how deep the shading by light is, for the looks that shade
+that way: `toon`, `flat`, `soft`, `sketch`, `comic`, `neon`, `pixel`,
+`sticker`) and `--gloss` (the highlight). `--fog`, `--occlusion` and
+`--no-shadow` are the same for every look. So `--look toon --contrast 0
+--gloss 0 --detail 2` is flat colour with many lines, and `--look soft
+--gloss 2` is shiny.
+
 `sticker` and `silhouette` are the two looks an SVG has as well:
 
 - `--look sticker` puts the same white border, as one path, behind the
@@ -399,16 +421,17 @@ An `.html` output is one self-contained file: the page, a WebAssembly build
 of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
 right-drag (or Control-drag, or two fingers) moves it, the wheel zooms, and
 the controls change style, look, colouring, palette, helices, bases, links, pocket, assembly,
-background, outline, fog and shadow, spin it, open another file (also by
+background and shadow, spin it, open another file (also by
 dropping it on the page) and save a PNG, a GIF or an SVG (a vector drawing
 from the same direction, fitted to the whole structure). Chains… opens a list of the
 chains with a colour and a style to pick for each (or `hidden`), a colour
 for all at once and one for the ligands' carbon atoms; Ids there switches the
 list, and the chain a click names, between the file's ids and the authors'
-(choices made by id are dropped, since the other ids name other chains). The
+(choices made by id are dropped, since the other ids name other chains). The sliders (Outline, Fog, Detail, Tint, Shade, Light, Gloss) adjust the look:
+picking a look sets them to its own values, as Preset does again. The
 line at the bottom right takes commands: `paint <selection> <colour>` (any
 CSS colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
-control's name and a value (`look sticker`, `pocket 5`) and `help`; the up
+control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`) and `help`; the up
 arrow recalls what was typed. Back takes any
 colour as `custom`. Reset view goes back to the automatic view, as a
 double-click on the picture does; Defaults puts every setting back to how
