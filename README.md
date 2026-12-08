@@ -1,8 +1,9 @@
 # zmolsnap
 
-Pictures of biomolecular structures and chemical components. zmolsnap reads
-an entry (PDBx/mmCIF, BinaryCIF or PDB format) or a Chemical Component
-Dictionary block and writes a 2D picture of it as PNG or SVG, a movie of it
+Pictures of biomolecular structures and small molecules. zmolsnap reads
+a structure (PDBx/mmCIF, BinaryCIF, PDB format or GROMACS `.gro`) or a small
+molecule (a Chemical Component Dictionary block, SDF or molfile, MOL2 or
+XYZ) and writes a 2D picture of it as PNG or SVG, a movie of it
 turning or of a trajectory playing (GIF, APNG, MP4, WebM), or a
 self-contained HTML viewer that turns it with the mouse. The pictures are for
 looking at, not for measuring: shapes are simplified where that makes them
@@ -58,10 +59,11 @@ always give the same bytes.
 ```text
 Usage: zmolsnap [options] <input>...
 
-Draws biomolecular structures and chemical components as 2D images.
-Input is PDBx/mmCIF, BinaryCIF or PDB format, or a Chemical Component
-Dictionary file; any of them may be compressed with gzip or Zstandard.
-A single GROMACS .gro file is read too.
+Draws biomolecular structures and small molecules as 2D images.
+Input is PDBx/mmCIF, BinaryCIF, PDB format or GROMACS .gro for a
+structure, and a Chemical Component Dictionary file, SDF or molfile,
+MOL2 or XYZ for a small molecule; any of them may be compressed with
+gzip or Zstandard. The format is told from the content.
 
 Output:
   -o, --output <file>     Write the image here (default: standard output)
@@ -90,7 +92,7 @@ What to draw:
       --component <id>    Draw this chemical component of a dictionary
                           file, or 'all' for every one (default: the
                           first)
-      --hydrogens         Keep the hydrogens of a chemical component
+      --hydrogens         Keep the hydrogens of a small molecule
 
 Drawing:
       --style <name>      auto, cartoon, backbone, putty, sticks, balls,
@@ -217,10 +219,18 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   gzip or Zstandard.
 - A file with `chem_comp_atom` and no `atom_site` is a chemical component
   (below).
-- GROMACS `.gro` is recognised by its extension and read by ztraj, as a
-  still picture or with a trajectory. It names neither chains nor polymers:
-  a residue with a `CA`, `P` or `C4'` is traced and anything else is a
-  hetero group. The viewer does not open `.gro` files dropped on it.
+- GROMACS `.gro` is told by its content too (a count on the second line,
+  then atoms in fixed columns), also in the viewer. It names neither chains
+  nor polymers: a residue with a `CA`, `P` or `C4'` is traced, anything
+  else is a hetero group, everything is one chain `A`, and water and the
+  bath's ions are left out by name. With a trajectory on the command line
+  a file named `.gro` is read by ztraj instead, to the same picture.
+- A small molecule is drawn as a chemical component is (below): an MDL
+  molfile or SDF (V2000 or V3000, the first record), a Tripos MOL2 file
+  (the first molecule) or an XYZ file (the first frame). XYZ has no bonds,
+  so atoms closer than 1.9 A are bonded, 1.3 A with hydrogen, 2.45 A with
+  anything heavier than fluorine; an aromatic bond of the other two is
+  drawn single. Hydrogens are left out unless `--hydrogens` is given.
 
 ### Styles
 

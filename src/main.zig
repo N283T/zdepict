@@ -7,10 +7,11 @@ const movie = @import("movie.zig");
 const usage =
     \\Usage: zmolsnap [options] <input>...
     \\
-    \\Draws biomolecular structures and chemical components as 2D images.
-    \\Input is PDBx/mmCIF, BinaryCIF or PDB format, or a Chemical Component
-    \\Dictionary file; any of them may be compressed with gzip or Zstandard.
-    \\A single GROMACS .gro file is read too.
+    \\Draws biomolecular structures and small molecules as 2D images.
+    \\Input is PDBx/mmCIF, BinaryCIF, PDB format or GROMACS .gro for a
+    \\structure, and a Chemical Component Dictionary file, SDF or molfile,
+    \\MOL2 or XYZ for a small molecule; any of them may be compressed with
+    \\gzip or Zstandard. The format is told from the content.
     \\
     \\Output:
     \\  -o, --output <file>     Write the image here (default: standard output)
@@ -39,7 +40,7 @@ const usage =
     \\      --component <id>    Draw this chemical component of a dictionary
     \\                          file, or 'all' for every one (default: the
     \\                          first)
-    \\      --hydrogens         Keep the hydrogens of a chemical component
+    \\      --hydrogens         Keep the hydrogens of a small molecule
     \\
     \\Drawing:
     \\      --style <name>      auto, cartoon, backbone, putty, sticks, balls,
@@ -400,7 +401,7 @@ fn stem(path: []const u8) []const u8 {
     for ([_][]const u8{ ".gz", ".zst" }) |extension| {
         if (std.ascii.endsWithIgnoreCase(name, extension)) name = name[0 .. name.len - extension.len];
     }
-    for ([_][]const u8{ ".cif", ".mmcif", ".bcif", ".pdb", ".ent", ".gro", ".prmtop", ".parm7" }) |extension| {
+    for ([_][]const u8{ ".cif", ".mmcif", ".bcif", ".pdb", ".ent", ".gro", ".prmtop", ".parm7", ".sdf", ".mol2", ".mol", ".xyz" }) |extension| {
         if (std.ascii.endsWithIgnoreCase(name, extension)) return name[0 .. name.len - extension.len];
     }
     return name;
