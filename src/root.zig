@@ -52,6 +52,9 @@ pub const Options = struct {
     turn: vec.Mat3 = vec.identity,
     /// Enlarges the picture about its centre; what does not fit is cut off.
     zoom: f32 = 1,
+    /// Moves the picture right and down, after the zoom, by these fractions
+    /// of its width and height.
+    pan: [2]f32 = .{ 0, 0 },
     /// Fit the picture to the sphere around the structure instead of to its
     /// outline, so that the scale does not change as the view turns.
     steady: bool = false,
@@ -289,6 +292,8 @@ fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: sty
         out.origin_y = 0.5 * h + (out.origin_y - 0.5 * h) * zoom;
         out.scale *= zoom;
     }
+    out.origin_x += options.pan[0] * w;
+    out.origin_y += options.pan[1] * h;
     return out;
 }
 

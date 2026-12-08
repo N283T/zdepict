@@ -72,6 +72,37 @@ fn catmullRom(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) Vec3 {
     return out;
 }
 
+/// The point the curve passes through at each residue of a piece of at least
+/// two: where the cartoon is, which for strand and coil residues is not
+/// where the trace atom is. `ss` is modified as by `trace`.
+pub fn curve(arena: Allocator, points: []const Vec3, ss: []Ss, params: Params) Allocator.Error![]Vec3 {
+    const n = points.len;
+    std.debug.assert(n >= 2);
+    {
+        var i: usize = 0;
+        while (i < n) {
+            var j = i;
+            while (j + 1 < n and ss[j + 1] == ss[i]) j += 1;
+            if (j == i) ss[i] = .coil;
+            i = j + 1;
+        }
+    }
+    const path = try arena.dupe(Vec3, points);
+    const scratch = try arena.alloc(Vec3, n);
+    for (0..params.loop_smoothing) |_| {
+        @memcpy(scratch, path);
+        for (1..n - 1) |i| {
+            if (ss[i] != .coil) continue;
+            path[i] = vec.scale(vec.add(vec.add(scratch[i - 1], vec.scale(scratch[i], 2)), scratch[i + 1]), 0.25);
+        }
+    }
+    for (1..n - 1) |i| {
+        if (ss[i] != .strand) continue;
+        path[i] = vec.scale(vec.add(vec.add(points[i - 1], vec.scale(points[i], 2)), points[i + 1]), 0.25);
+    }
+    return path;
+}
+
 /// Traces a piece of at least two residues. `ss` is modified: runs too short
 /// to draw become coil. Everything returned is allocated from `arena`.
 pub fn trace(
@@ -85,15 +116,7 @@ pub fn trace(
     std.debug.assert(n >= 2);
     const sub: usize = params.subdivisions;
 
-    {
-        var i: usize = 0;
-        while (i < n) {
-            var j = i;
-            while (j + 1 < n and ss[j + 1] == ss[i]) j += 1;
-            if (j == i) ss[i] = .coil;
-            i = j + 1;
-        }
-    }
+    const path = try curve(arena, points, ss, params);
     const run_start = try arena.alloc(usize, n);
     const run_end = try arena.alloc(usize, n);
     {
@@ -107,21 +130,6 @@ pub fn trace(
             }
             i = j + 1;
         }
-    }
-
-    // Curve points.
-    const path = try arena.dupe(Vec3, points);
-    const scratch = try arena.alloc(Vec3, n);
-    for (0..params.loop_smoothing) |_| {
-        @memcpy(scratch, path);
-        for (1..n - 1) |i| {
-            if (ss[i] != .coil) continue;
-            path[i] = vec.scale(vec.add(vec.add(scratch[i - 1], vec.scale(scratch[i], 2)), scratch[i + 1]), 0.25);
-        }
-    }
-    for (1..n - 1) |i| {
-        if (ss[i] != .strand) continue;
-        path[i] = vec.scale(vec.add(vec.add(points[i - 1], vec.scale(points[i], 2)), points[i + 1]), 0.25);
     }
 
     // Width directions per residue.

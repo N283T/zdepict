@@ -168,6 +168,55 @@ pub fn forEachPiece(
     }
 }
 
+/// Where the cartoon passes each trace atom among `shown`, in view space, by
+/// atom index. A link's side chain is drawn up to its trace atom, and the
+/// cartoon of a strand or a loop does not pass through that atom: the stick
+/// ends here instead, so that it reaches the ribbon.
+pub const Anchors = struct {
+    at: std.AutoHashMapUnmanaged(u32, Vec3) = .empty,
+
+    pub fn find(
+        scratch: Allocator,
+        s: *const structure.Structure,
+        view: orient.View,
+        scheme: style.Scheme,
+        params: ribbon.Params,
+        shown: []const u32,
+    ) Allocator.Error!Anchors {
+        var wanted: std.AutoHashMapUnmanaged([3]u32, u32) = .empty;
+        for (shown) |index| {
+            const atom = s.atoms[index];
+            if (atom.hetero) continue;
+            try wanted.put(scratch, @bitCast(atom.pos), index);
+        }
+        var anchors: Anchors = .{};
+        if (wanted.count() == 0) return anchors;
+        const Collector = struct {
+            scratch: Allocator,
+            params: ribbon.Params,
+            wanted: *const std.AutoHashMapUnmanaged([3]u32, u32),
+            out: *Anchors,
+
+            pub fn piece(self: @This(), p: Piece, residues: []const structure.Residue) Allocator.Error!void {
+                if (p.trace.len < 2) return;
+                var path: ?[]Vec3 = null;
+                for (residues, 0..) |residue, i| {
+                    const index = self.wanted.get(@bitCast(residue.trace)) orelse continue;
+                    if (path == null) path = try ribbon.curve(self.scratch, p.trace, p.ss, self.params);
+                    try self.out.at.put(self.scratch, index, path.?[i]);
+                }
+            }
+        };
+        try forEachPiece(scratch, s, view, scheme, Collector{ .scratch = scratch, .params = params, .wanted = &wanted, .out = &anchors });
+        return anchors;
+    }
+
+    /// The atom's place in the picture.
+    pub fn place(self: *const Anchors, s: *const structure.Structure, view: orient.View, index: u32) Vec3 {
+        return self.at.get(index) orelse view.apply(s.atoms[index].pos);
+    }
+};
+
 const PieceDrawer = struct {
     b: *Builder,
     view: orient.View,
@@ -340,15 +389,19 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
         if (!spheres) {
             const all = try bonds.find(scratch, s, options.links);
             const found = all.bonds;
+            const anchors: Anchors = if (chosen == .cartoon)
+                try .find(scratch, s, view, scheme, .{ .loop_smoothing = options.loop_smoothing }, all.shown)
+            else
+                .{};
             for (all.shown) |index| {
                 const atom = s.atoms[index];
-                try b.ball(view.apply(atom.pos), 0.3, scheme.ligand(atom));
+                try b.ball(anchors.place(s, view, index), 0.3, scheme.ligand(atom));
             }
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
-                const pa = view.apply(a.pos);
-                const pc = view.apply(c.pos);
+                const pa = anchors.place(s, view, bond.a);
+                const pc = anchors.place(s, view, bond.b);
                 const neighbour: ?Vec3 = if (bond.order > 1)
                     (if (bonds.neighbourOf(found, bond_index)) |n| view.apply(s.atoms[n].pos) else null)
                 else
@@ -453,4 +506,41 @@ fn finish(scene: *Scene) void {
         prim.color = style.mix(style.scaled(prim.base, shade), .{ 255, 255, 255 }, fog);
         prim.ink = style.mix(style.ink, .{ 255, 255, 255 }, fog * 0.85);
     }
+}
+
+test "a link's side chain ends on the ribbon, not on the trace atom" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // A zigzag strand of five residues; the cartoon runs down its middle.
+    var residues: [5]structure.Residue = undefined;
+    var atoms: [5]structure.Atom = undefined;
+    for (0..5) |i| {
+        const pos: Vec3 = .{ 3.3 * @as(f32, @floatFromInt(i)), if (i % 2 == 0) 1 else -1, 0 };
+        residues[i] = .{ .seq = @intCast(i + 1), .kind = .protein, .trace = pos, .guide = null, .ss = .strand };
+        atoms[i] = .{
+            .pos = pos,
+            .element = "C ".*,
+            .chain = 0,
+            .entity = 0,
+            .hetero = false,
+            .group = @intCast(i + 1),
+            .seq = @intCast(i + 1),
+            .name_key = structure.nameKey("CA"),
+        };
+    }
+    var chains = [_]structure.Chain{.{ .asym = "A", .entity = 0, .ordinal = 0, .residues = &residues }};
+    var s: structure.Structure = .{ .arena = std.heap.ArenaAllocator.init(std.testing.allocator) };
+    defer s.deinit();
+    s.atoms = &atoms;
+    s.chains = &chains;
+    const view: orient.View = .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity };
+    const scheme = style.Scheme.init(.chain, .default, &s);
+    const anchors = try Anchors.find(arena, &s, view, scheme, .{}, &.{2});
+    // 1-2-1 with the neighbours at y = -1: (-1 + 2 - 1) / 4.
+    const at = anchors.place(&s, view, 2);
+    try std.testing.expectApproxEqAbs(@as(f32, 6.6), at[0], 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), at[1], 1e-5);
+    // An atom the cartoon does not pass stays where it is.
+    try std.testing.expectEqual(atoms[1].pos, anchors.place(&s, view, 1));
 }
