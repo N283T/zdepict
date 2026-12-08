@@ -1,17 +1,35 @@
-//! Reading an input file into memory, gunzipping it when it is gzip.
+//! Reading an input file into memory, decompressing gzip and Zstandard.
 
 const std = @import("std");
 const flate = std.compress.flate;
 
-pub const max_bytes = 4 * 1024 * 1024 * 1024;
+/// Largest input read: 4 GiB, or all the address space of a 32-bit target.
+pub const max_bytes: usize = @min(4 * 1024 * 1024 * 1024, std.math.maxInt(usize));
 
 pub fn isGzip(bytes: []const u8) bool {
     return bytes.len >= 2 and bytes[0] == 0x1f and bytes[1] == 0x8b;
 }
 
-/// Returns the text of `bytes`, which the caller owns. Gzip is recognised by
-/// its magic number, not by a file name.
+pub fn isZstd(bytes: []const u8) bool {
+    return bytes.len >= 4 and std.mem.readInt(u32, bytes[0..4], .little) == 0xFD2FB528;
+}
+
+fn decodeZstd(gpa: std.mem.Allocator, bytes: []const u8) ![]u8 {
+    const zstd = std.compress.zstd;
+    var in: std.Io.Reader = .fixed(bytes);
+    const window = try gpa.alloc(u8, zstd.default_window_len + zstd.block_size_max);
+    defer gpa.free(window);
+    var decompress: zstd.Decompress = .init(&in, window, .{});
+    return decompress.reader.allocRemaining(gpa, .limited(max_bytes)) catch |err| switch (err) {
+        error.ReadFailed => return decompress.err orelse error.ReadFailed,
+        else => |e| return e,
+    };
+}
+
+/// Returns the contents of `bytes`, which the caller owns. Gzip and
+/// Zstandard are recognised by their magic numbers, not by a file name.
 pub fn decode(gpa: std.mem.Allocator, bytes: []const u8) ![]u8 {
+    if (isZstd(bytes)) return decodeZstd(gpa, bytes);
     if (!isGzip(bytes)) return gpa.dupe(u8, bytes);
     var in: std.Io.Reader = .fixed(bytes);
     var window: [flate.max_window_len]u8 = undefined;
@@ -24,7 +42,7 @@ pub fn decode(gpa: std.mem.Allocator, bytes: []const u8) ![]u8 {
 
 pub fn readFile(gpa: std.mem.Allocator, io: std.Io, path: []const u8) ![]u8 {
     const raw = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(max_bytes));
-    if (!isGzip(raw)) return raw;
+    if (!isGzip(raw) and !isZstd(raw)) return raw;
     defer gpa.free(raw);
     return decode(gpa, raw);
 }

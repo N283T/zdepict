@@ -1,0 +1,611 @@
+//! From the raster target to a finished image.
+//!
+//! Everything that makes a picture out of geometry happens here, per pixel,
+//! from the depth, normal, colour and id buffers:
+//!
+//! - Lighting, by look: `toon` has three flat tones and a small highlight,
+//!   `flat` is unlit, `soft` is smooth with a highlight, `sketch` is grey
+//!   tones on paper.
+//! - Contact shadows: a pixel that lies deeper than the average depth around
+//!   it is darkened (depth-buffer unsharp masking, Luft et al. 2006), at a
+//!   small and a large radius. This is what makes grooves and pockets read.
+//! - Depth cue: far surfaces fade toward white.
+//! - Ink: a pixel is inked when an edge within the outline width is nearer
+//!   than it by more than a threshold, or belongs to another object and is
+//!   nearer at all. Ink therefore lands on the farther side of every edge,
+//!   and on the background around the silhouette.
+//! - A soft drop shadow on the background.
+//! - Downsampling from the supersampled target, in premultiplied alpha.
+
+const std = @import("std");
+const raster = @import("raster.zig");
+const style = @import("style.zig");
+
+const Allocator = std.mem.Allocator;
+const Target = raster.Target;
+const Rgb = style.Rgb;
+
+pub const Options = struct {
+    look: style.Look = .toon,
+    /// Supersampling factor the target was drawn at.
+    supersample: u32 = 3,
+    /// Outline width in output pixels; 0 disables ink.
+    outline: f32 = 1.4,
+    /// `null` leaves the background transparent.
+    background: ?Rgb = null,
+    shadow: bool = true,
+    /// 0 disables the depth cue.
+    fog: f32 = 0.30,
+    /// How much an outline takes the colour of the object it outlines:
+    /// 0 is plain dark ink, 1 a dark shade of the object's own colour.
+    ink_tint: f32 = 0.45,
+};
+
+const Tuning = struct {
+    ao_small: f32,
+    ao_large: f32,
+    ao_limit: f32,
+    /// Depth step, in Angstroms, where ink starts and where it is full.
+    ink_from: f32,
+    ink_full: f32,
+    /// Ink between different objects at the same depth.
+    id_ink: f32,
+    ink_strength: f32,
+    /// Multiplies the requested outline width.
+    ink_width: f32 = 1,
+};
+
+fn tuning(look: style.Look) Tuning {
+    return switch (look) {
+        .auto, .toon => .{ .ao_small = 0.30, .ao_large = 0.40, .ao_limit = 0.42, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 0.9, .ink_strength = 1.0 },
+        .flat => .{ .ao_small = 0.45, .ao_large = 0.60, .ao_limit = 0.55, .ink_from = 0.25, .ink_full = 2.6, .id_ink = 1.0, .ink_strength = 1.0 },
+        .soft => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
+        .sketch => .{ .ao_small = 0.35, .ao_large = 0.50, .ao_limit = 0.50, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0 },
+        .pixel => .{ .ao_small = 0.20, .ao_large = 0.30, .ao_limit = 0.30, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0 },
+        .comic => .{ .ao_small = 0.25, .ao_large = 0.40, .ao_limit = 0.40, .ink_from = 0.5, .ink_full = 1.2, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.5 },
+        .hatch => .{ .ao_small = 0.40, .ao_large = 0.60, .ao_limit = 0.55, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0 },
+        .blueprint => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 0.9 },
+        .chalk => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.4 },
+        .neon => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0 },
+    };
+}
+
+fn smoothstep(lo: f32, hi: f32, x: f32) f32 {
+    if (hi <= lo) return if (x >= hi) 1 else 0;
+    const t = std.math.clamp((x - lo) / (hi - lo), 0, 1);
+    return t * t * (3 - 2 * t);
+}
+
+/// One box-blur pass along each axis, `src` to `dst` via `tmp`. `sums` is
+/// scratch of `width` values. Both passes walk the image row by row.
+fn boxBlur(src: []const f32, dst: []f32, tmp: []f32, sums: []f32, width: usize, height: usize, radius: usize) void {
+    if (radius == 0) {
+        @memcpy(dst, src);
+        return;
+    }
+    const inv_window: f32 = 1.0 / @as(f32, @floatFromInt(2 * radius + 1));
+    for (0..height) |y| {
+        const row = src[y * width ..][0..width];
+        const out = tmp[y * width ..][0..width];
+        var sum: f32 = 0;
+        var k: isize = -@as(isize, @intCast(radius));
+        while (k <= @as(isize, @intCast(radius))) : (k += 1) {
+            sum += row[@intCast(std.math.clamp(k, 0, @as(isize, @intCast(width - 1))))];
+        }
+        for (0..width) |x| {
+            out[x] = sum * inv_window;
+            const add = @min(x + radius + 1, width - 1);
+            const drop = if (x >= radius) x - radius else 0;
+            sum += row[add] - row[drop];
+        }
+    }
+    // Vertical: one running sum per column, advanced a row at a time.
+    @memset(sums, 0);
+    var k: isize = -@as(isize, @intCast(radius));
+    while (k <= @as(isize, @intCast(radius))) : (k += 1) {
+        const y: usize = @intCast(std.math.clamp(k, 0, @as(isize, @intCast(height - 1))));
+        for (sums, tmp[y * width ..][0..width]) |*sum, value| sum.* += value;
+    }
+    for (0..height) |y| {
+        const out = dst[y * width ..][0..width];
+        for (out, sums) |*o, sum| o.* = sum * inv_window;
+        const add = tmp[@min(y + radius + 1, height - 1) * width ..][0..width];
+        const drop = tmp[(if (y >= radius) y - radius else 0) * width ..][0..width];
+        for (sums, add, drop) |*sum, a, d| sum.* += a - d;
+    }
+}
+
+/// Three box passes approximate a Gaussian.
+fn blurExact(gpa: Allocator, src: []const f32, width: usize, height: usize, radius: usize) Allocator.Error![]f32 {
+    const out = try gpa.alloc(f32, src.len);
+    errdefer gpa.free(out);
+    const tmp = try gpa.alloc(f32, src.len);
+    defer gpa.free(tmp);
+    const mid = try gpa.alloc(f32, src.len);
+    defer gpa.free(mid);
+    const sums = try gpa.alloc(f32, width);
+    defer gpa.free(sums);
+    boxBlur(src, out, tmp, sums, width, height, radius);
+    boxBlur(out, mid, tmp, sums, width, height, radius);
+    boxBlur(mid, out, tmp, sums, width, height, radius);
+    return out;
+}
+
+/// A blur of `radius`, the same size as `src`. A wide blur has no detail
+/// finer than its radius, so it is computed on a reduced copy of the image
+/// and stretched back, which costs a fraction of the full-size passes.
+fn blur(gpa: Allocator, src: []const f32, width: usize, height: usize, radius: usize) Allocator.Error![]f32 {
+    const factor: usize = if (radius >= 12) 4 else if (radius >= 5) 2 else 1;
+    if (factor == 1 or width < 4 * factor or height < 4 * factor) return blurExact(gpa, src, width, height, radius);
+
+    const small_w = (width + factor - 1) / factor;
+    const small_h = (height + factor - 1) / factor;
+    const reduced = try gpa.alloc(f32, small_w * small_h);
+    defer gpa.free(reduced);
+    for (0..small_h) |sy| {
+        const y0 = sy * factor;
+        const y1 = @min(y0 + factor, height);
+        for (0..small_w) |sx| {
+            const x0 = sx * factor;
+            const x1 = @min(x0 + factor, width);
+            var sum: f32 = 0;
+            for (y0..y1) |y| {
+                for (src[y * width + x0 .. y * width + x1]) |value| sum += value;
+            }
+            reduced[sy * small_w + sx] = sum / @as(f32, @floatFromInt((y1 - y0) * (x1 - x0)));
+        }
+    }
+    const blurred = try blurExact(gpa, reduced, small_w, small_h, @max(1, radius / factor));
+    defer gpa.free(blurred);
+
+    // Stretch back with bilinear interpolation between reduced pixels,
+    // whose centres sit at (i + 0.5) * factor.
+    const out = try gpa.alloc(f32, src.len);
+    const inv: f32 = 1.0 / @as(f32, @floatFromInt(factor));
+    for (0..height) |y| {
+        const fy = @max((@as(f32, @floatFromInt(y)) + 0.5) * inv - 0.5, 0);
+        const y0: usize = @min(@as(usize, @intFromFloat(fy)), small_h - 1);
+        const y1 = @min(y0 + 1, small_h - 1);
+        const ty = fy - @as(f32, @floatFromInt(y0));
+        const row0 = blurred[y0 * small_w ..][0..small_w];
+        const row1 = blurred[y1 * small_w ..][0..small_w];
+        for (0..width) |x| {
+            const fx = @max((@as(f32, @floatFromInt(x)) + 0.5) * inv - 0.5, 0);
+            const x0: usize = @min(@as(usize, @intFromFloat(fx)), small_w - 1);
+            const x1 = @min(x0 + 1, small_w - 1);
+            const tx = fx - @as(f32, @floatFromInt(x0));
+            const top = row0[x0] + (row0[x1] - row0[x0]) * tx;
+            const bottom = row1[x0] + (row1[x1] - row1[x0]) * tx;
+            out[y * width + x] = top + (bottom - top) * ty;
+        }
+    }
+    return out;
+}
+
+/// The background a look brings with it when the caller names none.
+pub fn defaultBackground(look: style.Look) ?Rgb {
+    return switch (look) {
+        .blueprint => .{ 0x1c, 0x4a, 0x86 },
+        .chalk => .{ 0x26, 0x34, 0x2d },
+        .neon => .{ 0x06, 0x07, 0x0f },
+        .hatch => .{ 0xf4, 0xef, 0xe3 },
+        else => null,
+    };
+}
+
+fn isDark(look: style.Look) bool {
+    return look == .blueprint or look == .chalk or look == .neon;
+}
+
+/// A repeatable value in 0..1 for a pixel: the grain of chalk.
+fn grain(x: usize, y: usize) f32 {
+    var h: u32 = @truncate(x *% 0x9E3779B1 +% y *% 0x85EBCA77);
+    h ^= h >> 15;
+    h *%= 0x2C1B3C6D;
+    h ^= h >> 12;
+    h *%= 0x297A2D39;
+    h ^= h >> 15;
+    return @as(f32, @floatFromInt(h & 0xffff)) / 65535.0;
+}
+
+/// How far `x` is into its period of `period`, 0..1.
+fn phase(x: f32, period: f32) f32 {
+    const t = x / period;
+    return t - @floor(t);
+}
+
+const light = normalized(.{ -0.42, 0.56, 0.72 });
+const half_vector = normalized(.{ light[0], light[1], light[2] + 1 });
+
+fn normalized(v: [3]f32) [3]f32 {
+    const len = @sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    return .{ v[0] / len, v[1] / len, v[2] / len };
+}
+
+fn dot(a: [3]f32, b: [3]f32) f32 {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+/// Returns `width * height * 4` bytes of straight-alpha RGBA, where the
+/// output size is the target's divided by `options.supersample`. The caller
+/// owns the result.
+pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator.Error![]u8 {
+    const w = target.width;
+    const h = target.height;
+    const n = w * h;
+    const ss: usize = options.supersample;
+    const look: style.Look = if (options.look == .auto) .toon else options.look;
+    const tune = tuning(look);
+
+    var z_min = std.math.inf(f32);
+    var z_max = -std.math.inf(f32);
+    for (target.depth, target.id) |d, id| {
+        if (id == raster.background) continue;
+        z_min = @min(z_min, d);
+        z_max = @max(z_max, d);
+    }
+    const empty = z_min > z_max;
+    if (empty) {
+        z_min = 0;
+        z_max = 1;
+    }
+    const z_range = @max(z_max - z_min, 1e-3);
+
+    // Depth with the background pushed to the far plane, for the blurs.
+    const filled = try gpa.alloc(f32, n);
+    defer gpa.free(filled);
+    const mask = try gpa.alloc(f32, n);
+    defer gpa.free(mask);
+    for (target.depth, target.id, filled, mask) |d, id, *f, *m| {
+        const covered = id != raster.background;
+        f.* = if (covered) d else z_min;
+        m.* = if (covered) 1 else 0;
+    }
+    const width_f: f32 = @floatFromInt(w);
+    const small_px = @max(1.6 * target.scale, 0.004 * width_f);
+    const large_px = @max(6.0 * target.scale, 0.022 * width_f);
+    // A box blur of radius r applied three times has a standard deviation of
+    // about r; use a third of the wanted reach per pass.
+    const small = try blur(gpa, filled, w, h, @max(1, @as(usize, @intFromFloat(small_px / 2))));
+    defer gpa.free(small);
+    const large = try blur(gpa, filled, w, h, @max(1, @as(usize, @intFromFloat(large_px / 2))));
+    defer gpa.free(large);
+    const small_reach = small_px / target.scale;
+    const large_reach = large_px / target.scale;
+
+    var shadow: []f32 = &.{};
+    defer gpa.free(shadow);
+    const shadow_dx: isize = @intFromFloat(0.012 * width_f);
+    const shadow_dy: isize = @intFromFloat(0.020 * width_f);
+    if (options.shadow) {
+        shadow = try blur(gpa, mask, w, h, @max(1, @as(usize, @intFromFloat(0.012 * width_f))));
+    }
+
+    // Ink.
+    const ink = try gpa.alloc(f32, n);
+    defer gpa.free(ink);
+    @memset(ink, 0);
+    // Pixel whose edge inked each pixel, for tinting.
+    const ink_source = try gpa.alloc(u32, n);
+    defer gpa.free(ink_source);
+    @memset(ink_source, 0);
+    // An outline is never wider than 0.6 A of structure: at the scale of a
+    // virus capsid a 1.4 px line would be wider than the atoms it outlines
+    // and the picture would be all ink.
+    const requested_px = options.outline * tune.ink_width * @as(f32, @floatFromInt(ss));
+    const outline_px = if (requested_px > 0) @min(requested_px, @max(0.6 * target.scale, 1.0)) else 0;
+    if (outline_px > 0 and tune.ink_strength > 0 and !empty) {
+        const reach: isize = @intFromFloat(@ceil(outline_px));
+        // Likewise a depth step only counts as an edge if it is large for
+        // the pixels it is seen through.
+        const footprint = 1.2 * @as(f32, @floatFromInt(ss)) / target.scale;
+        const from = @max(tune.ink_from, footprint);
+        const full = @max(tune.ink_full, from + 2 * footprint + 0.3);
+        // Ink spreads from edge pixels: those with a 4-neighbour that is
+        // farther by a real step or belongs to another object. A smooth
+        // slope has no such pixel however steep it is, so it stays clean.
+        const neighbours = [_][2]isize{ .{ 1, 0 }, .{ -1, 0 }, .{ 0, 1 }, .{ 0, -1 } };
+        // The pixels an edge pixel inks, and how strongly: a disc of the
+        // outline's width with a soft rim.
+        const Tap = struct { dx: isize, dy: isize, weight: f32 };
+        var taps: std.ArrayList(Tap) = .empty;
+        defer taps.deinit(gpa);
+        {
+            var dy: isize = -reach;
+            while (dy <= reach) : (dy += 1) {
+                var dx: isize = -reach;
+                while (dx <= reach) : (dx += 1) {
+                    if (dx == 0 and dy == 0) continue;
+                    const distance = @sqrt(@as(f32, @floatFromInt(dx * dx + dy * dy)));
+                    const weight = std.math.clamp(outline_px + 0.5 - distance, 0, 1);
+                    if (weight > 0) try taps.append(gpa, .{ .dx = dx, .dy = dy, .weight = weight });
+                }
+            }
+        }
+        for (0..h) |y| {
+            for (0..w) |x| {
+                const i = y * w + x;
+                const source_id = target.id[i];
+                if (source_id == raster.background) continue;
+                const source_depth = target.depth[i];
+                var is_edge = false;
+                for (neighbours) |d| {
+                    const xx = @as(isize, @intCast(x)) + d[0];
+                    const yy = @as(isize, @intCast(y)) + d[1];
+                    if (xx < 0 or yy < 0 or xx >= w or yy >= h) continue;
+                    const j = @as(usize, @intCast(yy)) * w + @as(usize, @intCast(xx));
+                    const step = source_depth - target.depth[j];
+                    if (step > 0.6 * from or (target.id[j] != source_id and step > 0)) {
+                        is_edge = true;
+                        break;
+                    }
+                }
+                if (!is_edge) continue;
+
+                for (taps.items) |tap| {
+                    const yy = @as(isize, @intCast(y)) + tap.dy;
+                    const xx = @as(isize, @intCast(x)) + tap.dx;
+                    if (yy < 0 or yy >= h or xx < 0 or xx >= w) continue;
+                    const j = @as(usize, @intCast(yy)) * w + @as(usize, @intCast(xx));
+                    const there_id = target.id[j];
+                    var strength: f32 = 1;
+                    if (there_id != raster.background) {
+                        const step = source_depth - target.depth[j];
+                        strength = smoothstep(from, full, step);
+                        if (there_id != source_id and step > 0) strength = @max(strength, tune.id_ink);
+                    }
+                    const amount = strength * tap.weight * tune.ink_strength;
+                    if (amount > ink[j]) {
+                        ink[j] = amount;
+                        ink_source[j] = @intCast(i);
+                    }
+                }
+            }
+        }
+    }
+
+    // Shade every supersampled pixel and accumulate into the output.
+    const out_w = w / ss;
+    const out_h = h / ss;
+    const out = try gpa.alloc(u8, out_w * out_h * 4);
+    errdefer gpa.free(out);
+    const background: ?Rgb = options.background orelse defaultBackground(look);
+    const paper: [3]f32 = if (background) |bg|
+        .{ @floatFromInt(bg[0]), @floatFromInt(bg[1]), @floatFromInt(bg[2]) }
+    else
+        .{ 255, 255, 255 };
+    const dark = isDark(look);
+    // What distance fades into: the paper of a dark look, white otherwise.
+    const far: [3]f32 = if (dark) paper else .{ 255, 255, 255 };
+    const plain_ink: [3]f32 = switch (look) {
+        .sketch, .hatch => .{ 0x3a, 0x36, 0x33 },
+        .comic => .{ 0x12, 0x12, 0x16 },
+        .blueprint => .{ 0xee, 0xf4, 0xff },
+        else => .{ style.ink[0], style.ink[1], style.ink[2] },
+    };
+    const tinted = look == .toon or look == .flat or look == .soft or look == .pixel;
+    const samples: f32 = @floatFromInt(ss * ss);
+    const ss_f: f32 = @floatFromInt(ss);
+    const out_w_f: f32 = @floatFromInt(out_w);
+    // Screen patterns are sized in output pixels so that they look the same
+    // at any supersampling.
+    const dot_cell = @max(4.0, 0.011 * out_w_f) * ss_f;
+    const hatch_gap = @max(3.5, 0.0062 * out_w_f) * ss_f;
+    const grid_minor = @max(8.0, @round(0.02 * out_w_f)) * ss_f;
+    const use_shadow = options.shadow and !dark and look != .hatch;
+
+    // Colour of the ink at each pixel that has any.
+    const InkColor = struct {
+        fn of(l: style.Look, plain: [3]f32, source: Rgb, tint: f32, with_tint: bool) [3]f32 {
+            var c = plain;
+            const src: [3]f32 = .{ @floatFromInt(source[0]), @floatFromInt(source[1]), @floatFromInt(source[2]) };
+            switch (l) {
+                .neon => for (0..3) |k| {
+                    c[k] = src[k] + (255 - src[k]) * 0.30;
+                },
+                .chalk => for (0..3) |k| {
+                    c[k] = src[k] + (255 - src[k]) * 0.62;
+                },
+                else => if (with_tint and tint > 0) {
+                    for (0..3) |k| c[k] += (0.30 * src[k] - c[k]) * tint;
+                },
+            }
+            return c;
+        }
+    };
+
+    // Neon: the ink glows. The glow is the ink's own colour, blurred.
+    var glow: [3][]f32 = .{ &.{}, &.{}, &.{} };
+    defer for (glow) |channel| gpa.free(channel);
+    if (look == .neon and !empty) {
+        const raw = try gpa.alloc(f32, n);
+        defer gpa.free(raw);
+        const radius = @max(2, @as(usize, @intFromFloat(0.006 * width_f)));
+        for (0..3) |k| {
+            for (raw, 0..) |*value, i| {
+                value.* = if (ink[i] > 0)
+                    ink[i] * InkColor.of(look, plain_ink, target.albedo[ink_source[i]], 0, false)[k]
+                else
+                    0;
+            }
+            glow[k] = try blur(gpa, raw, w, h, radius);
+        }
+    }
+
+    for (0..out_h) |oy| {
+        for (0..out_w) |ox| {
+            var acc: [4]f32 = .{ 0, 0, 0, 0 }; // premultiplied
+            for (0..ss) |sy| {
+                for (0..ss) |sx| {
+                    const x = ox * ss + sx;
+                    const y = oy * ss + sy;
+                    const i = y * w + x;
+                    const xf: f32 = @floatFromInt(x);
+                    const yf: f32 = @floatFromInt(y);
+                    var rgb: [3]f32 = undefined;
+                    var alpha: f32 = 0;
+                    var e = ink[i];
+                    const ink_here: [3]f32 = if (e > 0)
+                        InkColor.of(look, plain_ink, target.albedo[ink_source[i]], options.ink_tint, tinted)
+                    else
+                        plain_ink;
+                    if (look == .chalk) e *= 0.60 + 0.40 * grain(x * 2 / ss, y * 2 / ss);
+
+                    if (target.id[i] != raster.background) {
+                        const normal = target.normal[i];
+                        const albedo = target.albedo[i];
+                        var base: [3]f32 = .{ @floatFromInt(albedo[0]), @floatFromInt(albedo[1]), @floatFromInt(albedo[2]) };
+                        const lambert = dot(normal, light);
+                        const highlight_cos = dot(normal, half_vector);
+                        const depth = target.depth[i];
+                        const occlusion = @min(
+                            tune.ao_small * @max(small[i] - depth, 0) / small_reach +
+                                tune.ao_large * @max(large[i] - depth, 0) / large_reach,
+                            tune.ao_limit,
+                        );
+                        var fog = options.fog * (1 - (depth - z_min) / z_range);
+                        var lit: f32 = 1;
+                        var highlight: f32 = 0;
+                        var c: [3]f32 = undefined;
+                        switch (look) {
+                            .auto, .toon, .pixel => {
+                                lit = 0.66 + 0.20 * smoothstep(0.24, 0.30, lambert) + 0.14 * smoothstep(0.66, 0.72, lambert);
+                                highlight = 0.22 * smoothstep(0.972, 0.985, highlight_cos);
+                            },
+                            .flat => lit = 0.94 + 0.06 * normal[2],
+                            .soft => {
+                                lit = 0.40 + 0.60 * @max(lambert, 0);
+                                highlight = 0.45 * std.math.pow(f32, @max(highlight_cos, 0), 48);
+                            },
+                            .sketch => {
+                                // Grey tones on paper, with a hint of the colour.
+                                const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
+                                for (0..3) |k| base[k] = 0.80 * (0.5 * 255 + 0.5 * grey) + 0.20 * base[k];
+                                lit = 0.78 + 0.14 * smoothstep(0.20, 0.30, lambert) + 0.10 * smoothstep(0.62, 0.72, lambert);
+                            },
+                            .comic => {
+                                // Saturated flat colour; shade is a screen of
+                                // dots that grow where the surface turns
+                                // from the light.
+                                const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
+                                for (0..3) |k| base[k] = std.math.clamp(grey + (base[k] - grey) * 1.30, 0, 255);
+                                const darkness = std.math.clamp(smoothstep(0.55, -0.15, lambert) + 1.4 * occlusion, 0, 1);
+                                const u = (xf + yf) * 0.70710678;
+                                const v = (xf - yf) * 0.70710678;
+                                const du = phase(u, dot_cell) - 0.5;
+                                const dv = phase(v, dot_cell) - 0.5;
+                                const reach = 0.66 * std.math.pow(f32, darkness, 0.7);
+                                if (darkness > 0.02 and @sqrt(du * du + dv * dv) < reach) lit = 0.60;
+                                highlight = 0.55 * smoothstep(0.972, 0.978, highlight_cos);
+                                fog *= 0.35;
+                            },
+                            .hatch => {
+                                // An engraving: tone is the number of line
+                                // directions laid over the paper.
+                                const tone = std.math.clamp((0.25 + 0.75 * @max(lambert, 0)) * (1 - occlusion) + 0.5 * fog, 0, 1);
+                                for (0..3) |k| base[k] = paper[k] + (base[k] - paper[k]) * 0.20;
+                                var lines: f32 = 0;
+                                if (tone < 0.74 and phase(xf + yf, hatch_gap * 1.4142) < 0.24) lines = 1;
+                                if (tone < 0.46 and phase(xf - yf, hatch_gap * 1.4142) < 0.24) lines = 1;
+                                if (tone < 0.22 and phase(yf, hatch_gap) < 0.26) lines = 1;
+                                e = @max(e, 0.85 * lines);
+                                fog = 0;
+                            },
+                            .blueprint => {
+                                const step = 0.05 + 0.07 * smoothstep(0.24, 0.30, lambert) + 0.06 * smoothstep(0.66, 0.72, lambert);
+                                for (0..3) |k| base[k] = paper[k] + (255 - paper[k]) * step;
+                            },
+                            .chalk => {
+                                const amount = (0.16 + 0.26 * smoothstep(0.20, 0.34, lambert) + 0.20 * smoothstep(0.62, 0.74, lambert)) *
+                                    (0.50 + 0.50 * grain(x * 2 / ss + 7919, y * 2 / ss));
+                                for (0..3) |k| {
+                                    const pastel = base[k] + (255 - base[k]) * 0.45;
+                                    base[k] = paper[k] + (pastel - paper[k]) * amount;
+                                }
+                            },
+                            .neon => lit = 0.10 + 0.07 * smoothstep(0.24, 0.30, lambert) + 0.08 * smoothstep(0.66, 0.72, lambert),
+                        }
+                        const shaded = if (look == .hatch) 1 else if (dark and look != .neon) 1 - 0.5 * occlusion else 1 - occlusion;
+                        for (0..3) |k| {
+                            c[k] = base[k] * lit * shaded;
+                            c[k] += (255 - c[k]) * highlight;
+                            c[k] += (far[k] - c[k]) * fog;
+                            const faded = ink_here[k] + (far[k] - ink_here[k]) * fog * 0.8;
+                            rgb[k] = c[k] + (faded - c[k]) * e;
+                        }
+                        alpha = 1;
+                    } else {
+                        // Background: ink around the silhouette over the
+                        // drop shadow over the paper.
+                        var shade: f32 = 0;
+                        if (use_shadow) {
+                            // Past the picture's edge the shadow is that of
+                            // the edge: what is cut off there goes on.
+                            const from_x: usize = @intCast(std.math.clamp(@as(isize, @intCast(x)) - shadow_dx, 0, @as(isize, @intCast(w)) - 1));
+                            const from_y: usize = @intCast(std.math.clamp(@as(isize, @intCast(y)) - shadow_dy, 0, @as(isize, @intCast(h)) - 1));
+                            shade = 0.26 * shadow[from_y * w + from_x];
+                        }
+                        if (background != null) {
+                            var lift: f32 = 0;
+                            if (look == .blueprint) {
+                                // Drafting grid: every fifth line is heavier.
+                                const gx = phase(xf, grid_minor) * grid_minor;
+                                const gy = phase(yf, grid_minor) * grid_minor;
+                                if (gx < ss_f or gy < ss_f) lift = 0.06;
+                                const mx = phase(xf, grid_minor * 5) * grid_minor * 5;
+                                const my = phase(yf, grid_minor * 5) * grid_minor * 5;
+                                if (mx < ss_f or my < ss_f) lift = 0.14;
+                            }
+                            for (0..3) |k| {
+                                var c = paper[k] * (1 - shade);
+                                c += (255 - c) * lift;
+                                rgb[k] = c + (ink_here[k] - c) * e;
+                            }
+                            alpha = 1;
+                        } else {
+                            // Ink over a translucent black shadow.
+                            alpha = e + shade * (1 - e);
+                            for (0..3) |k| rgb[k] = if (alpha > 0) ink_here[k] * e / alpha else 0;
+                        }
+                    }
+                    if (glow[0].len > 0) {
+                        for (0..3) |k| rgb[k] = @min(255, rgb[k] + 1.35 * glow[k][i]);
+                    }
+                    for (0..3) |k| acc[k] += rgb[k] * alpha;
+                    acc[3] += alpha;
+                }
+            }
+            const o = (oy * out_w + ox) * 4;
+            const coverage = acc[3] / samples;
+            for (0..3) |k| {
+                const value = if (acc[3] > 0) acc[k] / acc[3] else 0;
+                out[o + k] = @intFromFloat(std.math.clamp(@round(value), 0, 255));
+            }
+            out[o + 3] = @intFromFloat(std.math.clamp(@round(coverage * 255), 0, 255));
+        }
+    }
+    return out;
+}
+
+test "an empty target is fully transparent" {
+    var target = try Target.init(std.testing.allocator, 12, 12);
+    defer target.deinit(std.testing.allocator);
+    const pixels = try finish(std.testing.allocator, &target, .{ .supersample = 3 });
+    defer std.testing.allocator.free(pixels);
+    try std.testing.expectEqual(@as(usize, 4 * 4 * 4), pixels.len);
+    for (0..16) |i| try std.testing.expectEqual(@as(u8, 0), pixels[i * 4 + 3]);
+}
+
+test "a sphere is opaque at its centre and inked at its rim" {
+    var target = try Target.init(std.testing.allocator, 90, 90);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 12);
+    target.sphere(.{ 0, 0, 0 }, 1, .{ 200, 100, 50 }, 1);
+    const pixels = try finish(std.testing.allocator, &target, .{ .supersample = 3, .shadow = false, .fog = 0 });
+    defer std.testing.allocator.free(pixels);
+    const centre = (15 * 30 + 15) * 4;
+    try std.testing.expectEqual(@as(u8, 255), pixels[centre + 3]);
+    try std.testing.expect(pixels[centre] > 120);
+    // Top-left corner is outside the sphere and its outline.
+    try std.testing.expectEqual(@as(u8, 0), pixels[3]);
+}

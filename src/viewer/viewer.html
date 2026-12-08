@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>zmolsnap</title>
+<style>
+  :root { color-scheme: light dark; --panel: rgba(250, 250, 252, 0.92); --line: #c9ccd3; --text: #1d1f24; --dim: #666b75; }
+  @media (prefers-color-scheme: dark) {
+    :root { --panel: rgba(32, 34, 40, 0.92); --line: #474b55; --text: #e9eaee; --dim: #9a9fab; }
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.4 system-ui, sans-serif; color: var(--text); }
+  body { background: #fff; }
+  @media (prefers-color-scheme: dark) { body { background: #17181c; } }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center;
+    max-width: calc(100% - 44px); padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    backdrop-filter: blur(6px); }
+  #panel label { display: flex; gap: 4px; align-items: center; color: var(--dim); }
+  #panel select, #panel button, #panel input[type=text] { font: inherit; color: var(--text); background: transparent;
+    border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; }
+  #panel input[type=text] { width: 3.2em; }
+  #panel input[type=range] { width: 64px; }
+  #panel button { cursor: pointer; }
+  #panel button:hover { border-color: var(--dim); }
+  #status { position: fixed; left: 10px; bottom: 10px; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; color: var(--dim); max-width: calc(100% - 40px); }
+  #status:empty { display: none; }
+  #status b { color: var(--text); font-weight: 600; }
+  #player { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); display: none; gap: 8px; align-items: center;
+    width: min(560px, calc(100% - 40px)); box-sizing: border-box; padding: 6px 10px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; color: var(--dim); backdrop-filter: blur(6px); }
+  #player button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 5px;
+    padding: 2px 10px; cursor: pointer; min-width: 3.2em; }
+  #player input { flex: 1; min-width: 0; }
+  #player span { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #tag { position: fixed; display: none; padding: 2px 8px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; color: var(--text); font-weight: 600; pointer-events: none; transform: translate(12px, -130%);
+    white-space: nowrap; }
+  #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font-size: 20px;
+    background: rgba(60, 120, 220, 0.18); border: 3px dashed #3c78dc; pointer-events: none; }
+  #empty { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
+    color: var(--dim); font-size: 16px; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or a chemical component, optionally .gz or .zst<br>then, or together with it, a trajectory: XTC, TRR or DCD</div>
+<div id="panel">
+  <label>Style <select id="style"></select></label>
+  <label>Look <select id="look"></select></label>
+  <label>Colour <select id="color"></select></label>
+  <label>Palette <select id="palette"></select></label>
+  <label>Ligands <select id="ligands"></select></label>
+  <label title="Bonds between residues: glycans, disulfides, metals">Links <select id="links"></select></label>
+  <label title="Biological assembly id; empty for the deposited coordinates">Assembly <input id="assembly" type="text"></label>
+  <label title="Colour behind the molecule">Back <select id="back">
+    <option value="">auto</option><option value="ffffff">white</option><option value="e8eaee">light</option>
+    <option value="2a2d34">dark</option><option value="000000">black</option></select></label>
+  <label title="Width of the outlines">Outline <input id="outline" type="range" min="0" max="3" step="0.1" value="1.4"></label>
+  <label title="Fading with depth">Fog <input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"></label>
+  <label><input id="shadow" type="checkbox" checked> Shadow</label>
+  <label><input id="spin" type="checkbox"> Spin</label>
+  <button id="reset" title="Back to the automatic view">Reset</button>
+  <button id="open">Open…</button>
+  <button id="save">Save PNG</button>
+  <button id="gif" title="An animation: the trajectory if there is one, else a full turn">Save GIF</button>
+  <input id="file" type="file" multiple hidden>
+</div>
+<div id="player">
+  <button id="play" title="Play or pause (space)">Play</button>
+  <input id="seek" type="range" min="0" max="0" value="0" title="Frame (left and right arrow keys)">
+  <span id="count"></span>
+</div>
+<div id="tag"></div>
+<div id="status"></div>
+<div id="drop">Drop to open</div>
+<script id="worker" type="text/plain">
+"use strict";
+// The renderer runs here, off the page's thread, so that the page stays
+// responsive while a picture is drawn.
+let wasm = null, slot = {}, shown = -1;
+
+function text(ptr, len) {
+  return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
+}
+function message() { return text(wasm.zs_message(), wasm.zs_message_len()); }
+function pass(bytes) {
+  if (!bytes.length) return [0, 0];
+  const ptr = wasm.zs_alloc(bytes.length);
+  if (!ptr) return [0, 0];
+  new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
+  return [ptr, bytes.length];
+}
+
+function setSlots(m) {
+  const ptr = wasm.zs_slots(), count = wasm.zs_slot_count();
+  const u = new Uint32Array(wasm.memory.buffer, ptr, count), f = new Float32Array(wasm.memory.buffer, ptr, count);
+  for (const [name, value] of Object.entries(m.ints)) u[slot[name]] = value;
+  for (const [name, value] of Object.entries(m.floats)) f[slot[name]] = value;
+  for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
+}
+
+onmessage = async event => {
+  const m = event.data;
+  if (m.kind === "start") {
+    const module = await WebAssembly.instantiate(m.wasm, {});
+    wasm = module.instance.exports;
+    const names = JSON.parse(text(wasm.zs_names(), wasm.zs_names_len()));
+    names.slot.forEach((name, index) => { slot[name] = index; });
+    postMessage({ kind: "started", names });
+  } else if (m.kind === "load") {
+    const data = pass(m.bytes);
+    if (!data[0]) { postMessage({ kind: "loaded", ok: false, message: "OutOfMemory" }); return; }
+    const encoder = new TextEncoder();
+    const assembly = pass(encoder.encode(m.assembly)), component = pass(encoder.encode(m.component));
+    const ok = wasm.zs_load(data[0], data[1], assembly[0], assembly[1], component[0], component[1]);
+    for (const [ptr, len] of [data, assembly, component]) if (ptr) wasm.zs_free(ptr, len);
+    if (!ok) { postMessage({ kind: "loaded", ok: false, message: message() }); return; }
+    let frames = 0, note = "";
+    shown = -1;
+    if (m.frames && m.frames.length) {
+      const packed = pass(m.frames);
+      frames = packed[0] ? wasm.zs_frames(packed[0], packed[1]) : 0;
+      if (packed[0]) wasm.zs_free(packed[0], packed[1]);
+      // The structure stays up when its trajectory cannot be read.
+      if (frames) shown = 0; else note = message() || "OutOfMemory";
+    } else if (!m.assembly && !m.component) {
+      // An NMR ensemble plays as a trajectory of its first model.
+      frames = wasm.zs_models();
+      if (frames) shown = 0;
+    }
+    postMessage({ kind: "loaded", ok: true, frames, note, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
+  } else if (m.kind === "pick") {
+    if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
+    setSlots(m);
+    const length = wasm.zs_pick(m.x, m.y, m.width, m.height);
+    postMessage({ kind: "picked", found: length ? JSON.parse(text(wasm.zs_pick_text(), length)) : null, at: m.at });
+  } else if (m.kind === "gif") {
+    setSlots(m);
+    let failed = wasm.zs_gif_begin(m.width, m.height, m.fps, m.flat) ? "" : message();
+    for (let i = 0; i < m.shots.length && !failed; i++) {
+      const shot = m.shots[i];
+      if (shot.frame >= 0 && shot.frame !== shown) {
+        if (!wasm.zs_frame(shot.frame)) { failed = message(); break; }
+        shown = shot.frame;
+      }
+      m.turn = shot.turn;
+      setSlots(m);
+      if (!wasm.zs_gif_add()) failed = message();
+      postMessage({ kind: "gifProgress", done: i + 1, of: m.shots.length });
+    }
+    const length = failed ? 0 : wasm.zs_gif_end();
+    if (!length) { postMessage({ kind: "gif", failed: failed || "OutOfMemory" }); return; }
+    const bytes = new Uint8Array(new Uint8Array(wasm.memory.buffer, wasm.zs_gif_bytes(), length));
+    postMessage({ kind: "gif", bytes }, [bytes.buffer]);
+  } else if (m.kind === "draw") {
+    if (m.frame >= 0 && m.frame !== shown) {
+      if (!wasm.zs_frame(m.frame)) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
+      shown = m.frame;
+    }
+    setSlots(m);
+    const started = performance.now();
+    const image = wasm.zs_render(m.width, m.height);
+    const elapsed = performance.now() - started;
+    if (!image) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
+    const pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
+    postMessage({ kind: "drawn", id: m.id, pixels, width: m.width, height: m.height, elapsed, draft: m.draft }, [pixels.buffer]);
+  }
+};
+</script>
+<script>
+"use strict";
+const WASM_BASE64 = "/*WASM*/";
+const DATA_BASE64 = "/*DATA*/";
+const FRAMES_BASE64 = "/*FRAMES*/";
+const INITIAL = /*INITIAL*/{};
+
+const canvas = document.getElementById("view");
+const context = canvas.getContext("2d");
+const draftCanvas = document.createElement("canvas");
+const statusLine = document.getElementById("status");
+const controls = ["style", "look", "color", "palette", "ligands", "links"];
+const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+
+function fromBase64(text) {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+const worker = new Worker(URL.createObjectURL(new Blob([document.getElementById("worker").textContent], { type: "text/javascript" })));
+let names = null;
+let fileBytes = null, fileName = INITIAL.name || "", component = INITIAL.component || "";
+let hasModel = false, info = null, picked = null;
+// An embedded trajectory: its bytes, and which frame is on show.
+let frameName = "", notice = "", making = false;
+let frameBytes = null, frameCount = 0, frame = 0, playing = false, playedAt = 0, playedFrom = 0;
+const framesPerSecond = INITIAL.fps > 0 ? INITIAL.fps : 20;
+let turn = identity.slice(), zoom = 1;
+// One picture is drawn at a time. A request made meanwhile waits, and a
+// newer one replaces it: only the latest view is worth drawing.
+let busy = false, waiting = null, nextId = 1, lastMs = 0, settleTimer = 0;
+const afterDraw = new Map();
+
+function multiply(a, b) {
+  const out = new Array(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
+    out[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  return out;
+}
+
+// Keeps the matrix a rotation after many small turns.
+function orthonormal(m) {
+  const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const x = norm([m[0], m[1], m[2]]), y = [m[3], m[4], m[5]];
+  const d = x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+  const ny = norm([y[0] - d * x[0], y[1] - d * x[1], y[2] - d * x[2]]);
+  return [...x, ...ny, x[1] * ny[2] - x[2] * ny[1], x[2] * ny[0] - x[0] * ny[2], x[0] * ny[1] - x[1] * ny[0]];
+}
+
+function rotate(ax, ay, az) {
+  const cx = Math.cos(ax), sx = Math.sin(ax), cy = Math.cos(ay), sy = Math.sin(ay), cz = Math.cos(az), sz = Math.sin(az);
+  const rx = [1, 0, 0, 0, cx, -sx, 0, sx, cx];
+  const ry = [cy, 0, sy, 0, 1, 0, -sy, 0, cy];
+  const rz = [cz, -sz, 0, sz, cz, 0, 0, 0, 1];
+  turn = orthonormal(multiply(rz, multiply(ry, multiply(rx, turn))));
+}
+
+function fullSize() {
+  return [Math.max(1, Math.round(innerWidth * devicePixelRatio)), Math.max(1, Math.round(innerHeight * devicePixelRatio))];
+}
+
+// quality: "draft" while the view is moving (drawn small and stretched, so
+// that it keeps up with the hand), "settled" once it rests, "best" for a
+// saved PNG.
+function describe(quality) {
+  const full = fullSize();
+  let shrink = 1;
+  if (quality === "draft") shrink = Math.min(1, Math.max(0.2, lastMs > 0 ? Math.sqrt(30 / lastMs) : 0.4));
+  // A settled picture on a dense screen already has two device pixels per
+  // CSS pixel and needs no more samples.
+  const samples = quality === "draft" ? 1 : quality === "best" ? 3 : (devicePixelRatio >= 2 ? 1 : 2);
+  const back = document.getElementById("back").value;
+  const ints = {
+    supersample: samples, shadow: document.getElementById("shadow").checked ? 1 : 0,
+    has_background: back ? 1 : 0, background: back ? parseInt(back, 16) : 0, smooth: 1,
+  };
+  for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
+  const m = {
+    kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1,
+    width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
+    ints, turn: turn.slice(),
+    floats: {
+      outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
+      fog: Number(document.getElementById("fog").value), zoom,
+    },
+  };
+  return m;
+}
+
+function request(quality, then) {
+  if (!hasModel) return;
+  const m = describe(quality);
+  if (then) afterDraw.set(m.id, then);
+  if (busy) { if (waiting) afterDraw.delete(waiting.id); waiting = m; return; }
+  busy = true;
+  worker.postMessage(m);
+}
+
+function show(m) {
+  const full = fullSize();
+  if (canvas.width !== full[0] || canvas.height !== full[1]) { canvas.width = full[0]; canvas.height = full[1]; }
+  const image = new ImageData(m.pixels, m.width, m.height);
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  if (m.width === canvas.width && m.height === canvas.height) {
+    context.putImageData(image, 0, 0);
+  } else {
+    draftCanvas.width = m.width; draftCanvas.height = m.height;
+    draftCanvas.getContext("2d").putImageData(image, 0, 0);
+    context.imageSmoothingEnabled = true;
+    context.drawImage(draftCanvas, 0, 0, canvas.width, canvas.height);
+  }
+  // Dark looks bring their own background; let the page match it.
+  document.body.style.background = m.pixels[3] === 255 ? `rgb(${m.pixels[0]},${m.pixels[1]},${m.pixels[2]})` : "";
+  const perFullFrame = m.elapsed * (full[0] * full[1]) / (m.width * m.height);
+  if (m.draft) lastMs = lastMs > 0 ? 0.7 * lastMs + 0.3 * perFullFrame : perFullFrame;
+  else setStatus(null, m.elapsed);
+}
+
+function explain(reason) {
+  return {
+    AtomCountMismatch: "it has a different number of atoms than the structure",
+    UnknownTrajectoryFormat: "not an XTC, TRR or DCD file",
+    BadTrajectory: "the file is damaged or of an unknown variant",
+    FixedAtomsNotSupported: "DCD files with fixed atoms are not read",
+    OutOfMemory: "it is too large for the browser",
+  }[reason] || reason;
+}
+
+function setStatus(message, ms) {
+  if (!message && notice) message = notice;
+  if (message) { statusLine.textContent = message; return; }
+  if (!info) { statusLine.textContent = ""; return; }
+  const what = info.component
+    ? `component ${info.component}, ${info.atoms} atoms`
+    : `${info.chains} chains, ${info.residues} residues, ${info.atoms} atoms`;
+  statusLine.innerHTML = "";
+  const bold = document.createElement("b");
+  bold.textContent = fileName;
+  if (picked) {
+    const name = document.createElement("b");
+    name.textContent = label(picked);
+    statusLine.append(name, " · ");
+  }
+  statusLine.append(bold, ` · ${what}` + (ms ? ` · ${ms.toFixed(0)} ms` : "") + " · drag to turn, shift-drag to roll, wheel to zoom");
+}
+
+function label(found) {
+  return `${found.component} ${found.number}` + (found.chain ? ` · chain ${found.chain}` : "");
+}
+
+// What is under a point of the page is picked out: named, and highlighted
+// in the pictures that follow. A click on nothing clears it.
+function pick(clientX, clientY) {
+  if (!hasModel || info.component) return;
+  const m = describe("settled");
+  m.kind = "pick";
+  m.x = clientX * devicePixelRatio;
+  m.y = clientY * devicePixelRatio;
+  m.at = [clientX, clientY];
+  worker.postMessage(m);
+}
+
+// An animation of what is on show: the trajectory from its first frame to
+// its last, or a full turn of a structure that stands still.
+function saveGif() {
+  if (!hasModel || making) return;
+  if (playing) setPlaying(false);
+  const m = describe("settled");
+  const scale = Math.min(1, 720 / Math.max(innerWidth, innerHeight));
+  m.kind = "gif";
+  m.width = Math.max(16, Math.round(innerWidth * scale));
+  m.height = Math.max(16, Math.round(innerHeight * scale));
+  m.ints.supersample = 2;
+  m.floats.outline = Number(document.getElementById("outline").value) * scale;
+  const flat = getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255];
+  m.flat = (Number(flat[0]) << 16) | (Number(flat[1]) << 8) | Number(flat[2]);
+  m.shots = [];
+  if (frameCount > 1) {
+    const stride = Math.ceil(frameCount / 300);
+    for (let i = 0; i < frameCount; i += stride) m.shots.push({ frame: i, turn: m.turn });
+    m.fps = framesPerSecond / stride;
+  } else {
+    const count = 48, kept = turn;
+    for (let i = 0; i < count; i++) {
+      m.shots.push({ frame: m.frame, turn: turn.slice() });
+      rotate(0, 2 * Math.PI / count, 0);
+    }
+    turn = kept;
+    m.fps = 24;
+  }
+  making = true;
+  setStatus(`making a GIF of ${m.shots.length} frames…`);
+  worker.postMessage(m);
+}
+
+function download(blob, extension) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = (fileName.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "zmolsnap") + "." + extension;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function hideTag() { document.getElementById("tag").style.display = "none"; }
+
+function spinning() { return document.getElementById("spin").checked; }
+
+function interact() {
+  notice = "";
+  hideTag();
+  request("draft");
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => { if (!spinning() && !playing) request("settled"); }, 160);
+}
+
+function refresh() { clearTimeout(settleTimer); request("settled"); }
+
+function load() {
+  if (!fileBytes) return;
+  hasModel = false;
+  setStatus(`reading ${fileName}…`);
+  worker.postMessage({
+    kind: "load", bytes: fileBytes, frames: frameBytes,
+    // A trajectory moves the deposited atoms, not an assembly's copies.
+    assembly: frameBytes ? "" : document.getElementById("assembly").value.trim(), component,
+  });
+}
+
+function showFrame() {
+  document.getElementById("seek").value = frame;
+  document.getElementById("count").textContent = `${frame + 1} / ${frameCount}`;
+}
+
+function setPlaying(on) {
+  playing = on && frameCount > 1;
+  document.getElementById("play").textContent = playing ? "Pause" : "Play";
+  if (playing) { playedAt = performance.now(); playedFrom = frame; request("draft"); } else refresh();
+}
+
+// The frame the clock says is due, so that a slow machine skips frames
+// instead of playing slowly.
+function advance() {
+  const due = playedFrom + Math.floor((performance.now() - playedAt) * framesPerSecond / 1000);
+  frame = due % frameCount;
+  showFrame();
+}
+
+function step(by) {
+  if (frameCount < 2) return;
+  if (playing) setPlaying(false);
+  frame = (frame + by + frameCount) % frameCount;
+  showFrame();
+  interact();
+}
+
+const trajectoryName = /\.(xtc|trr|dcd)$/i;
+
+// A structure, a trajectory of the structure that is up, or both at once.
+async function openFiles(files) {
+  const list = [...files];
+  const structure = list.find(file => !trajectoryName.test(file.name));
+  const trajectory = list.find(file => trajectoryName.test(file.name));
+  if (!structure && !fileBytes) { setStatus(`open the structure before its trajectory ${trajectory.name}`); return; }
+  if (structure) {
+    fileBytes = new Uint8Array(await structure.arrayBuffer());
+    fileName = structure.name;
+    component = "";
+    frameBytes = null;
+    frameName = "";
+  }
+  if (trajectory) {
+    frameBytes = new Uint8Array(await trajectory.arrayBuffer());
+    frameName = trajectory.name;
+  }
+  load();
+}
+
+worker.onmessage = event => {
+  const m = event.data;
+  if (m.kind === "started") {
+    names = m.names;
+    wire();
+    if (DATA_BASE64.length > 0) {
+      fileBytes = fromBase64(DATA_BASE64);
+      if (FRAMES_BASE64.length > 0) frameBytes = fromBase64(FRAMES_BASE64);
+      load();
+    }
+    else document.getElementById("empty").style.display = "flex";
+  } else if (m.kind === "loaded") {
+    hasModel = m.ok;
+    document.getElementById("empty").style.display = hasModel ? "none" : "flex";
+    frameCount = m.ok ? (m.frames || 0) : 0;
+    frame = 0;
+    playing = false;
+    document.getElementById("player").style.display = frameCount > 1 ? "flex" : "none";
+    document.getElementById("seek").max = Math.max(frameCount - 1, 0);
+    document.getElementById("play").textContent = "Play";
+    showFrame();
+    if (!m.ok) {
+      info = null;
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      setStatus(`cannot read ${fileName}: ${m.message}`);
+      return;
+    }
+    if (m.note) {
+      frameBytes = null;
+      notice = `cannot play ${frameName || "the trajectory"}: ${explain(m.note)}`;
+    } else notice = "";
+    info = m.info;
+    picked = null;
+    hideTag();
+    document.title = fileName + " · zmolsnap";
+    turn = identity.slice(); zoom = 1; lastMs = 0;
+    refresh();
+  } else if (m.kind === "picked") {
+    picked = m.found;
+    const tag = document.getElementById("tag");
+    if (picked) {
+      tag.textContent = label(picked);
+      tag.style.left = m.at[0] + "px";
+      tag.style.top = m.at[1] + "px";
+      tag.style.display = "block";
+    } else hideTag();
+    if (!playing && !spinning()) refresh(); else setStatus(null);
+  } else if (m.kind === "gifProgress") {
+    setStatus(`making a GIF: frame ${m.done} of ${m.of}…`);
+  } else if (m.kind === "gif") {
+    making = false;
+    if (m.failed) { notice = "cannot make the GIF: " + explain(m.failed); setStatus(null); return; }
+    download(new Blob([m.bytes], { type: "image/gif" }), "gif");
+    setStatus(null);
+  } else if (m.kind === "drawn") {
+    busy = false;
+    if (m.failed) setStatus("cannot draw: " + m.failed); else show(m);
+    const then = afterDraw.get(m.id);
+    afterDraw.delete(m.id);
+    if (then && !m.failed) then();
+    if (waiting) { const next = waiting; waiting = null; busy = true; worker.postMessage(next); }
+    else if ((spinning() || playing) && hasModel) {
+      if (spinning()) rotate(0, 0.03, 0);
+      if (playing) advance();
+      request("draft");
+    }
+  }
+};
+
+function wire() {
+  for (const name of controls) {
+    const select = document.getElementById(name);
+    for (const value of names[name]) select.add(new Option(value, value));
+    if (INITIAL[name] && names[name].includes(INITIAL[name])) select.value = INITIAL[name];
+    select.addEventListener("change", refresh);
+  }
+  document.getElementById("assembly").value = INITIAL.assembly || "";
+  document.getElementById("assembly").addEventListener("change", load);
+  document.getElementById("reset").addEventListener("click", () => { turn = identity.slice(); zoom = 1; refresh(); });
+  document.getElementById("spin").addEventListener("change", () => {
+    if (spinning()) { rotate(0, 0.03, 0); request("draft"); } else if (!playing) refresh();
+  });
+  document.getElementById("play").addEventListener("click", () => setPlaying(!playing));
+  document.getElementById("seek").addEventListener("input", event => {
+    if (playing) setPlaying(false);
+    frame = Number(event.target.value);
+    showFrame();
+    interact();
+  });
+  addEventListener("keydown", event => {
+    if (event.target.tagName === "INPUT" && event.target.type === "text" || event.target.tagName === "SELECT") return;
+    if (event.key === " ") { event.preventDefault(); setPlaying(!playing); }
+    else if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
+    else if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
+  });
+  document.getElementById("open").addEventListener("click", () => document.getElementById("file").click());
+  document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
+  document.getElementById("save").addEventListener("click", () => {
+    clearTimeout(settleTimer);
+    request("best", () => canvas.toBlob(blob => download(blob, "png")));
+  });
+  document.getElementById("gif").addEventListener("click", saveGif);
+  for (const name of ["back", "shadow"]) document.getElementById(name).addEventListener("change", refresh);
+  for (const name of ["outline", "fog"]) document.getElementById(name).addEventListener("input", interact);
+
+  const pointers = new Map();
+  let pinch = 0, pressedAt = null;
+  canvas.addEventListener("pointerdown", event => {
+    canvas.setPointerCapture(event.pointerId);
+    pressedAt = pointers.size === 0 ? [event.clientX, event.clientY] : null;
+    pointers.set(event.pointerId, [event.clientX, event.clientY]);
+    canvas.classList.add("dragging");
+    pinch = 0;
+  });
+  canvas.addEventListener("pointermove", event => {
+    const last = pointers.get(event.pointerId);
+    if (!last) return;
+    const dx = event.clientX - last[0], dy = event.clientY - last[1];
+    // A press that hardly moves is a click, not a turn.
+    if (pressedAt && Math.hypot(event.clientX - pressedAt[0], event.clientY - pressedAt[1]) < 4) return;
+    pressedAt = null;
+    pointers.set(event.pointerId, [event.clientX, event.clientY]);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch > 0) zoom = Math.min(20, Math.max(0.2, zoom * distance / pinch));
+      pinch = distance;
+    } else {
+      const k = 0.008;
+      if (event.shiftKey) rotate(0, 0, -dx * k); else rotate(dy * k, dx * k, 0);
+    }
+    interact();
+  });
+  const release = event => { pointers.delete(event.pointerId); pinch = 0; if (pointers.size === 0) canvas.classList.remove("dragging"); };
+  canvas.addEventListener("pointerup", event => {
+    if (pressedAt && pointers.size === 1) pick(event.clientX, event.clientY);
+    pressedAt = null;
+    release(event);
+  });
+  canvas.addEventListener("pointercancel", release);
+  canvas.addEventListener("wheel", event => {
+    event.preventDefault();
+    zoom = Math.min(20, Math.max(0.2, zoom * Math.exp(-event.deltaY * 0.0015)));
+    interact();
+  }, { passive: false });
+  canvas.addEventListener("dblclick", () => document.getElementById("reset").click());
+  addEventListener("resize", interact);
+
+  const drop = document.getElementById("drop");
+  addEventListener("dragover", event => { event.preventDefault(); drop.style.display = "flex"; });
+  addEventListener("dragleave", () => { drop.style.display = "none"; });
+  addEventListener("drop", event => {
+    event.preventDefault();
+    drop.style.display = "none";
+    if (event.dataTransfer.files.length) openFiles(event.dataTransfer.files);
+  });
+}
+
+worker.onerror = event => { statusLine.textContent = "viewer failed to start: " + event.message; };
+worker.postMessage({ kind: "start", wasm: fromBase64(WASM_BASE64) });
+</script>
+</body>
+</html>

@@ -1,12 +1,38 @@
 # zmolsnap
 
-Still images of biomolecular structures. zmolsnap reads a PDBx/mmCIF entry and
-writes a 2D SVG picture of it: a cartoon for ordinary structures, one sphere
-per residue for very large ones. It is not an interactive viewer.
+Pictures of biomolecular structures and chemical components. zmolsnap reads
+an entry (PDBx/mmCIF, BinaryCIF or PDB format) or a Chemical Component
+Dictionary block and writes a 2D picture of it as PNG or SVG, a movie of it
+turning or of a trajectory playing (GIF, APNG, MP4, WebM), or a
+self-contained HTML viewer that turns it with the mouse. The pictures are for
+looking at, not for measuring: shapes are simplified where that makes them
+read better.
 
-zmolsnap is part of ZBioKit and is written in Zig with no dependencies.
+zmolsnap is part of ZBioKit and is written in Zig. The library has no
+dependencies; the command-line program uses
+[ztraj](https://github.com/N283T/ztraj) to read trajectories.
 
-Status: early. The first slice works end to end; see [Limits](#limits).
+| | | |
+|---|---|---|
+| ![4hhb](docs/gallery/4hhb-cartoon.png) | ![4hhb sketch](docs/gallery/4hhb-sketch.png) | ![4hhb residues](docs/gallery/4hhb-residues.png) |
+| `4hhb` | `--look sketch` | `--style residues` |
+| ![2rh1](docs/gallery/2rh1-rainbow.png) | ![1gfl](docs/gallery/1gfl-ss.png) | ![1ehz](docs/gallery/1ehz-trna.png) |
+| `2rh1` | `1gfl --color ss` | `1ehz` |
+| ![1aon](docs/gallery/1aon-groel.png) | ![1stm](docs/gallery/1stm-capsid.png) | ![3j3q](docs/gallery/3j3q-hiv-capsid.png) |
+| `1aon --palette earth` | `1stm --assembly 1` | `3j3q --palette earth` (2.4 million atoms) |
+| ![comic](docs/gallery/4hhb-comic.png) | ![hatch](docs/gallery/1igt-hatch.png) | ![blueprint](docs/gallery/6vxx-blueprint.png) |
+| `--look comic` | `1igt --look hatch` | `6vxx --look blueprint` |
+| ![chalk](docs/gallery/4hhb-chalk.png) | ![neon](docs/gallery/1ehz-neon.png) | ![pixel](docs/gallery/4hhb-pixel.png) |
+| `--look chalk` | `1ehz --look neon` | `--look pixel` |
+| ![ATP](docs/gallery/ccd-atp.png) | ![HEM](docs/gallery/ccd-hem.png) | ![caffeine](docs/gallery/ccd-caffeine-atoms.png) |
+| `--component ATP` | `--component HEM` | `--component CFF --style atoms` |
+| ![glycans](docs/gallery/6vxx-glycans.png) | ![turn](docs/gallery/4hhb-turn.gif) | ![trajectory](docs/gallery/1l2y-trajectory.gif) |
+| `6vxx --zoom 2.4`: glycans and disulfides | `-o 4hhb.gif` | `-o 1l2y.gif -t 1l2y.xtc 1l2y.pdb` |
+| ![models](docs/gallery/1l2y-models.gif) | | |
+| `1l2y --models`: an NMR ensemble | | |
+
+Every picture in [docs/gallery](docs/gallery) is made by
+[scripts/gallery.sh](scripts/gallery.sh).
 
 ## Build
 
@@ -23,49 +49,320 @@ zig build test
 ## Use
 
 ```bash
-zmolsnap -o 4hhb.svg 4hhb.cif.gz
+zmolsnap -o 4hhb.png 4hhb.cif.gz
 ```
+
+The format follows the output file's extension. The same input and options
+always give the same bytes.
 
 ```text
-Usage: zmolsnap [options] <input.cif[.gz]>
+Usage: zmolsnap [options] <input>...
 
-  -o, --output <file>     Write the SVG here (default: standard output)
+Draws biomolecular structures and chemical components as 2D images.
+Input is PDBx/mmCIF, BinaryCIF or PDB format, or a Chemical Component
+Dictionary file; any of them may be compressed with gzip or Zstandard.
+A single GROMACS .gro file is read too.
+
+Output:
+  -o, --output <file>     Write the image here (default: standard output)
+      --out-dir <dir>     Write one image per input into this directory,
+                          named after the input. Required with several
+                          inputs or several components.
+      --inputs <file>     Read more input paths from this file, one per
+                          line
+  -j, --jobs <n>          Draw this many images at once (default: one per
+                          processor)
+      --format <name>     png, svg, html, gif, apng, mp4 or webm
+                          (default: from the output file's extension,
+                          else png). html is a self-contained viewer:
+                          drag to turn, change style and look, save
+                          PNG. Without an input it is an empty viewer
+                          to drop files on. gif, apng, mp4 and webm
+                          are movies (below).
       --width <px>        Image width (default: 800)
       --height <px>       Image height (default: 600)
-      --style <name>      auto, cartoon or spheres (default: auto;
-                          auto draws spheres for very large structures)
-      --color <name>      chain or ss (default: chain)
       --background <hex>  Background colour such as '#ffffff'
-                          (default: transparent)
+                          (default: transparent, or the look's own)
+
+What to draw:
+      --assembly <id>     Draw this biological assembly instead of the
+                          deposited coordinates
+      --component <id>    Draw this chemical component of a dictionary
+                          file, or 'all' for every one (default: the
+                          first)
+      --hydrogens         Keep the hydrogens of a chemical component
+
+Drawing:
+      --style <name>      auto, cartoon, atoms or residues (default: auto;
+                          auto draws very large structures coarser)
+      --color <name>      auto, chain, entity, ss, rainbow or plddt
+                          (default: auto; chain for several chains,
+                          rainbow for one)
+      --palette <name>    default, pastel, vivid or earth
+      --ligands <name>    auto, sticks, spheres or none
+      --links <name>      Bonds between residues, from struct_conn: all,
+                          covalent (no metal coordination) or none
+                          (default: all)
+      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
+      --reassign-ss       Assign helices and strands from geometry even
+                          when the entry records them
+      --rotate <x,y,z>    Turn the automatic view by these degrees about
+                          the picture's x, y and z axes, in that order
+      --zoom <factor>     Enlarge about the centre (default: 1)
+
+Movies:
+  -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
+                          AMBER NetCDF .nc) on the input's atoms. The
+                          input may then also be .gro or .prmtop.
+                          Without a trajectory a movie turns the
+                          structure once around. With --out-dir and
+                          png or svg, numbered frames are written;
+                          with html, a viewer that plays the frames.
+      --models            Play the models of the input, such as an NMR
+                          ensemble, as its trajectory. (The HTML
+                          viewer does so by itself.)
+      --fps <n>           Frames per second (default: 20)
+      --first <n>         First frame of the trajectory (default: 1)
+      --last <n>          Last frame (default: the last one)
+      --stride <n>        Draw every n-th frame (default: 1)
+      --no-align          Do not superpose the frames on the first
+      --smooth-frames <n> Average each drawn frame with its neighbours,
+                          n frames in all (an odd number), to calm a
+                          jittery simulation (default: 1, none)
+      --frames <n>        Frames of a full turn (default: 72)
+
+PNG only:
+      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
+                          blueprint, chalk, neon or pixel (default: auto;
+                          toon for cartoons, flat otherwise)
+      --outline <px>      Ink width; 0 for none (default: 1.4)
+      --no-shadow         No drop shadow
+      --fog <0-1>         Depth fade (default: 0.3)
+      --supersample <n>   Antialiasing factor, 1-4 (default: 3)
+      --colors <n>        Palette size, 2-256, or 0 for full colour
+                          (default: 256; a palette makes a smaller file)
+
   -v, --verbose           Report what was drawn on standard error
+  -h, --help              Show this help
+  -V, --version           Show the version
+
+Exit status: 0 on success, 1 if any input cannot be read or drawn,
+2 on a usage error.
 ```
 
-Exit status is 0 on success, 1 if the input cannot be read or drawn, and 2 on
-a usage error. The same input and options always give the same bytes.
+### Input
+
+- PDBx/mmCIF text, BinaryCIF and the legacy PDB format are told apart by
+  their content, not by the file name. Any of them may be compressed with
+  gzip or Zstandard.
+- A file with `chem_comp_atom` and no `atom_site` is a chemical component
+  (below).
+- GROMACS `.gro` is recognised by its extension and read by ztraj, as a
+  still picture or with a trajectory. It names neither chains nor polymers:
+  a residue with a `CA`, `P` or `C4'` is traced and anything else is a
+  hetero group. The viewer does not open `.gro` files dropped on it.
+
+### Styles
+
+- `cartoon`: helices as ribbons, strands as arrows, coil and nucleic acid
+  backbone as tubes with a rod per base, ligands as ball and stick.
+- `atoms`: one sphere per heavy atom.
+- `residues`: one sphere per residue.
+- `auto`: cartoon, or atoms above 3500 residues, where a cartoon stops being
+  readable. The SVG writer uses one disc per residue above 6000 residues.
+
+### Looks (PNG)
+
+- `toon`: two-tone shading with ink outlines.
+- `flat`: unshaded colour, outlines and contact shadows, in the manner of
+  David Goodsell's illustrations.
+- `soft`: smooth shading without hard ink. Use `--colors 0` with it; a
+  palette bands the gradients.
+- `sketch`: pale colour under a pencil-like outline.
+- `comic`: saturated colour, heavy black ink, shade as a screen of dots.
+- `hatch`: an engraving on cream paper, tone built from crossed lines.
+- `blueprint`: white line on drafting blue, over a grid.
+- `chalk`: coloured chalk on a blackboard.
+- `neon`: glowing outlines on black. Use `--colors 0` for a smooth glow.
+- `pixel`: pixel art, large square pixels and 28 colours.
+
+`hatch`, `blueprint`, `chalk` and `neon` bring their own background;
+`--background` replaces it.
+
+### View
+
+The view is chosen from the shape: the structure is laid with its longest
+extent across the picture and its thinnest toward the reader. `--rotate
+x,y,z` turns that view by degrees about the picture's axes and `--zoom`
+enlarges it about the centre.
+
+### Chemical components
+
+```bash
+zmolsnap --component ATP -o atp.png components.cif.gz
+```
+
+A Chemical Component Dictionary block is drawn as balls and sticks from its
+ideal coordinates, with double and triple bonds as two and three sticks.
+`--style atoms` gives a space-filling picture, `--hydrogens` keeps the
+hydrogens, and every look applies. `--component all --out-dir <dir>` draws
+every component of the file.
+
+### Many files
+
+```bash
+zmolsnap --out-dir pictures --width 400 --height 300 entries/*.cif.gz
+```
+
+With `--out-dir` each input becomes `<name>.<format>` in that directory,
+drawn on all processors (`--jobs` to change that). `--inputs <file>` reads
+the list of inputs from a file. An input that fails is reported and the rest
+go on; the exit status is 1 if any failed.
+
+### Viewer
+
+```bash
+zmolsnap -o 4hhb.html 4hhb.cif.gz
+```
+
+An `.html` output is one self-contained file: the page, a WebAssembly build
+of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
+the wheel zooms, and the controls change style, look, colouring, palette,
+links, assembly, background, outline, fog and shadow, spin it, open another
+file (also by dropping it on the page) and save a PNG. It needs no server
+and no network.
+
+- A click on a residue or a ligand names it (`LYS 139 · chain C`) and
+  highlights it; a click on nothing clears that.
+- With `--trajectory` the viewer carries the frames too and gets a player:
+  Play (or the space bar), a slider, and the arrow keys to step. The frames
+  are superposed and reduced to the atoms that are drawn, positions to
+  0.01 A: 250 frames of a 2,500-atom protein add 3 MB to the page.
+- A trajectory file (`.xtc`, `.trr` or `.dcd`) dropped on the page, alone or
+  together with its structure, plays on the structure that is up. The page
+  reads it itself, with ztraj's readers, and the atoms must be those of an
+  mmCIF, BinaryCIF or PDB file; AMBER NetCDF, `.gro` and `.prmtop` need the
+  command line. A file that is cut off or damaged plays up to its last
+  whole frame.
+- A file with several models, such as an NMR ensemble, plays its models.
+- Save GIF writes the trajectory that is up, or one full turn of a
+  structure that stands still.
+
+`zmolsnap --format html -o viewer.html` without an input writes an empty
+viewer; [docs/viewer.html](docs/viewer.html) is one.
+
+### Movies
+
+```bash
+zmolsnap -o 4hhb.gif 4hhb.cif.gz
+```
+
+```bash
+zmolsnap -o md.mp4 -t md.xtc md.pdb
+```
+
+An output named `.gif`, `.apng`, `.mp4` or `.webm` is a movie. Without a
+trajectory the structure (or chemical component) turns once around; `--frames`
+sets how many frames the turn takes. With `--trajectory`, the input gives the
+atoms and the trajectory (`.xtc`, `.trr`, `.dcd`, AMBER NetCDF `.nc`) their
+positions, so both must hold the same atoms in the same order. The input may
+then also be GROMACS `.gro` or AMBER `.prmtop`.
+
+- Frames are superposed on the first one over the CA (or P) atoms, so the
+  molecule holds still while it moves internally; `--no-align` shows them as
+  stored. Molecules broken across periodic boundaries are not made whole: do
+  that first (`gmx trjconv -pbc mol`, `cpptraj autoimage`).
+- The view, the scale and the secondary structure are those of the first
+  frame drawn. Water and bath ions (`SOL`, `WAT`, `TIP3`, `NA`, `CL`, ...) are
+  left out.
+- `--first`, `--last` and `--stride` choose frames, `--fps` the speed. Every
+  drawing option applies, looks included.
+- `--smooth-frames 9` draws each frame as the average of nine, itself in the
+  middle (fewer at the two ends), after the superposition; an even number
+  counts as the next odd one, and with `--stride` the neighbours are the
+  frames drawn. It takes out the
+  thermal jitter; a group that spins within the window is drawn shrunk.
+- `--models` plays the models of the input itself instead of a trajectory:
+  `zmolsnap --models -o 1l2y.gif 1l2y.cif.gz` is the NMR ensemble, model by
+  model. A model whose atoms are not those of the first is left out.
+- GIF and APNG are written by zmolsnap; MP4 and WebM need `ffmpeg` on the
+  PATH. APNG keeps the transparent background and full colour and is the
+  largest; the others are laid on `--background` (white by default). A GIF
+  frame has 256 colours of its own.
+- `--out-dir frames -t md.xtc md.pdb` writes numbered PNG (or SVG) frames
+  instead, for your own encoder.
+- `-o md.html -t md.xtc md.pdb` writes a viewer that plays the trajectory
+  (below).
+
+### PNG or SVG
+
+PNG is the default because it is smaller and looks the same everywhere. For
+`4hhb` at 640x480 the PNG is about 70 kB and the SVG 437 kB. SVG scales
+without loss and can be edited, but its ribbons are flat and it has no
+shading, shadows or looks.
+
+## Speed
+
+On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
+
+| Input | Time |
+|---|---|
+| `4hhb` (4558 atoms) | 0.20 s |
+| `3j3q` (2.4 million atoms) | 1.9 s |
+| 40 entries at 400x300, `--out-dir` | 0.30 s (2.3 s with `--jobs 1`) |
+| all 49,549 drawable components at 256x256 | 185 s |
+| `4hhb` turning, 72 frames at 480x360, GIF | 1.1 s |
+| 250 frames of a 5,000-atom trajectory at 640x480, MP4 | 2.6 s |
 
 ## How it draws
 
-1. `src/structure.zig` reads only what a drawing needs: one trace atom and one
-   guide atom per polymer residue, the heavy atoms of ligands, and the helix
-   and strand ranges the entry records. The definitions and edge cases are at
-   the top of that file.
-2. `src/orient.zig` picks the view: it looks down the axis along which the
-   structure is thinnest.
-3. `src/scene.zig` turns the structure into flat primitives (ribbon faces,
-   tube segments, ink lines, discs) with their final colours.
-4. `src/svg.zig` paints them far to near and merges primitives that continue
-   each other into single paths.
+1. `src/structure.zig` holds what a drawing needs from an entry and reads it
+   from mmCIF with a tokenizer of its own (`src/cif.zig`); `src/bcif.zig` and
+   `src/pdb.zig` feed the same builder from the other formats, and
+   `src/compound.zig` reads chemical components. The definitions and edge
+   cases are at the top of each file.
+2. `src/secondary.zig` assigns helices and strands from CA positions when the
+   entry records none, as predicted models often do not.
+3. `src/orient.zig` picks the view.
+4. `src/ribbon.zig` turns each chain into a smooth path with a width
+   direction; both painters use it.
+5. For PNG, `src/solid.zig` draws solid geometry into a depth buffer
+   (`src/raster.zig`) that keeps the depth, normal, colour and object of each
+   pixel, and `src/paint.zig` derives shading, ink, shadows and fog from
+   those buffers. `src/quantize.zig` reduces the result to a palette and
+   `src/png.zig` writes it.
+6. For SVG, `src/scene.zig` makes flat primitives and `src/svg.zig` paints
+   them far to near, merging primitives that continue each other.
+7. The viewer is `src/wasm.zig` (the renderer's WebAssembly exports) and
+   `src/viewer/viewer.html`, put together by `src/html.zig`. The page runs
+   the renderer in a worker and draws a small draft while the view moves.
+8. Movies are `src/movie.zig`, part of the program and not of the library:
+   it reads frames with ztraj, superposes them (`src/fit.zig`), draws them on
+   all processors and passes them to `src/gif.zig`, the APNG writer in
+   `src/png.zig`, or `ffmpeg`. The viewer has no files to open, so it hands
+   ztraj's XTC, TRR and DCD readers the bytes it was given (`src/wasm.zig`).
 
 ## Limits
 
-- Input is mmCIF text, optionally gzipped. BinaryCIF and PDB format are not
-  read.
-- The deposited coordinates of the first model are drawn. Biological
-  assemblies are not generated.
-- Secondary structure is taken from `struct_conf` and `struct_sheet_range`.
-  An entry without them is drawn as coil.
-- Nucleic acid is a tube through the P atoms, without bases. Ligands are
-  discs per atom, without bonds.
-- Ribbons are flat, so a ribbon seen edge-on thins to a line.
-- Painting is by depth order, so two ribbons that pass through each other's
-  depth range can be layered wrongly where they cross.
+- The first model is drawn, with the first alternate location of each
+  residue. Water is left out, and so is hydrogen except in chemical
+  components.
+- Secondary structure assigned from geometry uses CA distances only. It is
+  good enough to draw and should not be quoted.
+- Ligands inside an entry are bonded from the entry's `chem_comp_bond`,
+  with bond orders, where it has that category (current wwPDB mmCIF and
+  BinaryCIF do). Otherwise, and always for PDB format, bonds are inferred
+  from distances and drawn single.
+- Bonds between residues (glycan linkages, covalent ligands, disulfides,
+  metal coordination) come from `struct_conn`, with the side chain of a
+  polymer residue they end on; `--links` chooses which. In PDB format they
+  come from `LINK` and `SSBOND`, where a `LINK` counts as coordination when
+  one of its atoms is a metal. `struct_conn` is not read when it comes
+  after `atom_site`.
+- Molecules a trajectory breaks across periodic boundaries are not made
+  whole.
+- Of trajectory files the viewer reads XTC, TRR and DCD (without fixed
+  atoms) itself; the other formats need the command line.
+- BinaryCIF is read for entries, not for chemical components.
+- In SVG, painting is by depth order, so two ribbons that pass through each
+  other's depth range can be layered wrongly where they cross.

@@ -1,9 +1,11 @@
 //! What a drawing needs from a PDBx/mmCIF entry, and the reader that fills it.
+//! (`read` also takes BinaryCIF and the legacy PDB format; see `bcif.zig`
+//! and `pdb.zig` for how those differ.)
 //!
-//! The reader is specific to drawing. It keeps one trace atom and one guide
-//! atom per polymer residue, the heavy atoms of everything that is not a
-//! polymer or water, and the helix and strand ranges the entry records. It
-//! does not build a general atom table.
+//! The reader is specific to drawing. Per polymer residue it keeps the few
+//! atoms a cartoon is built from; per atom it keeps a position, an element and
+//! which chain it belongs to, which is all a space-filling picture needs. It
+//! does not keep names, occupancies or anything else of a general atom table.
 //!
 //! Definitions and edge cases:
 //! - Only the first data block and the first model
@@ -15,16 +17,52 @@
 //!   `O` as the guide that sets the ribbon's plane. Otherwise a residue with
 //!   `P` or `C4'` is nucleic and is traced through `P` (or `C4'` where `P` is
 //!   missing, as at a 5' end). A polymer residue with neither is dropped.
-//! - For atoms with alternate locations the first one in file order is used.
-//! - Everything else except water (`HOH`, `DOD`) and hydrogen is a hetero
-//!   atom. This includes ligands, ions and branched (carbohydrate) entities.
+//! - Of a residue's alternate locations only the first `label_alt_id` in file
+//!   order is kept.
+//! - Water (`HOH`, `DOD`) and hydrogen atoms are dropped everywhere.
+//! - Every other atom outside a polymer residue is a hetero atom. This
+//!   includes ligands, ions and branched (carbohydrate) entities. Hetero
+//!   atoms of one residue (`label_asym_id`, `auth_seq_id`, `label_comp_id`)
+//!   share a `group`.
+//! - A nucleic residue records where its base is drawn from and to: `C1'`
+//!   and the base atom furthest along it (`N1` of a purine, recognised by
+//!   its `N9`; `N3` of a pyrimidine).
 //! - Secondary structure comes from `struct_conf` (types starting with
-//!   `HELX`) and `struct_sheet_range`. An entry that records neither is drawn
-//!   as coil; zmolsnap does not assign secondary structure itself yet.
+//!   `HELX`) and `struct_sheet_range`. `recorded_ss` says whether the entry
+//!   had either; `secondary.zig` assigns it from geometry when it had not.
+//! - With `Options.assembly` set, the result is that biological assembly:
+//!   every `pdbx_struct_assembly_gen` row of the assembly is expanded, each
+//!   listed chain being copied once per operator. In an operator expression
+//!   such as `(1-60)(61-88)` the rightmost group is applied first. Each copy
+//!   is a chain of its own with the entity of its original.
+//! - `chem_comp_bond`, where the entry has it, gives the bonds of its
+//!   ligands (`bonds.zig`); bonds to hydrogen are not kept.
+//! - `struct_conn` gives the bonds between residues (`Structure.links`): a
+//!   glycan's linkages, a covalently attached ligand, disulfide bridges and
+//!   coordination to a metal (`covale`, `disulf`, `metalc`; hydrogen bonds
+//!   and the rest are ignored). A row is kept when both its atoms are among
+//!   those read and neither is a symmetry copy (`ptnr*_symmetry` other than
+//!   `1_555`). The category has to come before `atom_site`, as wwPDB writes
+//!   it. In an assembly each copy carries its own links.
+//! - With `Options.positions` set, the file gives the atoms and the
+//!   positions come from elsewhere (a trajectory frame): the n-th coordinate
+//!   row of the first model takes the n-th position, waters and hydrogens
+//!   counted. It is `AtomCountMismatch` when the numbers differ. Such a
+//!   file comes out of a simulation, so its solvent goes by other names:
+//!   `Options.solvent_names` also drops `SOL`, `WAT`, `TIP3` and the like,
+//!   and the lone ions of the bath (`NA`, `CL`, `SOD`, `CLA`, `K`, `POT`
+//!   with or without a charge sign).
+//! - `ensemble` gives the positions of every model of the file, for playing
+//!   an NMR ensemble as a trajectory of its first model. A model whose
+//!   number of coordinate rows differs from the first's is left out.
+//! - `Structure.trace_rows` is the coordinate row of each residue's trace
+//!   atom, in the order of the residues, for superposing frames.
 //! - Tag names are matched case-sensitively, as wwPDB writes them.
 
 const std = @import("std");
 const cif = @import("cif.zig");
+const pdb = @import("pdb.zig");
+const bcif = @import("bcif.zig");
 const vec = @import("vec.zig");
 
 const Allocator = std.mem.Allocator;
@@ -41,27 +79,141 @@ pub const Residue = struct {
     /// Carbonyl `O` of a protein residue, when present.
     guide: ?Vec3,
     ss: SecondaryStructure = .coil,
+    /// `B_iso_or_equiv` of the trace atom; pLDDT in predicted models.
+    b_factor: f32 = 0,
+    /// `C1'` and the far base atom of a nucleic residue.
+    sugar: ?Vec3 = null,
+    base_tip: ?Vec3 = null,
 };
 
 pub const Chain = struct {
     /// `label_asym_id`.
     asym: []const u8,
+    /// Ordinal of `label_entity_id` in order of first appearance.
+    entity: u32,
+    /// Ordinal of `label_asym_id` among all asym ids, hetero ones included.
+    ordinal: u32,
     residues: []Residue,
 };
 
-pub const HeteroAtom = struct {
+pub const Atom = struct {
     pos: Vec3,
     /// Element symbol, upper case, padded with a space.
     element: [2]u8,
+    /// Ordinals as in `Chain`.
+    chain: u32,
+    entity: u32,
+    hetero: bool,
+    /// Residue ordinal; atoms of one residue are consecutive.
+    group: u32,
+    /// `label_seq_id` of a polymer atom, 0 for a hetero atom.
+    seq: i32 = 0,
+    /// Hashes of the atom's name and of its component's id, for looking
+    /// the atom up in the component's bonds.
+    name_key: u32 = 0,
+    comp_key: u32 = 0,
+    /// The atom's coordinate row in the file's first model, from 0.
+    row: u32 = 0,
+    /// The residue number people know it by: `auth_seq_id`, or failing
+    /// that `label_seq_id`.
+    number: i32 = 0,
 };
+
+/// The id of a component by the hash atoms carry.
+pub const Component = struct { key: u32, id: []const u8 };
+
+/// A bond of a component as its dictionary records it: the two atom names
+/// as `nameKey` hashes.
+pub const ComponentBond = struct {
+    comp: u32,
+    a: u32,
+    b: u32,
+    order: u8,
+};
+
+pub const LinkKind = enum { covalent, disulfide, metal };
+
+/// A bond between atoms of two residues, as indices into `Structure.atoms`.
+pub const Link = struct {
+    a: u32,
+    b: u32,
+    kind: LinkKind,
+    order: u8 = 1,
+};
+
+/// One end of a `struct_conn` row.
+pub const LinkEnd = struct {
+    asym: []const u8,
+    comp: []const u8,
+    atom: []const u8,
+    /// As `AtomRow.residue_key` of the atom's row.
+    residue_key: u64,
+    symmetry: ?[]const u8 = null,
+};
+
+fn siteKey(asym: []const u8, residue_key: u64, comp: []const u8, name: []const u8) u64 {
+    var hasher = std.hash.Wyhash.init(residue_key);
+    hasher.update(asym);
+    hasher.update("\x00");
+    hasher.update(comp);
+    hasher.update("\x00");
+    hasher.update(name);
+    return hasher.final();
+}
+
+pub fn nameKey(text: []const u8) u32 {
+    return @truncate(std.hash.Wyhash.hash(0x6e616d65, text));
+}
 
 pub const Structure = struct {
     arena: std.heap.ArenaAllocator,
     chains: []Chain = &.{},
-    hetero: []HeteroAtom = &.{},
+    /// Every heavy atom that is not water, in file order.
+    atoms: []Atom = &.{},
+    hetero_count: usize = 0,
+    recorded_ss: bool = false,
+    /// Bonds of the components the entry describes, sorted by component.
+    component_bonds: []ComponentBond = &.{},
+    /// Bonds between residues.
+    links: []Link = &.{},
+    /// Coordinate row of each residue's trace atom, chain after chain. Not
+    /// kept for an assembly.
+    trace_rows: []u32 = &.{},
+    /// Ids of the components that occur, sorted by key.
+    components: []Component = &.{},
+    /// `label_asym_id` by ordinal. An assembly's copies continue the
+    /// ordinals, so take an atom's `chain` modulo the length.
+    asym_names: [][]const u8 = &.{},
+
+    /// The id of the component with this `comp_key`, or "".
+    pub fn componentId(self: *const Structure, comp: u32) []const u8 {
+        for (self.components) |component| {
+            if (component.key == comp) return component.id;
+        }
+        return "";
+    }
+
+    pub fn asymName(self: *const Structure, ordinal: u32) []const u8 {
+        if (self.asym_names.len == 0) return "";
+        return self.asym_names[ordinal % self.asym_names.len];
+    }
 
     pub fn deinit(self: *Structure) void {
         self.arena.deinit();
+    }
+
+    /// The recorded bonds of the component with this `comp_key`, if any.
+    pub fn componentBonds(self: *const Structure, comp: u32) []const ComponentBond {
+        const all = self.component_bonds;
+        var lo: usize = 0;
+        var hi: usize = all.len;
+        while (lo < hi) {
+            const mid = lo + (hi - lo) / 2;
+            if (all[mid].comp < comp) lo = mid + 1 else hi = mid;
+        }
+        var end = lo;
+        while (end < all.len and all[end].comp == comp) end += 1;
+        return all[lo..end];
     }
 
     pub fn residueCount(self: *const Structure) usize {
@@ -71,9 +223,57 @@ pub const Structure = struct {
     }
 };
 
-pub const ReadError = cif.Error || Allocator.Error || error{NoCoordinates};
+pub const ReadError = cif.Error || bcif.Error || Allocator.Error || error{ NoCoordinates, AssemblyNotFound, BadAssembly, AtomCountMismatch };
 
-const Category = enum { atom_site, struct_conf, struct_sheet_range };
+/// Positions for every coordinate row of a file, one array per axis.
+pub const Positions = struct {
+    x: []const f32,
+    y: []const f32,
+    z: []const f32,
+};
+
+/// The coordinate rows of every model of a file, model after model.
+pub const Ensemble = struct {
+    /// Coordinate rows per model.
+    rows: usize = 0,
+    count: usize = 0,
+    x: []f32 = &.{},
+    y: []f32 = &.{},
+    z: []f32 = &.{},
+
+    pub fn deinit(self: *Ensemble, gpa: Allocator) void {
+        gpa.free(self.x);
+        gpa.free(self.y);
+        gpa.free(self.z);
+    }
+
+    pub fn model(self: *const Ensemble, index: usize) Positions {
+        const from = index * self.rows;
+        return .{ .x = self.x[from..][0..self.rows], .y = self.y[from..][0..self.rows], .z = self.z[from..][0..self.rows] };
+    }
+};
+
+/// Positions of the models as they are read.
+const Collected = struct {
+    x: std.ArrayList(f32) = .empty,
+    y: std.ArrayList(f32) = .empty,
+    z: std.ArrayList(f32) = .empty,
+    /// Where each model after the first starts.
+    starts: std.ArrayList(usize) = .empty,
+    last: ?u64 = null,
+};
+
+pub const Options = struct {
+    /// `pdbx_struct_assembly.id` to build, or `null` for the deposited
+    /// coordinates.
+    assembly: ?[]const u8 = null,
+    /// Take the atoms' positions from here instead of from the file.
+    positions: ?Positions = null,
+    /// Drop what a simulation calls its water and bath ions.
+    solvent_names: bool = false,
+};
+
+const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond, struct_conn };
 
 const AtomField = enum {
     type_symbol,
@@ -85,19 +285,85 @@ const AtomField = enum {
     Cartn_y,
     Cartn_z,
     pdbx_PDB_model_num,
+    label_entity_id,
+    auth_seq_id,
+    B_iso_or_equiv,
+    label_alt_id,
 };
 const ConfField = enum { conf_type_id, beg_label_asym_id, beg_label_seq_id, end_label_seq_id };
 const SheetField = enum { beg_label_asym_id, beg_label_seq_id, end_label_seq_id };
+const GenField = enum { assembly_id, oper_expression, asym_id_list };
+const BondField = enum { comp_id, atom_id_1, atom_id_2, value_order };
+const ConnField = enum {
+    conn_type_id,
+    pdbx_value_order,
+    ptnr1_label_asym_id,
+    ptnr1_label_comp_id,
+    ptnr1_label_seq_id,
+    ptnr1_auth_seq_id,
+    ptnr1_label_atom_id,
+    ptnr1_symmetry,
+    ptnr2_label_asym_id,
+    ptnr2_label_comp_id,
+    ptnr2_label_seq_id,
+    ptnr2_auth_seq_id,
+    ptnr2_label_atom_id,
+    ptnr2_symmetry,
+};
+const OperField = enum {
+    id,
+    @"matrix[1][1]",
+    @"matrix[1][2]",
+    @"matrix[1][3]",
+    @"vector[1]",
+    @"matrix[2][1]",
+    @"matrix[2][2]",
+    @"matrix[2][3]",
+    @"vector[2]",
+    @"matrix[3][1]",
+    @"matrix[3][2]",
+    @"matrix[3][3]",
+    @"vector[3]",
+};
+
+/// Rigid transform `x -> m x + t`, rows of `m` then `t`.
+const Transform = struct {
+    m: [3]Vec3 = vec.identity,
+    t: Vec3 = .{ 0, 0, 0 },
+
+    fn apply(self: Transform, p: Vec3) Vec3 {
+        return vec.add(vec.apply(self.m, p), self.t);
+    }
+
+    /// The transform that applies `inner` first and then `self`.
+    fn after(self: Transform, inner: Transform) Transform {
+        var out: Transform = undefined;
+        for (0..3) |i| {
+            for (0..3) |j| {
+                out.m[i][j] = self.m[i][0] * inner.m[0][j] + self.m[i][1] * inner.m[1][j] + self.m[i][2] * inner.m[2][j];
+            }
+        }
+        out.t = self.apply(inner.t);
+        return out;
+    }
+};
+
+const Oper = struct { id: []const u8, transform: Transform };
+const Gen = struct { assembly: []const u8, expression: []const u8, asyms: []const u8 };
 
 fn FieldOf(comptime category: Category) type {
     return switch (category) {
         .atom_site => AtomField,
         .struct_conf => ConfField,
         .struct_sheet_range => SheetField,
+        .pdbx_struct_assembly_gen => GenField,
+        .pdbx_struct_oper_list => OperField,
+        .chem_comp_bond => BondField,
+        .struct_conn => ConnField,
     };
 }
 
-const max_fields = std.enums.values(AtomField).len;
+const max_fields = @max(std.enums.values(AtomField).len, std.enums.values(OperField).len, std.enums.values(ConnField).len);
 const Row = [max_fields]?cif.Value;
 const empty_row: Row = @splat(null);
 
@@ -123,25 +389,102 @@ const Range = struct {
     ss: SecondaryStructure,
 };
 
+/// One coordinate row, whatever format it came from.
+pub const AtomRow = struct {
+    pos: Vec3,
+    /// Chain identity: `label_asym_id`, or the chain ID of a PDB file.
+    asym: []const u8,
+    name: []const u8 = "",
+    comp: []const u8 = "",
+    element: [2]u8,
+    /// Position in the polymer, or `null` for an atom outside one.
+    seq: ?i32,
+    /// Anything that differs between two residues of one chain.
+    residue_key: u64,
+    alt: ?[]const u8 = null,
+    /// `null` stands for "the chain is its own entity".
+    entity: ?[]const u8 = null,
+    /// Anything that differs between two models.
+    model: ?u64 = null,
+    b_factor: f32 = 0,
+    /// `auth_seq_id`, when the format has one apart from `seq`.
+    number: ?i32 = null,
+};
+
+pub fn key(text: []const u8) u64 {
+    return std.hash.Wyhash.hash(0, text);
+}
+
 const Pending = struct {
     asym: []const u8,
     seq: i32,
+    /// First atom of the residue in `Builder.atoms`.
+    first_atom: usize,
+    ca_row: u32 = 0,
+    p_row: u32 = 0,
+    c4_row: u32 = 0,
     ca: ?Vec3 = null,
     o: ?Vec3 = null,
     p: ?Vec3 = null,
     c4: ?Vec3 = null,
+    c1: ?Vec3 = null,
+    n1: ?Vec3 = null,
+    n3: ?Vec3 = null,
+    n9: ?Vec3 = null,
+    b_ca: f32 = 0,
+    b_p: f32 = 0,
 };
 
-const ChainSpan = struct { asym: []const u8, start: usize, len: usize };
+const PendingLink = struct { a: u64, b: u64, kind: LinkKind, order: u8 };
+const no_atom = std.math.maxInt(u32);
 
-const Builder = struct {
+const ChainSpan = struct { asym: []const u8, entity: u32, ordinal: u32, start: usize, len: usize };
+
+pub const Builder = struct {
     scratch: Allocator,
+    /// Two residues with the same chain and sequence number are still two
+    /// residues when their keys differ (PDB insertion codes), and a polymer
+    /// residue that cannot be traced becomes a hetero group (a ligand
+    /// written inside a chain). mmCIF needs neither.
+    pdb_rules: bool = false,
+    positions: ?Positions = null,
+    solvent_names: bool = false,
+    /// Coordinate rows of the first model seen so far.
+    rows: usize = 0,
+    trace_rows: std.ArrayList(u32) = .empty,
     residues: std.ArrayList(Residue) = .empty,
     spans: std.ArrayList(ChainSpan) = .empty,
-    hetero: std.ArrayList(HeteroAtom) = .empty,
+    atoms: std.ArrayList(Atom) = .empty,
+    hetero_count: usize = 0,
     ranges: std.ArrayList(Range) = .empty,
+    gens: std.ArrayList(Gen) = .empty,
+    opers: std.ArrayList(Oper) = .empty,
+    comp_bonds: std.ArrayList(ComponentBond) = .empty,
+    links: std.ArrayList(PendingLink) = .empty,
+    components: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
+    /// Atom index of each site a link names, once its row has been read.
+    sites: std.AutoHashMapUnmanaged(u64, u32) = .empty,
     pending: ?Pending = null,
-    first_model: ?[]const u8 = null,
+    first_model: ?u64 = null,
+    /// Set to keep the positions of every model (`ensemble`).
+    collected: ?*Collected = null,
+    asyms: std.StringHashMapUnmanaged(u32) = .empty,
+    entities: std.StringHashMapUnmanaged(u32) = .empty,
+    group: u32 = 0,
+    // Identity of the residue the previous atom belonged to.
+    last_asym: []const u8 = "",
+    last_key: u64 = 0,
+    last_comp: []const u8 = "",
+    /// The alternate location kept for the current residue.
+    kept_alt: ?[]const u8 = null,
+    pending_entity: u32 = 0,
+    pending_ordinal: u32 = 0,
+
+    fn ordinal(self: *Builder, map: *std.StringHashMapUnmanaged(u32), text: []const u8) Allocator.Error!u32 {
+        const entry = try map.getOrPut(self.scratch, text);
+        if (!entry.found_existing) entry.value_ptr.* = map.count() - 1;
+        return entry.value_ptr.*;
+    }
 
     fn row(self: *Builder, category: Category, values: *const Row) Allocator.Error!void {
         switch (category) {
@@ -162,7 +505,121 @@ const Builder = struct {
                 get(values, SheetField.beg_label_seq_id),
                 get(values, SheetField.end_label_seq_id),
             ),
+            .pdbx_struct_assembly_gen => try self.gens.append(self.scratch, .{
+                .assembly = get(values, GenField.assembly_id) orelse return,
+                .expression = get(values, GenField.oper_expression) orelse return,
+                .asyms = get(values, GenField.asym_id_list) orelse return,
+            }),
+            .chem_comp_bond => try self.addComponentBond(
+                get(values, BondField.comp_id) orelse return,
+                get(values, BondField.atom_id_1) orelse return,
+                get(values, BondField.atom_id_2) orelse return,
+                get(values, BondField.value_order) orelse "sing",
+            ),
+            .struct_conn => {
+                const F = ConnField;
+                try self.addLink(
+                    get(values, F.conn_type_id) orelse return,
+                    get(values, F.pdbx_value_order) orelse "sing",
+                    .{
+                        .asym = get(values, F.ptnr1_label_asym_id) orelse return,
+                        .comp = get(values, F.ptnr1_label_comp_id) orelse return,
+                        .atom = get(values, F.ptnr1_label_atom_id) orelse return,
+                        .residue_key = key(get(values, F.ptnr1_label_seq_id) orelse get(values, F.ptnr1_auth_seq_id) orelse ""),
+                        .symmetry = get(values, F.ptnr1_symmetry),
+                    },
+                    .{
+                        .asym = get(values, F.ptnr2_label_asym_id) orelse return,
+                        .comp = get(values, F.ptnr2_label_comp_id) orelse return,
+                        .atom = get(values, F.ptnr2_label_atom_id) orelse return,
+                        .residue_key = key(get(values, F.ptnr2_label_seq_id) orelse get(values, F.ptnr2_auth_seq_id) orelse ""),
+                        .symmetry = get(values, F.ptnr2_symmetry),
+                    },
+                );
+            },
+            .pdbx_struct_oper_list => {
+                var numbers: [12]f32 = undefined;
+                for (&numbers, 1..) |*number, index| {
+                    const text = if (values[index]) |v| v.text else return;
+                    number.* = std.fmt.parseFloat(f32, text) catch return;
+                }
+                try self.opers.append(self.scratch, .{
+                    .id = get(values, OperField.id) orelse return,
+                    .transform = .{
+                        .m = .{ numbers[0..3].*, numbers[4..7].*, numbers[8..11].* },
+                        .t = .{ numbers[3], numbers[7], numbers[11] },
+                    },
+                });
+            },
         }
+    }
+
+    pub fn addRange(self: *Builder, ss: SecondaryStructure, asym: []const u8, beg: i32, end: i32) Allocator.Error!void {
+        try self.ranges.append(self.scratch, .{ .asym = asym, .beg = @min(beg, end), .end = @max(beg, end), .ss = ss });
+    }
+
+    /// `order` is `value_order` text: `doub`, `trip`, anything else single.
+    pub fn addComponentBond(self: *Builder, comp: []const u8, a: []const u8, b: []const u8, order: []const u8) Allocator.Error!void {
+        // Bonds to hydrogen can never be drawn; the reader drops hydrogens.
+        if (isHydrogenName(a) or isHydrogenName(b)) return;
+        try self.comp_bonds.append(self.scratch, .{
+            .comp = nameKey(comp),
+            .a = nameKey(a),
+            .b = nameKey(b),
+            .order = if (std.ascii.eqlIgnoreCase(order, "doub")) 2 else if (std.ascii.eqlIgnoreCase(order, "trip")) 3 else 1,
+        });
+    }
+
+    /// `kind` is `conn_type_id` text and `order` is `pdbx_value_order`
+    /// text. Rows that are not drawn are ignored. Must be called before the
+    /// atoms the link names are added.
+    pub fn addLink(self: *Builder, kind: []const u8, order: []const u8, a: LinkEnd, b: LinkEnd) Allocator.Error!void {
+        const link_kind: LinkKind = if (std.ascii.eqlIgnoreCase(kind, "covale"))
+            .covalent
+        else if (std.ascii.eqlIgnoreCase(kind, "disulf"))
+            .disulfide
+        else if (std.ascii.eqlIgnoreCase(kind, "metalc"))
+            .metal
+        else
+            return;
+        for ([_]LinkEnd{ a, b }) |end| {
+            if (end.symmetry) |symmetry| {
+                if (!std.mem.eql(u8, symmetry, "1_555")) return;
+            }
+        }
+        const ka = siteKey(a.asym, a.residue_key, a.comp, a.atom);
+        const kb = siteKey(b.asym, b.residue_key, b.comp, b.atom);
+        for ([_]u64{ ka, kb }) |site| {
+            const entry = try self.sites.getOrPut(self.scratch, site);
+            if (!entry.found_existing) entry.value_ptr.* = no_atom;
+        }
+        try self.links.append(self.scratch, .{
+            .a = ka,
+            .b = kb,
+            .kind = link_kind,
+            .order = if (std.ascii.eqlIgnoreCase(order, "doub")) 2 else if (std.ascii.eqlIgnoreCase(order, "trip")) 3 else 1,
+        });
+    }
+
+    fn noteSite(self: *Builder, a: AtomRow) void {
+        if (self.sites.count() == 0) return;
+        const slot = self.sites.getPtr(siteKey(a.asym, a.residue_key, a.comp, a.name)) orelse return;
+        if (slot.* == no_atom) slot.* = @intCast(self.atoms.items.len);
+    }
+
+    pub fn addGen(self: *Builder, assembly: []const u8, expression: []const u8, asyms: []const u8) Allocator.Error!void {
+        try self.gens.append(self.scratch, .{ .assembly = assembly, .expression = expression, .asyms = asyms });
+    }
+
+    /// `numbers` is the 3x4 matrix row by row, rotation then translation.
+    pub fn addOper(self: *Builder, id: []const u8, numbers: [12]f32) Allocator.Error!void {
+        try self.opers.append(self.scratch, .{
+            .id = id,
+            .transform = .{
+                .m = .{ numbers[0..3].*, numbers[4..7].*, numbers[8..11].* },
+                .t = .{ numbers[3], numbers[7], numbers[11] },
+            },
+        });
     }
 
     fn range(
@@ -179,58 +636,173 @@ const Builder = struct {
     }
 
     fn atom(self: *Builder, values: *const Row) Allocator.Error!void {
-        if (get(values, AtomField.pdbx_PDB_model_num)) |model| {
-            if (self.first_model) |first| {
-                if (!std.mem.eql(u8, first, model)) return;
-            } else self.first_model = model;
-        }
-        const pos: Vec3 = .{
-            std.fmt.parseFloat(f32, get(values, AtomField.Cartn_x) orelse return) catch return,
-            std.fmt.parseFloat(f32, get(values, AtomField.Cartn_y) orelse return) catch return,
-            std.fmt.parseFloat(f32, get(values, AtomField.Cartn_z) orelse return) catch return,
-        };
-        const asym = get(values, AtomField.label_asym_id) orelse return;
         const name = get(values, AtomField.label_atom_id) orelse "";
-
         const seq_text = get(values, AtomField.label_seq_id);
-        const seq: ?i32 = if (seq_text) |text| std.fmt.parseInt(i32, text, 10) catch null else null;
-
-        if (seq) |s| {
-            const same = if (self.pending) |p| p.seq == s and std.mem.eql(u8, p.asym, asym) else false;
-            if (!same) {
-                try self.flush();
-                self.pending = .{ .asym = asym, .seq = s };
-            }
-            const p = &self.pending.?;
-            if (std.mem.eql(u8, name, "CA")) {
-                if (p.ca == null) p.ca = pos;
-            } else if (std.mem.eql(u8, name, "O")) {
-                if (p.o == null) p.o = pos;
-            } else if (std.mem.eql(u8, name, "P")) {
-                if (p.p == null) p.p = pos;
-            } else if (std.mem.eql(u8, name, "C4'")) {
-                if (p.c4 == null) p.c4 = pos;
-            }
-            return;
-        }
-
-        try self.flush();
-        const comp = get(values, AtomField.label_comp_id) orelse "";
-        if (std.mem.eql(u8, comp, "HOH") or std.mem.eql(u8, comp, "DOD")) return;
-        const element = elementOf(get(values, AtomField.type_symbol), name);
-        if (std.mem.eql(u8, &element, "H ") or std.mem.eql(u8, &element, "D ")) return;
-        try self.hetero.append(self.scratch, .{ .pos = pos, .element = element });
+        try self.atomRow(.{
+            .pos = .{
+                std.fmt.parseFloat(f32, get(values, AtomField.Cartn_x) orelse return) catch return,
+                std.fmt.parseFloat(f32, get(values, AtomField.Cartn_y) orelse return) catch return,
+                std.fmt.parseFloat(f32, get(values, AtomField.Cartn_z) orelse return) catch return,
+            },
+            .asym = get(values, AtomField.label_asym_id) orelse return,
+            .name = name,
+            .comp = get(values, AtomField.label_comp_id) orelse "",
+            .element = elementOf(get(values, AtomField.type_symbol), name),
+            .seq = if (seq_text) |text| std.fmt.parseInt(i32, text, 10) catch null else null,
+            .residue_key = key(seq_text orelse get(values, AtomField.auth_seq_id) orelse ""),
+            .alt = get(values, AtomField.label_alt_id),
+            .entity = get(values, AtomField.label_entity_id),
+            .model = if (get(values, AtomField.pdbx_PDB_model_num)) |model| key(model) else null,
+            .b_factor = std.fmt.parseFloat(f32, get(values, AtomField.B_iso_or_equiv) orelse "0") catch 0,
+            .number = if (get(values, AtomField.auth_seq_id)) |text| std.fmt.parseInt(i32, text, 10) catch null else null,
+        });
     }
 
-    fn flush(self: *Builder) Allocator.Error!void {
+    /// Adds one atom. Text in `row` must outlive the builder.
+    pub fn atomRow(self: *Builder, given: AtomRow) Allocator.Error!void {
+        var a = given;
+        if (a.model) |model| {
+            if (self.first_model) |first| {
+                if (first != model) {
+                    const kept = self.collected orelse return;
+                    if (kept.last != model) {
+                        kept.last = model;
+                        try kept.starts.append(self.scratch, kept.x.items.len);
+                    }
+                    try kept.x.append(self.scratch, a.pos[0]);
+                    try kept.y.append(self.scratch, a.pos[1]);
+                    try kept.z.append(self.scratch, a.pos[2]);
+                    return;
+                }
+            } else self.first_model = model;
+        }
+        const this_row = self.rows;
+        self.rows += 1;
+        if (self.collected) |kept| {
+            try kept.x.append(self.scratch, a.pos[0]);
+            try kept.y.append(self.scratch, a.pos[1]);
+            try kept.z.append(self.scratch, a.pos[2]);
+        }
+        if (self.positions) |positions| {
+            if (this_row >= positions.x.len) return;
+            a.pos = .{ positions.x[this_row], positions.y[this_row], positions.z[this_row] };
+        }
+        const asym = a.asym;
+        const comp = a.comp;
+        if (std.mem.eql(u8, comp, "HOH") or std.mem.eql(u8, comp, "DOD")) return;
+        if (self.solvent_names and isSolventName(comp)) return;
+        if (std.mem.eql(u8, &a.element, "H ") or std.mem.eql(u8, &a.element, "D ")) return;
+
+        var new_group = false;
+        if (!std.mem.eql(u8, asym, self.last_asym) or a.residue_key != self.last_key or
+            !std.mem.eql(u8, comp, self.last_comp))
+        {
+            new_group = true;
+            self.group += 1;
+            self.last_asym = asym;
+            self.last_key = a.residue_key;
+            self.last_comp = comp;
+            self.kept_alt = null;
+            const entry = try self.components.getOrPut(self.scratch, nameKey(comp));
+            if (!entry.found_existing) entry.value_ptr.* = comp;
+        }
+        if (a.alt) |alt| {
+            if (self.kept_alt) |kept| {
+                if (!std.mem.eql(u8, kept, alt)) return;
+            } else self.kept_alt = alt;
+        }
+        const chain_ordinal = try self.ordinal(&self.asyms, asym);
+        const entity = try self.ordinal(&self.entities, a.entity orelse asym);
+
+        const s = a.seq orelse {
+            try self.flush();
+            self.noteSite(a);
+            try self.atoms.append(self.scratch, .{
+                .pos = a.pos,
+                .element = a.element,
+                .chain = chain_ordinal,
+                .entity = entity,
+                .hetero = true,
+                .group = self.group,
+                .name_key = nameKey(a.name),
+                .comp_key = nameKey(comp),
+                .row = @intCast(@min(this_row, std.math.maxInt(u32))),
+                .number = a.number orelse 0,
+            });
+            self.hetero_count += 1;
+            return;
+        };
+        var same = if (self.pending) |p| p.seq == s and std.mem.eql(u8, p.asym, asym) else false;
+        if (self.pdb_rules and new_group) same = false;
+        if (!same) {
+            try self.flush();
+            self.pending = .{ .asym = asym, .seq = s, .first_atom = self.atoms.items.len };
+            self.pending_entity = entity;
+            self.pending_ordinal = chain_ordinal;
+        }
+        self.noteSite(a);
+        try self.atoms.append(self.scratch, .{
+            .pos = a.pos,
+            .element = a.element,
+            .chain = chain_ordinal,
+            .entity = entity,
+            .hetero = false,
+            .group = self.group,
+            .seq = s,
+            .name_key = nameKey(a.name),
+            .comp_key = nameKey(comp),
+            .row = @intCast(@min(this_row, std.math.maxInt(u32))),
+            .number = a.number orelse s,
+        });
+        const p = &self.pending.?;
+        const slots = [_]struct { []const u8, *?Vec3 }{
+            .{ "CA", &p.ca },  .{ "O", &p.o },   .{ "P", &p.p },   .{ "C4'", &p.c4 },
+            .{ "C1'", &p.c1 }, .{ "N1", &p.n1 }, .{ "N3", &p.n3 }, .{ "N9", &p.n9 },
+        };
+        for (slots) |slot| {
+            if (!std.mem.eql(u8, a.name, slot[0])) continue;
+            if (slot[1].* == null) {
+                slot[1].* = a.pos;
+                const row_index: u32 = @intCast(@min(this_row, std.math.maxInt(u32)));
+                if (slot[1] == &p.ca) {
+                    p.b_ca = a.b_factor;
+                    p.ca_row = row_index;
+                }
+                if (slot[1] == &p.p) {
+                    p.b_p = a.b_factor;
+                    p.p_row = row_index;
+                }
+                if (slot[1] == &p.c4) p.c4_row = row_index;
+            }
+            break;
+        }
+    }
+
+    pub fn flush(self: *Builder) Allocator.Error!void {
         const p = self.pending orelse return;
         self.pending = null;
         const residue: Residue = if (p.ca) |ca|
-            .{ .seq = p.seq, .kind = .protein, .trace = ca, .guide = p.o }
+            .{ .seq = p.seq, .kind = .protein, .trace = ca, .guide = p.o, .b_factor = p.b_ca }
         else if (p.p orelse p.c4) |trace|
-            .{ .seq = p.seq, .kind = .nucleic, .trace = trace, .guide = null }
-        else
+            .{
+                .seq = p.seq,
+                .kind = .nucleic,
+                .trace = trace,
+                .guide = null,
+                .b_factor = p.b_p,
+                .sugar = p.c1,
+                .base_tip = if (p.n9 != null) p.n1 else p.n3,
+            }
+        else {
+            if (self.pdb_rules) {
+                for (self.atoms.items[p.first_atom..]) |*orphan| {
+                    orphan.hetero = true;
+                    orphan.seq = 0;
+                }
+                self.hetero_count += self.atoms.items.len - p.first_atom;
+            }
             return;
+        };
 
         const continues = if (self.spans.items.len > 0)
             std.mem.eql(u8, self.spans.items[self.spans.items.len - 1].asym, p.asym)
@@ -239,13 +811,42 @@ const Builder = struct {
         if (continues) {
             self.spans.items[self.spans.items.len - 1].len += 1;
         } else {
-            try self.spans.append(self.scratch, .{ .asym = p.asym, .start = self.residues.items.len, .len = 1 });
+            try self.spans.append(self.scratch, .{
+                .asym = p.asym,
+                .entity = self.pending_entity,
+                .ordinal = self.pending_ordinal,
+                .start = self.residues.items.len,
+                .len = 1,
+            });
         }
         try self.residues.append(self.scratch, residue);
+        try self.trace_rows.append(self.scratch, if (p.ca != null) p.ca_row else if (p.p != null) p.p_row else p.c4_row);
     }
 };
 
-fn elementOf(type_symbol: ?[]const u8, atom_name: []const u8) [2]u8 {
+/// Residue names simulation packages give water and the ions of the bath.
+fn isSolventName(comp: []const u8) bool {
+    const names = [_][]const u8{
+        "SOL", "WAT", "TIP3", "TIP4", "TIP5", "TIP", "TP3", "T3P", "T4P", "SPC", "H2O", "OPC",
+        "NA",  "CL",  "K",    "SOD",  "CLA",  "POT", "NA+", "CL-", "K+",  "Na+", "Cl-",
+    };
+    for (names) |name| {
+        if (std.mem.eql(u8, comp, name)) return true;
+    }
+    return false;
+}
+
+/// Whether an atom name is a hydrogen's: `H` or `D` first, after any
+/// leading digit, as the dictionary names them. (No heavy element's atoms
+/// are named that way except mercury's and holmium's and the like, whose
+/// components have no bonds to draw.)
+fn isHydrogenName(name: []const u8) bool {
+    var i: usize = 0;
+    while (i < name.len and std.ascii.isDigit(name[i])) i += 1;
+    return i < name.len and (name[i] == 'H' or name[i] == 'D');
+}
+
+pub fn elementOf(type_symbol: ?[]const u8, atom_name: []const u8) [2]u8 {
     var out: [2]u8 = .{ ' ', ' ' };
     const text = type_symbol orelse blk: {
         // No type_symbol column: the first letter of the atom name is right
@@ -258,14 +859,205 @@ fn elementOf(type_symbol: ?[]const u8, atom_name: []const u8) [2]u8 {
     return out;
 }
 
+/// Expands one group of an operator expression (`1`, `1,3`, `1-60`, or a
+/// mix) into transforms.
+fn expandGroup(scratch: Allocator, opers: []const Oper, group: []const u8) ReadError![]Transform {
+    var out: std.ArrayList(Transform) = .empty;
+    var items = std.mem.tokenizeScalar(u8, group, ',');
+    while (items.next()) |raw| {
+        const item = std.mem.trim(u8, raw, " ");
+        const dash = std.mem.indexOfScalar(u8, item, '-');
+        const numeric_range = if (dash) |d| d > 0 and d + 1 < item.len else false;
+        if (numeric_range) {
+            const first = std.fmt.parseInt(u32, item[0..dash.?], 10) catch return error.BadAssembly;
+            const last = std.fmt.parseInt(u32, item[dash.? + 1 ..], 10) catch return error.BadAssembly;
+            if (last < first or last - first > 100_000) return error.BadAssembly;
+            var id = first;
+            while (id <= last) : (id += 1) {
+                var buffer: [16]u8 = undefined;
+                const text = std.fmt.bufPrint(&buffer, "{d}", .{id}) catch unreachable;
+                try out.append(scratch, try findOper(opers, text));
+            }
+        } else {
+            try out.append(scratch, try findOper(opers, item));
+        }
+    }
+    return out.items;
+}
+
+fn findOper(opers: []const Oper, id: []const u8) ReadError!Transform {
+    for (opers) |oper| {
+        if (std.mem.eql(u8, oper.id, id)) return oper.transform;
+    }
+    return error.BadAssembly;
+}
+
+/// All transforms an operator expression stands for.
+fn expandExpression(scratch: Allocator, opers: []const Oper, expression: []const u8) ReadError![]Transform {
+    var result: []Transform = try scratch.dupe(Transform, &.{Transform{}});
+    var rest = std.mem.trim(u8, expression, " ");
+    if (std.mem.indexOfScalar(u8, rest, '(') == null) return expandGroup(scratch, opers, rest);
+    while (rest.len > 0) {
+        const open = std.mem.indexOfScalar(u8, rest, '(') orelse break;
+        const close = std.mem.indexOfScalarPos(u8, rest, open, ')') orelse return error.BadAssembly;
+        const group = try expandGroup(scratch, opers, rest[open + 1 .. close]);
+        // Groups to the right are applied first: T = left * right.
+        const product = try scratch.alloc(Transform, result.len * group.len);
+        for (result, 0..) |left, i| {
+            for (group, 0..) |right, j| product[i * group.len + j] = left.after(right);
+        }
+        result = product;
+        rest = rest[close + 1 ..];
+    }
+    return result;
+}
+
+fn inList(list: []const u8, asym: []const u8) bool {
+    var items = std.mem.tokenizeScalar(u8, list, ',');
+    while (items.next()) |item| {
+        if (std.mem.eql(u8, std.mem.trim(u8, item, " "), asym)) return true;
+    }
+    return false;
+}
+
+/// Replaces the deposited chains and atoms of `s` with those of an assembly.
+fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, assembly: []const u8) ReadError!void {
+    const arena = s.arena.allocator();
+    var chains: std.ArrayList(Chain) = .empty;
+    var atoms: std.ArrayList(Atom) = .empty;
+    var found = false;
+    var next_ordinal: u32 = 0;
+    var next_group: u32 = 0;
+    var hetero_count: usize = 0;
+    var links: std.ArrayList(Link) = .empty;
+    // Where each deposited atom went in the copy being made.
+    const moved = try scratch.alloc(u32, s.atoms.len);
+
+    // Asym id of each atom, by ordinal.
+    const asym_names = try scratch.alloc([]const u8, builder.asyms.count());
+    var it = builder.asyms.iterator();
+    while (it.next()) |entry| asym_names[entry.value_ptr.*] = entry.key_ptr.*;
+
+    for (builder.gens.items) |gen| {
+        if (!std.mem.eql(u8, gen.assembly, assembly)) continue;
+        found = true;
+        const transforms = try expandExpression(scratch, builder.opers.items, gen.expression);
+        // Which asym ordinals this row covers.
+        const selected = try scratch.alloc(bool, asym_names.len);
+        for (asym_names, selected) |name, *flag| flag.* = inList(gen.asyms, name);
+
+        for (transforms) |transform| {
+            const ordinal_base = next_ordinal;
+            next_ordinal += @intCast(asym_names.len);
+            for (s.chains) |chain| {
+                if (!selected[chain.ordinal]) continue;
+                const residues = try arena.dupe(Residue, chain.residues);
+                for (residues) |*r| {
+                    r.trace = transform.apply(r.trace);
+                    if (r.guide) |p| r.guide = transform.apply(p);
+                    if (r.sugar) |p| r.sugar = transform.apply(p);
+                    if (r.base_tip) |p| r.base_tip = transform.apply(p);
+                }
+                try chains.append(scratch, .{
+                    .asym = chain.asym,
+                    .entity = chain.entity,
+                    .ordinal = ordinal_base + chain.ordinal,
+                    .residues = residues,
+                });
+            }
+            var last_group: ?u32 = null;
+            @memset(moved, no_atom);
+            for (s.atoms, moved) |atom, *to| {
+                if (!selected[atom.chain]) continue;
+                to.* = @intCast(atoms.items.len);
+                if (last_group == null or last_group.? != atom.group) {
+                    last_group = atom.group;
+                    next_group += 1;
+                }
+                var copy = atom;
+                copy.pos = transform.apply(atom.pos);
+                copy.chain = ordinal_base + atom.chain;
+                copy.group = next_group;
+                if (copy.hetero) hetero_count += 1;
+                try atoms.append(scratch, copy);
+            }
+            for (s.links) |link| {
+                if (moved[link.a] == no_atom or moved[link.b] == no_atom) continue;
+                try links.append(scratch, .{ .a = moved[link.a], .b = moved[link.b], .kind = link.kind, .order = link.order });
+            }
+        }
+    }
+    if (!found) return error.AssemblyNotFound;
+    if (atoms.items.len == 0) return error.NoCoordinates;
+    s.chains = try arena.dupe(Chain, chains.items);
+    s.atoms = try arena.dupe(Atom, atoms.items);
+    s.hetero_count = hetero_count;
+    s.links = try arena.dupe(Link, links.items);
+}
+
 /// Reads the drawing model from mmCIF text. `source` only has to live until
 /// this returns.
-pub fn read(gpa: Allocator, source: []const u8) ReadError!Structure {
+pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Structure {
     var scratch_arena = std.heap.ArenaAllocator.init(gpa);
     defer scratch_arena.deinit();
     const scratch = scratch_arena.allocator();
 
-    var builder: Builder = .{ .scratch = scratch };
+    var builder: Builder = .{ .scratch = scratch, .positions = options.positions, .solvent_names = options.solvent_names };
+    if (bcif.looksLike(source))
+        try bcif.parse(&builder, source)
+    else if (pdb.looksLike(source))
+        try pdb.parse(&builder, source)
+    else
+        try parse(&builder, source);
+    return finish(gpa, &builder, options);
+}
+
+/// Reads the positions of every model of a file. Rows of the first model
+/// come first within it, whatever their place in the file.
+pub fn ensemble(gpa: Allocator, source: []const u8) ReadError!Ensemble {
+    var scratch_arena = std.heap.ArenaAllocator.init(gpa);
+    defer scratch_arena.deinit();
+    var kept: Collected = .{};
+    var builder: Builder = .{ .scratch = scratch_arena.allocator(), .collected = &kept };
+    if (bcif.looksLike(source))
+        try bcif.parse(&builder, source)
+    else if (pdb.looksLike(source))
+        try pdb.parse(&builder, source)
+    else
+        try parse(&builder, source);
+    const rows = builder.rows;
+    if (rows == 0) return error.NoCoordinates;
+
+    var result: Ensemble = .{ .rows = rows };
+    errdefer result.deinit(gpa);
+    var count: usize = 1;
+    for (kept.starts.items, 0..) |start, i| {
+        const end = if (i + 1 < kept.starts.items.len) kept.starts.items[i + 1] else kept.x.items.len;
+        if (end - start == rows) count += 1;
+    }
+    // A file that goes back to its first model later on is not an ensemble.
+    if (kept.starts.items.len > 0 and kept.starts.items[0] != rows) return .{ .rows = rows, .count = 0 };
+    result.x = try gpa.alloc(f32, count * rows);
+    result.y = try gpa.alloc(f32, count * rows);
+    result.z = try gpa.alloc(f32, count * rows);
+    var at: usize = 0;
+    var start: usize = 0;
+    for (0..kept.starts.items.len + 1) |i| {
+        const end = if (i < kept.starts.items.len) kept.starts.items[i] else kept.x.items.len;
+        if (end - start == rows) {
+            @memcpy(result.x[at..][0..rows], kept.x.items[start..end]);
+            @memcpy(result.y[at..][0..rows], kept.y.items[start..end]);
+            @memcpy(result.z[at..][0..rows], kept.z.items[start..end]);
+            at += rows;
+        }
+        start = end;
+    }
+    result.count = at / rows;
+    return result;
+}
+
+fn parse(builder: *Builder, source: []const u8) ReadError!void {
+    const scratch = builder.scratch;
     var tokens = cif.Tokenizer.init(source);
     var columns: std.ArrayList(?usize) = .empty;
 
@@ -332,9 +1124,17 @@ pub fn read(gpa: Allocator, source: []const u8) ReadError!Structure {
         }
     }
     if (pair_category) |c| try builder.row(c, &pair_row);
+}
+
+/// Turns what a builder collected into a structure.
+pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Structure {
+    const scratch = builder.scratch;
     try builder.flush();
 
-    if (builder.residues.items.len == 0 and builder.hetero.items.len == 0) return error.NoCoordinates;
+    if (builder.positions) |positions| {
+        if (builder.rows != positions.x.len) return error.AtomCountMismatch;
+    }
+    if (builder.atoms.items.len == 0) return error.NoCoordinates;
 
     var result: Structure = .{ .arena = std.heap.ArenaAllocator.init(gpa) };
     errdefer result.deinit();
@@ -345,6 +1145,8 @@ pub fn read(gpa: Allocator, source: []const u8) ReadError!Structure {
     for (builder.spans.items, chains) |span, *chain| {
         chain.* = .{
             .asym = try arena.dupe(u8, span.asym),
+            .entity = span.entity,
+            .ordinal = span.ordinal,
             .residues = residues[span.start..][0..span.len],
         };
     }
@@ -361,7 +1163,42 @@ pub fn read(gpa: Allocator, source: []const u8) ReadError!Structure {
         }
     }
     result.chains = chains;
-    result.hetero = try arena.dupe(HeteroAtom, builder.hetero.items);
+    result.atoms = try arena.dupe(Atom, builder.atoms.items);
+    result.hetero_count = builder.hetero_count;
+    result.recorded_ss = builder.ranges.items.len > 0;
+    if (options.assembly == null) result.trace_rows = try arena.dupe(u32, builder.trace_rows.items);
+    const component_bonds = try arena.dupe(ComponentBond, builder.comp_bonds.items);
+    std.mem.sort(ComponentBond, component_bonds, {}, struct {
+        fn less(_: void, x: ComponentBond, y: ComponentBond) bool {
+            return x.comp < y.comp;
+        }
+    }.less);
+    result.component_bonds = component_bonds;
+    const components = try arena.alloc(Component, builder.components.count());
+    var component_it = builder.components.iterator();
+    for (components) |*component| {
+        const entry = component_it.next().?;
+        component.* = .{ .key = entry.key_ptr.*, .id = try arena.dupe(u8, entry.value_ptr.*) };
+    }
+    std.mem.sort(Component, components, {}, struct {
+        fn less(_: void, x: Component, y: Component) bool {
+            return x.key < y.key;
+        }
+    }.less);
+    result.components = components;
+    const asym_names = try arena.alloc([]const u8, builder.asyms.count());
+    var asym_it = builder.asyms.iterator();
+    while (asym_it.next()) |entry| asym_names[entry.value_ptr.*] = try arena.dupe(u8, entry.key_ptr.*);
+    result.asym_names = asym_names;
+    var links: std.ArrayList(Link) = .empty;
+    for (builder.links.items) |link| {
+        const a = builder.sites.get(link.a) orelse continue;
+        const b = builder.sites.get(link.b) orelse continue;
+        if (a == no_atom or b == no_atom or a == b) continue;
+        try links.append(scratch, .{ .a = a, .b = b, .kind = link.kind, .order = link.order });
+    }
+    result.links = try arena.dupe(Link, links.items);
+    if (options.assembly) |assembly| try buildAssembly(&result, scratch, builder, assembly);
     return result;
 }
 
@@ -403,7 +1240,7 @@ const demo =
 ;
 
 test "read keeps traces, hetero atoms and helix ranges of the first model" {
-    var s = try read(std.testing.allocator, demo);
+    var s = try read(std.testing.allocator, demo, .{});
     defer s.deinit();
 
     try std.testing.expectEqual(@as(usize, 2), s.chains.len);
@@ -420,10 +1257,160 @@ test "read keeps traces, hetero atoms and helix ranges of the first model" {
     try std.testing.expectEqual(ResidueKind.nucleic, b.residues[0].kind);
     try std.testing.expectEqual(@as(f32, 5.0), b.residues[0].trace[1]);
 
-    try std.testing.expectEqual(@as(usize, 1), s.hetero.len);
-    try std.testing.expectEqualStrings("ZN", &s.hetero[0].element);
+    try std.testing.expectEqual(@as(usize, 1), s.hetero_count);
+    // N, CA (alternate A only) and O of ALA 1, two GLY CA, P and C4' of DA,
+    // and the zinc; the water and the hydrogen are dropped.
+    try std.testing.expectEqual(@as(usize, 8), s.atoms.len);
+    const zinc = s.atoms[s.atoms.len - 1];
+    try std.testing.expectEqualStrings("ZN", &zinc.element);
+    try std.testing.expect(zinc.hetero);
+    try std.testing.expect(s.recorded_ss);
+    try std.testing.expectEqual(@as(u32, 0), s.atoms[0].chain);
+    try std.testing.expectEqual(@as(u32, 2), zinc.chain);
 }
 
 test "read rejects text without coordinates" {
-    try std.testing.expectError(error.NoCoordinates, read(std.testing.allocator, "data_X\n_entry.id X\n"));
+    try std.testing.expectError(error.NoCoordinates, read(std.testing.allocator, "data_X\n_entry.id X\n", .{}));
+}
+
+test "an assembly copies its chains once per operator" {
+    const source = demo ++
+        \\loop_
+        \\_pdbx_struct_oper_list.id
+        \\_pdbx_struct_oper_list.matrix[1][1]
+        \\_pdbx_struct_oper_list.matrix[1][2]
+        \\_pdbx_struct_oper_list.matrix[1][3]
+        \\_pdbx_struct_oper_list.vector[1]
+        \\_pdbx_struct_oper_list.matrix[2][1]
+        \\_pdbx_struct_oper_list.matrix[2][2]
+        \\_pdbx_struct_oper_list.matrix[2][3]
+        \\_pdbx_struct_oper_list.vector[2]
+        \\_pdbx_struct_oper_list.matrix[3][1]
+        \\_pdbx_struct_oper_list.matrix[3][2]
+        \\_pdbx_struct_oper_list.matrix[3][3]
+        \\_pdbx_struct_oper_list.vector[3]
+        \\1 1 0 0 0 0 1 0 0 0 0 1 0
+        \\2 -1 0 0 100 0 -1 0 0 0 0 1 0
+        \\_pdbx_struct_assembly_gen.assembly_id 1
+        \\_pdbx_struct_assembly_gen.oper_expression 1,2
+        \\_pdbx_struct_assembly_gen.asym_id_list A,C
+        \\
+    ;
+    var s = try read(std.testing.allocator, source, .{ .assembly = "1" });
+    defer s.deinit();
+    // Chain A twice; chain B is not part of the assembly.
+    try std.testing.expectEqual(@as(usize, 2), s.chains.len);
+    try std.testing.expectEqual(@as(f32, 1.0), s.chains[0].residues[0].trace[0]);
+    try std.testing.expectEqual(@as(f32, 99.0), s.chains[1].residues[0].trace[0]);
+    try std.testing.expect(s.chains[0].ordinal != s.chains[1].ordinal);
+    try std.testing.expectEqual(s.chains[0].entity, s.chains[1].entity);
+    try std.testing.expectEqual(@as(usize, 2), s.hetero_count);
+    // 5 atoms of chain A and the zinc, twice.
+    try std.testing.expectEqual(@as(usize, 12), s.atoms.len);
+
+    try std.testing.expectError(error.AssemblyNotFound, read(std.testing.allocator, source, .{ .assembly = "9" }));
+}
+
+test "operator groups multiply, rightmost first" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const shift: Transform = .{ .t = .{ 10, 0, 0 } };
+    const flip: Transform = .{ .m = .{ .{ -1, 0, 0 }, .{ 0, -1, 0 }, .{ 0, 0, 1 } } };
+    const opers = [_]Oper{ .{ .id = "1", .transform = shift }, .{ .id = "2", .transform = flip }, .{ .id = "3", .transform = .{} } };
+    const all = try expandExpression(arena_state.allocator(), &opers, "(1)(2,3)");
+    try std.testing.expectEqual(@as(usize, 2), all.len);
+    // flip first, then shift: (1,0,0) -> (-1,0,0) -> (9,0,0)
+    try std.testing.expectEqual(@as(f32, 9), all[0].apply(.{ 1, 0, 0 })[0]);
+    const ranged = try expandExpression(arena_state.allocator(), &opers, "1-3");
+    try std.testing.expectEqual(@as(usize, 3), ranged.len);
+}
+
+test "struct_conn links atoms of two residues" {
+    const source =
+        \\data_LINK
+        \\loop_
+        \\_struct_conn.id
+        \\_struct_conn.conn_type_id
+        \\_struct_conn.ptnr1_label_asym_id
+        \\_struct_conn.ptnr1_label_comp_id
+        \\_struct_conn.ptnr1_label_seq_id
+        \\_struct_conn.ptnr1_label_atom_id
+        \\_struct_conn.ptnr1_auth_seq_id
+        \\_struct_conn.ptnr1_symmetry
+        \\_struct_conn.ptnr2_label_asym_id
+        \\_struct_conn.ptnr2_label_comp_id
+        \\_struct_conn.ptnr2_label_seq_id
+        \\_struct_conn.ptnr2_label_atom_id
+        \\_struct_conn.ptnr2_auth_seq_id
+        \\_struct_conn.ptnr2_symmetry
+        \\covale1 covale A ASN 1 ND2 17 1_555 B NAG . C1 501 1_555
+        \\metalc1 metalc A ASN 1 OD1 17 1_555 C ZN . ZN 601 2_655
+        \\hydrog1 hydrog A ASN 1 N 17 1_555 B NAG . O3 501 1_555
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.auth_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ASN A 1 17 0.0 0.0 0.0
+        \\N ND2 ASN A 1 17 2.0 0.0 0.0
+        \\C C1 NAG B . 501 3.4 0.0 0.0
+        \\ZN ZN ZN C . 601 9.0 0.0 0.0
+        \\#
+        \\
+    ;
+    var s = try read(std.testing.allocator, source, .{});
+    defer s.deinit();
+    // The symmetry copy and the hydrogen bond are not kept.
+    try std.testing.expectEqual(@as(usize, 1), s.links.len);
+    try std.testing.expectEqual(@as(u32, 1), s.links[0].a);
+    try std.testing.expectEqual(@as(u32, 2), s.links[0].b);
+    try std.testing.expectEqual(LinkKind.covalent, s.links[0].kind);
+}
+
+test "positions replace the file's coordinates, row by row" {
+    // Rows of the first model: 11, of which the water and the hydrogen are
+    // counted but not kept.
+    var x: [11]f32 = undefined;
+    for (&x, 0..) |*value, i| value.* = @floatFromInt(100 + i);
+    const zero: [11]f32 = @splat(0);
+    var s = try read(std.testing.allocator, demo, .{ .positions = .{ .x = &x, .y = &zero, .z = &zero } });
+    defer s.deinit();
+    try std.testing.expectEqual(@as(f32, 101), s.chains[0].residues[0].trace[0]);
+    try std.testing.expectEqual(@as(f32, 108), s.atoms[s.atoms.len - 1].pos[0]);
+    try std.testing.expectEqualSlices(u32, &.{ 1, 4, 5, 6 }, s.trace_rows);
+    try std.testing.expectError(error.AtomCountMismatch, read(std.testing.allocator, demo, .{
+        .positions = .{ .x = x[0..5], .y = zero[0..5], .z = zero[0..5] },
+    }));
+}
+
+test "ensemble gives the positions of every model" {
+    const gpa = std.testing.allocator;
+    const source =
+        \\MODEL        1
+        \\ATOM      1  N   GLY A   1       1.000   2.000   3.000  1.00  0.00           N
+        \\ATOM      2  CA  GLY A   1       2.000   2.000   3.000  1.00  0.00           C
+        \\HETATM    3  O   HOH A   2       9.000   9.000   9.000  1.00  0.00           O
+        \\ENDMDL
+        \\MODEL        2
+        \\ATOM      1  N   GLY A   1       1.500   2.500   3.500  1.00  0.00           N
+        \\ATOM      2  CA  GLY A   1       2.500   2.500   3.500  1.00  0.00           C
+        \\HETATM    3  O   HOH A   2       8.000   8.000   8.000  1.00  0.00           O
+        \\ENDMDL
+        \\MODEL        3
+        \\ATOM      1  N   GLY A   1       1.500   2.500   3.500  1.00  0.00           N
+        \\ENDMDL
+        \\END
+    ;
+    var models = try ensemble(gpa, source);
+    defer models.deinit(gpa);
+    // The third model is short of atoms and left out.
+    try std.testing.expectEqual(@as(usize, 2), models.count);
+    try std.testing.expectEqual(@as(usize, 3), models.rows);
+    try std.testing.expectApproxEqAbs(@as(f32, 2.5), models.model(1).x[1], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 9), models.model(0).z[2], 1e-6);
 }

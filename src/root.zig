@@ -1,95 +1,568 @@
 //! zmolsnap: still images of biomolecular structures.
 //!
-//! The pipeline is `structure.read` (mmCIF text to the drawing model),
-//! `orient.principalView` (the view), `scene.build` (flat primitives with
-//! their colours) and `svg.write` (the picture). `render` runs all four.
+//! `load` reads an entry (`structure`, `pdb`) or a chemical component
+//! (`compound`) and `orient.principalView` picks the view. From there the two painters part:
+//! the vector one builds flat primitives (`scene`) and writes SVG (`svg`);
+//! the raster one draws solid bodies (`solid`) into a depth buffer
+//! (`raster`), lights and inks it (`paint`) and writes PNG (`png`).
+//! `render` runs either path.
 
 const std = @import("std");
 
+pub const bcif = @import("bcif.zig");
+pub const bonds = @import("bonds.zig");
+pub const fit = @import("fit.zig");
+pub const gif = @import("gif.zig");
 pub const cif = @import("cif.zig");
+pub const compound = @import("compound.zig");
 pub const input = @import("input.zig");
 pub const orient = @import("orient.zig");
+pub const paint = @import("paint.zig");
+pub const pdb = @import("pdb.zig");
+pub const png = @import("png.zig");
+pub const quantize = @import("quantize.zig");
+pub const raster = @import("raster.zig");
+pub const ribbon = @import("ribbon.zig");
 pub const scene = @import("scene.zig");
+pub const secondary = @import("secondary.zig");
+pub const solid = @import("solid.zig");
 pub const structure = @import("structure.zig");
+pub const style = @import("style.zig");
 pub const svg = @import("svg.zig");
 pub const vec = @import("vec.zig");
 
+pub const Format = enum { svg, png };
+
 pub const Options = struct {
-    scene: scene.Options = .{},
-    svg: svg.Options = .{},
+    format: Format = .png,
+    draw: style.Options = .{},
+    /// Assign secondary structure from geometry even when the entry
+    /// records it.
+    reassign_ss: bool = false,
+    /// Biological assembly to draw, or `null` for the deposited coordinates.
+    assembly: ?[]const u8 = null,
+    /// Which chemical component of a dictionary file to draw, or `null` for
+    /// the first.
+    component: ?[]const u8 = null,
+    /// Keep the hydrogen atoms of a chemical component.
+    hydrogens: bool = false,
+    /// Applied after the automatic view: rows are where the picture's x, y
+    /// and z axes go.
+    turn: vec.Mat3 = vec.identity,
+    /// Enlarges the picture about its centre; what does not fit is cut off.
+    zoom: f32 = 1,
+    /// Fit the picture to the sphere around the structure instead of to its
+    /// outline, so that the scale does not change as the view turns.
+    steady: bool = false,
+    /// Fit the picture to this part of the view plane instead (see
+    /// `extent`), so that a sequence of pictures shares one scale.
+    box: ?solid.Box = null,
+    width: u32 = 800,
+    height: u32 = 600,
+    /// Empty margin on every side, in pixels.
+    margin: f32 = 20,
+    /// `null` leaves the background transparent, or gives the look's own
+    /// background for the looks that have one.
+    background: ?style.Rgb = null,
+    // The rest applies to PNG only.
+    /// Outline width in pixels; 0 draws no ink.
+    outline: f32 = 1.4,
+    shadow: bool = true,
+    fog: f32 = 0.30,
+    supersample: u32 = 3,
+    /// Palette size of the PNG, 2 to 256, or 0 for full colour.
+    colors: u32 = 256,
 };
 
 pub const Summary = struct {
-    chains: usize,
-    residues: usize,
-    hetero_atoms: usize,
-    primitives: usize,
-    style: scene.Style,
+    chains: usize = 0,
+    residues: usize = 0,
+    atoms: usize,
+    hetero_atoms: usize = 0,
+    style: style.Style = .auto,
+    look: style.Look = .auto,
+    assigned_ss: bool = false,
+    /// Id of the chemical component, when that is what was drawn.
+    component: ?[]const u8 = null,
 };
 
-pub const RenderError = structure.ReadError || std.Io.Writer.Error;
+pub const RenderError = structure.ReadError || compound.ReadError || std.Io.Writer.Error;
 
-/// Renders mmCIF text as SVG.
-pub fn render(gpa: std.mem.Allocator, source: []const u8, w: *std.Io.Writer, options: Options) RenderError!Summary {
-    var model = try structure.read(gpa, source);
-    defer model.deinit();
+pub const Subject = union(enum) {
+    entry: structure.Structure,
+    compound: compound.Compound,
+};
 
-    // The view is fitted to what gets drawn: trace atoms and hetero atoms.
+/// A structure read and ready to be drawn any number of times.
+pub const Loaded = struct {
+    subject: Subject,
+    /// The automatic view.
+    view: orient.View,
+    /// Radius of the sphere around `view.center` that holds everything.
+    radius: f32,
+    assigned_ss: bool = false,
+
+    pub fn deinit(self: *Loaded) void {
+        switch (self.subject) {
+            inline else => |*subject| subject.deinit(),
+        }
+    }
+
+    pub fn summary(self: *const Loaded) Summary {
+        return switch (self.subject) {
+            .entry => |*model| .{
+                .chains = model.chains.len,
+                .residues = model.residueCount(),
+                .atoms = model.atoms.len,
+                .hetero_atoms = model.hetero_count,
+                .assigned_ss = self.assigned_ss,
+            },
+            .compound => |*c| .{ .atoms = c.atoms.len, .component = c.id },
+        };
+    }
+};
+
+/// Reads an entry (mmCIF or PDB format) or a chemical component.
+pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) (structure.ReadError || compound.ReadError)!Loaded {
     var points: std.ArrayList(vec.Vec3) = .empty;
     defer points.deinit(gpa);
-    try points.ensureTotalCapacity(gpa, model.residueCount() + model.hetero.len);
+
+    if (options.component != null or compound.looksLike(source)) {
+        var c = try compound.read(gpa, source, .{ .id = options.component, .hydrogens = options.hydrogens });
+        errdefer c.deinit();
+        try points.ensureTotalCapacity(gpa, c.atoms.len);
+        for (c.atoms) |atom| points.appendAssumeCapacity(atom.pos);
+        const view = orient.principalView(points.items);
+        return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
+    }
+
+    const model = try structure.read(gpa, source, .{ .assembly = options.assembly });
+    return adopt(gpa, model, options, null);
+}
+
+/// Makes a structure ready to be drawn; it is freed if that fails. With
+/// `like`, a structure of the same atoms in another conformation (an
+/// earlier frame of a trajectory), the result takes its view, its scale
+/// and its secondary structure, so that a sequence of frames holds still.
+pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Options, like: ?*const Loaded) std.mem.Allocator.Error!Loaded {
+    var model = given;
+    errdefer model.deinit();
+    if (like) |reference| {
+        if (reference.subject == .entry and sameShape(&reference.subject.entry, &model)) {
+            for (reference.subject.entry.chains, model.chains) |from, to| {
+                for (from.residues, to.residues) |a, *b| b.ss = a.ss;
+            }
+            return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss };
+        }
+    }
+    const assigned = !model.recorded_ss or options.reassign_ss;
+    if (assigned) try secondary.assign(gpa, &model);
+
+    // The view is fitted to the backbone and the ligands, which is what
+    // gives a structure its shape; side chains do not change it.
+    var points: std.ArrayList(vec.Vec3) = .empty;
+    defer points.deinit(gpa);
+    try points.ensureTotalCapacity(gpa, model.residueCount() + model.hetero_count);
     for (model.chains) |chain| {
         for (chain.residues) |residue| points.appendAssumeCapacity(residue.trace);
     }
-    for (model.hetero) |atom| points.appendAssumeCapacity(atom.pos);
+    for (model.atoms) |atom| {
+        if (atom.hetero) points.appendAssumeCapacity(atom.pos);
+    }
     const view = orient.principalView(points.items);
+    return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points.items, 4.0), .assigned_ss = assigned };
+}
 
-    var drawn = try scene.build(gpa, &model, view, options.scene);
-    defer drawn.deinit(gpa);
-    try svg.write(gpa, w, &drawn, options.svg);
+fn sameShape(a: *const structure.Structure, b: *const structure.Structure) bool {
+    if (a.chains.len != b.chains.len) return false;
+    for (a.chains, b.chains) |x, y| {
+        if (x.residues.len != y.residues.len) return false;
+    }
+    return true;
+}
 
-    return .{
-        .chains = model.chains.len,
-        .residues = model.residueCount(),
-        .hetero_atoms = model.hetero.len,
-        .primitives = drawn.prims.len,
-        .style = drawn.style,
+fn radiusOf(view: orient.View, points: []const vec.Vec3, pad: f32) f32 {
+    var far: f32 = 0;
+    for (points) |p| far = @max(far, vec.distance(p, view.center));
+    return far + pad;
+}
+
+fn turned(view: orient.View, turn: vec.Mat3) orient.View {
+    var out = view;
+    for (0..3) |i| {
+        for (0..3) |j| {
+            out.rotation[i][j] = turn[i][0] * view.rotation[0][j] + turn[i][1] * view.rotation[1][j] + turn[i][2] * view.rotation[2][j];
+        }
+    }
+    return out;
+}
+
+/// The rotation that turns the picture by `degrees` about its x axis, then
+/// its y axis, then its z axis (the one pointing at the reader).
+pub fn turnFromDegrees(degrees: [3]f32) vec.Mat3 {
+    var m = vec.identity;
+    for (0..3) |axis| {
+        const angle = std.math.degreesToRadians(degrees[axis]);
+        const c = @cos(angle);
+        const s = @sin(angle);
+        const r: vec.Mat3 = switch (axis) {
+            0 => .{ .{ 1, 0, 0 }, .{ 0, c, -s }, .{ 0, s, c } },
+            1 => .{ .{ c, 0, s }, .{ 0, 1, 0 }, .{ -s, 0, c } },
+            else => .{ .{ c, -s, 0 }, .{ s, c, 0 }, .{ 0, 0, 1 } },
+        };
+        var product: vec.Mat3 = undefined;
+        for (0..3) |i| {
+            for (0..3) |j| product[i][j] = r[i][0] * m[0][j] + r[i][1] * m[1][j] + r[i][2] * m[2][j];
+        }
+        m = product;
+    }
+    return m;
+}
+
+pub const Image = struct {
+    width: u32,
+    height: u32,
+    /// Straight-alpha RGBA.
+    rgba: []u8,
+    style: style.Style,
+    look: style.Look,
+
+    pub fn deinit(self: *Image, gpa: std.mem.Allocator) void {
+        gpa.free(self.rgba);
+    }
+};
+
+/// Side of one picture element of the `pixel` look, in output pixels.
+fn pixelCell(width: u32, height: u32) u32 {
+    return @max(2, @min(width, height) / 110);
+}
+
+fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) style.Look {
+    return switch (requested) {
+        .auto => if (chosen == .cartoon or is_compound) .toon else .flat,
+        else => |given| given,
     };
+}
+
+/// What `loaded` covers of the view plane, in the view's own coordinates:
+/// what a picture of it is fitted to.
+pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
+    const view = turned(loaded.view, options.turn);
+    return switch (loaded.subject) {
+        .entry => |*model| solid.extent(model, view, solid.resolveStyle(model, options.draw.style), options.draw.ligands),
+        .compound => |*c| solid.compoundExtent(c, view, if (options.draw.style == .atoms) .atoms else .cartoon),
+    };
+}
+
+/// Where the view plane lies on the picture: view-space (x, y) is drawn at
+/// (`origin_x + x * scale`, `origin_y - y * scale`), in samples: `ss` to
+/// a pixel of the picture as it is drawn (for the `pixel` look, to one of
+/// its large pixels).
+const Placement = struct { scale: f32, origin_x: f32, origin_y: f32, cell: u32 };
+
+fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style, look: style.Look, ss: u32) Placement {
+    const cell: u32 = if (look == .pixel) pixelCell(options.width, options.height) else 1;
+    const width = @max(options.width / cell, 1);
+    const w: f32 = @floatFromInt(width * ss);
+    const h: f32 = @floatFromInt(@max(options.height / cell, 1) * ss);
+    const cell_f: f32 = @floatFromInt(cell);
+    const outline = if (look == .pixel and options.outline > 0) 0.8 else options.outline;
+    const shadow = options.shadow and look != .pixel;
+    var box: solid.Box = switch (loaded.subject) {
+        .entry => |*model| solid.extent(model, view, chosen, options.draw.ligands),
+        .compound => |*c| solid.compoundExtent(c, view, chosen),
+    };
+    if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
+    if (options.box) |given| box = given;
+    // Leave room for the outline and the drop shadow.
+    const shadow_room: f32 = if (shadow) 0.02 * @as(f32, @floatFromInt(width)) else 0;
+    const margin = (options.margin / cell_f + outline + shadow_room) * @as(f32, @floatFromInt(ss));
+    const extent_x = @max(box.max[0] - box.min[0], 1e-3);
+    const extent_y = @max(box.max[1] - box.min[1], 1e-3);
+    var out: Placement = .{ .scale = @min(@max(w - 2 * margin, 1) / extent_x, @max(h - 2 * margin, 1) / extent_y), .origin_x = 0, .origin_y = 0, .cell = cell };
+    out.origin_x = 0.5 * w - 0.5 * (box.min[0] + box.max[0]) * out.scale;
+    out.origin_y = 0.5 * h + 0.5 * (box.min[1] + box.max[1]) * out.scale;
+    if (options.zoom != 1) {
+        const zoom = std.math.clamp(options.zoom, 0.05, 50);
+        out.origin_x = 0.5 * w + (out.origin_x - 0.5 * w) * zoom;
+        out.origin_y = 0.5 * h + (out.origin_y - 0.5 * h) * zoom;
+        out.scale *= zoom;
+    }
+    return out;
+}
+
+/// What is under a point of the picture.
+pub const Picked = struct {
+    /// Index into the entry's atoms; pass it as `style.Options.mark`.
+    atom: u32,
+    hetero: bool,
+    /// Component id, such as `ASN` or `HEM`.
+    component: []const u8,
+    /// `auth_seq_id`, or `label_seq_id` where there is none.
+    number: i32,
+    /// `label_asym_id`.
+    chain: []const u8,
+};
+
+/// The residue or hetero group drawn at pixel (`x`, `y`) of the picture
+/// `options` describes, or `null` where there is none within reach. It is
+/// the atom nearest the reader among those whose centre is within about an
+/// atom's radius of the point, so in a cartoon, which draws no atoms of the
+/// polymer, it is the residue whose atoms lie there. Chemical components
+/// have nothing to pick.
+pub fn pick(loaded: *const Loaded, options: Options, x: f32, y: f32) ?Picked {
+    const model = switch (loaded.subject) {
+        .entry => |*entry| entry,
+        .compound => return null,
+    };
+    const view = turned(loaded.view, options.turn);
+    const chosen = solid.resolveStyle(model, options.draw.style);
+    const placed = place(loaded, options, view, chosen, resolveLook(options.draw.look, chosen, false), 1);
+    const px = x / @as(f32, @floatFromInt(placed.cell));
+    const py = y / @as(f32, @floatFromInt(placed.cell));
+    const reach = @max(1.9 * placed.scale, 5);
+    var best: ?usize = null;
+    var best_z: f32 = -std.math.inf(f32);
+    for (model.atoms, 0..) |atom, index| {
+        if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
+        const p = view.apply(atom.pos);
+        const dx = placed.origin_x + p[0] * placed.scale - px;
+        const dy = placed.origin_y - p[1] * placed.scale - py;
+        if (dx * dx + dy * dy > reach * reach) continue;
+        if (p[2] > best_z) {
+            best_z = p[2];
+            best = index;
+        }
+    }
+    const index = best orelse return null;
+    const atom = model.atoms[index];
+    return .{
+        .atom = @intCast(index),
+        .hetero = atom.hetero,
+        .component = model.componentId(atom.comp_key),
+        .number = atom.number,
+        .chain = model.asymName(atom.chain),
+    };
+}
+
+/// Draws `loaded` as pixels.
+pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
+    const view = turned(loaded.view, options.turn);
+    const is_compound = loaded.subject == .compound;
+    const chosen: style.Style = switch (loaded.subject) {
+        .entry => |*model| solid.resolveStyle(model, options.draw.style),
+        .compound => if (options.draw.style == .atoms) .atoms else .cartoon,
+    };
+    const look = resolveLook(options.draw.look, chosen, is_compound);
+
+    // The pixel look is an ordinary picture drawn small and shown large.
+    const cell: u32 = if (look == .pixel) pixelCell(options.width, options.height) else 1;
+    const width = @max(options.width / cell, 1);
+    const height = @max(options.height / cell, 1);
+    const outline = if (look == .pixel and options.outline > 0) 0.8 else options.outline;
+    const shadow = options.shadow and look != .pixel;
+
+    const ss = std.math.clamp(options.supersample, 1, 4);
+    var target = try raster.Target.init(gpa, width * ss, height * ss);
+    defer target.deinit(gpa);
+    const placed = place(loaded, options, view, chosen, look, ss);
+    target.scale = placed.scale;
+    target.origin_x = placed.origin_x;
+    target.origin_y = placed.origin_y;
+
+    var draw_options = options.draw;
+    draw_options.style = chosen;
+    switch (loaded.subject) {
+        .entry => |*model| _ = try solid.draw(gpa, &target, model, view, draw_options),
+        .compound => |*c| solid.drawCompound(&target, c, view, draw_options),
+    }
+
+    const pixels = try paint.finish(gpa, &target, .{
+        .look = look,
+        .supersample = ss,
+        .outline = outline,
+        .background = options.background,
+        .shadow = shadow,
+        .fog = options.fog,
+    });
+    if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look };
+
+    // Pixel art has no soft edges and few colours: harden the alpha, cut
+    // the colours down, and repeat every pixel `cell` times each way.
+    defer gpa.free(pixels);
+    for (0..pixels.len / 4) |i| pixels[i * 4 + 3] = if (pixels[i * 4 + 3] >= 128) 255 else 0;
+    var reduced = try quantize.reduce(gpa, pixels, 28);
+    defer reduced.deinit(gpa);
+    const big = try gpa.alloc(u8, @as(usize, options.width) * options.height * 4);
+    for (0..options.height) |y| {
+        const sy = @min(y / cell, height - 1);
+        for (0..options.width) |x| {
+            const sx = @min(x / cell, width - 1);
+            big[(y * options.width + x) * 4 ..][0..4].* = reduced.palette[reduced.indices[sy * width + sx]];
+        }
+    }
+    return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look };
+}
+
+/// Writes `loaded` as an image in `options.format`.
+pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, options: Options) (std.mem.Allocator.Error || std.Io.Writer.Error)!Summary {
+    var summary = loaded.summary();
+    switch (options.format) {
+        .svg => {
+            const view = turned(loaded.view, options.turn);
+            var drawn = switch (loaded.subject) {
+                .entry => |*model| try scene.build(gpa, model, view, options.draw),
+                .compound => |*c| try scene.buildCompound(gpa, c, view, options.draw),
+            };
+            defer drawn.deinit(gpa);
+            try svg.write(gpa, w, &drawn, .{
+                .width = options.width,
+                .height = options.height,
+                .margin = options.margin,
+                .background = options.background,
+            });
+            summary.style = drawn.style;
+        },
+        .png => {
+            var image = try rasterize(gpa, loaded, options);
+            defer image.deinit(gpa);
+            if (options.colors == 0) {
+                try png.write(gpa, w, image.width, image.height, image.rgba);
+            } else {
+                var reduced = try quantize.reduce(gpa, image.rgba, std.math.clamp(options.colors, 2, 256));
+                defer reduced.deinit(gpa);
+                try png.writeIndexed(gpa, w, image.width, image.height, reduced.indices, reduced.palette);
+            }
+            summary.style = image.style;
+            summary.look = image.look;
+        },
+    }
+    return summary;
+}
+
+/// Reads `source` and writes it as an image in `options.format`. The
+/// summary's `component` does not outlive this call.
+pub fn render(gpa: std.mem.Allocator, source: []const u8, w: *std.Io.Writer, options: Options) RenderError!Summary {
+    var loaded = try load(gpa, source, options);
+    defer loaded.deinit();
+    var summary = try write(gpa, &loaded, w, options);
+    summary.component = null;
+    return summary;
 }
 
 test {
     std.testing.refAllDecls(@This());
 }
 
+const tiny =
+    \\data_T
+    \\loop_
+    \\_atom_site.type_symbol
+    \\_atom_site.label_atom_id
+    \\_atom_site.label_comp_id
+    \\_atom_site.label_asym_id
+    \\_atom_site.label_seq_id
+    \\_atom_site.Cartn_x
+    \\_atom_site.Cartn_y
+    \\_atom_site.Cartn_z
+    \\C CA ALA A 1 0.0 0.0 0.0
+    \\C CA ALA A 2 3.8 0.0 0.0
+    \\C CA ALA A 3 7.0 2.0 0.5
+    \\ZN ZN ZN B . 3.0 4.0 1.0
+    \\
+;
+
 test "render writes a deterministic SVG" {
-    const source =
-        \\data_T
-        \\loop_
-        \\_atom_site.type_symbol
-        \\_atom_site.label_atom_id
-        \\_atom_site.label_comp_id
-        \\_atom_site.label_asym_id
-        \\_atom_site.label_seq_id
-        \\_atom_site.Cartn_x
-        \\_atom_site.Cartn_y
-        \\_atom_site.Cartn_z
-        \\C CA ALA A 1 0.0 0.0 0.0
-        \\C CA ALA A 2 3.8 0.0 0.0
-        \\C CA ALA A 3 7.0 2.0 0.5
-        \\ZN ZN ZN B . 3.0 4.0 1.0
-        \\
-    ;
     var first: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer first.deinit();
-    const summary = try render(std.testing.allocator, source, &first.writer, .{});
+    const summary = try render(std.testing.allocator, tiny, &first.writer, .{ .format = .svg });
     try std.testing.expectEqual(@as(usize, 3), summary.residues);
     try std.testing.expectEqual(@as(usize, 1), summary.hetero_atoms);
+    try std.testing.expect(summary.assigned_ss);
     try std.testing.expect(std.mem.startsWith(u8, first.written(), "<svg "));
     try std.testing.expect(std.mem.endsWith(u8, first.written(), "</svg>\n"));
     try std.testing.expect(std.mem.indexOf(u8, first.written(), "<circle") != null);
 
     var second: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer second.deinit();
-    _ = try render(std.testing.allocator, source, &second.writer, .{});
+    _ = try render(std.testing.allocator, tiny, &second.writer, .{ .format = .svg });
     try std.testing.expectEqualStrings(first.written(), second.written());
+}
+
+test "render writes a deterministic PNG in every style and look" {
+    const gpa = std.testing.allocator;
+    for (std.enums.values(style.Style)) |chosen| {
+        for (std.enums.values(style.Look)) |look| {
+            var first: std.Io.Writer.Allocating = .init(gpa);
+            defer first.deinit();
+            const options: Options = .{
+                .format = .png,
+                .width = 64,
+                .height = 48,
+                .supersample = 2,
+                .colors = if (look == .soft or look == .neon) 0 else 64,
+                .draw = .{ .style = chosen, .look = look },
+            };
+            _ = try render(gpa, tiny, &first.writer, options);
+            try std.testing.expectEqualStrings("\x89PNG", first.written()[0..4]);
+            var second: std.Io.Writer.Allocating = .init(gpa);
+            defer second.deinit();
+            _ = try render(gpa, tiny, &second.writer, options);
+            try std.testing.expectEqualSlices(u8, first.written(), second.written());
+        }
+    }
+}
+
+test "a chemical component is drawn in both formats" {
+    const gpa = std.testing.allocator;
+    const source =
+        \\data_CO2
+        \\_chem_comp.id CO2
+        \\loop_
+        \\_chem_comp_atom.atom_id
+        \\_chem_comp_atom.type_symbol
+        \\_chem_comp_atom.pdbx_model_Cartn_x_ideal
+        \\_chem_comp_atom.pdbx_model_Cartn_y_ideal
+        \\_chem_comp_atom.pdbx_model_Cartn_z_ideal
+        \\C C 0.0 0.0 0.0
+        \\O1 O 1.16 0.0 0.0
+        \\O2 O -1.16 0.0 0.0
+        \\loop_
+        \\_chem_comp_bond.atom_id_1
+        \\_chem_comp_bond.atom_id_2
+        \\_chem_comp_bond.value_order
+        \\C O1 DOUB
+        \\C O2 DOUB
+        \\
+    ;
+    for ([_]Format{ .png, .svg }) |format| {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        const summary = try render(gpa, source, &out.writer, .{ .format = format, .width = 80, .height = 60 });
+        try std.testing.expectEqual(@as(usize, 3), summary.atoms);
+        try std.testing.expect(out.written().len > 100);
+    }
+}
+
+test "turning the view by a full circle changes nothing" {
+    const m = turnFromDegrees(.{ 360, 360, 360 });
+    for (0..3) |i| {
+        for (0..3) |j| try std.testing.expectApproxEqAbs(vec.identity[i][j], m[i][j], 1e-5);
+    }
+    const quarter = turnFromDegrees(.{ 0, 0, 90 });
+    // The picture's x axis now takes what was along -y.
+    try std.testing.expectApproxEqAbs(@as(f32, -1), vec.apply(quarter, .{ 0, 1, 0 })[0], 1e-5);
+}
+
+/// Lays a picture with transparency onto a plain background, in place.
+pub fn flatten(rgba: []u8, background: style.Rgb) void {
+    var i: usize = 0;
+    while (i + 4 <= rgba.len) : (i += 4) {
+        const alpha: u32 = rgba[i + 3];
+        if (alpha == 255) continue;
+        for (0..3) |k| {
+            rgba[i + k] = @intCast((@as(u32, rgba[i + k]) * alpha + @as(u32, background[k]) * (255 - alpha) + 127) / 255);
+        }
+        rgba[i + 3] = 255;
+    }
 }
