@@ -85,7 +85,8 @@
   <label><input id="shadow" type="checkbox" checked> Shadow</label>
   <label><input id="spin" type="checkbox"> Spin</label>
   <button id="colors" title="Each chain's colour and style, and the colour of the ligands">Chains…</button>
-  <button id="reset" title="Back to the automatic view">Reset</button>
+  <button id="reset" title="Back to the automatic view (double-click the picture)">Reset view</button>
+  <button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button>
   <button id="open">Open…</button>
   <button id="save">Save PNG</button>
   <button id="gif" title="An animation: the trajectory if there is one, else a full turn">Save GIF</button>
@@ -1692,11 +1693,40 @@ function wire() {
   for (const name of controls) {
     const select = document.getElementById(name);
     for (const value of names[name]) select.add(new Option(value, value));
-    if (INITIAL[name] && names[name].includes(INITIAL[name])) select.value = INITIAL[name];
     select.addEventListener("change", refresh);
   }
-  document.getElementById("assembly").value = INITIAL.assembly || "";
   document.getElementById("assembly").addEventListener("change", load);
+  // The settings the page opens with, and goes back to.
+  const defaults = () => {
+    for (const name of controls) {
+      const select = document.getElementById(name);
+      select.selectedIndex = 0;
+      if (INITIAL[name] && names[name].includes(INITIAL[name])) select.value = INITIAL[name];
+    }
+    document.getElementById("back").value = "";
+    document.getElementById("backColor").hidden = true;
+    document.getElementById("outline").value = 1.4;
+    document.getElementById("fog").value = 0.3;
+    document.getElementById("shadow").checked = true;
+    document.getElementById("spin").checked = false;
+    tints.clear();
+    shows.clear();
+    for (const given of INITIAL.chain_colors || []) tints.set(given.id, given.rgb);
+    for (const given of INITIAL.chain_styles || []) shows.set(given.id, given.style);
+    ligandCarbon = INITIAL.ligand_carbon != null ? hex6(INITIAL.ligand_carbon) : "";
+    document.getElementById("ligandCarbon").value = "#" + (ligandCarbon || "9a9a9a");
+    const assembly = document.getElementById("assembly"), was = assembly.value;
+    assembly.value = INITIAL.assembly || "";
+    return was.trim() !== assembly.value.trim();
+  };
+  defaults();
+  document.getElementById("defaults").addEventListener("click", () => {
+    const reload = defaults();
+    // The moving view finds its pace afresh as well.
+    gpuCostKey = "";
+    chainsFor = "";
+    if (reload) load(); else { showChains(); refresh(); }
+  });
   document.getElementById("reset").addEventListener("click", () => { turn = identity.slice(); zoom = 1; pan = [0, 0]; refresh(); });
   document.getElementById("spin").addEventListener("change", () => {
     if (!spinning()) { if (!playing) refresh(); }
@@ -1756,12 +1786,6 @@ function wire() {
     if (what === "ligand") { ligandCarbon = ""; document.getElementById("ligandCarbon").value = "#9a9a9a"; refresh(); }
     if (what === "chains") { tints.clear(); shows.clear(); showChains(); refresh(); }
   });
-  for (const given of INITIAL.chain_colors || []) tints.set(given.id, given.rgb);
-  for (const given of INITIAL.chain_styles || []) shows.set(given.id, given.style);
-  if (INITIAL.ligand_carbon != null) {
-    ligandCarbon = hex6(INITIAL.ligand_carbon);
-    document.getElementById("ligandCarbon").value = "#" + ligandCarbon;
-  }
   for (const name of ["outline", "fog"]) document.getElementById(name).addEventListener("input", interact);
 
   const pointers = new Map();
