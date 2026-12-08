@@ -162,6 +162,35 @@ pub fn helixAxis(trace: []const Vec3, a: usize, b: usize) [2]Vec3 {
 
 pub const helix_cylinder_radius: f32 = 2.1;
 
+/// A helix drawn as a cylinder: its residues in the piece and its axis.
+pub const HelixRun = struct { first: usize, last: usize, axis: [2]Vec3 };
+
+/// Prepares a piece for helices as cylinders: finds the helices and moves
+/// their trace points onto their axes, so that the curve through the piece
+/// runs down the middle of each cylinder and the loops either side arrive
+/// at the middle of its ends.
+pub fn straighten(scratch: Allocator, p: Piece) Allocator.Error![]HelixRun {
+    var runs: std.ArrayList(HelixRun) = .empty;
+    var i: usize = 0;
+    while (i < p.ss.len) {
+        var j = i;
+        while (j + 1 < p.ss.len and p.ss[j + 1] == p.ss[i]) j += 1;
+        defer i = j + 1;
+        if (p.ss[i] != .helix) continue;
+        // A run of one is drawn as coil, as `ribbon.curve` has it.
+        if (j == i) {
+            p.ss[i] = .coil;
+            continue;
+        }
+        const axis = helixAxis(p.trace, i, j);
+        for (i..j + 1) |r| {
+            p.trace[r] = vec.lerp(axis[0], axis[1], @as(f32, @floatFromInt(r - i)) / @as(f32, @floatFromInt(j - i)));
+        }
+        try runs.append(scratch, .{ .first = i, .last = j, .axis = axis });
+    }
+    return runs.items;
+}
+
 /// The atoms of a nucleotide that its sugar and base are drawn from, in
 /// view space; `null` where the entry lacks one.
 pub const Base = struct {
@@ -331,20 +360,18 @@ const PieceDrawer = struct {
         }
         if (p.trace.len == 1) return b.ball(p.trace[0], 0.9, p.color[0]);
 
+        const cylinders: []const HelixRun = if (self.helix == .cylinder) try straighten(b.scratch, p) else &.{};
         const path = try ribbon.trace(b.scratch, p.trace, p.guide, p.ss, self.params);
         const strip = b.strip();
         var width: f32 = if (p.kind == .nucleic) nucleic_width else self.width;
         var previous_run: ?usize = null;
         var previous_arrow = false;
-        if (self.helix == .cylinder) {
+        {
             // A stick along the axis of every helix, a piece per residue.
-            var i: usize = 0;
-            while (i < p.ss.len) {
-                var j = i;
-                while (j + 1 < p.ss.len and p.ss[j + 1] == p.ss[i]) j += 1;
-                defer i = j + 1;
-                if (p.ss[i] != .helix) continue;
-                const axis = helixAxis(p.trace, i, j);
+            for (cylinders) |run| {
+                const i = run.first;
+                const j = run.last;
+                const axis = run.axis;
                 const n: f32 = @floatFromInt(j - i + 1);
                 // One strip, so that the pieces are outlined as one body.
                 const body = b.strip();
@@ -370,16 +397,13 @@ const PieceDrawer = struct {
             const c = path.pos[s + 1];
             const z = 0.5 * (a[2] + c[2]);
             const base = p.color[segment.residue];
-            if (segment.ss == .helix and self.helix == .cylinder) {
-                previous_run = null;
-                previous_arrow = false;
-                continue;
-            }
             if (self.putty) |range| {
                 if (p.kind != .nucleic) width = 2 * puttyRadius(style.bLevel(range, residues[segment.residue].b_factor));
             }
 
-            if (segment.ss == .coil) {
+            // Inside a cylinder the curve is its axis, drawn as the tube
+            // that the loops either side continue.
+            if (segment.ss == .coil or (segment.ss == .helix and self.helix == .cylinder)) {
                 // A coil that starts or ends the piece gets a rounded,
                 // outlined end; the tube is outlined along its sides only.
                 if (s == 0) try b.cap(a, 0.5 * width, base, z);

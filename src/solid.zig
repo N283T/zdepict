@@ -295,6 +295,8 @@ const PieceDrawer = struct {
             t.sphere(p.trace[0], if (p.kind == .nucleic) 1.2 else 0.9, p.color[0], id);
             return;
         }
+        const cylinders = self.helix == .cylinder;
+        const runs: []const scene.HelixRun = if (cylinders) try scene.straighten(self.scratch, p) else &.{};
         const path = try ribbon.trace(self.scratch, p.trace, p.guide, p.ss, self.params);
         const tube: f32 = if (p.kind == .nucleic) nucleic_radius else self.radius;
         const sub: usize = self.params.subdivisions;
@@ -304,15 +306,11 @@ const PieceDrawer = struct {
                 self.base(p, residue, i, path.pos[@min(i * sub, path.pos.len - 1)], id);
             }
         }
-        const cylinders = self.helix == .cylinder;
-        if (cylinders) {
-            var i: usize = 0;
-            while (i < p.ss.len) {
-                var j = i;
-                while (j + 1 < p.ss.len and p.ss[j + 1] == p.ss[i]) j += 1;
-                defer i = j + 1;
-                if (p.ss[i] != .helix) continue;
-                const axis = scene.helixAxis(p.trace, i, j);
+        {
+            for (runs) |run| {
+                const i = run.first;
+                const j = run.last;
+                const axis = run.axis;
                 const along = vec.normalizeOr(vec.sub(axis[1], axis[0]), .{ 1, 0, 0 });
                 const helper: Vec3 = if (@abs(along[2]) < 0.9) .{ 0, 0, 1 } else .{ 1, 0, 0 };
                 const side = vec.normalizeOr(vec.cross(along, helper), .{ 1, 0, 0 });
@@ -359,15 +357,18 @@ const PieceDrawer = struct {
             var r0: Ring = .{ .center = path.pos[s], .side = path.side[s], .normal = path.normal[s], .a = tube0, .b = tube0 };
             var r1: Ring = .{ .center = path.pos[s + 1], .side = path.side[s + 1], .normal = path.normal[s + 1], .a = tube1, .b = tube1 };
 
-            switch (segment.ss) {
+            // Inside a cylinder the curve is its axis, drawn as the tube
+            // that the loops either side continue.
+            const as_tube = cylinders and segment.ss == .helix;
+            switch (if (as_tube) .coil else segment.ss) {
                 .coil => {
                     ellipseSegment(t, r0, r1, rgb, id);
                     // A sphere at every joint closes the tube at its ends and
                     // rounds the bends between segments.
                     t.sphere(r0.center, tube0, rgb, id);
-                    if (next == null or next.?.ss != .coil or (cylinders and next.?.ss == .helix)) t.sphere(r1.center, tube1, rgb, id);
+                    if (next == null or (next.?.ss != .coil and !(cylinders and next.?.ss == .helix))) t.sphere(r1.center, tube1, rgb, id);
                 },
-                .helix => if (!cylinders) {
+                .helix => {
                     r0.a = segment.w0;
                     r1.a = segment.w1;
                     r0.b = helix_thickness;
