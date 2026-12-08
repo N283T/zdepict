@@ -17,26 +17,32 @@ pub fn build(b: *std.Build) void {
 
     // The viewer's WebAssembly build of the library, embedded in the
     // executable so that it can write self-contained HTML.
+    const wasm_target = b.resolveTargetQuery(.{
+        .cpu_arch = .wasm32,
+        .os_tag = .freestanding,
+        // Every current browser has these, and the pixel loops
+        // are much faster with them.
+        .cpu_features_add = std.Target.wasm.featureSet(&.{ .simd128, .bulk_memory, .nontrapping_fptoint, .sign_ext }),
+    });
     const wasm = b.addExecutable(.{
         .name = "zmolsnap",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/wasm.zig"),
-            .target = b.resolveTargetQuery(.{
-                .cpu_arch = .wasm32,
-                .os_tag = .freestanding,
-                // Every current browser has these, and the pixel loops
-                // are much faster with them.
-                .cpu_features_add = std.Target.wasm.featureSet(&.{ .simd128, .bulk_memory, .nontrapping_fptoint, .sign_ext }),
-            }),
+            .target = wasm_target,
             .optimize = .ReleaseFast,
             .strip = true,
+            .imports = &.{
+                // The viewer reads dropped trajectory files from memory
+                // with the same readers as the program.
+                .{ .name = "ztraj-io", .module = b.dependency("ztraj", .{ .target = wasm_target, .io_only = true }).module("ztraj-io") },
+            },
         }),
     });
     wasm.entry = .disabled;
     wasm.rdynamic = true;
 
-    // Trajectory readers, for the command-line program's movies. The
-    // library itself has no dependencies.
+    // Trajectory readers, for the program's movies and for the viewer.
+    // The library itself has no dependencies.
     const ztraj = b.dependency("ztraj", .{ .target = target, .io_only = true });
 
     const exe = b.addExecutable(.{
@@ -62,8 +68,7 @@ pub fn build(b: *std.Build) void {
     const tests = b.addTest(.{ .root_module = mod });
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&b.addRunArtifact(tests).step);
-    // The program's own tests; the one that compares the trajectory readers
-    // with ztraj runs when ZTRAJ_DATA names ztraj's test data.
+    // The program's own tests.
     const exe_tests = b.addTest(.{ .root_module = exe.root_module });
     test_step.dependOn(&b.addRunArtifact(exe_tests).step);
 }

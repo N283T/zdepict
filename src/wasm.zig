@@ -18,6 +18,7 @@
 
 const std = @import("std");
 const zmolsnap = @import("root.zig");
+const ztraj = @import("ztraj-io");
 
 const gpa = std.heap.wasm_allocator;
 
@@ -151,10 +152,88 @@ fn readFrames(bytes: []const u8) !void {
     loaded = first;
 }
 
-/// Reads a trajectory file as it comes from a simulation (XTC, TRR or
-/// DCD), fitting each frame onto the first as `movie.pack` does.
+/// A trajectory file as it comes from a simulation, read from memory with
+/// ztraj's readers.
+const Simulation = struct {
+    reader: union(Kind) {
+        xtc: ztraj.xtc.XtcReader,
+        trr: ztraj.trr.TrrReader,
+        dcd: ztraj.dcd.DcdReader,
+    },
+    atoms: usize,
+    read: usize = 0,
+    x: []const f32 = &.{},
+    y: []const f32 = &.{},
+    z: []const f32 = &.{},
+
+    const Kind = enum { xtc, trr, dcd };
+
+    /// Tells the format from the first bytes.
+    fn kind(bytes: []const u8) ?Kind {
+        if (bytes.len < 8) return null;
+        const magic = std.mem.readInt(u32, bytes[0..4], .big);
+        if (magic == 1995) return .xtc;
+        if (magic == 1993) return .trr;
+        if (std.mem.eql(u8, bytes[4..8], "CORD")) return .dcd;
+        return null;
+    }
+
+    const Error = error{ UnknownTrajectoryFormat, BadTrajectory, FixedAtomsNotSupported, OutOfMemory };
+
+    /// The readers' errors, reduced to what the page has words for.
+    fn plain(err: anyerror) Error {
+        return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.FixedAtomsNotSupported => error.FixedAtomsNotSupported,
+            else => error.BadTrajectory,
+        };
+    }
+
+    /// `bytes` must stay valid while the reader is used.
+    fn init(bytes: []const u8) Error!Simulation {
+        switch (kind(bytes) orelse return error.UnknownTrajectoryFormat) {
+            .xtc => {
+                const reader = ztraj.xtc.XtcReader.fromBytes(gpa, bytes) catch |err| return plain(err);
+                return .{ .reader = .{ .xtc = reader }, .atoms = reader.nAtoms() };
+            },
+            .trr => {
+                const reader = ztraj.trr.TrrReader.fromBytes(gpa, bytes) catch |err| return plain(err);
+                return .{ .reader = .{ .trr = reader }, .atoms = reader.nAtoms() };
+            },
+            .dcd => {
+                const reader = ztraj.dcd.DcdReader.fromBytes(gpa, bytes) catch |err| return plain(err);
+                return .{ .reader = .{ .dcd = reader }, .atoms = reader.nAtoms() };
+            },
+        }
+    }
+
+    fn deinit(self: *Simulation) void {
+        switch (self.reader) {
+            inline else => |*reader| reader.deinit(),
+        }
+    }
+
+    /// Reads the next frame; false at the end. A file that is cut off or
+    /// damaged after its first frame ends at the last frame that reads.
+    fn next(self: *Simulation) Error!bool {
+        const frame = switch (self.reader) {
+            inline else => |*reader| reader.next() catch |err| {
+                if (self.read > 0) return false;
+                return plain(err);
+            },
+        } orelse return false;
+        self.read += 1;
+        self.x = frame.x;
+        self.y = frame.y;
+        self.z = frame.z;
+        return true;
+    }
+};
+
+/// Reads an XTC, TRR or DCD file, fitting each frame onto the first as
+/// `movie.pack` does.
 fn readTrajectory(bytes: []const u8) !void {
-    var reader = try zmolsnap.trajectory.Reader.init(gpa, bytes);
+    var reader = try Simulation.init(bytes);
     defer reader.deinit();
     return play(&reader);
 }
@@ -268,7 +347,7 @@ fn play(reader: anytype) !void {
 export fn zs_frames(ptr: [*]const u8, len: usize) u32 {
     if (loaded == null) return 0;
     const bytes = ptr[0..len];
-    (if (zmolsnap.trajectory.detect(bytes) != null) readTrajectory(bytes) else readFrames(bytes)) catch |err| {
+    (if (Simulation.kind(bytes) != null) readTrajectory(bytes) else readFrames(bytes)) catch |err| {
         message = @errorName(err);
         return 0;
     };

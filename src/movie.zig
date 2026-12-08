@@ -773,37 +773,6 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
     return .{ .frames = sink.frames, .bytes = sink.bytes };
 }
 
-test "the memory readers agree with ztraj" {
-    // Needs ztraj's test data: set ZTRAJ_DATA to its test_data directory.
-    const gpa = std.testing.allocator;
-    const io = std.testing.io;
-    const dir_c = std.c.getenv("ZTRAJ_DATA") orelse return error.SkipZigTest;
-    const dir = std.mem.span(dir_c);
-    for ([_][]const u8{ "1l2y.xtc", "frame0.trr" }) |name| {
-        const path = try std.fs.path.join(gpa, &.{ dir, name });
-        defer gpa.free(path);
-        const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited);
-        defer gpa.free(bytes);
-        var mine = try zmolsnap.trajectory.Reader.init(gpa, bytes);
-        defer mine.deinit();
-        var theirs = try Trajectory.open(io, gpa, path);
-        defer theirs.deinit();
-        var frames: usize = 0;
-        while (try theirs.next()) |frame| {
-            try std.testing.expect(try mine.next());
-            try std.testing.expectEqual(frame.x.len, mine.atoms);
-            for (frame.x, frame.y, frame.z, mine.x, mine.y, mine.z) |x, y, z, mx, my, mz| {
-                try std.testing.expectApproxEqAbs(x, mx, 2e-3);
-                try std.testing.expectApproxEqAbs(y, my, 2e-3);
-                try std.testing.expectApproxEqAbs(z, mz, 2e-3);
-            }
-            frames += 1;
-        }
-        try std.testing.expect(!try mine.next());
-        try std.testing.expect(frames > 0);
-    }
-}
-
 test "smoothing averages a frame with its neighbours" {
     const gpa = std.testing.allocator;
     var smoother: Smoother = .{ .half = 1 };
@@ -825,33 +794,4 @@ test "smoothing averages a frame with its neighbours" {
     }
     // The ends have a neighbour on one side only.
     try std.testing.expectEqualSlices(f32, &.{ 1.5, 3, 13, 18 }, seen[0..count]);
-}
-
-test "damaged trajectories are refused, not crashed on" {
-    const gpa = std.testing.allocator;
-    const io = std.testing.io;
-    const dir_c = std.c.getenv("ZTRAJ_DATA") orelse return error.SkipZigTest;
-    const dir = std.mem.span(dir_c);
-    var random: std.Random.DefaultPrng = .init(7);
-    for ([_][]const u8{ "1l2y.xtc", "frame0.trr", "1l2y.dcd" }) |name| {
-        const path = try std.fs.path.join(gpa, &.{ dir, name });
-        defer gpa.free(path);
-        const whole = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .unlimited) catch continue;
-        defer gpa.free(whole);
-        const bytes = whole[0..@min(whole.len, 20000)];
-        for (0..400) |round| {
-            const copy = try gpa.dupe(u8, bytes);
-            defer gpa.free(copy);
-            // Garble a few bytes, the header's among them, or cut it short.
-            for (0..1 + round % 4) |_| {
-                const at = random.random().uintLessThan(usize, if (round % 2 == 0) @min(copy.len, 120) else copy.len);
-                copy[at] = random.random().int(u8);
-            }
-            const cut = if (round % 5 == 0) random.random().uintLessThan(usize, copy.len) else copy.len;
-            var reader = zmolsnap.trajectory.Reader.init(gpa, copy[0..cut]) catch continue;
-            defer reader.deinit();
-            var frames: usize = 0;
-            while (reader.next() catch false) frames += 1;
-        }
-    }
 }

@@ -240,9 +240,10 @@ and no network.
   0.01 A: 250 frames of a 2,500-atom protein add 3 MB to the page.
 - A trajectory file (`.xtc`, `.trr` or `.dcd`) dropped on the page, alone or
   together with its structure, plays on the structure that is up. The page
-  reads it itself (`src/trajectory.zig`), so the atoms must be those of an
+  reads it itself, with ztraj's readers, and the atoms must be those of an
   mmCIF, BinaryCIF or PDB file; AMBER NetCDF, `.gro` and `.prmtop` need the
-  command line.
+  command line. A file that is cut off or damaged plays up to its last
+  whole frame.
 - A file with several models, such as an NMR ensemble, plays its models.
 - Save GIF writes the trajectory that is up, or one full turn of a
   structure that stands still.
@@ -338,8 +339,8 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
 8. Movies are `src/movie.zig`, part of the program and not of the library:
    it reads frames with ztraj, superposes them (`src/fit.zig`), draws them on
    all processors and passes them to `src/gif.zig`, the APNG writer in
-   `src/png.zig`, or `ffmpeg`. The viewer cannot use ztraj, which reads
-   files: `src/trajectory.zig` reads XTC, TRR and DCD from memory for it.
+   `src/png.zig`, or `ffmpeg`. The viewer has no files to open, so it hands
+   ztraj's XTC, TRR and DCD readers the bytes it was given (`src/wasm.zig`).
 
 ## Limits
 
@@ -360,8 +361,8 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
   after `atom_site`.
 - Molecules a trajectory breaks across periodic boundaries are not made
   whole.
-- The viewer's own trajectory readers take XTC, TRR and DCD without fixed
-  atoms; they are checked against ztraj's on its test files.
+- Of trajectory files the viewer reads XTC, TRR and DCD (without fixed
+  atoms) itself; the other formats need the command line.
 - BinaryCIF is read for entries, not for chemical components.
 - In SVG, painting is by depth order, so two ribbons that pass through each
   other's depth range can be layered wrongly where they cross.
