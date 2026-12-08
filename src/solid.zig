@@ -623,12 +623,13 @@ pub fn draw(
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic());
+            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket);
             const found = all.bonds;
             const anchors: scene.Anchors = if (chosen.traced())
                 try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)
             else
                 .{};
+            const sides: scene.SideColors = try .find(scratch, s, scheme, all.shown);
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
@@ -644,13 +645,13 @@ pub fn draw(
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
                     const mid = vec.lerp(from, to, 0.5);
-                    halfBond(target, from, mid, radius, scheme.ligand(a), hetero_id_base + a.group);
-                    halfBond(target, to, mid, radius, scheme.ligand(c), hetero_id_base + c.group);
+                    halfBond(target, from, mid, radius, sides.of(scheme, s, bond.a), hetero_id_base + a.group);
+                    halfBond(target, to, mid, radius, sides.of(scheme, s, bond.b), hetero_id_base + c.group);
                 }
             }
             // Polymer atoms a link reaches. The trace atom lies in the
             // ribbon and only needs its stick closed off.
-            for (all.shown) |index| {
+            for (all.shown, sides.colors) |index, color| {
                 const atom = s.atoms[index];
                 if (passes.hides(s, atom)) continue;
                 const on_trace = for ([_][]const u8{ "CA", "P", "C4'" }) |name| {
@@ -659,7 +660,7 @@ pub fn draw(
                 target.sphere(
                     anchors.place(s, view, index),
                     if (on_trace) 0.24 else 0.45,
-                    scheme.ligand(atom),
+                    color,
                     hetero_id_base + atom.group,
                 );
             }

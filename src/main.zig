@@ -79,6 +79,9 @@ const usage =
     \\      --links <name>      Bonds between residues, from struct_conn: all,
     \\                          covalent (no metal coordination) or none
     \\                          (default: all)
+    \\      --pocket <A>        Draw the side chains of the residues this many
+    \\                          A or nearer to a ligand, such as 4 (default:
+    \\                          0, none)
     \\      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
     \\      --reassign-ss       Assign helices and strands from geometry even
     \\                          when the entry records them
@@ -180,7 +183,7 @@ const valued = [_][]const u8{
     "--fog",           "--supersample", "--assembly", "--colors",      "--rotate",        "--zoom",       "--component",
     "--out-dir",       "--inputs",      "-j",         "--jobs",        "-t",              "--trajectory", "--fps",
     "--first",         "--last",        "--stride",   "--frames",      "--smooth-frames", "--occlusion",  "--chain-color",
-    "--ligand-carbon", "--helix",       "--nucleic",  "--chain-style", "--chain-ids",
+    "--ligand-carbon", "--helix",       "--nucleic",  "--chain-style", "--chain-ids",     "--pocket",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -255,6 +258,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.chain_colors = args.chain_colors[0..args.chain_color_count];
     } else if (eql(u8, name, "--helix")) {
         o.draw.helix = std.meta.stringToEnum(style.Helix, value) orelse return false;
+    } else if (eql(u8, name, "--pocket")) {
+        const reach = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(reach >= 0 and reach <= 20)) return false;
+        o.draw.pocket = reach;
     } else if (eql(u8, name, "--chain-ids")) {
         o.draw.chain_ids = std.meta.stringToEnum(zmolsnap.structure.ChainIds, value) orelse return false;
     } else if (eql(u8, name, "--nucleic")) {
@@ -666,6 +673,7 @@ fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
         .helix = @tagName(options.draw.helix),
         .nucleic = @tagName(options.draw.nucleic),
         .chain_ids = @tagName(options.draw.chain_ids),
+        .pocket = options.draw.pocket,
         .assembly = options.assembly orelse "",
         .component = options.component orelse "",
         .chain_colors = options.draw.chain_colors,

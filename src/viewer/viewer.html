@@ -75,6 +75,9 @@
   <label title="How the bases of a nucleic acid are drawn">Bases <select id="nucleic"></select></label>
   <label>Ligands <select id="ligands"></select></label>
   <label title="Bonds between residues: glycans, disulfides, metals">Links <select id="links"></select></label>
+  <label title="Side chains of the residues this near a ligand">Pocket <select id="pocket">
+    <option value="0">off</option><option value="3.5">3.5 Å</option><option value="4">4 Å</option>
+    <option value="5">5 Å</option><option value="6">6 Å</option><option value="8">8 Å</option></select></label>
   <label title="Biological assembly id; empty for the deposited coordinates">Assembly <input id="assembly" type="text"></label>
   <label title="Colour behind the molecule">Back <select id="back">
     <option value="">auto</option><option value="ffffff">white</option><option value="e8eaee">light</option>
@@ -427,6 +430,7 @@ function describe(quality) {
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
       fog: Number(document.getElementById("fog").value), zoom, pan_x: pan[0], pan_y: pan[1],
+      pocket: Number(document.getElementById("pocket").value),
       // The Shadow box is for every shadow: the drop shadow and the
       // contact shadows alike.
       occlusion: document.getElementById("shadow").checked ? 1 : 0,
@@ -1463,7 +1467,7 @@ function gpuDraw(g) {
 // What the geometry depends on, apart from the frame of a trajectory.
 function meshBase() {
   return [loadSerial, pickSerial, ...controls.map(name => document.getElementById(name).selectedIndex),
-    ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows])].join();
+    document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows])].join();
 }
 
 // What a frame of the moving view costs depends on these. The pace found
@@ -1735,6 +1739,7 @@ function wire() {
     select.addEventListener("change", refresh);
   }
   document.getElementById("assembly").addEventListener("change", load);
+  document.getElementById("pocket").addEventListener("change", refresh);
   // The other ids name other chains: what was chosen by id goes.
   document.getElementById("chain_ids").addEventListener("change", () => { tints.clear(); shows.clear(); askChains(); });
   // The settings the page opens with, and goes back to.
@@ -1748,6 +1753,14 @@ function wire() {
     document.getElementById("backColor").hidden = true;
     document.getElementById("outline").value = 1.4;
     document.getElementById("fog").value = 0.3;
+    const pocket = document.getElementById("pocket");
+    pocket.value = "0";
+    // A distance the list does not have is added to it.
+    if (INITIAL.pocket > 0) {
+      const given = String(INITIAL.pocket);
+      if (![...pocket.options].some(option => option.value === given)) pocket.add(new Option(given + " Å", given));
+      pocket.value = given;
+    }
     document.getElementById("shadow").checked = true;
     document.getElementById("spin").checked = false;
     tints.clear();

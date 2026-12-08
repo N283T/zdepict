@@ -552,6 +552,42 @@ pub const ResidueCursor = struct {
     }
 };
 
+/// Colours of the polymer atoms drawn beside a cartoon (a link's side
+/// chain, a pocket's): carbon in the colour of its residue, so that the
+/// side chain is seen to belong to its chain and apart from the ligand,
+/// every other atom by element.
+pub const SideColors = struct {
+    /// Atom indices, ascending, and the colour of each.
+    shown: []const u32 = &.{},
+    colors: []const style.Rgb = &.{},
+
+    pub fn find(scratch: Allocator, s: *const structure.Structure, scheme: style.Scheme, shown: []const u32) Allocator.Error!SideColors {
+        const colors = try scratch.alloc(style.Rgb, shown.len);
+        var cursor: ResidueCursor = .{};
+        for (shown, colors) |index, *color| {
+            const atom = s.atoms[index];
+            color.* = scheme.ligand(atom);
+            if (!std.mem.eql(u8, &atom.element, "C ")) continue;
+            const chain = cursor.chainOf(s, atom) orelse continue;
+            color.* = if (cursor.residueOf(s, atom)) |r| scheme.residue(s.chains[chain], chain, r) else scheme.chain(s.chains[chain], chain);
+        }
+        return .{ .shown = shown, .colors = colors };
+    }
+
+    /// The colour of atom `index`: a ligand's own, or a side chain's.
+    pub fn of(self: SideColors, scheme: style.Scheme, s: *const structure.Structure, index: u32) style.Rgb {
+        const atom = s.atoms[index];
+        if (!atom.hetero) {
+            if (std.sort.binarySearch(u32, self.shown, index, struct {
+                fn order(key: u32, item: u32) std.math.Order {
+                    return std.math.order(key, item);
+                }
+            }.order)) |at| return self.colors[at];
+        }
+        return scheme.ligand(atom);
+    }
+};
+
 /// Index of the polymer chain with asym ordinal `ordinal`, if any.
 pub fn chainIndexOf(s: *const structure.Structure, ordinal: u32) ?usize {
     for (s.chains, 0..) |chain, i| {
@@ -726,16 +762,17 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic());
+            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket);
             const found = all.bonds;
             const anchors: Anchors = if (chosen.traced())
                 try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)
             else
                 .{};
-            for (all.shown) |index| {
+            const sides: SideColors = try .find(scratch, s, scheme, all.shown);
+            for (all.shown, sides.colors) |index, color| {
                 const atom = s.atoms[index];
                 if (passes.hides(s, atom)) continue;
-                try b.ball(anchors.place(s, view, index), 0.3, scheme.ligand(atom));
+                try b.ball(anchors.place(s, view, index), 0.3, color);
             }
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
@@ -752,8 +789,8 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
                     const mid = vec.lerp(from, to, 0.5);
-                    try b.stick(from, mid, width, scheme.ligand(a));
-                    try b.stick(mid, to, width, scheme.ligand(c));
+                    try b.stick(from, mid, width, sides.of(scheme, s, bond.a));
+                    try b.stick(mid, to, width, sides.of(scheme, s, bond.b));
                 }
             }
         }

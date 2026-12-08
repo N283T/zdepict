@@ -130,6 +130,9 @@ Drawing:
       --links <name>      Bonds between residues, from struct_conn: all,
                           covalent (no metal coordination) or none
                           (default: all)
+      --pocket <A>        Draw the side chains of the residues this many
+                          A or nearer to a ligand, such as 4 (default:
+                          0, none)
       --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
       --reassign-ss       Assign helices and strands from geometry even
                           when the entry records them
@@ -239,6 +242,15 @@ carries it. A PDB file has one id, which is both.
 - `auto`: cartoon, or atoms above 3500 residues, where a cartoon stops being
   readable. The SVG writer uses one disc per residue above 6000 residues.
 
+`--pocket 4` adds the side chains of the residues within 4 A of a ligand
+to a cartoon (or a tube or putty), as sticks that end on the ribbon: carbon
+in the colour of its residue, the other atoms by element. A residue counts
+when any of its atoms is that near any hetero atom, ions and additives such
+as sulfate included; an amino acid is drawn from `CB` on, so a glycine
+shows nothing, and a nucleotide whole. It needs `--ligands` other than
+`spheres` and `none`. The side chains a link shows (a disulfide's
+cysteines, a glycosylated asparagine) are coloured the same way.
+
 ### Colours
 
 - `chain`, `entity`: one palette colour per chain, or per entity.
@@ -339,7 +351,7 @@ zmolsnap -o 4hhb.html 4hhb.cif.gz
 An `.html` output is one self-contained file: the page, a WebAssembly build
 of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
 right-drag (or Control-drag, or two fingers) moves it, the wheel zooms, and
-the controls change style, look, colouring, palette, helices, bases, links, assembly,
+the controls change style, look, colouring, palette, helices, bases, links, pocket, assembly,
 background, outline, fog and shadow, spin it, open another file (also by
 dropping it on the page) and save a PNG, a GIF or an SVG (a vector drawing
 from the same direction, fitted to the whole structure). Chains… opens a list of the
