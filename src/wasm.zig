@@ -500,6 +500,41 @@ export fn zs_render(width: u32, height: u32) ?[*]const u8 {
     return image.ptr;
 }
 
+var geometry: ?zmolsnap.Solid = null;
+var geometry_info: [7]u32 = @splat(0);
+
+/// Makes the solid geometry of what is loaded, as the options now in the
+/// slots draw it and in the space of their view, for the page to draw with
+/// the graphics processor (layout in `mesh.zig`). Returns seven 32-bit
+/// values, or null: where the triangle vertices are and how many, where
+/// the spheres are and how many, the look and the style (as `zs_names`
+/// numbers them), and the radius (f32) a picture is fitted to. They stay
+/// valid until `zs_mesh_free` or the next call.
+export fn zs_mesh() ?[*]const u32 {
+    const subject = &(loaded orelse return null);
+    zs_mesh_free();
+    geometry = zmolsnap.solidOf(gpa, subject, options(16, 16)) catch {
+        message = "OutOfMemory";
+        return null;
+    };
+    const made = &geometry.?;
+    geometry_info = .{
+        @intCast(@intFromPtr(made.mesh.vertices.items.ptr)),
+        @intCast(made.mesh.vertexCount()),
+        @intCast(@intFromPtr(made.mesh.spheres.items.ptr)),
+        @intCast(made.mesh.sphereCount()),
+        @backingInt(made.look),
+        @backingInt(made.style),
+        @bitCast(made.radius),
+    };
+    return &geometry_info;
+}
+
+export fn zs_mesh_free() void {
+    if (geometry) |*old| old.deinit();
+    geometry = null;
+}
+
 /// Picks out what is drawn at pixel (`x`, `y`) of a `width` by `height`
 /// picture made with the options now in the slots, and highlights it in
 /// the pictures that follow. Returns the length of a JSON description at

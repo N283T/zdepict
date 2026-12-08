@@ -14,6 +14,7 @@
   @media (prefers-color-scheme: dark) { body { background: #17181c; } }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
   canvas.dragging { cursor: grabbing; }
+  #gl { pointer-events: none; visibility: hidden; }
   #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center;
     max-width: calc(100% - 44px); padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
     backdrop-filter: blur(6px); }
@@ -46,6 +47,7 @@
 </head>
 <body>
 <canvas id="view"></canvas>
+<canvas id="gl"></canvas>
 <div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or a chemical component, optionally .gz or .zst<br>then, or together with it, a trajectory: XTC, TRR or DCD</div>
 <div id="panel">
   <label>Style <select id="style"></select></label>
@@ -80,7 +82,7 @@
 "use strict";
 // The renderer runs here, off the page's thread, so that the page stays
 // responsive while a picture is drawn.
-let wasm = null, slot = {}, shown = -1;
+let wasm = null, slot = {}, shown = -1, looks = [];
 
 function text(ptr, len) {
   return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
@@ -109,6 +111,7 @@ onmessage = async event => {
     wasm = module.instance.exports;
     const names = JSON.parse(text(wasm.zs_names(), wasm.zs_names_len()));
     names.slot.forEach((name, index) => { slot[name] = index; });
+    looks = names.look;
     postMessage({ kind: "started", names });
   } else if (m.kind === "load") {
     const data = pass(m.bytes);
@@ -155,6 +158,26 @@ onmessage = async event => {
     if (!length) { postMessage({ kind: "gif", failed: failed || "OutOfMemory" }); return; }
     const bytes = new Uint8Array(new Uint8Array(wasm.memory.buffer, wasm.zs_gif_bytes(), length));
     postMessage({ kind: "gif", bytes }, [bytes.buffer]);
+  } else if (m.kind === "mesh") {
+    // The geometry, for the page to draw with the graphics processor.
+    const reply = { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn };
+    if (m.frame >= 0 && m.frame !== shown) {
+      if (!wasm.zs_frame(m.frame)) { postMessage({ ...reply, failed: message() }); return; }
+      shown = m.frame;
+    }
+    setSlots(m);
+    const at = wasm.zs_mesh();
+    if (!at) { postMessage({ ...reply, failed: message() }); return; }
+    const head = new Uint32Array(wasm.memory.buffer, at, 7);
+    const copy = (ptr, count) => new Uint8Array(wasm.memory.buffer, ptr, count * 24).slice().buffer;
+    reply.vertices = copy(head[0], head[1]);
+    reply.vertexCount = head[1];
+    reply.spheres = copy(head[2], head[3]);
+    reply.sphereCount = head[3];
+    reply.look = looks[head[4]];
+    reply.radius = new Float32Array(wasm.memory.buffer, at + 24, 1)[0];
+    wasm.zs_mesh_free();
+    postMessage(reply, [reply.vertices, reply.spheres]);
   } else if (m.kind === "draw") {
     if (m.frame >= 0 && m.frame !== shown) {
       if (!wasm.zs_frame(m.frame)) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
@@ -166,7 +189,7 @@ onmessage = async event => {
     const elapsed = performance.now() - started;
     if (!image) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
     const pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
-    postMessage({ kind: "drawn", id: m.id, pixels, width: m.width, height: m.height, elapsed, draft: m.draft }, [pixels.buffer]);
+    postMessage({ kind: "drawn", id: m.id, pixels, width: m.width, height: m.height, elapsed, draft: m.draft, motion: m.motion }, [pixels.buffer]);
   }
 };
 </script>
@@ -250,7 +273,7 @@ function describe(quality) {
   };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
   const m = {
-    kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1,
+    kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
     ints, turn: turn.slice(),
     floats: {
@@ -287,7 +310,13 @@ function show(m) {
   document.body.style.background = m.pixels[3] === 255 ? `rgb(${m.pixels[0]},${m.pixels[1]},${m.pixels[2]})` : "";
   const perFullFrame = m.elapsed * (full[0] * full[1]) / (m.width * m.height);
   if (m.draft) lastMs = lastMs > 0 ? 0.7 * lastMs + 0.3 * perFullFrame : perFullFrame;
-  else setStatus(null, m.elapsed);
+  else {
+    setStatus(null, m.elapsed);
+    // The view has come to rest on this picture; have the geometry ready
+    // for when it moves again.
+    if (m.motion === motion) hideGl();
+    gpuReady();
+  }
 }
 
 function explain(reason) {
@@ -382,7 +411,8 @@ function spinning() { return document.getElementById("spin").checked; }
 function interact() {
   notice = "";
   hideTag();
-  request("draft");
+  motion++;
+  if (gpuReady()) scheduleGl(); else request("draft");
   clearTimeout(settleTimer);
   settleTimer = setTimeout(() => { if (!spinning() && !playing) request("settled"); }, 160);
 }
@@ -408,7 +438,7 @@ function showFrame() {
 function setPlaying(on) {
   playing = on && frameCount > 1;
   document.getElementById("play").textContent = playing ? "Pause" : "Play";
-  if (playing) { playedAt = performance.now(); playedFrom = frame; request("draft"); } else refresh();
+  if (playing) { playedAt = performance.now(); playedFrom = frame; if (gpuReady()) scheduleGl(); else request("draft"); } else refresh();
 }
 
 // The frame the clock says is due, so that a slow machine skips frames
@@ -449,9 +479,697 @@ async function openFiles(files) {
   load();
 }
 
+
+// ---------------------------------------------------------------------
+// A picture from the graphics processor while the view moves.
+//
+// The renderer above draws every picture that stays: the settled view, a
+// saved PNG, a GIF. While the view turns, zooms, spins or plays, the same
+// geometry (`zs_mesh`) is drawn with WebGL instead, and lit, shaded and
+// inked by shaders that follow `paint.zig` step for step. Depth-buffer
+// shading and the drop shadow are blurred with mipmaps here, which is
+// coarser than the renderer's blur, as is the glow of the neon look; the
+// pixel look and a browser without WebGL 2 keep the small draft.
+// ---------------------------------------------------------------------
+const glCanvas = document.getElementById("gl");
+let gpu = null, gpuOff = false, gpuSamples = 0, gpuPace = 0, gpuDrawnAt = 0;
+// What is uploaded, and the geometry asked for.
+let mesh = null, meshBusy = false, loadSerial = 0, pickSerial = 0;
+let glUp = false, glScheduled = false, glSpunAt = 0, motion = 0;
+
+const TUNING = {
+  toon: { ao: [0.30, 0.40, 0.42], from: 0.7, full: 1.5, idInk: 0.9, strength: 1, width: 1 },
+  flat: { ao: [0.45, 0.60, 0.55], from: 0.25, full: 2.6, idInk: 1, strength: 1, width: 1 },
+  soft: { ao: [0.40, 0.55, 0.55], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
+  sketch: { ao: [0.35, 0.50, 0.50], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 1 },
+  comic: { ao: [0.25, 0.40, 0.40], from: 0.5, full: 1.2, idInk: 1, strength: 1, width: 1.5 },
+  hatch: { ao: [0.40, 0.60, 0.55], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 1 },
+  blueprint: { ao: [0.30, 0.45, 0.45], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 0.9 },
+  chalk: { ao: [0.30, 0.45, 0.45], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 1.4 },
+  neon: { ao: [0.30, 0.45, 0.45], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 1 },
+};
+const LOOKS = ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "chalk", "neon"];
+const PAPER = { blueprint: [0x1c, 0x4a, 0x86], chalk: [0x26, 0x34, 0x2d], neon: [0x06, 0x07, 0x0f], hatch: [0xf4, 0xef, 0xe3] };
+const PLAIN_INK = { sketch: [0x3a, 0x36, 0x33], hatch: [0x3a, 0x36, 0x33], comic: [0x12, 0x12, 0x16], blueprint: [0xee, 0xf4, 0xff] };
+
+const GLSL = {
+  triangleVertex: `#version 300 es
+layout(location=0) in vec3 aPosition;
+layout(location=1) in vec4 aNormal;
+layout(location=2) in vec4 aColor;
+layout(location=3) in vec4 aId;
+uniform mat3 uTurn;
+uniform vec3 uScale;
+out vec3 vNormal;
+out vec3 vColor;
+flat out vec4 vId;
+out float vZ;
+void main() {
+  vec3 p = uTurn * aPosition;
+  vNormal = uTurn * aNormal.xyz;
+  vColor = aColor.rgb;
+  vId = aId;
+  vZ = p.z;
+  gl_Position = vec4(p.xy * uScale.xy, -p.z * uScale.z, 1.0);
+}`,
+  triangleFragment: `#version 300 es
+precision highp float;
+in vec3 vNormal;
+in vec3 vColor;
+flat in vec4 vId;
+in float vZ;
+layout(location=0) out vec4 oAlbedo;
+layout(location=1) out vec4 oId;
+layout(location=2) out vec4 oNormal;
+layout(location=3) out vec4 oDepth;
+void main() {
+  // Both faces show; the normal kept always points at the viewer.
+  vec3 n = dot(vNormal, vNormal) > 1e-12 ? normalize(vNormal) : vec3(0.0, 0.0, 1.0);
+  if (n.z < 0.0) n = -n;
+  oAlbedo = vec4(vColor, 1.0);
+  oId = vId;
+  oNormal = vec4(n, vZ);
+  oDepth = vec4(vZ, 0.0, 0.0, 1.0);
+}`,
+  sphereVertex: `#version 300 es
+layout(location=0) in vec4 aSphere;
+layout(location=2) in vec4 aColor;
+layout(location=3) in vec4 aId;
+uniform mat3 uTurn;
+uniform vec3 uScale;
+out vec2 vLocal;
+out vec3 vColor;
+flat out vec4 vId;
+flat out vec2 vDepth;
+void main() {
+  vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+  vec3 c = uTurn * aSphere.xyz;
+  vLocal = corner;
+  vColor = aColor.rgb;
+  vId = aId;
+  vDepth = vec2(c.z, aSphere.w);
+  gl_Position = vec4((c.xy + corner * aSphere.w) * uScale.xy, -c.z * uScale.z, 1.0);
+}`,
+  // A sphere is a square whose pixels work out their own depth and normal.
+  sphereFragment: `#version 300 es
+precision highp float;
+in vec2 vLocal;
+in vec3 vColor;
+flat in vec4 vId;
+flat in vec2 vDepth;
+uniform vec3 uScale;
+layout(location=0) out vec4 oAlbedo;
+layout(location=1) out vec4 oId;
+layout(location=2) out vec4 oNormal;
+layout(location=3) out vec4 oDepth;
+void main() {
+  float d2 = dot(vLocal, vLocal);
+  if (d2 > 1.0) discard;
+  float dz = sqrt(1.0 - d2);
+  float z = vDepth.x + dz * vDepth.y;
+  gl_FragDepth = 0.5 - 0.5 * z * uScale.z;
+  oAlbedo = vec4(vColor, 1.0);
+  oId = vId;
+  oNormal = vec4(vLocal, dz, z);
+  oDepth = vec4(z, 0.0, 0.0, 1.0);
+}`,
+  screenVertex: `#version 300 es
+void main() {
+  gl_Position = vec4(float(gl_VertexID & 1) * 4.0 - 1.0, float(gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0);
+}`,
+  // Nearest and farthest depth that shows, eight by eight pixels at a time
+  // until one pixel is left.
+  rangeFragment: `#version 300 es
+precision highp float;
+uniform sampler2D uSource;
+uniform sampler2D uAlbedo;
+uniform int uFirst;
+out vec4 oRange;
+void main() {
+  ivec2 base = ivec2(gl_FragCoord.xy) * 8;
+  ivec2 size = textureSize(uSource, 0);
+  float low = 1e30, high = -1e30;
+  for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) {
+    ivec2 p = base + ivec2(x, y);
+    if (p.x >= size.x || p.y >= size.y) continue;
+    if (uFirst == 1) {
+      if (texelFetch(uAlbedo, p, 0).a < 0.5) continue;
+      float d = texelFetch(uSource, p, 0).r;
+      low = min(low, d);
+      high = max(high, d);
+    } else {
+      vec2 v = texelFetch(uSource, p, 0).rg;
+      low = min(low, v.r);
+      high = max(high, v.g);
+    }
+  }
+  oRange = vec4(low, high, 0.0, 1.0);
+}`,
+  // Edge pixels: those with a neighbour that is farther by a real step or
+  // belongs to another object. Kept with their depth and object id.
+  edgeFragment: `#version 300 es
+precision highp float;
+uniform sampler2D uAlbedo;
+uniform sampler2D uId;
+uniform sampler2D uDepth;
+uniform float uFrom;
+uniform float uGlow;
+layout(location = 0) out vec4 oEdge;
+layout(location = 1) out vec4 oGlow;
+float idAt(ivec2 p) { return dot(floor(texelFetch(uId, p, 0).rgb * 255.0 + 0.5), vec3(1.0, 256.0, 65536.0)); }
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  ivec2 size = textureSize(uDepth, 0);
+  float covered = texelFetch(uAlbedo, p, 0).a;
+  float depth = texelFetch(uDepth, p, 0).r;
+  float id = idAt(p);
+  float edge = 0.0;
+  if (covered > 0.5) {
+    for (int k = 0; k < 4; k++) {
+      ivec2 q = p + ivec2(k == 0 ? 1 : k == 1 ? -1 : 0, k == 2 ? 1 : k == 3 ? -1 : 0);
+      if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
+      bool there = texelFetch(uAlbedo, q, 0).a > 0.5;
+      float step_ = there ? depth - texelFetch(uDepth, q, 0).r : 1e30;
+      if (step_ > 0.6 * uFrom || ((!there || idAt(q) != id) && step_ > 0.0)) edge = 1.0;
+    }
+  }
+  oEdge = vec4(edge, depth, id, covered);
+  // Neon: the light the ink gives off, blurred later through the mips.
+  vec3 source = texelFetch(uAlbedo, p, 0).rgb;
+  oGlow = vec4(uGlow * edge * (source + (1.0 - source) * 0.30), 1.0);
+}`,
+  paintFragment: `#version 300 es
+precision highp float;
+uniform sampler2D uAlbedo;   // colour; alpha is 1 where something is drawn
+uniform sampler2D uNormal;   // normal; alpha is the depth where drawn, else 0
+uniform sampler2D uEdge;
+uniform sampler2D uGlow;
+uniform float uGlowGain;
+uniform sampler2D uRange;
+uniform vec2 uSize;
+uniform float uScale;        // samples per Angstrom
+uniform float uSamples;      // samples per picture pixel, each way
+uniform int uLook;
+uniform vec3 uOcclusion;     // small, large, limit
+uniform vec4 uInk;           // width in samples, from, full, id ink
+uniform float uInkStrength;
+uniform float uInkTint;
+uniform float uFog;
+uniform float uShadow;
+uniform float uHasPaper;
+uniform vec3 uPaper;
+uniform vec3 uPlainInk;
+out vec4 oColor;
+
+const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
+const int TOON = 0, FLAT = 1, SOFT = 2, SKETCH = 3, COMIC = 4, HATCH = 5, BLUEPRINT = 6, CHALK = 7, NEON = 8;
+
+float smooth_(float lo, float hi, float x) {
+  if (hi <= lo) return x >= hi ? 1.0 : 0.0;
+  float t = clamp((x - lo) / (hi - lo), 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+float grain(uint x, uint y) {
+  uint h = x * 0x9E3779B1u + y * 0x85EBCA77u;
+  h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+  return float(h & 0xffffu) / 65535.0;
+}
+float phase(float x, float period) { return fract(x / period); }
+float blurred(sampler2D source, vec2 uv, float sigma) {
+  return textureLod(source, uv, log2(max(2.0 * sigma, 1.0))).a;
+}
+float sigmaOf(float reach) { float r = max(1.0, floor(reach)); return sqrt(r * (r + 1.0)); }
+
+vec3 inkColour(vec3 source, bool tinted) {
+  if (uLook == NEON) return source + (1.0 - source) * 0.30;
+  if (uLook == CHALK) return source + (1.0 - source) * 0.62;
+  vec3 c = uPlainInk;
+  if (tinted && uInkTint > 0.0) c += (0.30 * source - c) * uInkTint;
+  return c;
+}
+
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  ivec2 size = ivec2(uSize);
+  // The renderer counts rows from the top.
+  float xf = float(p.x), yf = uSize.y - 1.0 - float(p.y);
+  vec2 uv = gl_FragCoord.xy / uSize;
+  vec4 here = texelFetch(uEdge, p, 0);
+  bool covered = here.a > 0.5;
+  float depth = here.g;
+  vec2 range = texelFetch(uRange, ivec2(0), 0).rg;
+  bool empty = range.r > range.g;
+  float zMin = empty ? 0.0 : range.r;
+  float zRange = empty ? 1.0 : max(range.g - range.r, 1e-3);
+  bool dark = uLook == BLUEPRINT || uLook == CHALK || uLook == NEON;
+  vec3 paper = uHasPaper > 0.5 ? uPaper : vec3(1.0);
+  vec3 far = dark ? paper : vec3(1.0);
+
+  // Ink spreads from edge pixels over a disc of the outline's width.
+  float e = 0.0;
+  ivec2 source = p;
+  if (uInk.x > 0.0 && uInkStrength > 0.0 && !empty) {
+    int reach = int(ceil(uInk.x));
+    for (int dy = -reach; dy <= reach; dy++) for (int dx = -reach; dx <= reach; dx++) {
+      if (dx == 0 && dy == 0) continue;
+      float weight = clamp(uInk.x + 0.5 - length(vec2(float(dx), float(dy))), 0.0, 1.0);
+      if (weight <= 0.0) continue;
+      ivec2 q = p + ivec2(dx, dy);
+      if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
+      vec4 from = texelFetch(uEdge, q, 0);
+      if (from.r < 0.5) continue;
+      float strength = 1.0;
+      if (covered) {
+        float step_ = from.g - depth;
+        strength = smooth_(uInk.y, uInk.z, step_);
+        if (from.b != here.b && step_ > 0.0) strength = max(strength, uInk.w);
+      }
+      float amount = strength * weight * uInkStrength;
+      if (amount > e) { e = amount; source = q; }
+    }
+  }
+  bool tinted = uLook == TOON || uLook == FLAT || uLook == SOFT;
+  vec3 inkHere = e > 0.0 ? inkColour(texelFetch(uAlbedo, source, 0).rgb, tinted) : uPlainInk;
+  uint gx = uint(xf * 2.0 / uSamples), gy = uint(yf * 2.0 / uSamples);
+  if (uLook == CHALK) e *= 0.60 + 0.40 * grain(gx, gy);
+
+  vec3 rgb = vec3(0.0);
+  float alpha = 0.0;
+  if (covered) {
+    vec3 normal = texelFetch(uNormal, p, 0).xyz;
+    vec3 base = texelFetch(uAlbedo, p, 0).rgb;
+    float lambert = dot(normal, light);
+    float highlightCos = dot(normal, normalize(light + vec3(0.0, 0.0, 1.0)));
+    // Contact shadows: darker where the depth lies behind its surroundings.
+    float smallReach = max(1.6 * uScale, 0.004 * uSize.x);
+    float largeReach = max(6.0 * uScale, 0.022 * uSize.x);
+    float smallDepth = blurred(uNormal, uv, sigmaOf(smallReach / 2.0)) + (1.0 - blurred(uAlbedo, uv, sigmaOf(smallReach / 2.0))) * zMin;
+    float largeDepth = blurred(uNormal, uv, sigmaOf(largeReach / 2.0)) + (1.0 - blurred(uAlbedo, uv, sigmaOf(largeReach / 2.0))) * zMin;
+    float occlusion = min(
+      uOcclusion.x * max(smallDepth - depth, 0.0) / (smallReach / uScale) +
+      uOcclusion.y * max(largeDepth - depth, 0.0) / (largeReach / uScale), uOcclusion.z);
+    float fog = uFog * (1.0 - (depth - zMin) / zRange);
+    float lit = 1.0, highlight = 0.0;
+    if (uLook == TOON) {
+      lit = 0.66 + 0.20 * smooth_(0.24, 0.30, lambert) + 0.14 * smooth_(0.66, 0.72, lambert);
+      highlight = 0.22 * smooth_(0.972, 0.985, highlightCos);
+    } else if (uLook == FLAT) {
+      lit = 0.94 + 0.06 * normal.z;
+    } else if (uLook == SOFT) {
+      lit = 0.40 + 0.60 * max(lambert, 0.0);
+      highlight = 0.45 * pow(max(highlightCos, 0.0), 48.0);
+    } else if (uLook == SKETCH) {
+      float grey = dot(base, vec3(0.30, 0.59, 0.11));
+      base = 0.80 * (0.5 + 0.5 * grey) + 0.20 * base;
+      lit = 0.78 + 0.14 * smooth_(0.20, 0.30, lambert) + 0.10 * smooth_(0.62, 0.72, lambert);
+    } else if (uLook == COMIC) {
+      float grey = dot(base, vec3(0.30, 0.59, 0.11));
+      base = clamp(grey + (base - grey) * 1.30, 0.0, 1.0);
+      float darkness = clamp(smooth_(0.55, -0.15, lambert) + 1.4 * occlusion, 0.0, 1.0);
+      float cell = max(4.0, 0.011 * uSize.x / uSamples) * uSamples;
+      float du = phase((xf + yf) * 0.70710678, cell) - 0.5;
+      float dv = phase((xf - yf) * 0.70710678, cell) - 0.5;
+      if (darkness > 0.02 && length(vec2(du, dv)) < 0.66 * pow(darkness, 0.7)) lit = 0.60;
+      highlight = 0.55 * smooth_(0.972, 0.978, highlightCos);
+      fog *= 0.35;
+    } else if (uLook == HATCH) {
+      float tone = clamp((0.25 + 0.75 * max(lambert, 0.0)) * (1.0 - occlusion) + 0.5 * fog, 0.0, 1.0);
+      base = paper + (base - paper) * 0.20;
+      float gap = max(3.5, 0.0062 * uSize.x / uSamples) * uSamples;
+      float lines = 0.0;
+      if (tone < 0.74 && phase(xf + yf, gap * 1.4142) < 0.24) lines = 1.0;
+      if (tone < 0.46 && phase(xf - yf, gap * 1.4142) < 0.24) lines = 1.0;
+      if (tone < 0.22 && phase(yf, gap) < 0.26) lines = 1.0;
+      e = max(e, 0.85 * lines);
+      fog = 0.0;
+    } else if (uLook == BLUEPRINT) {
+      float step_ = 0.05 + 0.07 * smooth_(0.24, 0.30, lambert) + 0.06 * smooth_(0.66, 0.72, lambert);
+      base = paper + (1.0 - paper) * step_;
+    } else if (uLook == CHALK) {
+      float amount = (0.16 + 0.26 * smooth_(0.20, 0.34, lambert) + 0.20 * smooth_(0.62, 0.74, lambert)) *
+        (0.50 + 0.50 * grain(gx + 7919u, gy));
+      vec3 pastel = base + (1.0 - base) * 0.45;
+      base = paper + (pastel - paper) * amount;
+    } else {
+      lit = 0.10 + 0.07 * smooth_(0.24, 0.30, lambert) + 0.08 * smooth_(0.66, 0.72, lambert);
+    }
+    float shaded = uLook == HATCH ? 1.0 : (dark && uLook != NEON) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion;
+    vec3 c = base * lit * shaded;
+    c += (1.0 - c) * highlight;
+    c += (far - c) * fog;
+    vec3 faded = inkHere + (far - inkHere) * fog * 0.8;
+    rgb = c + (faded - c) * e;
+    alpha = 1.0;
+  } else {
+    // Around the silhouette: ink over the drop shadow over the paper.
+    float shade = 0.0;
+    if (uShadow > 0.5 && !dark && uLook != HATCH) {
+      vec2 from = (gl_FragCoord.xy + vec2(-floor(0.012 * uSize.x), floor(0.020 * uSize.x))) / uSize;
+      shade = 0.26 * blurred(uAlbedo, from, sigmaOf(0.012 * uSize.x));
+    }
+    if (uHasPaper > 0.5) {
+      float lift = 0.0;
+      if (uLook == BLUEPRINT) {
+        float minor = max(8.0, floor(0.02 * uSize.x / uSamples + 0.5)) * uSamples;
+        if (phase(xf, minor) * minor < uSamples || phase(yf, minor) * minor < uSamples) lift = 0.06;
+        if (phase(xf, minor * 5.0) * minor * 5.0 < uSamples || phase(yf, minor * 5.0) * minor * 5.0 < uSamples) lift = 0.14;
+      }
+      vec3 c = paper * (1.0 - shade);
+      c += (1.0 - c) * lift;
+      rgb = c + (inkHere - c) * e;
+      alpha = 1.0;
+    } else {
+      alpha = e + shade * (1.0 - e);
+      rgb = alpha > 0.0 ? inkHere * e / alpha : vec3(0.0);
+    }
+  }
+  if (uLook == NEON && uInk.x > 0.0) {
+    float lod = log2(max(2.0 * sigmaOf(max(2.0, floor(0.006 * uSize.x))), 1.0));
+    rgb = min(rgb + uGlowGain * textureLod(uGlow, uv, lod).rgb, 1.0);
+  }
+  oColor = vec4(rgb * alpha, alpha);
+}`,
+};
+
+function gpuStart() {
+  const gl = glCanvas.getContext("webgl2", { alpha: true, antialias: false, depth: false, premultipliedAlpha: true });
+  if (!gl || !gl.getExtension("EXT_color_buffer_float")) return null;
+  const compile = (vertex, fragment) => {
+    const program = gl.createProgram();
+    for (const [type, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, text);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || "shader");
+    const uniforms = {};
+    for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
+      const name = gl.getActiveUniform(program, i).name;
+      uniforms[name] = gl.getUniformLocation(program, name);
+    }
+    return { program, uniforms };
+  };
+  const g = { gl, width: 0, height: 0, vertexCount: 0, sphereCount: 0 };
+  g.triangles = compile(GLSL.triangleVertex, GLSL.triangleFragment);
+  g.spheres = compile(GLSL.sphereVertex, GLSL.sphereFragment);
+  g.range = compile(GLSL.screenVertex, GLSL.rangeFragment);
+  g.edge = compile(GLSL.screenVertex, GLSL.edgeFragment);
+  g.paint = compile(GLSL.screenVertex, GLSL.paintFragment);
+
+  // Both kinds of element are 24 bytes: three or four floats, then bytes.
+  const layout = (buffer, instanced) => {
+    const array = gl.createVertexArray();
+    gl.bindVertexArray(array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    const attributes = instanced
+      ? [[0, 4, gl.FLOAT, false, 0], [2, 4, gl.UNSIGNED_BYTE, true, 16], [3, 4, gl.UNSIGNED_BYTE, true, 20]]
+      : [[0, 3, gl.FLOAT, false, 0], [1, 4, gl.BYTE, true, 12], [2, 4, gl.UNSIGNED_BYTE, true, 16], [3, 4, gl.UNSIGNED_BYTE, true, 20]];
+    for (const [index, count, type, normalized, offset] of attributes) {
+      gl.enableVertexAttribArray(index);
+      gl.vertexAttribPointer(index, count, type, normalized, 24, offset);
+      if (instanced) gl.vertexAttribDivisor(index, 1);
+    }
+    return array;
+  };
+  g.vertexBuffer = gl.createBuffer();
+  g.sphereBuffer = gl.createBuffer();
+  g.vertexArray = layout(g.vertexBuffer, false);
+  g.sphereArray = layout(g.sphereBuffer, true);
+  g.screenArray = gl.createVertexArray();
+  gl.bindVertexArray(null);
+  return g;
+}
+
+// The buffers a picture of `width` by `height` samples is built in.
+function gpuResize(g, width, height) {
+  if (g.width === width && g.height === height) return;
+  const gl = g.gl;
+  for (const texture of g.textures || []) gl.deleteTexture(texture);
+  for (const frame of g.frames || []) gl.deleteFramebuffer(frame);
+  if (g.depth) gl.deleteRenderbuffer(g.depth);
+  g.textures = []; g.frames = [];
+  const texture = (format, w, h, mipmapped) => {
+    const made = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, made);
+    gl.texStorage2D(gl.TEXTURE_2D, mipmapped ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, format, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmapped ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mipmapped ? gl.LINEAR : gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    g.textures.push(made);
+    return made;
+  };
+  const frame = (...attachments) => {
+    const made = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, made);
+    attachments.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+    gl.drawBuffers(attachments.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+    g.frames.push(made);
+    return made;
+  };
+  g.albedo = texture(gl.RGBA8, width, height, true);
+  g.id = texture(gl.RGBA8, width, height, false);
+  g.normal = texture(gl.RGBA16F, width, height, true);
+  g.depthTexture = texture(gl.R32F, width, height, false);
+  g.geometry = frame(g.albedo, g.id, g.normal, g.depthTexture);
+  g.depth = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, g.depth);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, g.depth);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error("framebuffer");
+  g.edgeTexture = texture(gl.RGBA32F, width, height, false);
+  g.glow = texture(gl.RGBA16F, width, height, true);
+  g.edgeFrame = frame(g.edgeTexture, g.glow);
+  g.ranges = [];
+  for (let w = width, h = height; w > 1 || h > 1;) {
+    w = Math.ceil(w / 8); h = Math.ceil(h / 8);
+    const made = texture(gl.RGBA32F, w, h, false);
+    g.ranges.push({ texture: made, frame: frame(made), width: w, height: h });
+  }
+  g.outTexture = texture(gl.RGBA8, width, height, false);
+  g.outFrame = frame(g.outTexture);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  g.width = width; g.height = height;
+}
+
+function gpuUpload(g, m) {
+  const gl = g.gl;
+  gl.bindBuffer(gl.ARRAY_BUFFER, g.vertexBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(m.vertices), gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, g.sphereBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(m.spheres), gl.DYNAMIC_DRAW);
+  g.vertexCount = m.vertexCount; g.sphereCount = m.sphereCount;
+}
+
+// Draws the uploaded geometry from where `turn` now looks.
+function gpuDraw(g) {
+  const gl = g.gl, look = mesh.look, tune = TUNING[look];
+  const [outWidth, outHeight] = fullSize();
+  if (glCanvas.width !== outWidth || glCanvas.height !== outHeight) { glCanvas.width = outWidth; glCanvas.height = outHeight; }
+  const samples = gpuSamples;
+  const width = outWidth * samples, height = outHeight * samples;
+  gpuResize(g, width, height);
+
+  // As `place` in root.zig fits a steady picture.
+  const outline = Number(document.getElementById("outline").value) * devicePixelRatio;
+  const shadow = document.getElementById("shadow").checked;
+  const margin = (20 + outline + (shadow ? 0.02 * outWidth : 0)) * samples;
+  const scale = Math.min(Math.max(width - 2 * margin, 1), Math.max(height - 2 * margin, 1)) / (2 * mesh.radius) *
+    Math.min(50, Math.max(0.05, zoom));
+  // The geometry is in the space of the view it was made for.
+  const from = mesh.turn, relative = new Float32Array(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
+    relative[i * 3 + j] = turn[i * 3] * from[j * 3] + turn[i * 3 + 1] * from[j * 3 + 1] + turn[i * 3 + 2] * from[j * 3 + 2];
+  const deep = mesh.radius * 1.25 + 8;
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, g.geometry);
+  gl.viewport(0, 0, width, height);
+  gl.disable(gl.BLEND);
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LESS);
+  for (let i = 0; i < 4; i++) gl.clearBufferfv(gl.COLOR, i, [0, 0, 0, 0]);
+  gl.clearBufferfv(gl.DEPTH, 0, [1]);
+  for (const [program, array, draw] of [
+    [g.triangles, g.vertexArray, () => gl.drawArrays(gl.TRIANGLES, 0, g.vertexCount)],
+    [g.spheres, g.sphereArray, () => gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, g.sphereCount)],
+  ]) {
+    gl.useProgram(program.program);
+    gl.uniformMatrix3fv(program.uniforms.uTurn, true, relative);
+    gl.uniform3f(program.uniforms.uScale, 2 * scale / width, 2 * scale / height, 1 / deep);
+    gl.bindVertexArray(array);
+    draw();
+  }
+  gl.disable(gl.DEPTH_TEST);
+  gl.bindVertexArray(g.screenArray);
+  const bind = (unit, texture, location) => {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform1i(location, unit);
+  };
+  for (const texture of [g.albedo, g.normal]) { gl.bindTexture(gl.TEXTURE_2D, texture); gl.generateMipmap(gl.TEXTURE_2D); }
+
+  gl.useProgram(g.range.program);
+  let source = g.depthTexture;
+  g.ranges.forEach((level, index) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, level.frame);
+    gl.viewport(0, 0, level.width, level.height);
+    bind(0, source, g.range.uniforms.uSource);
+    bind(1, g.albedo, g.range.uniforms.uAlbedo);
+    gl.uniform1i(g.range.uniforms.uFirst, index === 0 ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    source = level.texture;
+  });
+
+  // An outline is never wider than 0.6 A of structure, and a depth step
+  // only counts as an edge if it is large for the pixels it is seen through.
+  const requested = outline * tune.width * samples;
+  const inkWidth = requested > 0 ? Math.min(requested, Math.max(0.6 * scale, 1), 10) : 0;
+  const footprint = 1.2 * samples / scale;
+  const inkFrom = Math.max(tune.from, footprint);
+  const inkFull = Math.max(tune.full, inkFrom + 2 * footprint + 0.3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, g.edgeFrame);
+  gl.viewport(0, 0, width, height);
+  gl.useProgram(g.edge.program);
+  bind(0, g.albedo, g.edge.uniforms.uAlbedo);
+  bind(1, g.id, g.edge.uniforms.uId);
+  bind(2, g.depthTexture, g.edge.uniforms.uDepth);
+  gl.uniform1f(g.edge.uniforms.uFrom, inkFrom);
+  gl.uniform1f(g.edge.uniforms.uGlow, look === "neon" ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (look === "neon") { gl.bindTexture(gl.TEXTURE_2D, g.glow); gl.generateMipmap(gl.TEXTURE_2D); }
+
+  const back = document.getElementById("back").value;
+  const paper = back ? [parseInt(back, 16) >> 16, (parseInt(back, 16) >> 8) & 255, parseInt(back, 16) & 255] : PAPER[look];
+  const plain = PLAIN_INK[look] || [0x22, 0x22, 0x28];
+  const u = g.paint.uniforms;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, samples > 1 ? g.outFrame : null);
+  gl.viewport(0, 0, width, height);
+  gl.useProgram(g.paint.program);
+  bind(0, g.albedo, u.uAlbedo);
+  bind(1, g.normal, u.uNormal);
+  bind(2, g.edgeTexture, u.uEdge);
+  bind(3, g.ranges[g.ranges.length - 1].texture, u.uRange);
+  bind(4, g.glow, u.uGlow);
+  gl.uniform1f(u.uGlowGain, 1.1 * Math.max(inkWidth, 1) * tune.strength);
+  gl.uniform2f(u.uSize, width, height);
+  gl.uniform1f(u.uScale, scale);
+  gl.uniform1f(u.uSamples, samples);
+  gl.uniform1i(u.uLook, LOOKS.indexOf(look));
+  gl.uniform3f(u.uOcclusion, tune.ao[0], tune.ao[1], tune.ao[2]);
+  gl.uniform4f(u.uInk, inkWidth, inkFrom, inkFull, tune.idInk);
+  gl.uniform1f(u.uInkStrength, tune.strength);
+  gl.uniform1f(u.uInkTint, 0.45);
+  gl.uniform1f(u.uFog, Number(document.getElementById("fog").value));
+  gl.uniform1f(u.uShadow, shadow ? 1 : 0);
+  gl.uniform1f(u.uHasPaper, paper ? 1 : 0);
+  gl.uniform3f(u.uPaper, ...(paper || [255, 255, 255]).map(v => v / 255));
+  gl.uniform3f(u.uPlainInk, ...plain.map(v => v / 255));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (samples > 1) {
+    // Averages the samples of each pixel.
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, g.outFrame);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, outWidth, outHeight, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+  }
+  document.body.style.background = paper ? `rgb(${paper[0]},${paper[1]},${paper[2]})` : "";
+}
+
+// What the geometry depends on, apart from the frame of a trajectory.
+function meshBase() {
+  return [loadSerial, pickSerial, ...controls.map(name => document.getElementById(name).selectedIndex)].join();
+}
+
+// True when there is geometry to draw for what is on show now. Geometry
+// that is out of date is asked for; meanwhile a trajectory's last frame
+// still serves.
+function gpuReady() {
+  if (gpuOff || !hasModel) return false;
+  const base = meshBase(), wanted = frameCount > 0 ? frame : -1;
+  if ((!mesh || mesh.base !== base || mesh.frame !== wanted) && !meshBusy) {
+    meshBusy = true;
+    const m = describe("settled");
+    m.kind = "mesh";
+    m.base = base;
+    worker.postMessage(m);
+  }
+  return mesh !== null && mesh.base === base && mesh.look !== "pixel";
+}
+
+function takeMesh(m) {
+  meshBusy = false;
+  if (m.failed || gpuOff) return;
+  try {
+    if (!gpu) {
+      gpu = gpuStart();
+      if (!gpu) { gpuOff = true; return; }
+      gpuSamples = devicePixelRatio >= 2 ? 1 : 2;
+    }
+    gpuUpload(gpu, m);
+  } catch (error) {
+    gpuOff = true;
+    hideGl();
+    return;
+  }
+  mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, radius: m.radius };
+  if (glUp || spinning() || playing) scheduleGl();
+}
+
+function hideGl() {
+  if (!glUp) return;
+  glUp = false;
+  glCanvas.style.visibility = "hidden";
+  canvas.style.opacity = "";
+}
+
+function scheduleGl() {
+  if (glScheduled) return;
+  glScheduled = true;
+  requestAnimationFrame(glFrame);
+}
+
+function glFrame(now) {
+  glScheduled = false;
+  if (!hasModel || gpuOff) return;
+  const live = spinning() || playing;
+  if (live) {
+    motion++;
+    if (spinning()) rotate(0, Math.min(now - glSpunAt, 100) * 0.001, 0);
+    if (playing) advance();
+  }
+  glSpunAt = now;
+  if (!gpuReady()) { if (live) request("draft"); return; }
+  try {
+    gpuDraw(gpu);
+  } catch (error) {
+    gpuOff = true;
+    hideGl();
+    request("draft");
+    return;
+  }
+  if (!glUp) { glUp = true; glCanvas.style.visibility = "visible"; canvas.style.opacity = "0"; }
+  // Two samples a pixel each way is four times the work: give it up on a
+  // graphics processor that cannot keep pace with it.
+  if (now - gpuDrawnAt < 250) {
+    gpuPace = gpuPace > 0 ? 0.9 * gpuPace + 0.1 * (now - gpuDrawnAt) : now - gpuDrawnAt;
+    if (gpuSamples > 1 && gpuPace > 40) { gpuSamples = 1; gpuPace = 0; }
+  }
+  gpuDrawnAt = now;
+  if (live) scheduleGl();
+}
+
+glCanvas.addEventListener("webglcontextlost", event => {
+  event.preventDefault();
+  gpuOff = true;
+  hideGl();
+  if (hasModel) refresh();
+});
+
 worker.onmessage = event => {
   const m = event.data;
-  if (m.kind === "started") {
+  if (m.kind === "mesh") takeMesh(m);
+  else if (m.kind === "started") {
     names = m.names;
     wire();
     if (DATA_BASE64.length > 0) {
@@ -462,6 +1180,8 @@ worker.onmessage = event => {
     else document.getElementById("empty").style.display = "flex";
   } else if (m.kind === "loaded") {
     hasModel = m.ok;
+    loadSerial++;
+    hideGl();
     document.getElementById("empty").style.display = hasModel ? "none" : "flex";
     frameCount = m.ok ? (m.frames || 0) : 0;
     frame = 0;
@@ -488,6 +1208,7 @@ worker.onmessage = event => {
     refresh();
   } else if (m.kind === "picked") {
     picked = m.found;
+    pickSerial++;
     const tag = document.getElementById("tag");
     if (picked) {
       tag.textContent = label(picked);
@@ -511,9 +1232,12 @@ worker.onmessage = event => {
     if (then && !m.failed) then();
     if (waiting) { const next = waiting; waiting = null; busy = true; worker.postMessage(next); }
     else if ((spinning() || playing) && hasModel) {
-      if (spinning()) rotate(0, 0.03, 0);
-      if (playing) advance();
-      request("draft");
+      if (gpuReady()) scheduleGl();
+      else {
+        if (spinning()) rotate(0, 0.03, 0);
+        if (playing) advance();
+        request("draft");
+      }
     }
   }
 };
@@ -529,7 +1253,9 @@ function wire() {
   document.getElementById("assembly").addEventListener("change", load);
   document.getElementById("reset").addEventListener("click", () => { turn = identity.slice(); zoom = 1; refresh(); });
   document.getElementById("spin").addEventListener("change", () => {
-    if (spinning()) { rotate(0, 0.03, 0); request("draft"); } else if (!playing) refresh();
+    if (!spinning()) { if (!playing) refresh(); }
+    else if (gpuReady()) scheduleGl();
+    else { rotate(0, 0.03, 0); request("draft"); }
   });
   document.getElementById("play").addEventListener("click", () => setPlaying(!playing));
   document.getElementById("seek").addEventListener("input", event => {

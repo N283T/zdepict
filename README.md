@@ -232,6 +232,12 @@ links, assembly, background, outline, fog and shadow, spin it, open another
 file (also by dropping it on the page) and save a PNG. It needs no server
 and no network.
 
+- While the view moves (dragging, zooming, spinning, playing) the picture
+  is drawn by the graphics processor with WebGL 2, at full size and in the
+  same look; when it comes to rest the renderer's own picture replaces it.
+  The two differ slightly in soft shading and shadows. The pixel look, and
+  a browser without WebGL 2, get a small stretched draft from the renderer
+  instead.
 - A click on a residue or a ligand names it (`LYS 139 · chain C`) and
   highlights it; a click on nothing clears that.
 - With `--trajectory` the viewer carries the frames too and gets a player:
@@ -335,7 +341,9 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
    them far to near, merging primitives that continue each other.
 7. The viewer is `src/wasm.zig` (the renderer's WebAssembly exports) and
    `src/viewer/viewer.html`, put together by `src/html.zig`. The page runs
-   the renderer in a worker and draws a small draft while the view moves.
+   the renderer in a worker. While the view moves it draws the geometry the
+   renderer recorded (`src/mesh.zig`) with WebGL 2, in shaders that follow
+   `src/paint.zig`, and falls back to a small draft from the renderer.
 8. Movies are `src/movie.zig`, part of the program and not of the library:
    it reads frames with ztraj, superposes them (`src/fit.zig`), draws them on
    all processors and passes them to `src/gif.zig`, the APNG writer in
