@@ -16,6 +16,7 @@ pub const gif = @import("gif.zig");
 pub const cif = @import("cif.zig");
 pub const compound = @import("compound.zig");
 pub const input = @import("input.zig");
+pub const mesh = @import("mesh.zig");
 pub const orient = @import("orient.zig");
 pub const paint = @import("paint.zig");
 pub const pdb = @import("pdb.zig");
@@ -345,6 +346,47 @@ pub fn pick(loaded: *const Loaded, options: Options, x: f32, y: f32) ?Picked {
     };
 }
 
+/// The solid geometry of `loaded` and what a picture of it needs besides.
+pub const Solid = struct {
+    mesh: mesh.Mesh,
+    style: style.Style,
+    look: style.Look,
+    /// Radius of the sphere around the subject that a steady picture is
+    /// fitted to.
+    radius: f32,
+
+    pub fn deinit(self: *Solid) void {
+        self.mesh.deinit();
+    }
+};
+
+/// The geometry `rasterize` would draw with these options, in the space of
+/// their view, for something else to draw.
+pub fn solidOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Solid {
+    const view = turned(loaded.view, options.turn);
+    const is_compound = loaded.subject == .compound;
+    const chosen: style.Style = switch (loaded.subject) {
+        .entry => |*model| solid.resolveStyle(model, options.draw.style),
+        .compound => if (options.draw.style == .atoms) .atoms else .cartoon,
+    };
+    var out: Solid = .{
+        .mesh = mesh.Mesh.init(gpa),
+        .style = chosen,
+        .look = resolveLook(options.draw.look, chosen, is_compound),
+        .radius = loaded.radius,
+    };
+    errdefer out.deinit();
+    var target = raster.Target.recording(&out.mesh);
+    var draw_options = options.draw;
+    draw_options.style = chosen;
+    switch (loaded.subject) {
+        .entry => |*model| _ = try solid.draw(gpa, &target, model, view, draw_options),
+        .compound => |*c| solid.drawCompound(&target, c, view, draw_options),
+    }
+    if (out.mesh.failed) return error.OutOfMemory;
+    return out;
+}
+
 /// Draws `loaded` as pixels.
 pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
     const view = turned(loaded.view, options.turn);
@@ -564,5 +606,62 @@ pub fn flatten(rgba: []u8, background: style.Rgb) void {
             rgba[i + k] = @intCast((@as(u32, rgba[i + k]) * alpha + @as(u32, background[k]) * (255 - alpha) + 127) / 255);
         }
         rgba[i + 3] = 255;
+    }
+}
+
+test "the recorded geometry covers the same pixels as the drawn picture" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    for ([_]style.Style{ .cartoon, .atoms, .residues }) |chosen| {
+        const options: Options = .{ .width = 96, .height = 72, .draw = .{ .style = chosen } };
+        const view = turned(loaded.view, options.turn);
+        const placed = place(&loaded, options, view, chosen, .toon, 1);
+
+        var drawn = try raster.Target.init(gpa, 96, 72);
+        defer drawn.deinit(gpa);
+        var replayed = try raster.Target.init(gpa, 96, 72);
+        defer replayed.deinit(gpa);
+        for ([_]*raster.Target{ &drawn, &replayed }) |target| {
+            target.scale = placed.scale;
+            target.origin_x = placed.origin_x;
+            target.origin_y = placed.origin_y;
+        }
+        _ = try solid.draw(gpa, &drawn, model, view, options.draw);
+
+        var geometry = try solidOf(gpa, &loaded, options);
+        defer geometry.deinit();
+        try std.testing.expectEqual(chosen, geometry.style);
+        const float = struct {
+            fn at(bytes: []const u8, offset: usize) f32 {
+                return @bitCast(std.mem.readInt(u32, bytes[offset..][0..4], .little));
+            }
+        }.at;
+        const size = mesh.element_size;
+        for (0..geometry.mesh.sphereCount()) |i| {
+            const e = geometry.mesh.spheres.items[i * size ..][0..size];
+            replayed.sphere(.{ float(e, 0), float(e, 4), float(e, 8) }, float(e, 12), e[16..19].*, std.mem.readInt(u32, e[20..24], .little));
+        }
+        for (0..geometry.mesh.vertexCount() / 3) |i| {
+            var p: [3]vec.Vec3 = undefined;
+            var n: [3]vec.Vec3 = undefined;
+            const first = geometry.mesh.vertices.items[i * 3 * size ..];
+            for (0..3) |corner| {
+                const e = first[corner * size ..][0..size];
+                p[corner] = .{ float(e, 0), float(e, 4), float(e, 8) };
+                for (0..3) |k| n[corner][k] = @floatFromInt(@as(i8, @bitCast(e[12 + k])));
+            }
+            replayed.triangle(p, n, first[16..19].*, std.mem.readInt(u32, first[20..24], .little));
+        }
+
+        var covered: usize = 0;
+        for (drawn.id, replayed.id, drawn.depth, replayed.depth) |a, b, da, db| {
+            try std.testing.expectEqual(a == raster.background, b == raster.background);
+            if (a == raster.background) continue;
+            covered += 1;
+            try std.testing.expectApproxEqAbs(da, db, 1e-4);
+        }
+        try std.testing.expect(covered > 20);
     }
 }

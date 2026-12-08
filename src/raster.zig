@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const vec = @import("vec.zig");
+const Mesh = @import("mesh.zig").Mesh;
 
 const Allocator = std.mem.Allocator;
 const Vec3 = vec.Vec3;
@@ -29,6 +30,9 @@ pub const Target = struct {
     normal: [][3]f32,
     albedo: []Rgb,
     id: []u32,
+    /// When set, nothing is drawn: what the target is handed goes to the
+    /// mesh instead.
+    record: ?*Mesh = null,
 
     pub fn init(gpa: Allocator, width: usize, height: usize) Allocator.Error!Target {
         const n = width * height;
@@ -51,6 +55,22 @@ pub const Target = struct {
             .normal = normal,
             .albedo = albedo,
             .id = id,
+        };
+    }
+
+    /// A target without pixels that records into `mesh`.
+    pub fn recording(mesh: *Mesh) Target {
+        return .{
+            .width = 0,
+            .height = 0,
+            .scale = 1,
+            .origin_x = 0,
+            .origin_y = 0,
+            .depth = &.{},
+            .normal = &.{},
+            .albedo = &.{},
+            .id = &.{},
+            .record = mesh,
         };
     }
 
@@ -82,6 +102,7 @@ pub const Target = struct {
     }
 
     pub fn sphere(self: *Target, center: Vec3, radius: f32, rgb: Rgb, id: u32) void {
+        if (self.record) |mesh| return mesh.sphere(center, radius, rgb, id);
         const cx = self.origin_x + center[0] * self.scale;
         const cy = self.origin_y - center[1] * self.scale;
         const r = radius * self.scale;
@@ -114,6 +135,7 @@ pub const Target = struct {
     /// Draws a triangle with per-vertex normals. Both faces are visible; the
     /// stored normal always points at the viewer.
     pub fn triangle(self: *Target, p: [3]Vec3, n: [3]Vec3, rgb: Rgb, id: u32) void {
+        if (self.record) |mesh| return mesh.triangle(p, n, rgb, id);
         var px: [3]f32 = undefined;
         var py: [3]f32 = undefined;
         for (0..3) |k| {
