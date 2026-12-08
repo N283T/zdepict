@@ -24,6 +24,21 @@
   #panel input[type=text] { width: 3.2em; }
   #panel input[type=range] { width: 64px; }
   #panel button { cursor: pointer; }
+  #panel input[type=color], #swatches input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid var(--line);
+    border-radius: 4px; background: transparent; cursor: pointer; }
+  #swatches { position: fixed; top: 10px; right: 10px; display: none; flex-direction: column; gap: 4px; width: 200px;
+    overflow-y: auto; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; backdrop-filter: blur(6px); box-sizing: border-box; }
+  #swatches.open { display: flex; }
+  #swatches .head { display: flex; justify-content: space-between; align-items: center; }
+  #swatches .row { display: flex; gap: 8px; align-items: center; }
+  #swatches .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #swatches .row small { color: var(--dim); }
+  #swatches .all { padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  #swatches button { font: inherit; color: var(--dim); background: transparent; border: 0; padding: 0 2px; cursor: pointer; }
+  #swatches button:hover { color: var(--text); }
+  #swatches .row.own span { color: var(--text); font-weight: 600; }
+  #chainRows { display: flex; flex-direction: column; gap: 4px; }
   #panel button:hover { border-color: var(--dim); }
   #status { position: fixed; left: 10px; bottom: 10px; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line);
     border-radius: 6px; color: var(--dim); max-width: calc(100% - 40px); }
@@ -59,11 +74,13 @@
   <label title="Biological assembly id; empty for the deposited coordinates">Assembly <input id="assembly" type="text"></label>
   <label title="Colour behind the molecule">Back <select id="back">
     <option value="">auto</option><option value="ffffff">white</option><option value="e8eaee">light</option>
-    <option value="2a2d34">dark</option><option value="000000">black</option></select></label>
+    <option value="2a2d34">dark</option><option value="000000">black</option><option value="custom">custom</option></select>
+    <input id="backColor" type="color" value="#ffffff" title="Background colour" hidden></label>
   <label title="Width of the outlines">Outline <input id="outline" type="range" min="0" max="3" step="0.1" value="1.4"></label>
   <label title="Fading with depth">Fog <input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"></label>
   <label><input id="shadow" type="checkbox" checked> Shadow</label>
   <label><input id="spin" type="checkbox"> Spin</label>
+  <button id="colors" title="Colours of single chains and of the ligands">Colours…</button>
   <button id="reset" title="Back to the automatic view">Reset</button>
   <button id="open">Open…</button>
   <button id="save">Save PNG</button>
@@ -74,6 +91,12 @@
   <button id="play" title="Play or pause (space)">Play</button>
   <input id="seek" type="range" min="0" max="0" value="0" title="Frame (left and right arrow keys)">
   <span id="count"></span>
+</div>
+<div id="swatches">
+  <div class="head"><b>Colours</b><button id="swatchesClose" title="Close">×</button></div>
+  <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a"><span>Ligand carbon</span><button data-clear="ligand" title="Back to grey">reset</button></div>
+  <div class="row all"><input id="allChains" type="color" value="#4c8ec9"><span>All chains</span><button data-clear="chains" title="Back to the palette">reset</button></div>
+  <div id="chainRows"></div>
 </div>
 <div id="tag"></div>
 <div id="status">starting…</div>
@@ -97,7 +120,7 @@ addEventListener("unhandledrejection", event => {
 // given the way to post its replies and returns what takes a message.
 function zmolsnapRenderer(postMessage) {
 let onmessage;
-let wasm = null, slot = {}, shown = -1, looks = [];
+let wasm = null, slot = {}, shown = -1, looks = [], tinted = "[]";
 
 function text(ptr, len) {
   return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
@@ -117,6 +140,18 @@ function setSlots(m) {
   for (const [name, value] of Object.entries(m.ints)) u[slot[name]] = value;
   for (const [name, value] of Object.entries(m.floats)) f[slot[name]] = value;
   for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
+  // The chains' own colours, when they are not the ones last handed over.
+  const tints = JSON.stringify(m.tints || []);
+  if (tints === tinted) return;
+  tinted = tints;
+  wasm.zs_chain_colors_clear();
+  const encoder = new TextEncoder();
+  for (const [id, rgb] of m.tints || []) {
+    const [ptr, len] = pass(encoder.encode(id));
+    if (!ptr) continue;
+    wasm.zs_chain_color(ptr, len, rgb);
+    wasm.zs_free(ptr, len);
+  }
 }
 
 onmessage = async event => {
@@ -150,6 +185,10 @@ onmessage = async event => {
       if (frames) shown = 0;
     }
     postMessage({ kind: "loaded", ok: true, frames, note, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
+  } else if (m.kind === "chains") {
+    // The chains and the colours they have when none is chosen for them.
+    setSlots(m);
+    postMessage({ kind: "chains", serial: m.serial, chains: JSON.parse(text(wasm.zs_chains(), wasm.zs_chains_len())) });
   } else if (m.kind === "pick") {
     if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
     setSlots(m);
@@ -222,6 +261,16 @@ const context = canvas.getContext("2d");
 const draftCanvas = document.createElement("canvas");
 const statusLine = document.getElementById("status");
 const controls = ["style", "look", "color", "palette", "ligands", "links"];
+// Colours chosen by hand: of single chains, by id (0xRRGGBB), and of the
+// ligands' carbon atoms ("" for the usual grey).
+const tints = new Map();
+let ligandCarbon = "";
+let chains = [], chainsFor = "";
+// The background as six hex digits, or "" for the look's own.
+function backHex() {
+  const back = document.getElementById("back").value;
+  return back === "custom" ? document.getElementById("backColor").value.slice(1) : back;
+}
 const identity = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 function fromBase64(text) {
@@ -340,16 +389,17 @@ function describe(quality) {
   // A settled picture on a dense screen already has two device pixels per
   // CSS pixel and needs no more samples.
   const samples = quality === "draft" ? 1 : quality === "best" ? 3 : (devicePixelRatio >= 2 ? 1 : 2);
-  const back = document.getElementById("back").value;
+  const back = backHex();
   const ints = {
     supersample: samples, shadow: document.getElementById("shadow").checked ? 1 : 0,
     has_background: back ? 1 : 0, background: back ? parseInt(back, 16) : 0, smooth: 1,
+    has_ligand_carbon: ligandCarbon ? 1 : 0, ligand_carbon: ligandCarbon ? parseInt(ligandCarbon, 16) : 0,
   };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
   const m = {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
-    ints, turn: turn.slice(),
+    ints, turn: turn.slice(), tints: [...tints],
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
       fog: Number(document.getElementById("fog").value), zoom, pan_x: pan[0], pan_y: pan[1],
@@ -495,7 +545,51 @@ function interact() {
   settleTimer = setTimeout(() => { if (!spinning() && !playing) request("settled"); }, 160);
 }
 
-function refresh() { clearTimeout(settleTimer); request("settled"); }
+function refresh() { clearTimeout(settleTimer); askChains(); request("settled"); }
+
+// The list of chains under Colours, kept up with the file, the palette
+// and the colouring: each chain shows the colour it has.
+function askChains() {
+  if (!hasModel || !document.getElementById("swatches").classList.contains("open")) return;
+  const key = [loadSerial, document.getElementById("palette").value, document.getElementById("color").value].join();
+  if (key === chainsFor) return;
+  chainsFor = key;
+  const m = describe("settled");
+  m.kind = "chains";
+  m.serial = key;
+  worker.postMessage(m);
+}
+
+function hex6(value) { return value.toString(16).padStart(6, "0"); }
+
+function showChains() {
+  const rows = document.getElementById("chainRows");
+  rows.textContent = "";
+  for (const chain of chains) {
+    const row = document.createElement("div");
+    const own = tints.has(chain.id);
+    row.className = own ? "row own" : "row";
+    const input = document.createElement("input");
+    input.type = "color";
+    input.value = "#" + (own ? hex6(tints.get(chain.id)) : chain.color);
+    input.addEventListener("input", () => {
+      tints.set(chain.id, parseInt(input.value.slice(1), 16));
+      row.className = "row own";
+      interact();
+    });
+    const name = document.createElement("span");
+    name.textContent = chain.id;
+    name.title = `chain ${chain.id}`;
+    const count = document.createElement("small");
+    count.textContent = chain.residues;
+    const clear = document.createElement("button");
+    clear.textContent = "reset";
+    clear.title = "Back to the palette";
+    clear.addEventListener("click", () => { tints.delete(chain.id); showChains(); refresh(); });
+    row.append(input, name, count, clear);
+    rows.append(row);
+  }
+}
 
 function load() {
   if (!fileBytes) return;
@@ -547,6 +641,8 @@ async function openFiles(files) {
     fileBytes = new Uint8Array(await structure.arrayBuffer());
     fileName = structure.name;
     component = "";
+    // Another file has other chains.
+    tints.clear();
     frameBytes = null;
     frameName = "";
   }
@@ -597,7 +693,7 @@ const PAPER = { blueprint: [0x1c, 0x4a, 0x86], chalk: [0x26, 0x34, 0x2d], neon: 
 // The colour behind the molecule: the one chosen, else the look's own.
 // Without either the picture is clear there and the page shows through.
 function paperOf(look) {
-  const back = document.getElementById("back").value;
+  const back = backHex();
   return back ? [parseInt(back, 16) >> 16, (parseInt(back, 16) >> 8) & 255, parseInt(back, 16) & 255] : PAPER[look];
 }
 // Looks with a paper bring their own background; the page matches it. The
@@ -1316,7 +1412,8 @@ function gpuDraw(g) {
 
 // What the geometry depends on, apart from the frame of a trajectory.
 function meshBase() {
-  return [loadSerial, pickSerial, ...controls.map(name => document.getElementById(name).selectedIndex)].join();
+  return [loadSerial, pickSerial, ...controls.map(name => document.getElementById(name).selectedIndex),
+    ligandCarbon, JSON.stringify([...tints])].join();
 }
 
 // True when there is geometry to draw for what is on show now. Geometry
@@ -1459,7 +1556,9 @@ glCanvas.addEventListener("webglcontextlost", event => {
 worker.onmessage = event => {
   const m = event.data;
   if (m.kind === "mesh") takeMesh(m);
-  else if (m.kind === "started") {
+  else if (m.kind === "chains") {
+    if (m.serial === chainsFor) { chains = m.chains; showChains(); }
+  } else if (m.kind === "started") {
     names = m.names;
     wire();
     if (DATA_BASE64.length > 0) {
@@ -1567,7 +1666,44 @@ function wire() {
     request("best", () => canvas.toBlob(blob => download(blob, "png")));
   });
   document.getElementById("gif").addEventListener("click", saveGif);
-  for (const name of ["back", "shadow"]) document.getElementById(name).addEventListener("change", refresh);
+  document.getElementById("shadow").addEventListener("change", refresh);
+  const back = document.getElementById("back"), backColor = document.getElementById("backColor");
+  back.addEventListener("change", () => {
+    backColor.hidden = back.value !== "custom";
+    // Start from what is behind the molecule now.
+    if (back.value === "custom") {
+      const now = getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255];
+      backColor.value = "#" + hex6((Number(now[0]) << 16) | (Number(now[1]) << 8) | Number(now[2]));
+    }
+    refresh();
+  });
+  backColor.addEventListener("input", interact);
+  const swatches = document.getElementById("swatches");
+  document.getElementById("colors").addEventListener("click", () => {
+    // Under the controls, however many lines they take.
+    const top = document.getElementById("panel").getBoundingClientRect().bottom + 8;
+    swatches.style.top = top + "px";
+    swatches.style.maxHeight = `calc(100% - ${top + 60}px)`;
+    swatches.classList.toggle("open");
+    askChains();
+  });
+  document.getElementById("swatchesClose").addEventListener("click", () => swatches.classList.remove("open"));
+  document.getElementById("ligandCarbon").addEventListener("input", event => { ligandCarbon = event.target.value.slice(1); interact(); });
+  document.getElementById("allChains").addEventListener("input", event => {
+    for (const chain of chains) tints.set(chain.id, parseInt(event.target.value.slice(1), 16));
+    showChains();
+    interact();
+  });
+  swatches.addEventListener("click", event => {
+    const what = event.target.dataset.clear;
+    if (what === "ligand") { ligandCarbon = ""; document.getElementById("ligandCarbon").value = "#9a9a9a"; refresh(); }
+    if (what === "chains") { tints.clear(); showChains(); refresh(); }
+  });
+  for (const given of INITIAL.chain_colors || []) tints.set(given.id, given.rgb);
+  if (INITIAL.ligand_carbon != null) {
+    ligandCarbon = hex6(INITIAL.ligand_carbon);
+    document.getElementById("ligandCarbon").value = "#" + ligandCarbon;
+  }
   for (const name of ["outline", "fog"]) document.getElementById(name).addEventListener("input", interact);
 
   const pointers = new Map();

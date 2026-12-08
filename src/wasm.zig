@@ -41,6 +41,9 @@ const Slot = enum(usize) {
     background,
     smooth,
     hydrogens,
+    has_ligand_carbon,
+    /// 0xRRGGBB.
+    ligand_carbon,
     /// f32 from here on.
     outline,
     fog,
@@ -397,6 +400,89 @@ fn enumOf(comptime T: type, slot: Slot) T {
     return values[@min(int(slot), values.len - 1)];
 }
 
+fn rgbOf(packed_rgb: u32) zmolsnap.style.Rgb {
+    return .{ @truncate(packed_rgb >> 16), @truncate(packed_rgb >> 8), @truncate(packed_rgb) };
+}
+
+/// Colours the page chose for single chains. The ids are copies.
+var chain_colors: std.ArrayList(zmolsnap.style.ChainColor) = .empty;
+
+/// Forgets every chain's own colour.
+export fn zs_chain_colors_clear() void {
+    for (chain_colors.items) |one| gpa.free(one.asym);
+    chain_colors.clearRetainingCapacity();
+}
+
+/// Gives the chains with this `label_asym_id` the colour `rgb` (0xRRGGBB)
+/// in the pictures that follow. Returns 1 on success.
+export fn zs_chain_color(ptr: [*]const u8, len: usize, rgb: u32) u32 {
+    const asym = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    chain_colors.append(gpa, .{ .asym = asym, .rgb = rgbOf(rgb) }) catch {
+        gpa.free(asym);
+        return 0;
+    };
+    return 1;
+}
+
+var chains_text: std.ArrayList(u8) = .empty;
+
+/// JSON: the polymer chains of what is loaded, one entry for each
+/// `label_asym_id` in order, with the number of residues under that id and
+/// the colour (`rrggbb`) the palette and colouring in the slots give the
+/// chain when none is chosen for it. Its length is `zs_chains_len`.
+export fn zs_chains() [*]const u8 {
+    chains_text.clearRetainingCapacity();
+    writeChains() catch {
+        chains_text.clearRetainingCapacity();
+        chains_text.appendSlice(gpa, "[]") catch {};
+    };
+    return chains_text.items.ptr;
+}
+
+export fn zs_chains_len() usize {
+    return chains_text.items.len;
+}
+
+fn writeChains() !void {
+    try chains_text.append(gpa, '[');
+    const subject = &(loaded orelse return chains_text.append(gpa, ']'));
+    const model = switch (subject.subject) {
+        .entry => |*entry| entry,
+        .compound => return chains_text.append(gpa, ']'),
+    };
+    var draw = options(16, 16).draw;
+    draw.chain_colors = &.{};
+    draw.mark = null;
+    const scheme = zmolsnap.style.Scheme.init(draw, model, .cartoon);
+    var seen: std.StringHashMapUnmanaged(usize) = .empty;
+    defer seen.deinit(gpa);
+    var counts: std.ArrayList(usize) = .empty;
+    defer counts.deinit(gpa);
+    var first: std.ArrayList(usize) = .empty;
+    defer first.deinit(gpa);
+    for (model.chains, 0..) |chain, index| {
+        const entry = try seen.getOrPut(gpa, chain.asym);
+        if (!entry.found_existing) {
+            entry.value_ptr.* = counts.items.len;
+            try counts.append(gpa, 0);
+            try first.append(gpa, index);
+        }
+        counts.items[entry.value_ptr.*] += chain.residues.len;
+    }
+    var buffer: [160]u8 = undefined;
+    for (first.items, counts.items, 0..) |index, count, i| {
+        const chain = model.chains[index];
+        // An id with a character JSON would need escaped is left out.
+        if (chain.asym.len > 64 or std.mem.indexOfAny(u8, chain.asym, "\"\\") != null) continue;
+        const rgb = scheme.chain(chain, index);
+        const text = try std.fmt.bufPrint(&buffer, "{s}{{\"id\":\"{s}\",\"residues\":{d},\"color\":\"{x:0>2}{x:0>2}{x:0>2}\"}}", .{
+            if (i > 0 and chains_text.items.len > 1) "," else "", chain.asym, count, rgb[0], rgb[1], rgb[2],
+        });
+        try chains_text.appendSlice(gpa, text);
+    }
+    try chains_text.append(gpa, ']');
+}
+
 fn options(width: u32, height: u32) zmolsnap.Options {
     var turn: zmolsnap.vec.Mat3 = undefined;
     for (0..3) |i| {
@@ -413,6 +499,8 @@ fn options(width: u32, height: u32) zmolsnap.Options {
             .links = enumOf(zmolsnap.bonds.Links, .links),
             .loop_smoothing = @intCast(@min(int(.smooth), 8)),
             .mark = mark,
+            .chain_colors = chain_colors.items,
+            .ligand_carbon = if (int(.has_ligand_carbon) != 0) rgbOf(int(.ligand_carbon)) else null,
         },
         .turn = turn,
         .zoom = float(.zoom, 0),
@@ -420,7 +508,7 @@ fn options(width: u32, height: u32) zmolsnap.Options {
         .steady = true,
         .width = width,
         .height = height,
-        .background = if (int(.has_background) != 0) .{ @truncate(bg >> 16), @truncate(bg >> 8), @truncate(bg) } else null,
+        .background = if (int(.has_background) != 0) rgbOf(bg) else null,
         .outline = float(.outline, 0),
         .shadow = int(.shadow) != 0,
         .fog = float(.fog, 0),

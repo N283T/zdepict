@@ -84,6 +84,8 @@ pub const Residue = struct {
     /// `C1'` and the far base atom of a nucleic residue.
     sugar: ?Vec3 = null,
     base_tip: ?Vec3 = null,
+    /// `nameKey` of the residue's component id, as its atoms carry it.
+    comp_key: u32 = 0,
 };
 
 pub const Chain = struct {
@@ -781,10 +783,12 @@ pub const Builder = struct {
     pub fn flush(self: *Builder) Allocator.Error!void {
         const p = self.pending orelse return;
         self.pending = null;
+        const comp_key = if (p.first_atom < self.atoms.items.len) self.atoms.items[p.first_atom].comp_key else 0;
         const residue: Residue = if (p.ca) |ca|
-            .{ .seq = p.seq, .kind = .protein, .trace = ca, .guide = p.o, .b_factor = p.b_ca }
+            .{ .seq = p.seq, .kind = .protein, .trace = ca, .guide = p.o, .b_factor = p.b_ca, .comp_key = comp_key }
         else if (p.p orelse p.c4) |trace|
             .{
+                .comp_key = comp_key,
                 .seq = p.seq,
                 .kind = .nucleic,
                 .trace = trace,

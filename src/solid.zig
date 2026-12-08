@@ -6,7 +6,8 @@
 //! - a helix is a ribbon with an elliptical cross-section,
 //! - a strand is a slab with a rectangular cross-section and an arrowhead,
 //! - a nucleic base is a rod from the backbone to the far end of the base,
-//! - ligands are balls and sticks, lone ions and `atoms` style are spheres.
+//! - ligands are balls and sticks, lone ions and `atoms` style are spheres,
+//! - `sticks` and `balls` draw the polymer's atoms and bonds the same way.
 //!
 //! Object ids separate things an outline should be drawn between: one per
 //! polymer chain, one per hetero group.
@@ -37,6 +38,10 @@ const nucleic_radius: f32 = 0.62;
 const helix_thickness: f32 = 0.30;
 const strand_thickness: f32 = 0.24;
 const base_radius: f32 = 0.42;
+const backbone_radius: f32 = 0.5;
+const stick_radius: f32 = 0.27;
+const ball_stick_radius: f32 = 0.15;
+const ball_radius: f32 = 0.42;
 const tube_sides = 12;
 
 const Ring = struct {
@@ -136,6 +141,32 @@ fn slabCap(t: *Target, r: Ring, facing: Vec3, rgb: Rgb, id: u32) void {
     );
 }
 
+/// A straight rod with open ends, of `sides` faces around.
+fn cylinder(t: *Target, a: Vec3, b: Vec3, radius: f32, sides: usize, rgb: Rgb, id: u32) void {
+    const axis = vec.normalizeOr(vec.sub(b, a), .{ 0, 0, 1 });
+    const helper: Vec3 = if (@abs(axis[2]) < 0.9) .{ 0, 0, 1 } else .{ 1, 0, 0 };
+    const side = vec.normalizeOr(vec.cross(axis, helper), .{ 1, 0, 0 });
+    const normal = vec.cross(axis, side);
+    const r0: Ring = .{ .center = a, .side = side, .normal = normal, .a = radius, .b = radius };
+    var r1 = r0;
+    r1.center = b;
+    var k: usize = 0;
+    while (k < sides) : (k += 1) {
+        const t0 = std.math.tau * @as(f32, @floatFromInt(k)) / @as(f32, @floatFromInt(sides));
+        const t1 = std.math.tau * @as(f32, @floatFromInt(k + 1)) / @as(f32, @floatFromInt(sides));
+        const c0 = @cos(t0);
+        const s0 = @sin(t0);
+        const c1 = @cos(t1);
+        const s1 = @sin(t1);
+        t.quad(
+            .{ ringPoint(r0, c0, s0), ringPoint(r0, c1, s1), ringPoint(r1, c1, s1), ringPoint(r1, c0, s0) },
+            .{ ringNormal(r0, c0, s0), ringNormal(r0, c1, s1), ringNormal(r1, c1, s1), ringNormal(r1, c0, s0) },
+            rgb,
+            id,
+        );
+    }
+}
+
 /// A straight rod with round ends.
 fn rod(t: *Target, a: Vec3, b: Vec3, radius: f32, rgb: Rgb, id: u32) void {
     const axis = vec.normalizeOr(vec.sub(b, a), .{ 0, 0, 1 });
@@ -156,6 +187,8 @@ const PieceDrawer = struct {
     view: orient.View,
     params: ribbon.Params,
     next_id: *u32,
+    /// Radius of a protein's tube.
+    radius: f32 = coil_radius,
 
     pub fn piece(self: PieceDrawer, p: scene.Piece, residues: []const structure.Residue) Allocator.Error!void {
         const t = self.target;
@@ -168,7 +201,7 @@ const PieceDrawer = struct {
             return;
         }
         const path = try ribbon.trace(self.scratch, p.trace, p.guide, p.ss, self.params);
-        const tube: f32 = if (p.kind == .nucleic) nucleic_radius else coil_radius;
+        const tube: f32 = if (p.kind == .nucleic) nucleic_radius else self.radius;
 
         if (p.kind == .nucleic) {
             for (residues, 0..) |residue, i| {
@@ -244,7 +277,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
             }
         }
     }.f;
-    if (chosen == .atoms) {
+    if (chosen.atomic()) {
         for (s.atoms) |atom| grow(&min, &max, view.apply(atom.pos), 1.9);
     } else {
         const pad: f32 = if (chosen == .residues) 3.6 else 2.0;
@@ -277,21 +310,23 @@ pub fn draw(
     const scratch = scratch_arena.allocator();
 
     const chosen = resolveStyle(s, options.style);
-    var scheme = style.Scheme.init(options.color, options.palette, s);
+    var scheme = style.Scheme.init(options, s, chosen);
     scheme.setMark(s, options.mark);
+    const params: ribbon.Params = .{ .loop_smoothing = options.loop_smoothing };
 
     switch (chosen) {
         .auto => unreachable,
-        .cartoon => {
+        .cartoon, .backbone => {
             var next_id: u32 = 0;
             const drawer: PieceDrawer = .{
                 .target = target,
                 .scratch = scratch,
                 .view = view,
-                .params = .{ .loop_smoothing = options.loop_smoothing },
+                .params = params,
                 .next_id = &next_id,
+                .radius = if (chosen == .backbone) backbone_radius else coil_radius,
             };
-            try scene.forEachPiece(scratch, s, view, scheme, drawer);
+            try scene.forEachPiece(scratch, s, view, scheme, chosen == .backbone, drawer);
         },
         .residues => for (s.chains, 0..) |chain, chain_index| {
             for (chain.residues, 0..) |residue, i| {
@@ -303,19 +338,45 @@ pub fn draw(
                 );
             }
         },
-        .atoms => {
+        .atoms, .sticks, .balls => {
+            const colors = try scratch.alloc(Rgb, s.atoms.len);
             var cursor: scene.ResidueCursor = .{};
-            const by_residue = scheme.by == .ss or scheme.by == .rainbow or scheme.by == .plddt;
-            for (s.atoms) |atom| {
+            const by_residue = scheme.by.perResidue();
+            for (s.atoms, colors) |atom, *color| {
                 const chain_index = cursor.chainOf(s, atom);
                 const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
+                color.* = scheme.atom(atom, s, chain_index, residue_index);
+                // Sticks and balls leave the hetero atoms to the ligands.
+                if (chosen != .atoms and atom.hetero) continue;
                 const polymer = !atom.hetero and chain_index != null;
                 target.sphere(
                     view.apply(atom.pos),
-                    style.vdwRadius(atom.element),
-                    scheme.atom(atom, s, chain_index, residue_index),
+                    switch (chosen) {
+                        .atoms => style.vdwRadius(atom.element),
+                        .sticks => stick_radius,
+                        else => ball_radius,
+                    },
+                    color.*,
                     if (polymer) atom.chain + 1 else hetero_id_base + atom.group,
                 );
+            }
+            if (chosen != .atoms) {
+                const radius: f32 = if (chosen == .sticks) stick_radius else ball_stick_radius;
+                // The atoms' spheres close the sticks, so these are open;
+                // a large structure gets fewer faces around each.
+                const sides: usize = if (s.atoms.len > 20000) 6 else 8;
+                for (try bonds.polymer(scratch, s)) |bond| {
+                    const from = view.apply(s.atoms[bond.a].pos);
+                    const to = view.apply(s.atoms[bond.b].pos);
+                    const id = s.atoms[bond.a].chain + 1;
+                    if (std.mem.eql(u8, &colors[bond.a], &colors[bond.b])) {
+                        cylinder(target, from, to, radius, sides, colors[bond.a], id);
+                    } else {
+                        const mid = vec.lerp(from, to, 0.5);
+                        cylinder(target, from, mid, radius, sides, colors[bond.a], id);
+                        cylinder(target, mid, to, radius, sides, colors[bond.b], id);
+                    }
+                }
             }
         },
     }
@@ -323,10 +384,10 @@ pub fn draw(
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const all = try bonds.find(scratch, s, options.links);
+            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic());
             const found = all.bonds;
-            const anchors: scene.Anchors = if (chosen == .cartoon)
-                try .find(scratch, s, view, scheme, .{ .loop_smoothing = options.loop_smoothing }, all.shown)
+            const anchors: scene.Anchors = if (chosen.traced())
+                try .find(scratch, s, view, scheme, chosen == .backbone, params, all.shown)
             else
                 .{};
             for (found, 0..) |bond, bond_index| {

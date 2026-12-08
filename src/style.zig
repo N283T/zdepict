@@ -13,10 +13,26 @@ pub const Style = enum {
     auto,
     /// Ribbons for helices and strands, tubes for the rest.
     cartoon,
+    /// One smooth tube along each chain, whatever its secondary structure.
+    backbone,
+    /// Every heavy atom's bonds as thick sticks (licorice).
+    sticks,
+    /// Balls for the atoms and thin sticks for their bonds.
+    balls,
     /// One sphere per heavy atom at its van der Waals radius.
     atoms,
     /// One sphere per residue.
     residues,
+
+    /// Whether the polymer's atoms are drawn one by one.
+    pub fn atomic(self: Style) bool {
+        return self == .atoms or self == .sticks or self == .balls;
+    }
+
+    /// Whether the polymer is drawn along its trace.
+    pub fn traced(self: Style) bool {
+        return self == .cartoon or self == .backbone;
+    }
 };
 
 /// How it is lit and inked. Only the raster painter has looks.
@@ -47,7 +63,8 @@ pub const Look = enum {
 };
 
 pub const ColorBy = enum {
-    /// `chain` when there are several polymer chains, `rainbow` for one.
+    /// `chain` when there are several polymer chains, `rainbow` for one;
+    /// `element` for sticks and balls.
     auto,
     chain,
     /// Chains of the same entity share a colour.
@@ -57,9 +74,57 @@ pub const ColorBy = enum {
     rainbow,
     /// AlphaFold's confidence bands, read from the B-factor column.
     plddt,
+    /// By element, with carbon in the colour of its chain. Where no atoms
+    /// are drawn (a cartoon) it is `chain`.
+    element,
+    /// Blue for the lowest B-factors of the entry through white to red for
+    /// the highest, by residue.
+    bfactor,
+    /// Kyte and Doolittle's hydropathy of each amino acid: blue for the
+    /// most hydrophilic through white to orange for the most hydrophobic.
+    hydrophobicity,
+    /// A colour for each kind of amino acid and nucleotide.
+    residue,
+
+    /// Whether residues of one chain differ in colour.
+    pub fn perResidue(self: ColorBy) bool {
+        return switch (self) {
+            .auto, .chain, .entity, .element => false,
+            .ss, .rainbow, .plddt, .bfactor, .hydrophobicity, .residue => true,
+        };
+    }
 };
 
-pub const Palette = enum { default, pastel, vivid, earth };
+pub const Palette = enum {
+    default,
+    pastel,
+    vivid,
+    earth,
+    /// Okabe and Ito's eight colours, told apart with any colour vision.
+    colorblind,
+};
+
+/// A colour given to every chain with this `label_asym_id`, over whatever
+/// the colouring would give its residues.
+pub const ChainColor = struct {
+    asym: []const u8,
+    rgb: Rgb,
+
+    /// As the HTML viewer takes it: the id and the colour as 0xRRGGBB.
+    pub fn jsonStringify(self: ChainColor, json: anytype) !void {
+        try json.beginObject();
+        try json.objectField("id");
+        try json.write(self.asym);
+        try json.objectField("rgb");
+        try json.write(pack(self.rgb));
+        try json.endObject();
+    }
+};
+
+/// 0xRRGGBB.
+pub fn pack(rgb: Rgb) u32 {
+    return (@as(u32, rgb[0]) << 16) | (@as(u32, rgb[1]) << 8) | rgb[2];
+}
 
 pub const Ligands = enum { auto, sticks, spheres, none };
 
@@ -79,6 +144,10 @@ pub const Options = struct {
     /// An atom (index into the structure's atoms) whose residue or hetero
     /// group is picked out in the highlight colour.
     mark: ?u32 = null,
+    /// Colours chosen for single chains.
+    chain_colors: []const ChainColor = &.{},
+    /// Colour of the carbon atoms of ligands; `null` for the usual grey.
+    ligand_carbon: ?Rgb = null,
 };
 
 pub const highlight: Rgb = .{ 0xff, 0xd2, 0x1f };
@@ -106,6 +175,10 @@ const palettes = struct {
         .{ 0x8a, 0x79, 0x9c }, .{ 0xc2, 0xa8, 0x62 }, .{ 0x5f, 0x93, 0x8c }, .{ 0x94, 0x6f, 0x57 },
         .{ 0x9a, 0xa0, 0x6a }, .{ 0xa8, 0x76, 0x8e }, .{ 0x7a, 0x84, 0x8c }, .{ 0xc0, 0x7a, 0x62 },
     };
+    const colorblind = [_]Rgb{
+        .{ 0x00, 0x72, 0xb2 }, .{ 0xe6, 0x9f, 0x00 }, .{ 0x00, 0x9e, 0x73 }, .{ 0xcc, 0x79, 0xa7 },
+        .{ 0x56, 0xb4, 0xe9 }, .{ 0xd5, 0x5e, 0x00 }, .{ 0xf0, 0xe4, 0x42 }, .{ 0x8a, 0x8a, 0x8a },
+    };
 };
 
 pub fn paletteColor(palette: Palette, index: usize) Rgb {
@@ -114,6 +187,7 @@ pub fn paletteColor(palette: Palette, index: usize) Rgb {
         .pastel => &palettes.pastel,
         .vivid => &palettes.vivid,
         .earth => &palettes.earth,
+        .colorblind => &palettes.colorblind,
     };
     const base = colors[index % colors.len];
     // Past one lap of the palette, alternate lighter and darker versions so
@@ -167,6 +241,89 @@ pub fn ssColor(ss: structure.SecondaryStructure, kind: structure.ResidueKind) Rg
     };
 }
 
+/// `t` runs from 0 to 1 through three colours.
+fn diverging(low: Rgb, middle: Rgb, high: Rgb, t: f32) Rgb {
+    const x = std.math.clamp(t, 0, 1);
+    return if (x < 0.5) mix(low, middle, 2 * x) else mix(middle, high, 2 * x - 1);
+}
+
+/// `t` runs from 0 (the lowest B-factor, blue) to 1 (the highest, red).
+pub fn bfactor(t: f32) Rgb {
+    return diverging(.{ 0x3a, 0x5f, 0xcd }, .{ 0xee, 0xee, 0xee }, .{ 0xd8, 0x3a, 0x34 }, t);
+}
+
+const ResidueEntry = struct {
+    key: u32,
+    /// Kyte and Doolittle (1982), -4.5 (arginine) to 4.5 (isoleucine).
+    hydropathy: f32,
+    color: Rgb,
+};
+
+fn residueEntry(comptime name: []const u8, hydropathy: f32, color: Rgb) ResidueEntry {
+    return .{ .key = structure.nameKey(name), .hydropathy = hydropathy, .color = color };
+}
+
+/// The amino acids, with a colour each: hues by chemistry (acids red,
+/// bases blue, amides and hydroxyls green and teal, sulfur yellow,
+/// aliphatic grey-green, aromatic violet), a shade for each within.
+const residue_table = blk: {
+    @setEvalBranchQuota(20000);
+    break :blk [_]ResidueEntry{
+        residueEntry("ALA", 1.8, .{ 0xa8, 0xc0, 0x9a }),  residueEntry("ARG", -4.5, .{ 0x2f, 0x55, 0xd4 }),
+        residueEntry("ASN", -3.5, .{ 0x3f, 0xb8, 0xb0 }), residueEntry("ASP", -3.5, .{ 0xe0, 0x3a, 0x3a }),
+        residueEntry("CYS", 2.5, .{ 0xe3, 0xc8, 0x2f }),  residueEntry("GLN", -3.5, .{ 0x2f, 0x98, 0x98 }),
+        residueEntry("GLU", -3.5, .{ 0xb8, 0x2a, 0x4a }), residueEntry("GLY", -0.4, .{ 0xd8, 0xd8, 0xd0 }),
+        residueEntry("HIS", -3.2, .{ 0x7a, 0x8c, 0xe8 }), residueEntry("ILE", 4.5, .{ 0x4f, 0x8a, 0x4a }),
+        residueEntry("LEU", 3.8, .{ 0x6a, 0xa2, 0x5a }),  residueEntry("LYS", -3.9, .{ 0x4a, 0x7c, 0xe8 }),
+        residueEntry("MET", 1.9, .{ 0xd8, 0xa8, 0x2a }),  residueEntry("PHE", 2.8, .{ 0x7a, 0x5a, 0xc0 }),
+        residueEntry("PRO", -1.6, .{ 0xd8, 0x90, 0x70 }), residueEntry("SER", -0.8, .{ 0xf0, 0xa0, 0x3a }),
+        residueEntry("THR", -0.7, .{ 0xe0, 0x80, 0x2a }), residueEntry("TRP", -0.9, .{ 0xb0, 0x60, 0xc8 }),
+        residueEntry("TYR", -1.3, .{ 0x9a, 0x7a, 0xe0 }), residueEntry("VAL", 4.2, .{ 0x86, 0xb0, 0x70 }),
+        residueEntry("MSE", 1.9, .{ 0xd8, 0xa8, 0x2a }),  residueEntry("SEC", 2.5, .{ 0xe3, 0xc8, 0x2f }),
+        residueEntry("PYL", -3.9, .{ 0x4a, 0x7c, 0xe8 }),
+    };
+};
+
+const nucleotide_table = blk: {
+    @setEvalBranchQuota(20000);
+    const Entry = struct { key: u32, color: Rgb };
+    const a: Rgb = .{ 0xd8, 0x4a, 0x4a };
+    const c: Rgb = .{ 0xe8, 0xb0, 0x30 };
+    const g: Rgb = .{ 0x4a, 0xa8, 0x5a };
+    const t: Rgb = .{ 0x3f, 0x7f, 0xd8 };
+    const u: Rgb = .{ 0x3f, 0xb0, 0xc8 };
+    break :blk [_]Entry{
+        .{ .key = structure.nameKey("A"), .color = a }, .{ .key = structure.nameKey("DA"), .color = a },
+        .{ .key = structure.nameKey("C"), .color = c }, .{ .key = structure.nameKey("DC"), .color = c },
+        .{ .key = structure.nameKey("G"), .color = g }, .{ .key = structure.nameKey("DG"), .color = g },
+        .{ .key = structure.nameKey("T"), .color = t }, .{ .key = structure.nameKey("DT"), .color = t },
+        .{ .key = structure.nameKey("U"), .color = u }, .{ .key = structure.nameKey("DU"), .color = u },
+    };
+};
+
+/// What a residue with no entry in the tables gets.
+const unknown_residue: Rgb = .{ 0xb4, 0xb8, 0xc0 };
+
+/// Colour of a kind of residue, by its component's `nameKey`.
+pub fn residueColor(comp_key: u32) Rgb {
+    for (residue_table) |entry| {
+        if (entry.key == comp_key) return entry.color;
+    }
+    for (nucleotide_table) |entry| {
+        if (entry.key == comp_key) return entry.color;
+    }
+    return unknown_residue;
+}
+
+/// Colour of a residue by how hydrophobic its side chain is.
+pub fn hydrophobicityColor(comp_key: u32) Rgb {
+    for (residue_table) |entry| {
+        if (entry.key != comp_key) continue;
+        return diverging(.{ 0x2f, 0x6f, 0xd0 }, .{ 0xf0, 0xf0, 0xf0 }, .{ 0xe0, 0x82, 0x20 }, (entry.hydropathy + 4.5) / 9);
+    }
+    return unknown_residue;
+}
+
 pub fn elementColor(element: [2]u8) Rgb {
     const Entry = struct { []const u8, Rgb };
     const table = [_]Entry{
@@ -216,6 +373,14 @@ pub const Scheme = struct {
     palette: Palette,
     /// The atom whose residue or group is highlighted.
     mark: ?structure.Atom = null,
+    chain_colors: []const ChainColor = &.{},
+    ligand_carbon: ?Rgb = null,
+    /// Atoms are drawn one by one as sticks or balls: all but carbon keep
+    /// the colour of their element.
+    by_atom: bool = false,
+    /// The B-factors that `bfactor` draws blue and red.
+    b_low: f32 = 0,
+    b_high: f32 = 1,
 
     pub fn setMark(self: *Scheme, s: *const structure.Structure, atom_index: ?u32) void {
         const index = atom_index orelse return;
@@ -227,22 +392,73 @@ pub const Scheme = struct {
         return !m.hetero and m.chain == c.ordinal and m.seq == seq;
     }
 
+    fn marks(self: Scheme, a: structure.Atom) bool {
+        const m = self.mark orelse return false;
+        return if (a.hetero) m.hetero and m.group == a.group else !m.hetero and m.chain == a.chain and m.seq == a.seq;
+    }
+
     /// Colour of a ligand's atom: by element, or the highlight colour for
     /// the group that is marked (and for the polymer residue that is,
     /// where a link shows its side chain).
     pub fn ligand(self: Scheme, a: structure.Atom) Rgb {
-        const base = elementColor(a.element);
-        const m = self.mark orelse return base;
-        const marked = if (a.hetero) m.hetero and m.group == a.group else !m.hetero and m.chain == a.chain and m.seq == a.seq;
-        return if (marked) mix(base, highlight, 0.7) else base;
+        var base = elementColor(a.element);
+        if (a.hetero and std.mem.eql(u8, &a.element, "C ")) {
+            if (self.ligand_carbon) |chosen| base = chosen;
+        }
+        return if (self.marks(a)) mix(base, highlight, 0.7) else base;
     }
 
-    pub fn init(by: ColorBy, palette: Palette, s: *const structure.Structure) Scheme {
-        const resolved: ColorBy = if (by == .auto) (if (s.chains.len > 1) .chain else .rainbow) else by;
-        return .{ .by = resolved, .palette = palette };
+    /// `chosen` is the style that will be drawn, already resolved.
+    pub fn init(options: Options, s: *const structure.Structure, chosen: Style) Scheme {
+        const by_atom = chosen == .sticks or chosen == .balls;
+        var resolved: ColorBy = options.color;
+        if (resolved == .auto) resolved = if (by_atom) .element else if (s.chains.len > 1) .chain else .rainbow;
+        if (resolved == .element and !chosen.atomic()) resolved = .chain;
+        var scheme: Scheme = .{
+            .by = resolved,
+            .palette = options.palette,
+            .chain_colors = options.chain_colors,
+            .ligand_carbon = options.ligand_carbon,
+            .by_atom = by_atom,
+        };
+        if (resolved == .bfactor) {
+            // Two standard deviations either side of the mean, within what
+            // occurs: one wild value does not flatten the rest.
+            var n: f64 = 0;
+            var sum: f64 = 0;
+            var squares: f64 = 0;
+            var lowest = std.math.inf(f32);
+            var highest = -std.math.inf(f32);
+            for (s.chains) |c| {
+                for (c.residues) |r| {
+                    n += 1;
+                    sum += r.b_factor;
+                    squares += @as(f64, r.b_factor) * r.b_factor;
+                    lowest = @min(lowest, r.b_factor);
+                    highest = @max(highest, r.b_factor);
+                }
+            }
+            if (n > 0) {
+                const mean = sum / n;
+                const spread: f32 = @floatCast(2 * @sqrt(@max(squares / n - mean * mean, 0)));
+                const middle: f32 = @floatCast(mean);
+                scheme.b_low = @max(lowest, middle - spread);
+                scheme.b_high = @min(highest, middle + spread);
+            }
+        }
+        return scheme;
+    }
+
+    /// The colour chosen for this chain by itself, if one was.
+    fn given(self: Scheme, c: structure.Chain) ?Rgb {
+        for (self.chain_colors) |one| {
+            if (std.mem.eql(u8, one.asym, c.asym)) return one.rgb;
+        }
+        return null;
     }
 
     pub fn chain(self: Scheme, c: structure.Chain, chain_index: usize) Rgb {
+        if (self.given(c)) |rgb| return rgb;
         return paletteColor(self.palette, if (self.by == .entity) c.entity else chain_index);
     }
 
@@ -250,38 +466,45 @@ pub const Scheme = struct {
     pub fn residue(self: Scheme, c: structure.Chain, chain_index: usize, index: usize) Rgb {
         const r = c.residues[index];
         if (self.marksResidue(c, r.seq)) return highlight;
+        // A colour chosen for the chain is over every colouring.
+        if (self.given(c)) |rgb| return rgb;
         return switch (self.by) {
-            .auto, .chain, .entity => self.chain(c, chain_index),
+            .auto, .chain, .entity, .element => self.chain(c, chain_index),
             .ss => ssColor(r.ss, r.kind),
             .rainbow => rainbow(if (c.residues.len > 1)
                 @as(f32, @floatFromInt(index)) / @as(f32, @floatFromInt(c.residues.len - 1))
             else
                 0.5),
             .plddt => plddt(r.b_factor),
+            .bfactor => bfactor(if (self.b_high > self.b_low) (r.b_factor - self.b_low) / (self.b_high - self.b_low) else 0.5),
+            .hydrophobicity => hydrophobicityColor(r.comp_key),
+            .residue => residueColor(r.comp_key),
         };
     }
 
-    /// Colour of an atom in a space-filling picture: the colour of its
-    /// residue (`residue_index` in its chain, when known) or else of its
-    /// chain, with carbon a little lighter than the rest so that the
-    /// surface has texture without a second hue. Hetero atoms take a
-    /// contrasting set.
+    /// Colour of an atom drawn by itself. As a sphere of a space-filling
+    /// picture it has the colour of its residue (`residue_index` in its
+    /// chain, when known) or else of its chain, with carbon a little
+    /// lighter than the rest so that the surface has texture without a
+    /// second hue, and hetero atoms take a contrasting set. As a stick or
+    /// a ball, and in any style when colouring by element, only carbon has
+    /// that colour and every other atom the colour of its element.
     pub fn atom(self: Scheme, a: structure.Atom, s: *const structure.Structure, chain_index: ?usize, residue_index: ?usize) Rgb {
-        if (self.mark) |m| {
-            const marked = if (a.hetero) m.hetero and m.group == a.group else !m.hetero and m.chain == a.chain and m.seq == a.seq;
-            if (marked) return highlight;
-        }
+        if (self.marks(a)) return highlight;
+        const by_element = self.by_atom or self.by == .element;
         if (a.hetero or chain_index == null) {
+            if (by_element) return self.ligand(a);
             const base: Rgb = .{ 0xe8, 0x4a, 0x4a };
             if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.25);
             if (isMetalOrHeavy(a.element)) return elementColor(a.element);
             return base;
         }
-        const base = if (residue_index) |r|
-            self.residue(s.chains[chain_index.?], chain_index.?, r)
-        else
-            paletteColor(self.palette, if (self.by == .entity) a.entity else chain_index.?);
-        if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.22);
+        const carbon = std.mem.eql(u8, &a.element, "C ");
+        if (by_element and !carbon) return elementColor(a.element);
+        const c = s.chains[chain_index.?];
+        const base = if (residue_index) |r| self.residue(c, chain_index.?, r) else self.chain(c, chain_index.?);
+        if (by_element) return base;
+        if (carbon) return mix(base, .{ 255, 255, 255 }, 0.22);
         return mix(base, .{ 0, 0, 0 }, 0.06);
     }
 };
