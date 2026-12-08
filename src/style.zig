@@ -40,7 +40,8 @@ pub const Style = enum {
     }
 };
 
-/// How it is lit and inked. Only the raster painter has looks.
+/// How it is lit and inked. Only the raster painter has looks, but for
+/// `sticker` and `silhouette`, which an SVG has too.
 pub const Look = enum {
     /// `toon` for cartoons, `flat` for atoms and residues.
     auto,
@@ -68,6 +69,9 @@ pub const Look = enum {
     /// A die-cut sticker: bright cel shading and bold ink inside a white
     /// border that follows the silhouette and closes its small gaps.
     sticker,
+    /// Flat shapes: every body in its plain colour, with ink only around
+    /// it. As SVG, a few smooth paths.
+    silhouette,
 };
 
 pub const ColorBy = enum {
@@ -505,7 +509,8 @@ pub const Scheme = struct {
         const by_atom = chosen == .sticks or chosen == .balls;
         var resolved: ColorBy = options.color;
         if (resolved == .auto) {
-            resolved = if (by_atom) .element else if (chosen == .putty) .bfactor else if (s.chains.len > 1) .chain else .rainbow;
+            // A silhouette is one flat colour a body.
+            resolved = if (options.look == .silhouette) .chain else if (by_atom) .element else if (chosen == .putty) .bfactor else if (s.chains.len > 1) .chain else .rainbow;
         }
         if (resolved == .element and !chosen.atomic()) resolved = .chain;
         var scheme: Scheme = .{

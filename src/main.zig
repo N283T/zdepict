@@ -105,10 +105,11 @@ const usage =
     \\
     \\PNG only:
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
-    \\                          blueprint, chalk, neon, sticker or pixel
-    \\                          (default: auto; toon for cartoons, flat
-    \\                          otherwise). sticker adds a white border
-    \\                          around the whole shape.
+    \\                          blueprint, chalk, neon, sticker, silhouette
+    \\                          or pixel (default: auto; toon for cartoons,
+    \\                          flat otherwise). sticker adds a white
+    \\                          border around the whole shape; silhouette
+    \\                          is flat shapes. These two apply to SVG too.
     \\      --outline <px>      Ink width; 0 for none (default: 1.4)
     \\      --no-shadow         No drop shadow
     \\      --occlusion <0-1>   Contact shadows: darkens what lies behind its
