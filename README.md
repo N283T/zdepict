@@ -438,7 +438,8 @@ it.
 The bar at the top opens another file (dropping one on the page does too),
 saves a PNG, an SVG (a vector drawing from the same direction, fitted to the
 whole structure) or a GIF, resets the view (as a double-click on the picture
-does) and spins it. When the moving view has slowed itself to keep pace, a
+does) and spins it; the buttons without a word say what they are when
+pointed at. When the moving view has slowed itself to keep pace, a
 Slowed button there says how and tries full speed again.
 
 Settings shows or hides the panel beside the picture, which has the picture
@@ -461,7 +462,9 @@ to itself otherwise:
 The line at the bottom takes commands: `paint <selection> <colour>` (any CSS
 colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
 control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
-`preset` and `help`; the up arrow recalls what was typed.
+`preset` and `help`; the up arrow recalls what was typed and `/` goes to
+the line. The name of what is open is beside it, and the `?` at its end
+lists what the mouse and the keys do.
 
 - While the view moves (dragging, zooming, spinning, playing) the picture
   is drawn by the graphics processor with WebGL 2, at full size and in the
