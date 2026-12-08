@@ -623,6 +623,30 @@ export fn zs_render(width: u32, height: u32) ?[*]const u8 {
     return image.ptr;
 }
 
+var svg_out: ?std.Io.Writer.Allocating = null;
+
+/// Writes the loaded structure as an SVG of `width` by `height`, as the
+/// options in the slots draw it and from where they look. An SVG is always
+/// fitted to the whole structure: zoom and pan do not apply. Returns its
+/// length, or 0; its bytes are at `zs_svg_bytes` until the next call.
+export fn zs_svg(width: u32, height: u32) usize {
+    const subject = &(loaded orelse return 0);
+    if (svg_out) |*old| old.deinit();
+    svg_out = .init(gpa);
+    var chosen = options(width, height);
+    chosen.format = .svg;
+    chosen.steady = false;
+    _ = zmolsnap.write(gpa, subject, &svg_out.?.writer, chosen) catch {
+        message = "OutOfMemory";
+        return 0;
+    };
+    return svg_out.?.written().len;
+}
+
+export fn zs_svg_bytes() [*]const u8 {
+    return if (svg_out) |*out| out.written().ptr else &info_buffer;
+}
+
 var geometry: ?zmolsnap.Solid = null;
 var geometry_info: [7]u32 = @splat(0);
 

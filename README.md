@@ -331,7 +331,8 @@ of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
 right-drag (or Control-drag, or two fingers) moves it, the wheel zooms, and
 the controls change style, look, colouring, palette, helices, bases, links, assembly,
 background, outline, fog and shadow, spin it, open another file (also by
-dropping it on the page) and save a PNG. Chains… opens a list of the
+dropping it on the page) and save a PNG, a GIF or an SVG (a vector drawing
+from the same direction, fitted to the whole structure). Chains… opens a list of the
 chains with a colour and a style to pick for each (or `hidden`), a colour
 for all at once and one for the ligands' carbon atoms, and Back takes any
 colour as `custom`. Reset view goes back to the automatic view, as a
