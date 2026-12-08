@@ -26,10 +26,12 @@ pub const Style = enum {
     atoms,
     /// One sphere per residue.
     residues,
+    /// The molecular surface of the polymer (see `surface.zig`).
+    surface,
 
     /// Whether the polymer's atoms are drawn one by one.
     pub fn atomic(self: Style) bool {
-        return self == .atoms or self == .sticks or self == .balls;
+        return self == .atoms or self == .sticks or self == .balls or self == .surface;
     }
 
     /// Whether the polymer is drawn along its trace.

@@ -43,11 +43,12 @@ const usage =
     \\
     \\Drawing:
     \\      --style <name>      auto, cartoon, backbone, putty, sticks, balls,
-    \\                          atoms or residues (default: auto; auto draws
-    \\                          very large structures coarser). backbone is
-    \\                          one tube per chain, putty the same tube made
-    \\                          thicker where B-factors are higher, sticks
-    \\                          and balls draw every atom's bonds.
+    \\                          atoms, residues or surface (default: auto;
+    \\                          auto draws very large structures coarser).
+    \\                          backbone is one tube per chain, putty the
+    \\                          same tube made thicker where B-factors are
+    \\                          higher, sticks and balls draw every atom's
+    \\                          bonds, surface the molecular surface.
     \\      --helix <name>      ribbon or cylinder: how a cartoon draws
     \\                          helices (default: ribbon)
     \\      --nucleic <name>    rods, slabs or rings: how the bases of a

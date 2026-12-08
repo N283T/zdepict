@@ -22,6 +22,7 @@ const bonds = @import("bonds.zig");
 const scene = @import("scene.zig");
 const compound = @import("compound.zig");
 const raster = @import("raster.zig");
+const surface = @import("surface.zig");
 
 const Allocator = std.mem.Allocator;
 const Vec3 = vec.Vec3;
@@ -419,7 +420,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
         }
     }.f;
     if (chosen.atomic()) {
-        for (s.atoms) |atom| grow(&min, &max, view.apply(atom.pos), 1.9);
+        for (s.atoms) |atom| grow(&min, &max, view.apply(atom.pos), if (chosen == .surface) 2.6 else 1.9);
     } else {
         const pad: f32 = if (chosen == .residues) 3.6 else 2.0;
         for (s.chains) |chain| {
@@ -481,6 +482,43 @@ pub fn draw(
                     if (residue.kind == .nucleic) 3.6 else 2.6,
                     scheme.residue(chain, chain_index, i),
                     @intCast(chain_index + 1),
+                );
+            }
+        },
+        .surface => {
+            const colors = try scratch.alloc(Rgb, s.atoms.len);
+            const skip = try scratch.alloc(bool, s.atoms.len);
+            var cursor: scene.ResidueCursor = .{};
+            const by_residue = scheme.by.perResidue();
+            for (s.atoms, colors, skip) |atom, *color, *skipped| {
+                const chain_index = cursor.chainOf(s, atom);
+                skipped.* = atom.hetero;
+                if (atom.hetero) continue;
+                const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
+                // One colour over a chain or a residue, without the
+                // lighter carbon that tells the spheres of `atoms` apart.
+                color.* = if (scheme.by == .element or chain_index == null)
+                    scheme.atom(atom, s, chain_index, residue_index)
+                else if (residue_index) |r|
+                    scheme.residue(s.chains[chain_index.?], chain_index.?, r)
+                else
+                    scheme.chain(s.chains[chain_index.?], chain_index.?);
+            }
+            const made = try surface.build(scratch, s.atoms, skip);
+            const places = try scratch.alloc(Vec3, made.positions.len);
+            const facing = try scratch.alloc(Vec3, made.positions.len);
+            for (made.positions, made.normals, places, facing) |p, n, *place, *normal| {
+                place.* = view.apply(p);
+                normal.* = vec.apply(view.rotation, n);
+            }
+            for (made.quads) |quad| {
+                // A quadrilateral belongs to the atom of its first corner.
+                const owner = s.atoms[made.owners[quad[0]]];
+                target.quad(
+                    .{ places[quad[0]], places[quad[1]], places[quad[2]], places[quad[3]] },
+                    .{ facing[quad[0]], facing[quad[1]], facing[quad[2]], facing[quad[3]] },
+                    colors[made.owners[quad[0]]],
+                    owner.chain + 1,
                 );
             }
         },

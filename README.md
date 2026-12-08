@@ -94,11 +94,12 @@ What to draw:
 
 Drawing:
       --style <name>      auto, cartoon, backbone, putty, sticks, balls,
-                          atoms or residues (default: auto; auto draws
-                          very large structures coarser). backbone is
-                          one tube per chain, putty the same tube made
-                          thicker where B-factors are higher, sticks
-                          and balls draw every atom's bonds.
+                          atoms, residues or surface (default: auto;
+                          auto draws very large structures coarser).
+                          backbone is one tube per chain, putty the
+                          same tube made thicker where B-factors are
+                          higher, sticks and balls draw every atom's
+                          bonds, surface the molecular surface.
       --helix <name>      ribbon or cylinder: how a cartoon draws
                           helices (default: ribbon)
       --nucleic <name>    rods, slabs or rings: how the bases of a
@@ -203,6 +204,14 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 - `balls`: the same bonds as thin sticks between balls.
 - `atoms`: one sphere per heavy atom.
 - `residues`: one sphere per residue.
+- `surface`: the molecular surface of the polymer, with the ligands as
+  ball and stick on it. It is a Gaussian surface: the level set of a sum of
+  Gaussians, one per atom, which is a sphere of the van der Waals radius
+  plus 0.3 A around a lone atom and fills crevices narrower than an atom.
+  It is not the solvent-excluded surface. The grid it is sampled on is
+  0.8 A, coarser for very large structures. Each patch has the colour of
+  the atom nearest it, so every colouring applies; `element` colours it by
+  atom. An SVG draws the atoms instead.
 - `auto`: cartoon, or atoms above 3500 residues, where a cartoon stops being
   readable. The SVG writer uses one disc per residue above 6000 residues.
 

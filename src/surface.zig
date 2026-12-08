@@ -1,0 +1,264 @@
+//! A molecular surface as a mesh.
+//!
+//! The surface is a level set of a sum of Gaussians, one per atom (the
+//! Gaussian surface of Mol* and others, not the solvent-excluded surface a
+//! rolling probe gives): the density at a point is the sum over atoms of
+//! `exp(-sharpness * (d^2 / R^2 - 1))`, with `d` the distance to the atom
+//! and `R` its van der Waals radius plus 0.3 A, and the surface is where
+//! that density is 1. A lone atom's surface is a sphere of radius `R`;
+//! neighbours merge smoothly and crevices narrower than an atom fill in.
+//!
+//! The density is sampled on a grid and the level set is meshed with
+//! surface nets: every grid cell the surface passes gets one vertex, at the
+//! mean of where the surface crosses the cell's edges, and every grid edge
+//! the surface crosses gets a quadrilateral joining the four cells around
+//! it. The grid's spacing is 0.8 A, or more where that would need over
+//! three million grid points; an atom's `R` is then at least 1.5 spacings,
+//! so that a huge assembly becomes a coarse, blobby surface, not a broken
+//! one.
+
+const std = @import("std");
+const vec = @import("vec.zig");
+const structure = @import("structure.zig");
+const style = @import("style.zig");
+
+const Allocator = std.mem.Allocator;
+const Vec3 = vec.Vec3;
+
+const sharpness: f32 = 2.0;
+const inflate: f32 = 0.3;
+const finest: f32 = 0.8;
+const max_points: f32 = 3.0e6;
+/// Beyond this many `R` an atom adds under exp(-5) and is left out.
+const reach: f32 = 1.88;
+
+pub const Mesh = struct {
+    /// In the space of the atoms.
+    positions: []Vec3,
+    /// Unit length, pointing out of the molecule.
+    normals: []Vec3,
+    /// For each vertex, the atom (index into the atoms given) it belongs to:
+    /// the one that adds most to the density there.
+    owners: []u32,
+    quads: [][4]u32,
+};
+
+const none = std.math.maxInt(u32);
+
+/// Meshes the surface of the atoms for which `skip` is false. Everything
+/// returned is allocated from `arena`.
+pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool) Allocator.Error!Mesh {
+    var lo: Vec3 = @splat(std.math.inf(f32));
+    var hi: Vec3 = @splat(-std.math.inf(f32));
+    var count: usize = 0;
+    for (atoms, skip) |atom, skipped| {
+        if (skipped) continue;
+        count += 1;
+        for (0..3) |k| {
+            lo[k] = @min(lo[k], atom.pos[k]);
+            hi[k] = @max(hi[k], atom.pos[k]);
+        }
+    }
+    if (count == 0) return .{ .positions = &.{}, .normals = &.{}, .owners = &.{}, .quads = &.{} };
+
+    // The spacing that keeps the grid within its budget, found by trying:
+    // the padding around the atoms grows with the spacing.
+    var spacing = finest;
+    var pad: f32 = 0;
+    var n: [3]usize = undefined;
+    while (true) {
+        pad = reach * @max(2.0 + inflate, 1.5 * spacing) + spacing;
+        var total: f32 = 1;
+        for (0..3) |k| {
+            const cells = @ceil((hi[k] - lo[k] + 2 * pad) / spacing);
+            n[k] = @as(usize, @intFromFloat(cells)) + 1;
+            total *= cells + 1;
+        }
+        if (total <= max_points) break;
+        spacing *= 1.12;
+    }
+    const origin: Vec3 = .{ lo[0] - pad, lo[1] - pad, lo[2] - pad };
+    const nx = n[0];
+    const ny = n[1];
+    const nz = n[2];
+    const points = nx * ny * nz;
+
+    const density = try arena.alloc(f32, points);
+    @memset(density, 0);
+    // The largest single contribution at each point, and whose it is.
+    const most = try arena.alloc(f32, points);
+    @memset(most, 0);
+    const owner = try arena.alloc(u32, points);
+    @memset(owner, none);
+
+    const inv = 1 / spacing;
+    for (atoms, skip, 0..) |atom, skipped, index| {
+        if (skipped) continue;
+        const radius = @max(style.vdwRadius(atom.element) + inflate, 1.5 * spacing);
+        const cut = reach * radius;
+        const inv_r2 = 1 / (radius * radius);
+        var first: [3]usize = undefined;
+        var last: [3]usize = undefined;
+        for (0..3) |k| {
+            const at = (atom.pos[k] - origin[k]) * inv;
+            first[k] = @intFromFloat(@max(@ceil(at - cut * inv), 0));
+            last[k] = @min(@as(usize, @intFromFloat(@max(@floor(at + cut * inv), 0))), n[k] - 1);
+        }
+        var z = first[2];
+        while (z <= last[2]) : (z += 1) {
+            const dz = origin[2] + @as(f32, @floatFromInt(z)) * spacing - atom.pos[2];
+            var y = first[1];
+            while (y <= last[1]) : (y += 1) {
+                const dy = origin[1] + @as(f32, @floatFromInt(y)) * spacing - atom.pos[1];
+                const row = (z * ny + y) * nx;
+                var x = first[0];
+                while (x <= last[0]) : (x += 1) {
+                    const dx = origin[0] + @as(f32, @floatFromInt(x)) * spacing - atom.pos[0];
+                    const d2 = dx * dx + dy * dy + dz * dz;
+                    if (d2 > cut * cut) continue;
+                    const value = @exp(-sharpness * (d2 * inv_r2 - 1));
+                    const i = row + x;
+                    density[i] += value;
+                    if (value > most[i]) {
+                        most[i] = value;
+                        owner[i] = @intCast(index);
+                    }
+                }
+            }
+        }
+    }
+
+    // One vertex in every cell the surface passes.
+    const cx = nx - 1;
+    const cy = ny - 1;
+    const cz = nz - 1;
+    const cell_vertex = try arena.alloc(u32, cx * cy * cz);
+    @memset(cell_vertex, none);
+    var positions: std.ArrayList(Vec3) = .empty;
+    var normals: std.ArrayList(Vec3) = .empty;
+    var owners: std.ArrayList(u32) = .empty;
+
+    const corners = [8][3]usize{
+        .{ 0, 0, 0 }, .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 1, 1, 0 },
+        .{ 0, 0, 1 }, .{ 1, 0, 1 }, .{ 0, 1, 1 }, .{ 1, 1, 1 },
+    };
+    const edges = [12][2]u8{
+        .{ 0, 1 }, .{ 2, 3 }, .{ 4, 5 }, .{ 6, 7 },
+        .{ 0, 2 }, .{ 1, 3 }, .{ 4, 6 }, .{ 5, 7 },
+        .{ 0, 4 }, .{ 1, 5 }, .{ 2, 6 }, .{ 3, 7 },
+    };
+    for (0..cz) |z| {
+        for (0..cy) |y| {
+            for (0..cx) |x| {
+                var values: [8]f32 = undefined;
+                var inside: u32 = 0;
+                var best: usize = 0;
+                for (corners, 0..) |c, k| {
+                    const i = ((z + c[2]) * ny + (y + c[1])) * nx + (x + c[0]);
+                    values[k] = density[i] - 1;
+                    if (values[k] > 0) inside += 1;
+                    if (values[k] > values[best]) best = k;
+                }
+                if (inside == 0 or inside == 8) continue;
+                var sum: Vec3 = .{ 0, 0, 0 };
+                var crossings: f32 = 0;
+                for (edges) |edge| {
+                    const a = values[edge[0]];
+                    const b = values[edge[1]];
+                    if ((a > 0) == (b > 0)) continue;
+                    const t = a / (a - b);
+                    const ca = corners[edge[0]];
+                    const cb = corners[edge[1]];
+                    for (0..3) |k| {
+                        const from: f32 = @floatFromInt(ca[k]);
+                        const to: f32 = @floatFromInt(cb[k]);
+                        sum[k] += from + (to - from) * t;
+                    }
+                    crossings += 1;
+                }
+                const local = vec.scale(sum, 1 / crossings);
+                // The slope of the density across the cell; it falls
+                // toward the outside.
+                const gradient: Vec3 = .{
+                    (values[1] + values[3] + values[5] + values[7]) - (values[0] + values[2] + values[4] + values[6]),
+                    (values[2] + values[3] + values[6] + values[7]) - (values[0] + values[1] + values[4] + values[5]),
+                    (values[4] + values[5] + values[6] + values[7]) - (values[0] + values[1] + values[2] + values[3]),
+                };
+                const c = corners[best];
+                cell_vertex[(z * cy + y) * cx + x] = @intCast(positions.items.len);
+                try positions.append(arena, .{
+                    origin[0] + (@as(f32, @floatFromInt(x)) + local[0]) * spacing,
+                    origin[1] + (@as(f32, @floatFromInt(y)) + local[1]) * spacing,
+                    origin[2] + (@as(f32, @floatFromInt(z)) + local[2]) * spacing,
+                });
+                try normals.append(arena, vec.normalizeOr(vec.scale(gradient, -1), .{ 0, 0, 1 }));
+                try owners.append(arena, owner[((z + c[2]) * ny + (y + c[1])) * nx + (x + c[0])]);
+            }
+        }
+    }
+
+    // A quadrilateral around every grid edge the surface crosses.
+    var quads: std.ArrayList([4]u32) = .empty;
+    const steps = [3][3]usize{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } };
+    for (1..nz - 1) |z| {
+        for (1..ny - 1) |y| {
+            for (1..nx - 1) |x| {
+                const here = density[(z * ny + y) * nx + x] > 1;
+                for (steps, 0..) |step, axis| {
+                    const there = density[((z + step[2]) * ny + (y + step[1])) * nx + (x + step[0])] > 1;
+                    if (here == there) continue;
+                    // The four cells that share this edge, going round it.
+                    const u = (axis + 1) % 3;
+                    const v = (axis + 2) % 3;
+                    const around = [4][2]usize{ .{ 1, 1 }, .{ 0, 1 }, .{ 0, 0 }, .{ 1, 0 } };
+                    var quad: [4]u32 = undefined;
+                    var whole = true;
+                    for (around, &quad) |back, *corner| {
+                        var cell = [3]usize{ x, y, z };
+                        cell[u] -= back[0];
+                        cell[v] -= back[1];
+                        if (cell[0] >= cx or cell[1] >= cy or cell[2] >= cz) {
+                            whole = false;
+                            break;
+                        }
+                        corner.* = cell_vertex[(cell[2] * cy + cell[1]) * cx + cell[0]];
+                        if (corner.* == none) whole = false;
+                    }
+                    if (whole) try quads.append(arena, quad);
+                }
+            }
+        }
+    }
+
+    return .{
+        .positions = positions.items,
+        .normals = normals.items,
+        .owners = owners.items,
+        .quads = quads.items,
+    };
+}
+
+test "the surface of one atom is a closed sphere of its radius" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const atoms = [_]structure.Atom{
+        .{ .pos = .{ 10, -3, 2 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 },
+    };
+    const mesh = try build(arena_state.allocator(), &atoms, &.{false});
+    try std.testing.expect(mesh.quads.len > 50);
+    const radius = style.vdwRadius("C ".*) + inflate;
+    for (mesh.positions, mesh.normals, mesh.owners) |p, normal, owner| {
+        const from_centre = vec.sub(p, atoms[0].pos);
+        try std.testing.expectApproxEqAbs(radius, vec.length(from_centre), 0.25);
+        // The normal points away from the atom.
+        try std.testing.expect(vec.dot(normal, vec.normalizeOr(from_centre, .{ 0, 0, 1 })) > 0.8);
+        try std.testing.expectEqual(@as(u32, 0), owner);
+    }
+    // Closed: every vertex is a corner of four quadrilaterals.
+    const uses = try arena_state.allocator().alloc(u32, mesh.positions.len);
+    @memset(uses, 0);
+    for (mesh.quads) |quad| {
+        for (quad) |corner| uses[corner] += 1;
+    }
+    for (uses) |used| try std.testing.expect(used >= 3);
+}
