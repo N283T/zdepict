@@ -347,7 +347,7 @@ pub fn pick(loaded: *const Loaded, options: Options, x: f32, y: f32) ?Picked {
     for (model.atoms, 0..) |atom, index| {
         if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
         if (!atom.hetero and options.draw.chain_styles.len > 0 and
-            options.draw.chainStyle(model.asymName(atom.chain), chosen) == null) continue;
+            options.draw.chainStyle(model.chainId(atom.chain, options.draw.chain_ids), chosen) == null) continue;
         const p = view.apply(atom.pos);
         const dx = placed.origin_x + p[0] * placed.scale - px;
         const dy = placed.origin_y - p[1] * placed.scale - py;
@@ -364,7 +364,7 @@ pub fn pick(loaded: *const Loaded, options: Options, x: f32, y: f32) ?Picked {
         .hetero = atom.hetero,
         .component = model.componentId(atom.comp_key),
         .number = atom.number,
-        .chain = model.asymName(atom.chain),
+        .chain = model.chainId(atom.chain, options.draw.chain_ids),
     };
 }
 

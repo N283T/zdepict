@@ -18,6 +18,7 @@ pub const Initial = struct {
     links: []const u8 = "",
     helix: []const u8 = "",
     nucleic: []const u8 = "",
+    chain_ids: []const u8 = "",
     /// Frames per second of an embedded trajectory.
     fps: f32 = 20,
     assembly: []const u8 = "",

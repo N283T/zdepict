@@ -61,13 +61,17 @@ const usage =
     \\                          balls, bfactor for putty)
     \\      --palette <name>    default, pastel, vivid, earth or colorblind
     \\      --chain-color <id>=<hex>
-    \\                          Give a chain (label_asym_id) a colour of its
-    \\                          own, such as 'A=#d04a4a'. Several may be
-    \\                          given, also as 'A=#d04a4a,B=#4a7cd0'.
+    \\                          Give a chain a colour of its own, such as
+    \\                          'A=#d04a4a'. Several may be given, also as
+    \\                          'A=#d04a4a,B=#4a7cd0'.
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or
     \\                          'A=sticks,C=hidden'
+    \\      --chain-ids <name>  label or auth: which id those two name a
+    \\                          chain by, the file's own (label_asym_id,
+    \\                          the default) or the authors' (auth_asym_id,
+    \\                          the one papers use). A PDB file has one id.
     \\      --ligand-carbon <hex>
     \\                          Colour of the ligands' carbon atoms
     \\                          (default: grey)
@@ -176,7 +180,7 @@ const valued = [_][]const u8{
     "--fog",           "--supersample", "--assembly", "--colors",      "--rotate",        "--zoom",       "--component",
     "--out-dir",       "--inputs",      "-j",         "--jobs",        "-t",              "--trajectory", "--fps",
     "--first",         "--last",        "--stride",   "--frames",      "--smooth-frames", "--occlusion",  "--chain-color",
-    "--ligand-carbon", "--helix",       "--nucleic",  "--chain-style",
+    "--ligand-carbon", "--helix",       "--nucleic",  "--chain-style", "--chain-ids",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -251,6 +255,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.chain_colors = args.chain_colors[0..args.chain_color_count];
     } else if (eql(u8, name, "--helix")) {
         o.draw.helix = std.meta.stringToEnum(style.Helix, value) orelse return false;
+    } else if (eql(u8, name, "--chain-ids")) {
+        o.draw.chain_ids = std.meta.stringToEnum(zmolsnap.structure.ChainIds, value) orelse return false;
     } else if (eql(u8, name, "--nucleic")) {
         o.draw.nucleic = std.meta.stringToEnum(style.Nucleic, value) orelse return false;
     } else if (eql(u8, name, "--chain-style")) {
@@ -659,6 +665,7 @@ fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
         .links = @tagName(options.draw.links),
         .helix = @tagName(options.draw.helix),
         .nucleic = @tagName(options.draw.nucleic),
+        .chain_ids = @tagName(options.draw.chain_ids),
         .assembly = options.assembly orelse "",
         .component = options.component orelse "",
         .chain_colors = options.draw.chain_colors,

@@ -46,6 +46,7 @@ const Slot = enum(usize) {
     has_ligand_carbon,
     /// 0xRRGGBB.
     ligand_carbon,
+    chain_ids,
     /// f32 from here on.
     outline,
     fog,
@@ -488,7 +489,7 @@ fn writeChains() !void {
     var first: std.ArrayList(usize) = .empty;
     defer first.deinit(gpa);
     for (model.chains, 0..) |chain, index| {
-        const entry = try seen.getOrPut(gpa, chain.asym);
+        const entry = try seen.getOrPut(gpa, chain.id(draw.chain_ids));
         if (!entry.found_existing) {
             entry.value_ptr.* = counts.items.len;
             try counts.append(gpa, 0);
@@ -500,10 +501,11 @@ fn writeChains() !void {
     for (first.items, counts.items, 0..) |index, count, i| {
         const chain = model.chains[index];
         // An id with a character JSON would need escaped is left out.
-        if (chain.asym.len > 64 or std.mem.indexOfAny(u8, chain.asym, "\"\\") != null) continue;
+        const id = chain.id(draw.chain_ids);
+        if (id.len > 64 or std.mem.indexOfAny(u8, id, "\"\\") != null) continue;
         const rgb = scheme.chain(chain, index);
         const text = try std.fmt.bufPrint(&buffer, "{s}{{\"id\":\"{s}\",\"residues\":{d},\"color\":\"{x:0>2}{x:0>2}{x:0>2}\"}}", .{
-            if (i > 0 and chains_text.items.len > 1) "," else "", chain.asym, count, rgb[0], rgb[1], rgb[2],
+            if (i > 0 and chains_text.items.len > 1) "," else "", id, count, rgb[0], rgb[1], rgb[2],
         });
         try chains_text.appendSlice(gpa, text);
     }
@@ -530,6 +532,7 @@ fn options(width: u32, height: u32) zmolsnap.Options {
             .mark = mark,
             .chain_colors = chain_colors.items,
             .chain_styles = chain_styles.items,
+            .chain_ids = enumOf(zmolsnap.structure.ChainIds, .chain_ids),
             .ligand_carbon = if (int(.has_ligand_carbon) != 0) rgbOf(int(.ligand_carbon)) else null,
         },
         .turn = turn,
@@ -768,6 +771,7 @@ const names = blk: {
         .{ "links", zmolsnap.bonds.Links },
         .{ "helix", zmolsnap.style.Helix },
         .{ "nucleic", zmolsnap.style.Nucleic },
+        .{ "chain_ids", zmolsnap.structure.ChainIds },
         .{ "slot", Slot },
     };
     for (lists, 0..) |list, i| {
