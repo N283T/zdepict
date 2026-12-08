@@ -1,0 +1,427 @@
+//! Selections: a short text that names some of a structure's atoms.
+//!
+//! A selection is built from these, in the manner of ChimeraX:
+//!
+//! - `/A` or `/A,B`: chains, by the ids the options choose (`ChainIds`).
+//! - `:10`, `:10-20`, `:10,15,20-30`: residues by number, the one people know
+//!   them by (`auth_seq_id`, or `label_seq_id` where there is no other).
+//!   `:HEM` or `:ALA,GLY`: residues by component id. A word made of digits
+//!   is a number.
+//! - `@CA` or `@N,CA,C`: atoms by name.
+//! - The three may follow each other, each narrowing the one before:
+//!   `/A:10-20@CA`.
+//! - Words: `all`, `protein`, `nucleic`, `polymer` (both), `ligand` (a
+//!   hetero group of several atoms), `ion` (one of a single atom), `hetero`
+//!   (both).
+//! - `within 4 of <selection>`: every residue with an atom 4 A or nearer to
+//!   an atom of the selection, that selection's own residues included.
+//! - `~x` or `not x`, `x & y` or `x and y`, `x | y` or `x or y`, binding in
+//!   that order, and parentheses.
+//!
+//! Water and hydrogen are not read and so are never selected. In an
+//! assembly a chain id names every copy of the chain.
+
+const std = @import("std");
+const structure = @import("structure.zig");
+const vec = @import("vec.zig");
+
+const Allocator = std.mem.Allocator;
+const Atom = structure.Atom;
+
+pub const Error = error{BadSelection} || Allocator.Error;
+
+/// Whether each atom of `s` is selected by `text`. An empty text selects
+/// nothing.
+pub fn evaluate(arena: Allocator, s: *const structure.Structure, text: []const u8, ids: structure.ChainIds) Error![]bool {
+    var parser: Parser = .{ .arena = arena, .s = s, .text = text, .ids = ids };
+    parser.skip();
+    if (parser.at == text.len) {
+        const none = try arena.alloc(bool, s.atoms.len);
+        @memset(none, false);
+        return none;
+    }
+    const mask = try parser.either();
+    parser.skip();
+    if (parser.at != text.len) return error.BadSelection;
+    return mask;
+}
+
+/// As `evaluate`, with every residue that has a selected atom selected
+/// whole.
+pub fn residues(arena: Allocator, s: *const structure.Structure, text: []const u8, ids: structure.ChainIds) Error![]bool {
+    const mask = try evaluate(arena, s, text, ids);
+    wholeGroups(s.atoms, mask);
+    return mask;
+}
+
+/// As `residues`, for drawing: a text that is not a selection selects
+/// nothing. Whoever takes the text from a person checks it with `valid`.
+pub fn lenient(arena: Allocator, s: *const structure.Structure, text: []const u8, ids: structure.ChainIds) Allocator.Error![]bool {
+    return residues(arena, s, text, ids) catch |err| switch (err) {
+        error.BadSelection => blk: {
+            const none = try arena.alloc(bool, s.atoms.len);
+            @memset(none, false);
+            break :blk none;
+        },
+        error.OutOfMemory => error.OutOfMemory,
+    };
+}
+
+/// Whether `text` is a selection.
+pub fn valid(gpa: Allocator, text: []const u8) bool {
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    var empty: structure.Structure = .{ .arena = undefined };
+    _ = evaluate(arena.allocator(), &empty, text, .label) catch return false;
+    return true;
+}
+
+fn wholeGroups(atoms: []const Atom, mask: []bool) void {
+    var start: usize = 0;
+    while (start < atoms.len) {
+        var end = start + 1;
+        var any = mask[start];
+        while (end < atoms.len and atoms[end].group == atoms[start].group) : (end += 1) any = any or mask[end];
+        if (any) @memset(mask[start..end], true);
+        start = end;
+    }
+}
+
+const Word = enum { all, protein, nucleic, polymer, ligand, ion, hetero };
+
+const Parser = struct {
+    arena: Allocator,
+    s: *const structure.Structure,
+    text: []const u8,
+    ids: structure.ChainIds,
+    at: usize = 0,
+
+    fn skip(self: *Parser) void {
+        while (self.at < self.text.len and std.ascii.isWhitespace(self.text[self.at])) self.at += 1;
+    }
+
+    fn peek(self: *Parser) ?u8 {
+        self.skip();
+        return if (self.at < self.text.len) self.text[self.at] else null;
+    }
+
+    /// Takes `word` when it is next and stands alone.
+    fn take(self: *Parser, word: []const u8) bool {
+        self.skip();
+        const rest = self.text[self.at..];
+        if (!std.ascii.startsWithIgnoreCase(rest, word)) return false;
+        if (rest.len > word.len and (std.ascii.isAlphanumeric(rest[word.len]) or rest[word.len] == '_')) return false;
+        self.at += word.len;
+        return true;
+    }
+
+    fn takeChar(self: *Parser, c: u8) bool {
+        if (self.peek() != c) return false;
+        self.at += 1;
+        return true;
+    }
+
+    fn mask(self: *Parser, value: bool) Allocator.Error![]bool {
+        const out = try self.arena.alloc(bool, self.s.atoms.len);
+        @memset(out, value);
+        return out;
+    }
+
+    fn either(self: *Parser) Error![]bool {
+        const out = try self.both();
+        while (self.takeChar('|') or self.take("or")) {
+            const other = try self.both();
+            for (out, other) |*a, b| a.* = a.* or b;
+        }
+        return out;
+    }
+
+    fn both(self: *Parser) Error![]bool {
+        const out = try self.one();
+        while (self.takeChar('&') or self.take("and")) {
+            const other = try self.one();
+            for (out, other) |*a, b| a.* = a.* and b;
+        }
+        return out;
+    }
+
+    fn one(self: *Parser) Error![]bool {
+        if (self.takeChar('~') or self.take("not")) {
+            const out = try self.one();
+            for (out) |*a| a.* = !a.*;
+            return out;
+        }
+        if (self.take("within")) {
+            self.skip();
+            const start = self.at;
+            while (self.at < self.text.len and (std.ascii.isDigit(self.text[self.at]) or self.text[self.at] == '.')) self.at += 1;
+            const reach = std.fmt.parseFloat(f32, self.text[start..self.at]) catch return error.BadSelection;
+            if (!(reach > 0 and reach <= 100)) return error.BadSelection;
+            if (!self.take("of")) return error.BadSelection;
+            const from = try self.one();
+            return self.near(from, reach);
+        }
+        if (self.takeChar('(')) {
+            const out = try self.either();
+            if (!self.takeChar(')')) return error.BadSelection;
+            return out;
+        }
+        const next = self.peek() orelse return error.BadSelection;
+        if (next == '/' or next == ':' or next == '@') return self.address();
+        inline for (comptime std.enums.values(Word)) |word| {
+            if (self.take(@tagName(word))) return self.named(word);
+        }
+        return error.BadSelection;
+    }
+
+    fn named(self: *Parser, word: Word) Allocator.Error![]bool {
+        const atoms = self.s.atoms;
+        const out = try self.mask(false);
+        var start: usize = 0;
+        while (start < atoms.len) {
+            var end = start + 1;
+            while (end < atoms.len and atoms[end].group == atoms[start].group) end += 1;
+            defer start = end;
+            const hetero = atoms[start].hetero;
+            var amino = false;
+            var nucleotide = false;
+            if (!hetero) {
+                for (atoms[start..end]) |atom| {
+                    if (atom.name_key == comptime structure.nameKey("CA")) amino = true;
+                    if (atom.name_key == comptime structure.nameKey("P")) nucleotide = true;
+                    if (atom.name_key == comptime structure.nameKey("C4'")) nucleotide = true;
+                }
+            }
+            const chosen = switch (word) {
+                .all => true,
+                .protein => amino,
+                .nucleic => nucleotide and !amino,
+                .polymer => !hetero,
+                .ligand => hetero and end - start > 1,
+                .ion => hetero and end - start == 1,
+                .hetero => hetero,
+            };
+            if (chosen) @memset(out[start..end], true);
+        }
+        return out;
+    }
+
+    /// One item of a list: up to a comma or whatever ends the list.
+    fn item(self: *Parser) []const u8 {
+        const start = self.at;
+        while (self.at < self.text.len) : (self.at += 1) {
+            const c = self.text[self.at];
+            if (std.ascii.isWhitespace(c) or std.mem.indexOfScalar(u8, ",/:@()|&~", c) != null) break;
+        }
+        return self.text[start..self.at];
+    }
+
+    /// `/chains`, `:residues` and `@atoms`, any of them, in that order.
+    fn address(self: *Parser) Error![]bool {
+        const s = self.s;
+        const out = try self.mask(true);
+        if (self.at < self.text.len and self.text[self.at] == '/') {
+            self.at += 1;
+            const keep = try self.mask(false);
+            while (true) {
+                const id = self.item();
+                if (id.len == 0) return error.BadSelection;
+                for (s.atoms, keep) |atom, *k| {
+                    if (std.mem.eql(u8, s.chainId(atom.chain, self.ids), id)) k.* = true;
+                }
+                if (!self.comma()) break;
+            }
+            for (out, keep) |*a, k| a.* = a.* and k;
+        }
+        if (self.at < self.text.len and self.text[self.at] == ':') {
+            self.at += 1;
+            const keep = try self.mask(false);
+            while (true) {
+                // A number may be negative, which a plain item would not
+                // tell from a range.
+                const start = self.at;
+                if (self.number()) |low| {
+                    var high = low;
+                    if (self.at < self.text.len and self.text[self.at] == '-') {
+                        self.at += 1;
+                        high = self.number() orelse return error.BadSelection;
+                    }
+                    for (s.atoms, keep) |atom, *k| {
+                        if (atom.number >= @min(low, high) and atom.number <= @max(low, high)) k.* = true;
+                    }
+                } else {
+                    self.at = start;
+                    const name = self.item();
+                    if (name.len == 0 or name.len > 16) return error.BadSelection;
+                    var buffer: [16]u8 = undefined;
+                    const key = structure.nameKey(std.ascii.upperString(&buffer, name));
+                    for (s.atoms, keep) |atom, *k| {
+                        if (atom.comp_key == key) k.* = true;
+                    }
+                }
+                if (!self.comma()) break;
+            }
+            for (out, keep) |*a, k| a.* = a.* and k;
+        }
+        if (self.at < self.text.len and self.text[self.at] == '@') {
+            self.at += 1;
+            const keep = try self.mask(false);
+            while (true) {
+                const name = self.item();
+                if (name.len == 0 or name.len > 16) return error.BadSelection;
+                var buffer: [16]u8 = undefined;
+                const key = structure.nameKey(std.ascii.upperString(&buffer, name));
+                for (s.atoms, keep) |atom, *k| {
+                    if (atom.name_key == key) k.* = true;
+                }
+                if (!self.comma()) break;
+            }
+            for (out, keep) |*a, k| a.* = a.* and k;
+        }
+        return out;
+    }
+
+    fn comma(self: *Parser) bool {
+        if (self.at < self.text.len and self.text[self.at] == ',') {
+            self.at += 1;
+            return true;
+        }
+        return false;
+    }
+
+    /// An integer with nothing but a list's punctuation after it.
+    fn number(self: *Parser) ?i32 {
+        const start = self.at;
+        var end = start;
+        if (end < self.text.len and self.text[end] == '-') end += 1;
+        const digits = end;
+        while (end < self.text.len and std.ascii.isDigit(self.text[end])) end += 1;
+        if (end == digits) return null;
+        if (end < self.text.len and (std.ascii.isAlphabetic(self.text[end]) or self.text[end] == '_' or self.text[end] == '\'')) return null;
+        const value = std.fmt.parseInt(i32, self.text[start..end], 10) catch return null;
+        self.at = end;
+        return value;
+    }
+
+    /// The residues with an atom within `reach` of an atom of `from`.
+    fn near(self: *Parser, from: []const bool, reach: f32) Allocator.Error![]bool {
+        const atoms = self.s.atoms;
+        const out = try self.mask(false);
+        const Cell = [3]i32;
+        const cellOf = struct {
+            fn of(p: vec.Vec3, size: f32) Cell {
+                return .{ @intFromFloat(@floor(p[0] / size)), @intFromFloat(@floor(p[1] / size)), @intFromFloat(@floor(p[2] / size)) };
+            }
+        }.of;
+        var cells: std.AutoHashMapUnmanaged(Cell, std.ArrayList(u32)) = .empty;
+        for (atoms, from, 0..) |atom, chosen, i| {
+            if (!chosen) continue;
+            const entry = try cells.getOrPut(self.arena, cellOf(atom.pos, reach));
+            if (!entry.found_existing) entry.value_ptr.* = .empty;
+            try entry.value_ptr.append(self.arena, @intCast(i));
+        }
+        if (cells.count() == 0) return out;
+        for (atoms, out) |atom, *hit| {
+            const home = cellOf(atom.pos, reach);
+            var dx: i32 = -1;
+            search: while (dx <= 1) : (dx += 1) {
+                var dy: i32 = -1;
+                while (dy <= 1) : (dy += 1) {
+                    var dz: i32 = -1;
+                    while (dz <= 1) : (dz += 1) {
+                        const list = cells.get(.{ home[0] + dx, home[1] + dy, home[2] + dz }) orelse continue;
+                        for (list.items) |other| {
+                            if (vec.distance(atom.pos, atoms[other].pos) <= reach) {
+                                hit.* = true;
+                                break :search;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        wholeGroups(atoms, out);
+        return out;
+    }
+};
+
+const demo =
+    \\data_SEL
+    \\loop_
+    \\_atom_site.type_symbol
+    \\_atom_site.label_atom_id
+    \\_atom_site.label_comp_id
+    \\_atom_site.label_asym_id
+    \\_atom_site.auth_asym_id
+    \\_atom_site.label_seq_id
+    \\_atom_site.auth_seq_id
+    \\_atom_site.Cartn_x
+    \\_atom_site.Cartn_y
+    \\_atom_site.Cartn_z
+    \\N N ALA A H 1 11 0.0 0.0 0.0
+    \\C CA ALA A H 1 11 1.5 0.0 0.0
+    \\C CB ALA A H 1 11 1.5 1.5 0.0
+    \\C CA GLY A H 2 12 5.3 0.0 0.0
+    \\C CA SER A H 3 13 9.1 0.0 0.0
+    \\P P DA B L 1 1 0.0 30.0 0.0
+    \\C "C4'" DA B L 1 1 0.0 31.5 0.0
+    \\C C1 LIG C H . 201 1.5 4.5 0.0
+    \\O O1 LIG C H . 201 1.5 5.9 0.0
+    \\ZN ZN ZN D L . 301 0.0 33.0 0.0
+    \\#
+    \\
+;
+
+fn expectSelected(s: *const structure.Structure, text: []const u8, ids: structure.ChainIds, expected: []const u8) !void {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const mask = try evaluate(arena.allocator(), s, text, ids);
+    var shown: [32]u8 = undefined;
+    for (mask, shown[0..mask.len]) |chosen, *c| c.* = if (chosen) '1' else '0';
+    try std.testing.expectEqualStrings(expected, shown[0..mask.len]);
+}
+
+test "selections name chains, residues, atoms and kinds" {
+    var s = try structure.read(std.testing.allocator, demo, .{});
+    defer s.deinit();
+    try expectSelected(&s, "", .label, "0000000000");
+    try expectSelected(&s, "all", .label, "1111111111");
+    try expectSelected(&s, "/A", .label, "1111100000");
+    try expectSelected(&s, "/H", .auth, "1111100110");
+    try expectSelected(&s, "/A,B", .label, "1111111000");
+    try expectSelected(&s, ":12-13", .label, "0001100000");
+    try expectSelected(&s, ":11,13", .label, "1110100000");
+    try expectSelected(&s, ":ala,LIG", .label, "1110000110");
+    try expectSelected(&s, "/A:11@CA,CB", .label, "0110000000");
+    try expectSelected(&s, "@ca", .label, "0101100000");
+    try expectSelected(&s, "protein", .label, "1111100000");
+    try expectSelected(&s, "nucleic", .label, "0000011000");
+    try expectSelected(&s, "ligand", .label, "0000000110");
+    try expectSelected(&s, "ion", .label, "0000000001");
+    try expectSelected(&s, "hetero | nucleic", .label, "0000011111");
+    try expectSelected(&s, "protein & ~:12", .label, "1110100000");
+    try expectSelected(&s, "not (protein or nucleic)", .label, "0000000111");
+    // CB is 3 A from the ligand; the whole alanine comes with it.
+    try expectSelected(&s, "within 3.5 of ligand", .label, "1110000110");
+    try expectSelected(&s, "within 3.5 of ligand & protein", .label, "1110000000");
+    try expectSelected(&s, "within 3 of ion", .label, "0000011001");
+}
+
+test "a text that is not a selection is refused" {
+    const gpa = std.testing.allocator;
+    for ([_][]const u8{ "/", ":", "/A:", "protein &", "(protein", "within of ligand", "within 4 ligand", "nonsense", ":10-", "protein ligand" }) |text| {
+        try std.testing.expect(!valid(gpa, text));
+    }
+    for ([_][]const u8{ "/A", " /A:10-20@CA ", ":-5--2", "~ion", "within 4 of (ligand | ion)" }) |text| {
+        try std.testing.expect(valid(gpa, text));
+    }
+}
+
+test "every residue of a selection is taken whole" {
+    var s = try structure.read(std.testing.allocator, demo, .{});
+    defer s.deinit();
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const mask = try residues(arena.allocator(), &s, "@CB", .label);
+    try std.testing.expectEqualSlices(bool, &.{ true, true, true, false, false, false, false, false, false, false }, mask);
+}

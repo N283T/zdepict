@@ -27,6 +27,7 @@ pub const ribbon = @import("ribbon.zig");
 pub const scene = @import("scene.zig");
 pub const secondary = @import("secondary.zig");
 pub const solid = @import("solid.zig");
+pub const select = @import("select.zig");
 pub const structure = @import("structure.zig");
 pub const style = @import("style.zig");
 pub const surface = @import("surface.zig");

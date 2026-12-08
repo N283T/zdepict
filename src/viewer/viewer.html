@@ -45,6 +45,14 @@
   #status { position: fixed; left: 10px; bottom: 10px; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line);
     border-radius: 6px; color: var(--dim); max-width: calc(100% - 40px); }
   #status:empty { display: none; }
+  #prompt { position: fixed; right: 10px; bottom: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+    width: min(420px, calc(100% - 20px)); pointer-events: none; }
+  #prompt input { font: inherit; width: 100%; box-sizing: border-box; padding: 4px 8px; color: var(--text); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; pointer-events: auto; }
+  #said { padding: 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--dim);
+    white-space: pre-line; text-align: left; max-width: 100%; box-sizing: border-box; }
+  #said:empty { display: none; }
+  #said.bad { color: #e06c5a; }
   #status b { color: var(--text); font-weight: 600; }
   #player { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); display: none; gap: 8px; align-items: center;
     width: min(560px, calc(100% - 40px)); box-sizing: border-box; padding: 6px 10px; background: var(--panel);
@@ -111,6 +119,10 @@
 </div>
 <div id="tag"></div>
 <div id="status">starting…</div>
+<div id="prompt">
+  <div id="said"></div>
+  <input id="command" type="text" spellcheck="false" autocomplete="off" placeholder="Command, such as: paint /A:10-20 orange (help for more)">
+</div>
 <script>
 "use strict";
 // Whatever stops the page is said where it can be read, since not every
@@ -152,11 +164,12 @@ function setSlots(m) {
   for (const [name, value] of Object.entries(m.floats)) f[slot[name]] = value;
   for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
   // The chains' own colours, when they are not the ones last handed over.
-  const tints = JSON.stringify([m.tints || [], m.shows || []]);
+  const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || ""]);
   if (tints === tinted) return;
   tinted = tints;
   wasm.zs_chain_colors_clear();
   wasm.zs_chain_styles_clear();
+  wasm.zs_paints_clear();
   const encoder = new TextEncoder();
   const each = (list, give) => {
     for (const [id, value] of list || []) {
@@ -166,6 +179,8 @@ function setSlots(m) {
       wasm.zs_free(ptr, len);
     }
   };
+  each(m.paints, wasm.zs_paint);
+  each([[m.sticks || "", 0]], wasm.zs_sticks);
   each(m.tints, wasm.zs_chain_color);
   // A style by its number, or -1 for a hidden chain.
   each(m.shows, wasm.zs_chain_style);
@@ -202,6 +217,13 @@ onmessage = async event => {
       if (frames) shown = 0;
     }
     postMessage({ kind: "loaded", ok: true, frames, note, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
+  } else if (m.kind === "selected") {
+    // How many atoms a selection names: -1 when it is not one.
+    setSlots(m);
+    const [ptr, len] = pass(new TextEncoder().encode(m.text));
+    const count = ptr ? wasm.zs_selected(ptr, len) : -1;
+    if (ptr) wasm.zs_free(ptr, len);
+    postMessage({ kind: "selected", serial: m.serial, count });
   } else if (m.kind === "chains") {
     // The chains and the colours they have when none is chosen for them.
     setSlots(m);
@@ -292,6 +314,9 @@ const tints = new Map();
 const shows = new Map();
 let ligandCarbon = "";
 let chains = [], chainsFor = "";
+// Colours given to selections ([selection, 0xRRGGBB], a later one over an
+// earlier one) and the selection whose side chains are drawn.
+let paints = [], sticks = "";
 // The background as six hex digits, or "" for the look's own.
 function backHex() {
   const back = document.getElementById("back").value;
@@ -425,7 +450,7 @@ function describe(quality) {
   const m = {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
-    ints, turn: turn.slice(), tints: [...tints],
+    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks,
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : names.style.indexOf(name)]),
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
@@ -587,6 +612,97 @@ function askChains() {
   m.kind = "chains";
   m.serial = key;
   worker.postMessage(m);
+}
+
+// Commands: a line typed under the picture.
+const HELP = `paint <selection> <colour>   colour residues: paint /A:10-20 orange
+sticks <selection>           side chains: sticks within 4 of ligand
+paint off · sticks off · clear
+style, look, color, palette, helix, nucleic, ligands, links, pocket
+  and a value set that control: look sticker · pocket 5
+A selection is /chain, :number, :from-to or :NAME, @atom, joined as in
+/A:10-20@CA; all, protein, nucleic, polymer, ligand, ion or hetero;
+within <A> of <selection>; and ~ & | with parentheses.`;
+const asked = new Map();
+let askSerial = 0;
+
+function say(text, bad) {
+  const said = document.getElementById("said");
+  said.textContent = text;
+  said.classList.toggle("bad", !!bad);
+}
+
+// How many atoms the selection names, or -1 when the text is not one.
+function countSelected(text) {
+  return new Promise(resolve => {
+    const m = describe("settled");
+    m.kind = "selected";
+    m.text = text;
+    m.serial = ++askSerial;
+    asked.set(m.serial, resolve);
+    worker.postMessage(m);
+  });
+}
+
+// Any colour CSS knows, as 0xRRGGBB; null for a word that is none.
+function colourOf(word) {
+  if (!CSS.supports("color", word)) return null;
+  const context = document.createElement("canvas").getContext("2d");
+  context.fillStyle = word;
+  const got = context.fillStyle;
+  return /^#[0-9a-f]{6}$/.test(got) ? parseInt(got.slice(1), 16) : null;
+}
+
+async function run(line) {
+  const text = line.trim();
+  if (!text) return say("");
+  const space = text.search(/\s/);
+  const verb = (space < 0 ? text : text.slice(0, space)).toLowerCase();
+  const rest = space < 0 ? "" : text.slice(space).trim();
+  if (verb === "help" || verb === "?") return say(HELP);
+  if (verb === "clear") {
+    paints = [];
+    sticks = "";
+    refresh();
+    return say("Cleared the painted colours and the side chains.");
+  }
+  if (verb === "paint" || verb === "sticks") {
+    if (rest.toLowerCase() === "off" || rest === "") {
+      if (verb === "paint") paints = []; else sticks = "";
+      refresh();
+      return say(verb === "paint" ? "No painted colours." : "No side chains.");
+    }
+    let selection = rest, rgb = 0;
+    if (verb === "paint") {
+      const cut = rest.search(/\s\S+$/);
+      rgb = cut < 0 ? null : colourOf(rest.slice(cut).trim());
+      if (rgb == null) return say("paint takes a selection and a colour: paint /A:10-20 orange", true);
+      selection = rest.slice(0, cut).trim();
+    }
+    if (!hasModel) return say("There is no structure yet.", true);
+    const count = await countSelected(selection);
+    if (count < 0) return say(`Not a selection: ${selection}\nhelp shows how one is written.`, true);
+    if (count === 0) return say(`Nothing matches ${selection}.`, true);
+    if (verb === "paint") paints.push([selection, rgb]); else sticks = selection;
+    refresh();
+    return say(`${verb === "paint" ? "Painted" : "Side chains of"} ${selection}: ${count} atoms.`);
+  }
+  const control = verb === "colour" ? "color" : verb === "bases" ? "nucleic" : verb;
+  const select = (controls.includes(control) || control === "pocket") ? document.getElementById(control) : null;
+  if (select) {
+    const wanted = rest.toLowerCase().replace(/\s*å$/, "");
+    let option = [...select.options].find(one => one.value === wanted || one.text.toLowerCase() === wanted);
+    // Any distance will do for a pocket, not only the listed ones.
+    if (!option && control === "pocket" && /^\d+(\.\d+)?$/.test(wanted) && Number(wanted) <= 20) {
+      option = new Option(Number(wanted) + " Å", String(Number(wanted)));
+      select.add(option);
+    }
+    if (!option) return say(`${control} is one of: ${[...select.options].map(one => one.text).join(", ")}`, true);
+    select.value = option.value;
+    select.dispatchEvent(new Event("change"));
+    return say(`${control}: ${option.text}`);
+  }
+  say(`Unknown command: ${verb}\nhelp lists them.`, true);
 }
 
 function hex6(value) { return value.toString(16).padStart(6, "0"); }
@@ -1467,7 +1583,8 @@ function gpuDraw(g) {
 // What the geometry depends on, apart from the frame of a trajectory.
 function meshBase() {
   return [loadSerial, pickSerial, ...controls.map(name => document.getElementById(name).selectedIndex),
-    document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows])].join();
+    document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
+    JSON.stringify(paints), sticks].join();
 }
 
 // What a frame of the moving view costs depends on these. The pace found
@@ -1653,7 +1770,11 @@ glCanvas.addEventListener("webglcontextlost", event => {
 worker.onmessage = event => {
   const m = event.data;
   if (m.kind === "mesh") takeMesh(m);
-  else if (m.kind === "chains") {
+  else if (m.kind === "selected") {
+    const waiting = asked.get(m.serial);
+    asked.delete(m.serial);
+    if (waiting) waiting(m.count);
+  } else if (m.kind === "chains") {
     if (m.serial === chainsFor) { chains = m.chains; showChains(); }
   } else if (m.kind === "started") {
     names = m.names;
@@ -1739,6 +1860,25 @@ function wire() {
     select.addEventListener("change", refresh);
   }
   document.getElementById("assembly").addEventListener("change", load);
+  const command = document.getElementById("command"), typed = [];
+  let recalled = 0;
+  command.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      const line = command.value;
+      if (line.trim()) typed.push(line);
+      recalled = typed.length;
+      command.value = "";
+      run(line);
+    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      // The lines typed before, as a shell recalls them.
+      event.preventDefault();
+      recalled = Math.max(0, Math.min(typed.length, recalled + (event.key === "ArrowUp" ? -1 : 1)));
+      command.value = typed[recalled] || "";
+    } else if (event.key === "Escape") {
+      say("");
+      command.blur();
+    }
+  });
   document.getElementById("pocket").addEventListener("change", refresh);
   // The other ids name other chains: what was chosen by id goes.
   document.getElementById("chain_ids").addEventListener("change", () => { tints.clear(); shows.clear(); askChains(); });
@@ -1763,6 +1903,8 @@ function wire() {
     }
     document.getElementById("shadow").checked = true;
     document.getElementById("spin").checked = false;
+    paints = (INITIAL.paints || []).map(given => [given.selection, given.rgb]);
+    sticks = INITIAL.sticks || "";
     tints.clear();
     shows.clear();
     for (const given of INITIAL.chain_colors || []) tints.set(given.id, given.rgb);

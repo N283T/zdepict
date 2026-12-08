@@ -69,15 +69,23 @@ pub const Links = enum {
 /// Returns bonds as index pairs into `s.atoms`: those inside hetero groups,
 /// then the links between residues with what they need of polymer residues.
 pub fn find(gpa: std.mem.Allocator, s: *const structure.Structure, links: Links) std.mem.Allocator.Error!Found {
-    return findWith(gpa, s, links, true, 0);
+    return findWith(gpa, s, links, true, 0, &.{});
 }
 
 /// As `find`; without `side_chains` a link to a polymer residue brings
 /// nothing of that residue with it, for pictures that draw the polymer's
 /// atoms anyway (see `polymer`), and `shown` is empty. `pocket` is the
 /// distance in A within which a hetero atom brings a residue's side chain,
-/// or 0 for none.
-pub fn findWith(gpa: std.mem.Allocator, s: *const structure.Structure, links: Links, side_chains: bool, pocket: f32) std.mem.Allocator.Error!Found {
+/// or 0 for none; `wanted` marks, by atom, residues that show theirs
+/// wherever they are (empty for none).
+pub fn findWith(
+    gpa: std.mem.Allocator,
+    s: *const structure.Structure,
+    links: Links,
+    side_chains: bool,
+    pocket: f32,
+    wanted: []const bool,
+) std.mem.Allocator.Error!Found {
     const atoms = s.atoms;
     var out: std.ArrayList(Bond) = .empty;
     errdefer out.deinit(gpa);
@@ -142,7 +150,7 @@ pub fn findWith(gpa: std.mem.Allocator, s: *const structure.Structure, links: Li
             }
         }
     }
-    if (side_chains and pocket > 0) try lining(gpa, s, pocket, &out, &seen, &marked);
+    if (side_chains and (pocket > 0 or wanted.len > 0)) try lining(gpa, s, pocket, wanted, &out, &seen, &marked);
     try shown.ensureTotalCapacity(gpa, marked.count());
     var it = marked.keyIterator();
     while (it.next()) |index| shown.appendAssumeCapacity(index.*);
@@ -243,11 +251,12 @@ fn isBackboneLink(a: structure.Atom, b: structure.Atom) bool {
 }
 
 /// Bonds the side chains of the polymer residues within `within` of a
-/// hetero atom (see the top of the file).
+/// hetero atom (see the top of the file), and of those `wanted` marks.
 fn lining(
     gpa: std.mem.Allocator,
     s: *const structure.Structure,
     within: f32,
+    wanted: []const bool,
     out: *std.ArrayList(Bond),
     seen: *std.AutoHashMapUnmanaged(u64, void),
     marked: *std.AutoHashMapUnmanaged(u32, void),
@@ -266,13 +275,15 @@ fn lining(
         while (lists.next()) |list| list.deinit(gpa);
         cells.deinit(gpa);
     }
-    for (atoms, 0..) |atom, i| {
-        if (!atom.hetero) continue;
-        const entry = try cells.getOrPut(gpa, cellOf(atom.pos, within));
-        if (!entry.found_existing) entry.value_ptr.* = .empty;
-        try entry.value_ptr.append(gpa, @intCast(i));
+    if (within > 0) {
+        for (atoms, 0..) |atom, i| {
+            if (!atom.hetero) continue;
+            const entry = try cells.getOrPut(gpa, cellOf(atom.pos, within));
+            if (!entry.found_existing) entry.value_ptr.* = .empty;
+            try entry.value_ptr.append(gpa, @intCast(i));
+        }
     }
-    if (cells.count() == 0) return;
+    if (cells.count() == 0 and wanted.len == 0) return;
 
     var start: usize = 0;
     while (start < atoms.len) {
@@ -288,6 +299,8 @@ fn lining(
         for (start..end) |i| {
             if (named(atoms[i], "CA")) amino = true;
             if (named(atoms[i], "CB")) beta = @intCast(i);
+            if (nearest == null and i < wanted.len and wanted[i]) nearest = @intCast(i);
+            if (cells.count() == 0) continue;
             const home = cellOf(atoms[i].pos, within);
             var dx: i32 = -1;
             while (dx <= 1) : (dx += 1) {
@@ -565,13 +578,20 @@ test "a residue near a ligand shows its side chain" {
     var s: structure.Structure = .{ .arena = std.heap.ArenaAllocator.init(std.testing.allocator) };
     defer s.deinit();
     s.atoms = @constCast(&atoms);
-    var found = try findWith(std.testing.allocator, &s, .all, true, 4);
+    var found = try findWith(std.testing.allocator, &s, .all, true, 4, &.{});
     defer found.deinit(std.testing.allocator);
     // OG-CB and CB-CA of the first residue.
     try std.testing.expectEqual(@as(usize, 2), found.bonds.len);
     try std.testing.expectEqualSlices(u32, &.{ 1, 2, 3 }, found.shown);
 
-    var off = try findWith(std.testing.allocator, &s, .all, true, 0);
+    var off = try findWith(std.testing.allocator, &s, .all, true, 0, &.{});
     defer off.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 0), off.shown.len);
+
+    // The far residue, asked for by itself.
+    var wanted: [atoms.len]bool = @splat(false);
+    wanted[5] = true;
+    var asked = try findWith(std.testing.allocator, &s, .all, true, 0, &wanted);
+    defer asked.deinit(std.testing.allocator);
+    try std.testing.expectEqualSlices(u32, &.{ 5, 6 }, asked.shown);
 }

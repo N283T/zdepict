@@ -453,6 +453,55 @@ export fn zs_chain_style(ptr: [*]const u8, len: usize, chosen: i32) u32 {
     return 1;
 }
 
+/// Colours the page gave to selections, and the selection whose side
+/// chains are drawn. The texts are copies.
+var paints: std.ArrayList(zmolsnap.style.Paint) = .empty;
+var sticks: []u8 = &.{};
+
+export fn zs_paints_clear() void {
+    for (paints.items) |one| gpa.free(one.selection);
+    paints.clearRetainingCapacity();
+}
+
+/// Colours the selection `rgb` (0xRRGGBB) in the pictures that follow,
+/// over those given before. Returns 1 on success.
+export fn zs_paint(ptr: [*]const u8, len: usize, rgb: u32) u32 {
+    const text = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    paints.append(gpa, .{ .selection = text, .rgb = rgbOf(rgb) }) catch {
+        gpa.free(text);
+        return 0;
+    };
+    return 1;
+}
+
+/// Draws the side chains of the selection in the pictures that follow; an
+/// empty one for none. Returns 1 on success.
+export fn zs_sticks(ptr: [*]const u8, len: usize) u32 {
+    const text = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    gpa.free(sticks);
+    sticks = text;
+    return 1;
+}
+
+/// How many atoms of what is loaded the selection names, by the ids in
+/// the slots; -1 when the text is not a selection.
+export fn zs_selected(ptr: [*]const u8, len: usize) i32 {
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const text = ptr[0..len];
+    if (!zmolsnap.select.valid(gpa, text)) return -1;
+    const subject = &(loaded orelse return 0);
+    const model = switch (subject.subject) {
+        .entry => |*entry| entry,
+        .compound => return 0,
+    };
+    const ids = enumOf(zmolsnap.structure.ChainIds, .chain_ids);
+    const mask = zmolsnap.select.residues(arena.allocator(), model, text, ids) catch return -1;
+    var count: i32 = 0;
+    for (mask) |chosen| count += @intFromBool(chosen);
+    return count;
+}
+
 var chains_text: std.ArrayList(u8) = .empty;
 
 /// JSON: the polymer chains of what is loaded, one entry for each
@@ -534,6 +583,8 @@ fn options(width: u32, height: u32) zmolsnap.Options {
             .chain_colors = chain_colors.items,
             .chain_styles = chain_styles.items,
             .pocket = float(.pocket, 0),
+            .sticks = sticks,
+            .paints = paints.items,
             .chain_ids = enumOf(zmolsnap.structure.ChainIds, .chain_ids),
             .ligand_carbon = if (int(.has_ligand_carbon) != 0) rgbOf(int(.ligand_carbon)) else null,
         },

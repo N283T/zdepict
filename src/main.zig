@@ -68,10 +68,24 @@ const usage =
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or
     \\                          'A=sticks,C=hidden'
-    \\      --chain-ids <name>  label or auth: which id those two name a
-    \\                          chain by, the file's own (label_asym_id,
-    \\                          the default) or the authors' (auth_asym_id,
-    \\                          the one papers use). A PDB file has one id.
+    \\      --chain-ids <name>  label or auth: which id those two and a
+    \\                          selection name a chain by, the file's own
+    \\                          (label_asym_id, the default) or the authors'
+    \\                          (auth_asym_id, the one papers use). A PDB
+    \\                          file has one id.
+    \\      --sticks <selection>
+    \\                          Draw the side chains of these residues, such
+    \\                          as '/A:57,102,195' or 'within 5 of :HEM'
+    \\      --paint <selection>=<hex>
+    \\                          Colour these residues, over any colouring,
+    \\                          such as '/A:10-20=#d04a4a'. May be given
+    \\                          several times; a later one is over an
+    \\                          earlier one.
+    \\                          A selection is /chain, :number, :from-to or
+    \\                          :NAME, @atom, joined as in '/A:10-20@CA';
+    \\                          all, protein, nucleic, polymer, ligand, ion
+    \\                          or hetero; 'within <A> of <selection>'; and
+    \\                          ~ (not), & (and), | (or) with parentheses.
     \\      --ligand-carbon <hex>
     \\                          Colour of the ligands' carbon atoms
     \\                          (default: grey)
@@ -159,6 +173,8 @@ const Args = struct {
     chain_color_count: usize = 0,
     chain_styles: [max_chain_colors]zmolsnap.style.ChainStyle = undefined,
     chain_style_count: usize = 0,
+    paints: [max_chain_colors]zmolsnap.style.Paint = undefined,
+    paint_count: usize = 0,
     movie: ?movie.Kind = null,
     trajectory: ?[]const u8 = null,
     models: bool = false,
@@ -183,7 +199,8 @@ const valued = [_][]const u8{
     "--fog",           "--supersample", "--assembly", "--colors",      "--rotate",        "--zoom",       "--component",
     "--out-dir",       "--inputs",      "-j",         "--jobs",        "-t",              "--trajectory", "--fps",
     "--first",         "--last",        "--stride",   "--frames",      "--smooth-frames", "--occlusion",  "--chain-color",
-    "--ligand-carbon", "--helix",       "--nucleic",  "--chain-style", "--chain-ids",     "--pocket",
+    "--ligand-carbon", "--helix",       "--nucleic",  "--chain-style", "--chain-ids",     "--pocket",     "--sticks",
+    "--paint",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -194,6 +211,14 @@ fn isValued(arg: []const u8) bool {
 }
 
 /// Applies one option that takes a value; false if the value is invalid.
+/// Whether `text` names something: a selection, and not an empty one.
+fn isSelection(text: []const u8) bool {
+    if (std.mem.trim(u8, text, " \t").len == 0) return false;
+    var buffer: [4096]u8 = undefined;
+    var fixed: std.heap.FixedBufferAllocator = .init(&buffer);
+    return zmolsnap.select.valid(fixed.allocator(), text);
+}
+
 fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     const eql = std.mem.eql;
     const style = zmolsnap.style;
@@ -258,6 +283,16 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.chain_colors = args.chain_colors[0..args.chain_color_count];
     } else if (eql(u8, name, "--helix")) {
         o.draw.helix = std.meta.stringToEnum(style.Helix, value) orelse return false;
+    } else if (eql(u8, name, "--sticks")) {
+        if (!isSelection(value)) return false;
+        o.draw.sticks = value;
+    } else if (eql(u8, name, "--paint")) {
+        const at = std.mem.lastIndexOfScalar(u8, value, '=') orelse return false;
+        if (args.paint_count == max_chain_colors or !isSelection(value[0..at])) return false;
+        const rgb = style.parseColor(value[at + 1 ..]) orelse return false;
+        args.paints[args.paint_count] = .{ .selection = value[0..at], .rgb = rgb };
+        args.paint_count += 1;
+        o.draw.paints = args.paints[0..args.paint_count];
     } else if (eql(u8, name, "--pocket")) {
         const reach = std.fmt.parseFloat(f32, value) catch return false;
         if (!(reach >= 0 and reach <= 20)) return false;
@@ -674,6 +709,8 @@ fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
         .nucleic = @tagName(options.draw.nucleic),
         .chain_ids = @tagName(options.draw.chain_ids),
         .pocket = options.draw.pocket,
+        .sticks = options.draw.sticks,
+        .paints = options.draw.paints,
         .assembly = options.assembly orelse "",
         .component = options.component orelse "",
         .chain_colors = options.draw.chain_colors,

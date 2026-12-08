@@ -16,6 +16,7 @@
 const std = @import("std");
 const vec = @import("vec.zig");
 const orient = @import("orient.zig");
+const select = @import("select.zig");
 const structure = @import("structure.zig");
 const style = @import("style.zig");
 const ribbon = @import("ribbon.zig");
@@ -588,6 +589,38 @@ pub const SideColors = struct {
     }
 };
 
+/// The atoms of the residues whose side chains the options ask for, or
+/// nothing when they ask for none.
+pub fn sticksOf(scratch: Allocator, s: *const structure.Structure, options: style.Options) Allocator.Error![]const bool {
+    if (options.sticks.len == 0) return &.{};
+    return select.lenient(scratch, s, options.sticks, options.chain_ids);
+}
+
+/// Resolves the colours the options give to selections.
+pub fn painted(scratch: Allocator, s: *const structure.Structure, options: style.Options) Allocator.Error!style.Painted {
+    if (options.paints.len == 0) return .{};
+    var top: u32 = 0;
+    for (s.atoms) |atom| top = @max(top, atom.group);
+    const groups = try scratch.alloc(?style.Rgb, @as(usize, top) + 1);
+    @memset(groups, null);
+    const chains = try scratch.alloc([]?style.Rgb, s.chains.len);
+    for (chains, s.chains) |*of_chain, chain| {
+        of_chain.* = try scratch.alloc(?style.Rgb, chain.residues.len);
+        @memset(of_chain.*, null);
+    }
+    for (options.paints) |paint| {
+        const mask = try select.lenient(scratch, s, paint.selection, options.chain_ids);
+        var cursor: ResidueCursor = .{};
+        for (s.atoms, mask) |atom, chosen| {
+            if (!chosen) continue;
+            groups[atom.group] = paint.rgb;
+            const chain = cursor.chainOf(s, atom) orelse continue;
+            if (cursor.residueOf(s, atom)) |r| chains[chain][r] = paint.rgb;
+        }
+    }
+    return .{ .groups = groups, .chains = chains };
+}
+
 /// Index of the polymer chain with asym ordinal `ordinal`, if any.
 pub fn chainIndexOf(s: *const structure.Structure, ordinal: u32) ?usize {
     for (s.chains, 0..) |chain, i| {
@@ -610,6 +643,7 @@ fn drawPass(
     const skip = try passes.skips(scratch, chosen);
     var scheme = style.Scheme.init(options, s, chosen);
     scheme.setMark(s, options.mark);
+    scheme.painted = try painted(scratch, s, options);
     switch (chosen) {
         .auto => unreachable,
         .cartoon, .backbone, .putty => {
@@ -633,7 +667,7 @@ fn drawPass(
             const colors = try scratch.alloc(Rgb, s.atoms.len);
             const left_out = try scratch.alloc(bool, s.atoms.len);
             var cursor: ResidueCursor = .{};
-            const by_residue = scheme.by.perResidue();
+            const by_residue = scheme.perResidue();
             for (s.atoms, colors, left_out) |atom, *color, *skipped| {
                 const chain_index = cursor.chainOf(s, atom);
                 skipped.* = atom.hetero or !passes.covers(chosen, atom, chain_index);
@@ -706,7 +740,7 @@ fn drawPass(
             const colors = try scratch.alloc(Rgb, s.atoms.len);
             const mine = try scratch.alloc(bool, s.atoms.len);
             var cursor: ResidueCursor = .{};
-            const by_residue = scheme.by.perResidue();
+            const by_residue = scheme.perResidue();
             for (s.atoms, colors, mine) |atom, *color, *covered| {
                 const chain_index = cursor.chainOf(s, atom);
                 covered.* = passes.covers(chosen, atom, chain_index);
@@ -758,11 +792,12 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
     }
     var scheme = style.Scheme.init(options, s, chosen);
     scheme.setMark(s, options.mark);
+    scheme.painted = try painted(scratch, s, options);
 
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket);
+            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket, try sticksOf(scratch, s, options));
             const found = all.bonds;
             const anchors: Anchors = if (chosen.traced())
                 try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)

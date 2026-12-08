@@ -497,6 +497,7 @@ pub fn draw(
         const skip = try passes.skips(scratch, chosen);
         var scheme = style.Scheme.init(options, s, chosen);
         scheme.setMark(s, options.mark);
+        scheme.painted = try scene.painted(scratch, s, options);
         switch (chosen) {
             .auto => unreachable,
             .cartoon, .backbone, .putty => {
@@ -530,7 +531,7 @@ pub fn draw(
                 const colors = try scratch.alloc(Rgb, s.atoms.len);
                 const left_out = try scratch.alloc(bool, s.atoms.len);
                 var cursor: scene.ResidueCursor = .{};
-                const by_residue = scheme.by.perResidue();
+                const by_residue = scheme.perResidue();
                 for (s.atoms, colors, left_out) |atom, *color, *skipped| {
                     const chain_index = cursor.chainOf(s, atom);
                     skipped.* = atom.hetero or !passes.covers(chosen, atom, chain_index);
@@ -573,7 +574,7 @@ pub fn draw(
                 const colors = try scratch.alloc(Rgb, s.atoms.len);
                 const mine = try scratch.alloc(bool, s.atoms.len);
                 var cursor: scene.ResidueCursor = .{};
-                const by_residue = scheme.by.perResidue();
+                const by_residue = scheme.perResidue();
                 for (s.atoms, colors, mine) |atom, *color, *covered| {
                     const chain_index = cursor.chainOf(s, atom);
                     covered.* = passes.covers(chosen, atom, chain_index);
@@ -620,10 +621,11 @@ pub fn draw(
     const chosen = default;
     var scheme = style.Scheme.init(options, s, chosen);
     scheme.setMark(s, options.mark);
+    scheme.painted = try scene.painted(scratch, s, options);
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket);
+            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket, try scene.sticksOf(scratch, s, options));
             const found = all.bonds;
             const anchors: scene.Anchors = if (chosen.traced())
                 try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)

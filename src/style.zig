@@ -133,6 +133,41 @@ pub const ChainColor = struct {
     }
 };
 
+/// A colour for the residues of a selection.
+pub const Paint = struct {
+    selection: []const u8,
+    rgb: Rgb,
+
+    /// As the HTML viewer takes it.
+    pub fn jsonStringify(self: Paint, json: anytype) !void {
+        try json.beginObject();
+        try json.objectField("selection");
+        try json.write(self.selection);
+        try json.objectField("rgb");
+        try json.write(pack(self.rgb));
+        try json.endObject();
+    }
+};
+
+/// `Options.paints` resolved against one structure: the colour of each
+/// residue that has one.
+pub const Painted = struct {
+    /// By `Atom.group`.
+    groups: []const ?Rgb = &.{},
+    /// By polymer chain, then by residue of that chain.
+    chains: []const []const ?Rgb = &.{},
+
+    pub fn group(self: Painted, index: u32) ?Rgb {
+        return if (index < self.groups.len) self.groups[index] else null;
+    }
+
+    pub fn residue(self: Painted, chain_index: usize, index: usize) ?Rgb {
+        if (chain_index >= self.chains.len) return null;
+        const of_chain = self.chains[chain_index];
+        return if (index < of_chain.len) of_chain[index] else null;
+    }
+};
+
 /// How the chains with this id (see `Options.chain_ids`) are drawn, where that is not
 /// as the rest: in a style of their own, or (`null`) not at all.
 pub const ChainStyle = struct {
@@ -201,7 +236,14 @@ pub const Options = struct {
     /// Side chains are drawn for the residues this many A or nearer to a
     /// ligand; 0 for none. See `bonds.zig`.
     pocket: f32 = 0,
-    /// Which id `chain_colors` and `chain_styles` name chains by.
+    /// A selection (see `select.zig`) whose polymer residues have their
+    /// side chains drawn, as a pocket's are.
+    sticks: []const u8 = "",
+    /// Colours given to selections, over every colouring; a later one is
+    /// over an earlier one.
+    paints: []const Paint = &.{},
+    /// Which id `chain_colors`, `chain_styles` and selections name chains
+    /// by.
     chain_ids: structure.ChainIds = .label,
 
     /// Colour of the carbon atoms of ligands; `null` for the usual grey.
@@ -476,6 +518,8 @@ pub const Scheme = struct {
     mark: ?structure.Atom = null,
     chain_colors: []const ChainColor = &.{},
     chain_ids: structure.ChainIds = .label,
+    /// Set by whoever draws, from `Options.paints`.
+    painted: Painted = .{},
     ligand_carbon: ?Rgb = null,
     /// Atoms are drawn one by one as sticks or balls: all but carbon keep
     /// the colour of their element.
@@ -504,8 +548,13 @@ pub const Scheme = struct {
     /// where a link shows its side chain).
     pub fn ligand(self: Scheme, a: structure.Atom) Rgb {
         var base = elementColor(a.element);
-        if (a.hetero and std.mem.eql(u8, &a.element, "C ")) {
-            if (self.ligand_carbon) |chosen| base = chosen;
+        if (std.mem.eql(u8, &a.element, "C ")) {
+            if (a.hetero) {
+                if (self.ligand_carbon) |chosen| base = chosen;
+            }
+            // A painted residue drawn as sticks has the colour on its
+            // carbon atoms; the others keep telling the elements apart.
+            if (self.painted.group(a.group)) |chosen| base = chosen;
         }
         return if (self.marks(a)) mix(base, highlight, 0.7) else base;
     }
@@ -535,6 +584,11 @@ pub const Scheme = struct {
         return scheme;
     }
 
+    /// Whether residues of one chain differ in colour.
+    pub fn perResidue(self: Scheme) bool {
+        return self.by.perResidue() or self.painted.chains.len > 0;
+    }
+
     /// The colour chosen for this chain by itself, if one was.
     fn given(self: Scheme, c: structure.Chain) ?Rgb {
         for (self.chain_colors) |one| {
@@ -552,6 +606,7 @@ pub const Scheme = struct {
     pub fn residue(self: Scheme, c: structure.Chain, chain_index: usize, index: usize) Rgb {
         const r = c.residues[index];
         if (self.marksResidue(c, r.seq)) return highlight;
+        if (self.painted.residue(chain_index, index)) |rgb| return rgb;
         // A colour chosen for the chain is over every colouring.
         if (self.given(c)) |rgb| return rgb;
         return switch (self.by) {
@@ -580,7 +635,7 @@ pub const Scheme = struct {
         const by_element = self.by_atom or self.by == .element;
         if (a.hetero or chain_index == null) {
             if (by_element) return self.ligand(a);
-            const base: Rgb = .{ 0xe8, 0x4a, 0x4a };
+            const base: Rgb = self.painted.group(a.group) orelse .{ 0xe8, 0x4a, 0x4a };
             if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.25);
             if (isMetalOrHeavy(a.element)) return elementColor(a.element);
             return base;
@@ -588,7 +643,8 @@ pub const Scheme = struct {
         const carbon = std.mem.eql(u8, &a.element, "C ");
         if (by_element and !carbon) return elementColor(a.element);
         const c = s.chains[chain_index.?];
-        const base = if (residue_index) |r| self.residue(c, chain_index.?, r) else self.chain(c, chain_index.?);
+        const base = self.painted.group(a.group) orelse
+            if (residue_index) |r| self.residue(c, chain_index.?, r) else self.chain(c, chain_index.?);
         if (by_element) return base;
         if (carbon) return mix(base, .{ 255, 255, 255 }, 0.22);
         return mix(base, .{ 0, 0, 0 }, 0.06);

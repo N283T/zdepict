@@ -119,10 +119,24 @@ Drawing:
                           Draw a chain in a style of its own, or not at
                           all with 'hidden', such as 'A=surface' or
                           'A=sticks,C=hidden'
-      --chain-ids <name>  label or auth: which id those two name a
-                          chain by, the file's own (label_asym_id,
-                          the default) or the authors' (auth_asym_id,
-                          the one papers use). A PDB file has one id.
+      --chain-ids <name>  label or auth: which id those two and a
+                          selection name a chain by, the file's own
+                          (label_asym_id, the default) or the authors'
+                          (auth_asym_id, the one papers use). A PDB
+                          file has one id.
+      --sticks <selection>
+                          Draw the side chains of these residues, such
+                          as '/A:57,102,195' or 'within 5 of :HEM'
+      --paint <selection>=<hex>
+                          Colour these residues, over any colouring,
+                          such as '/A:10-20=#d04a4a'. May be given
+                          several times; a later one is over an
+                          earlier one.
+                          A selection is /chain, :number, :from-to or
+                          :NAME, @atom, joined as in '/A:10-20@CA';
+                          all, protein, nucleic, polymer, ligand, ion
+                          or hetero; 'within <A> of <selection>'; and
+                          ~ (not), & (and), | (or) with parentheses.
       --ligand-carbon <hex>
                           Colour of the ligands' carbon atoms
                           (default: grey)
@@ -251,6 +265,39 @@ shows nothing, and a nucleotide whole. It needs `--ligands` other than
 `spheres` and `none`. The side chains a link shows (a disulfide's
 cysteines, a glycosylated asparagine) are coloured the same way.
 
+### Selections
+
+`--sticks <selection>` draws the side chains of the residues it names, as
+`--pocket` does for those around the ligands, and `--paint
+<selection>=<hex>` colours residues over any colouring (in a cartoon the
+ribbon, on a surface the patch, of sticks the carbon atoms). `--paint` may
+be given several times; a later one is over an earlier one.
+
+```sh
+zmolsnap 4hhb.cif --chain-ids auth \
+  --sticks 'within 4.5 of /A:HEM & protein' \
+  --paint '/A:58,87=#e0a020' --paint '/A:HEM=#30a060'
+```
+
+A selection is written much as in ChimeraX:
+
+| | |
+|---|---|
+| `/A`, `/A,B` | chains, by the ids `--chain-ids` chooses |
+| `:10`, `:10-20`, `:10,15,20-30` | residues by number: `auth_seq_id`, the one papers use, or `label_seq_id` where there is no other |
+| `:HEM`, `:ALA,GLY` | residues by component id |
+| `@CA`, `@N,CA,C` | atoms by name |
+| `/A:10-20@CA` | the three together, each narrowing the one before |
+| `all`, `protein`, `nucleic`, `polymer` | |
+| `ligand`, `ion`, `hetero` | a hetero group of several atoms, of one atom, either |
+| `within 4 of <selection>` | every residue with an atom 4 A or nearer to it, its own residues included |
+| `~x`, `x & y`, `x \| y`, `( )` | not, and, or (also as words), binding in that order |
+
+Water and hydrogen are not read and are never selected. In an mmCIF file a
+ligand has a `label_asym_id` of its own, so `/A:HEM` finds the haem of
+chain A only with `--chain-ids auth`. What is drawn or coloured is always
+whole residues, whatever atoms the selection names.
+
 ### Colours
 
 - `chain`, `entity`: one palette colour per chain, or per entity.
@@ -358,7 +405,11 @@ from the same direction, fitted to the whole structure). Chains… opens a list 
 chains with a colour and a style to pick for each (or `hidden`), a colour
 for all at once and one for the ligands' carbon atoms; Ids there switches the
 list, and the chain a click names, between the file's ids and the authors'
-(choices made by id are dropped, since the other ids name other chains). Back takes any
+(choices made by id are dropped, since the other ids name other chains). The
+line at the bottom right takes commands: `paint <selection> <colour>` (any
+CSS colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
+control's name and a value (`look sticker`, `pocket 5`) and `help`; the up
+arrow recalls what was typed. Back takes any
 colour as `custom`. Reset view goes back to the automatic view, as a
 double-click on the picture does; Defaults puts every setting back to how
 the page opened and leaves the view. When the moving view has slowed itself
