@@ -21,6 +21,8 @@ pub const Initial = struct {
     chain_ids: []const u8 = "",
     /// A; 0 for no pocket.
     pocket: f32 = 0,
+    sticks: []const u8 = "",
+    paints: []const style.Paint = &.{},
     /// Frames per second of an embedded trajectory.
     fps: f32 = 20,
     assembly: []const u8 = "",
