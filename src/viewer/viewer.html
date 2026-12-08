@@ -76,12 +76,27 @@
   <span id="count"></span>
 </div>
 <div id="tag"></div>
-<div id="status"></div>
-<div id="drop">Drop to open</div>
-<script id="worker" type="text/plain">
+<div id="status">starting…</div>
+<script>
 "use strict";
-// The renderer runs here, off the page's thread, so that the page stays
-// responsive while a picture is drawn.
+// Whatever stops the page is said where it can be read, since not every
+// place that shows this page shows a console.
+addEventListener("error", event => {
+  document.getElementById("status").textContent = "viewer error: " + event.message;
+});
+addEventListener("unhandledrejection", event => {
+  document.getElementById("status").textContent = "viewer error: " + String(event.reason);
+});
+</script>
+<div id="drop">Drop to open</div>
+<script>
+"use strict";
+// The renderer. It runs in a worker made from this function's text, off the
+// page's thread, so that the page stays responsive while a picture is
+// drawn; where no worker can be made the page calls it directly. It is
+// given the way to post its replies and returns what takes a message.
+function zmolsnapRenderer(postMessage) {
+let onmessage;
 let wasm = null, slot = {}, shown = -1, looks = [];
 
 function text(ptr, len) {
@@ -192,6 +207,8 @@ onmessage = async event => {
     postMessage({ kind: "drawn", id: m.id, pixels, width: m.width, height: m.height, elapsed, draft: m.draft, motion: m.motion }, [pixels.buffer]);
   }
 };
+return event => onmessage(event);
+}
 </script>
 <script>
 "use strict";
@@ -214,31 +231,62 @@ function fromBase64(text) {
   return bytes;
 }
 
-// The renderer's thread. Some sandboxed frames refuse a worker made from the
-// page's own text; there the same code runs on the page's thread, which
-// leaves the page stiff while a full picture is drawn but still works.
-function startRenderer(source) {
-  try {
-    return new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
-  } catch (error) {
-    const page = {
-      onmessage: null,
-      onerror: null,
-      postMessage(m) {
-        setTimeout(() => receive({ data: m }).catch(e => { if (page.onerror) page.onerror({ message: String(e) }); }), 0);
-      },
-    };
-    const script = document.createElement("script");
-    script.textContent = "window.zmolsnapRenderer = postMessage => { let onmessage;\n" + source +
-      "\nreturn event => onmessage(event); };";
-    document.head.append(script);
-    script.remove();
-    const receive = window.zmolsnapRenderer(m => setTimeout(() => { if (page.onmessage) page.onmessage({ data: m }); }, 0));
-    delete window.zmolsnapRenderer;
-    return page;
+// The renderer's thread. Sandboxed frames may refuse a worker made from a
+// blob of the page's text, and some refuse one from a data: address too,
+// either at once or only when the worker fails to load. Each way is tried
+// in turn until one answers; what was sent to a way that never answered is
+// sent again to the next. When none works the renderer runs on the page's
+// thread, which leaves the page stiff while a full picture is drawn.
+let rendererOnPage = false;
+function startRenderer() {
+  const source = "onmessage = (" + zmolsnapRenderer + ")((m, t) => postMessage(m, t));";
+  const ways = [
+    () => new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" }))),
+    () => new Worker("data:text/javascript," + encodeURIComponent(source)),
+  ];
+  let send = null, answered = false, unanswered = [];
+  const handle = {
+    onmessage: null,
+    onerror: null,
+    postMessage(m, transfer) {
+      if (!answered) unanswered.push(m);
+      send(m, answered ? transfer : undefined);
+    },
+  };
+  const answer = event => {
+    answered = true;
+    unanswered = [];
+    if (handle.onmessage) handle.onmessage(event);
+  };
+  const fail = event => { if (handle.onerror) handle.onerror(event); };
+  function next() {
+    while (ways.length) {
+      let worker;
+      try { worker = ways.shift()(); } catch (error) { continue; }
+      let dropped = false;
+      const drop = () => {
+        if (dropped || answered) return;
+        dropped = true;
+        worker.terminate();
+        const again = unanswered;
+        unanswered = [];
+        next();
+        for (const m of again) handle.postMessage(m);
+      };
+      worker.onmessage = event => { if (!dropped) answer(event); };
+      worker.onerror = event => { if (answered) fail(event); else drop(); };
+      setTimeout(drop, 5000);
+      send = (m, transfer) => worker.postMessage(m, transfer || []);
+      return;
+    }
+    rendererOnPage = true;
+    const receive = zmolsnapRenderer(m => setTimeout(() => answer({ data: m }), 0));
+    send = m => setTimeout(() => receive({ data: m }).catch(error => fail({ message: String(error) })), 0);
   }
+  next();
+  return handle;
 }
-const worker = startRenderer(document.getElementById("worker").textContent);
+const worker = startRenderer();
 let names = null;
 let fileBytes = null, fileName = INITIAL.name || "", component = INITIAL.component || "";
 let hasModel = false, info = null, picked = null;
@@ -368,7 +416,9 @@ function setStatus(message, ms) {
     name.textContent = label(picked);
     statusLine.append(name, " · ");
   }
-  statusLine.append(bold, ` · ${what}` + (ms ? ` · ${ms.toFixed(0)} ms` : "") + " · drag to turn, shift-drag to roll, wheel to zoom");
+  statusLine.append(bold, ` · ${what}` + (ms ? ` · ${ms.toFixed(0)} ms` : "") + " · drag to turn, shift-drag to roll, wheel to zoom" +
+    (rendererOnPage ? " · no worker here: the page waits while a picture is drawn" : "") +
+    (gpuOff ? " · no WebGL here: the moving view is a draft" : ""));
 }
 
 function label(found) {
@@ -516,7 +566,7 @@ async function openFiles(files) {
 // pixel look and a browser without WebGL 2 keep the small draft.
 // ---------------------------------------------------------------------
 const glCanvas = document.getElementById("gl");
-let gpu = null, gpuOff = false, gpuSamples = 0, gpuPace = 0, gpuFence = null;
+let gpu = null, gpuOff = false, gpuSamples = 0, gpuPace = 0, gpuFence = null, gpuFenceAt = 0;
 // What is uploaded, and the geometry asked for.
 let mesh = null, meshBusy = false, loadSerial = 0, pickSerial = 0;
 let glUp = false, glScheduled = false, glSpunAt = 0, motion = 0;
@@ -1168,8 +1218,10 @@ function scheduleGl() {
 function glFrame(now) {
   glScheduled = false;
   if (!hasModel || gpuOff) return;
-  // One frame at a time: the graphics processor is still on the last one.
-  if (gpuFence) { scheduleGl(); return; }
+  // One frame at a time: the graphics processor may still be on the last
+  // one. That is asked here, not left to the timer below, which can come
+  // after the next frame is due and would cost that frame.
+  if (gpuFence && !gpuSettle(false)) { scheduleGl(); return; }
   const live = spinning() || playing;
   if (live) {
     motion++;
@@ -1190,23 +1242,39 @@ function glFrame(now) {
   if (!glUp) { glUp = true; glCanvas.style.opacity = "1"; canvas.style.opacity = "0"; }
   if (live) scheduleGl();
   // How long the graphics processor takes over a frame is known when it
-  // signals the end of it. Two samples a pixel each way is four times the
-  // work: give that up on a graphics processor that cannot keep pace, and
-  // give the whole thing up on one that is slower than the draft.
-  const gl = gpu.gl, started = performance.now();
+  // signals the end of it.
+  const gl = gpu.gl;
   gpuFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gpuFenceAt = performance.now();
   gl.flush();
-  const poll = () => {
-    if (gpuOff || gl.isContextLost()) { gpuFence = null; return; }
-    if (gl.clientWaitSync(gpuFence, 0, 0) === gl.TIMEOUT_EXPIRED) { setTimeout(poll, 4); return; }
-    gl.deleteSync(gpuFence);
-    gpuFence = null;
-    const took = performance.now() - started;
-    gpuPace = gpuPace > 0 ? 0.8 * gpuPace + 0.2 * took : took;
-    if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; }
-    else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; hideGl(); request("draft"); }
+  const mine = gpuFence;
+  const poll = due => {
+    if (gpuFence !== mine) return;
+    // A timer that comes late, as in a page that is hidden or busy, says
+    // nothing about the graphics processor.
+    const timely = !document.hidden && performance.now() - due < 12;
+    if (!gpuSettle(timely)) { const next = performance.now() + 4; setTimeout(() => poll(next), 4); }
   };
-  setTimeout(poll, 0);
+  const first = performance.now();
+  setTimeout(() => poll(first), 0);
+}
+
+// Whether the graphics processor has finished the last frame. When `timed`,
+// the time it took counts towards its pace. Two samples a pixel each way is
+// four times the work: that is given up on a graphics processor that cannot
+// keep pace, and the whole thing on one that is slower than the draft.
+function gpuSettle(timed) {
+  const gl = gpu.gl;
+  if (gpuOff || gl.isContextLost()) { gpuFence = null; return true; }
+  if (gl.clientWaitSync(gpuFence, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+  gl.deleteSync(gpuFence);
+  gpuFence = null;
+  if (!timed) return true;
+  const took = performance.now() - gpuFenceAt;
+  gpuPace = gpuPace > 0 ? 0.8 * gpuPace + 0.2 * took : took;
+  if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; }
+  else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; hideGl(); request("draft"); }
+  return true;
 }
 
 glCanvas.addEventListener("webglcontextlost", event => {
@@ -1383,7 +1451,7 @@ function wire() {
   });
 }
 
-worker.onerror = event => { statusLine.textContent = "viewer failed to start: " + event.message; };
+worker.onerror = event => { statusLine.textContent = "viewer error: " + (event.message || "the renderer stopped"); };
 worker.postMessage({ kind: "start", wasm: fromBase64(WASM_BASE64) });
 </script>
 </body>
