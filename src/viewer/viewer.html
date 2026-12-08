@@ -5,60 +5,93 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>zmolsnap</title>
 <style>
-  :root { color-scheme: light dark; --panel: rgba(250, 250, 252, 0.92); --line: #c9ccd3; --text: #1d1f24; --dim: #666b75; }
+  :root { color-scheme: light dark; --panel: rgba(250, 250, 252, 0.94); --line: #c9ccd3; --text: #1d1f24; --dim: #666b75;
+    --accent: #3c78dc; --solid: #f7f7f9; --side: 0px; }
   @media (prefers-color-scheme: dark) {
-    :root { --panel: rgba(32, 34, 40, 0.92); --line: #474b55; --text: #e9eaee; --dim: #9a9fab; }
+    :root { --panel: rgba(32, 34, 40, 0.94); --line: #474b55; --text: #e9eaee; --dim: #9a9fab; --accent: #6ea0f0; --solid: #202228; }
   }
   html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.4 system-ui, sans-serif; color: var(--text); }
   body { background: #fff; }
   @media (prefers-color-scheme: dark) { body { background: #17181c; } }
-  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  /* The picture has the window but for the settings beside it. */
+  body.side-open { --side: 300px; }
+  @media (max-width: 700px) { body.side-open { --side: 0px; } }
+  canvas { position: fixed; left: 0; top: 0; width: calc(100% - var(--side)); height: 100%; touch-action: none; cursor: grab; }
   canvas.dragging { cursor: grabbing; }
   #gl { pointer-events: none; opacity: 0; }
-  #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center;
-    max-width: calc(100% - 44px); padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-    backdrop-filter: blur(6px); }
+  button, select, input[type=text] { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line);
+    border-radius: 5px; padding: 2px 8px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 4px;
+    background: transparent; cursor: pointer; }
+  input[type=range], input[type=checkbox] { accent-color: var(--accent); }
+
+  #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center;
+    max-width: calc(100% - var(--side) - 20px); box-sizing: border-box; padding: 6px 8px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; backdrop-filter: blur(6px); }
   #panel label { display: flex; gap: 4px; align-items: center; color: var(--dim); }
-  #panel select, #panel button, #panel input[type=text] { font: inherit; color: var(--text); background: transparent;
-    border: 1px solid var(--line); border-radius: 5px; padding: 2px 6px; }
-  #panel input[type=text] { width: 3.2em; }
-  #panel input[type=range] { width: 64px; }
-  #panel button { cursor: pointer; }
-  #panel input[type=color], #swatches input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid var(--line);
-    border-radius: 4px; background: transparent; cursor: pointer; }
-  #swatches { position: fixed; top: 10px; right: 10px; display: none; flex-direction: column; gap: 4px; width: 290px;
-    overflow-y: auto; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line);
-    border-radius: 8px; backdrop-filter: blur(6px); box-sizing: border-box; }
-  #swatches.open { display: flex; }
-  #swatches .head { display: flex; justify-content: space-between; align-items: center; }
-  #swatches .row { display: flex; gap: 8px; align-items: center; }
-  #swatches .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #swatches .row small { color: var(--dim); }
-  #swatches select { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 5px;
-    padding: 1px 4px; max-width: 108px; }
-  #swatches .all { padding-bottom: 4px; border-bottom: 1px solid var(--line); }
-  #swatches button { font: inherit; color: var(--dim); background: transparent; border: 0; padding: 0 2px; cursor: pointer; }
-  #swatches button:hover { color: var(--text); }
-  #swatches .row.own span { color: var(--text); font-weight: 600; }
+  #panel .set { display: flex; align-items: center; color: var(--dim); }
+  #panel .set > span { margin-right: 6px; }
+  #panel .set button { border-radius: 0; margin-left: -1px; }
+  #panel .set button:first-of-type { border-radius: 5px 0 0 5px; margin-left: 0; }
+  #panel .set button:last-of-type { border-radius: 0 5px 5px 0; }
+  #panel .rule { width: 1px; align-self: stretch; background: var(--line); }
+  #sideToggle[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+
+  #side { position: fixed; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; width: 300px; max-width: 100%;
+    box-sizing: border-box; overflow-y: auto; background: var(--solid); border-left: 1px solid var(--line); }
+  #side .top { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px;
+    border-bottom: 1px solid var(--line); color: var(--dim); }
+  #side .top button { border: 0; padding: 0 4px; font-size: 16px; line-height: 1; color: var(--dim); }
+  #side .top button:hover { color: var(--text); }
+  body.side-open #side { display: flex; }
+  #side details { border-bottom: 1px solid var(--line); }
+  #side summary { padding: 8px 12px; font-weight: 600; cursor: pointer; user-select: none; }
+  #side summary:hover { color: var(--accent); }
+  #side .body { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 12px; }
+  #side .field { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; align-items: center; color: var(--dim); }
+  #side .field select, #side .field input[type=text] { width: 100%; box-sizing: border-box; }
+  #side .field.slide { grid-template-columns: 76px minmax(0, 1fr) 30px; }
+  #side .field.slide input { width: 100%; margin: 0; }
+  #side .field output { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+  #side .pair { display: flex; gap: 6px; align-items: center; min-width: 0; }
+  #side .pair select { flex: 1; min-width: 0; }
+  #side .check { display: flex; gap: 6px; align-items: center; color: var(--dim); }
+  #side .acts { display: flex; gap: 6px; justify-content: flex-end; }
+  #side .foot { padding: 10px 12px; display: flex; justify-content: flex-end; }
+  #side .row { display: flex; gap: 8px; align-items: center; }
+  #side .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #side .row small { color: var(--dim); }
+  #side .row select { padding: 1px 4px; max-width: 104px; }
+  #side .row button { color: var(--dim); border: 0; padding: 0 2px; }
+  #side .row button:hover { color: var(--text); }
+  #side .row.own span { color: var(--text); font-weight: 600; }
+  #side .all { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
   #chainRows { display: flex; flex-direction: column; gap: 4px; }
-  #panel button:hover { border-color: var(--dim); }
+
   #status { position: fixed; left: 10px; bottom: 10px; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line);
-    border-radius: 6px; color: var(--dim); max-width: calc(100% - 40px); }
+    border-radius: 6px; color: var(--dim); max-width: calc(100% - var(--side) - 400px); box-sizing: border-box;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status:empty { display: none; }
-  #prompt { position: fixed; right: 10px; bottom: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
-    width: min(420px, calc(100% - 20px)); pointer-events: none; }
-  #prompt input { font: inherit; width: 100%; box-sizing: border-box; padding: 4px 8px; color: var(--text); background: var(--panel);
-    border: 1px solid var(--line); border-radius: 6px; pointer-events: auto; }
+  #status b { color: var(--text); font-weight: 600; }
+  #prompt { position: fixed; right: calc(var(--side) + 10px); bottom: 10px; display: flex; flex-direction: column;
+    align-items: flex-end; gap: 4px; width: min(360px, calc(100% - var(--side) - 20px)); pointer-events: none; }
+  #prompt input { width: 100%; box-sizing: border-box; padding: 4px 8px; background: var(--panel); border-radius: 6px;
+    pointer-events: auto; }
+  #prompt input:focus { outline: none; border-color: var(--accent); }
   #said { padding: 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--dim);
     white-space: pre-line; text-align: left; max-width: 100%; box-sizing: border-box; }
   #said:empty { display: none; }
   #said.bad { color: #e06c5a; }
-  #status b { color: var(--text); font-weight: 600; }
-  #player { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); display: none; gap: 8px; align-items: center;
-    width: min(560px, calc(100% - 40px)); box-sizing: border-box; padding: 6px 10px; background: var(--panel);
-    border: 1px solid var(--line); border-radius: 8px; color: var(--dim); backdrop-filter: blur(6px); }
-  #player button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 5px;
-    padding: 2px 10px; cursor: pointer; min-width: 3.2em; }
+  @media (max-width: 900px) {
+    #status { max-width: calc(100% - var(--side) - 20px); bottom: 44px; }
+  }
+  #player { position: fixed; left: calc((100% - var(--side)) / 2); bottom: 80px; transform: translateX(-50%); display: none;
+    gap: 8px; align-items: center; width: min(560px, calc(100% - var(--side) - 40px)); box-sizing: border-box;
+    padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--dim);
+    backdrop-filter: blur(6px); }
+  #player button { padding: 2px 10px; min-width: 3.2em; }
   #player input { flex: 1; min-width: 0; }
   #player span { font-variant-numeric: tabular-nums; white-space: nowrap; }
   #tag { position: fixed; display: none; padding: 2px 8px; background: var(--panel); border: 1px solid var(--line);
@@ -66,8 +99,8 @@
     white-space: nowrap; }
   #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font-size: 20px;
     background: rgba(60, 120, 220, 0.18); border: 3px dashed #3c78dc; pointer-events: none; }
-  #empty { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
-    color: var(--dim); font-size: 16px; pointer-events: none; }
+  #empty { position: fixed; inset: 0 var(--side) 0 0; display: none; align-items: center; justify-content: center;
+    text-align: center; color: var(--dim); font-size: 16px; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -75,53 +108,60 @@
 <canvas id="gl"></canvas>
 <div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or a chemical component, optionally .gz or .zst<br>then, or together with it, a trajectory: XTC, TRR or DCD</div>
 <div id="panel">
-  <label>Style <select id="style"></select></label>
-  <label>Look <select id="look"></select></label>
-  <label>Colour <select id="color"></select></label>
-  <label>Palette <select id="palette"></select></label>
-  <label title="How a cartoon draws helices">Helix <select id="helix"></select></label>
-  <label title="How the bases of a nucleic acid are drawn">Bases <select id="nucleic"></select></label>
-  <label>Ligands <select id="ligands"></select></label>
-  <label title="Bonds between residues: glycans, disulfides, metals">Links <select id="links"></select></label>
-  <label title="Side chains of the residues this near a ligand">Pocket <select id="pocket">
-    <option value="0">off</option><option value="3.5">3.5 Å</option><option value="4">4 Å</option>
-    <option value="5">5 Å</option><option value="6">6 Å</option><option value="8">8 Å</option></select></label>
-  <label title="Biological assembly id; empty for the deposited coordinates">Assembly <input id="assembly" type="text"></label>
-  <label title="Colour behind the molecule">Back <select id="back">
-    <option value="">auto</option><option value="ffffff">white</option><option value="e8eaee">light</option>
-    <option value="2a2d34">dark</option><option value="000000">black</option><option value="custom">custom</option></select>
-    <input id="backColor" type="color" value="#ffffff" title="Background colour" hidden></label>
-  <label title="Width of the outlines">Outline <input id="outline" type="range" min="0" max="3" step="0.1" value="1.4"></label>
-  <label title="Fading with depth">Fog <input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"></label>
-  <label title="How readily a step in depth is inked: more lines to the right">Detail <input id="detail" type="range" min="0.25" max="3" step="0.05" value="1"></label>
-  <label title="How much an outline takes the colour of what it outlines">Tint <input id="tint" type="range" min="0" max="1" step="0.05" value="0.45"></label>
-  <label title="Contact shadows: the darkening of what lies behind its surroundings">Shade <input id="shade" type="range" min="0" max="1" step="0.05" value="1"></label>
-  <label title="Depth of the shading by light, where the look shades that way; flat colour at the left">Light <input id="contrast" type="range" min="0" max="2" step="0.05" value="1"></label>
-  <label title="Strength of the highlight; matt at the left">Gloss <input id="gloss" type="range" min="0" max="2" step="0.05" value="1"></label>
-  <button id="preset" title="The sliders back to what the look has by itself">Preset</button>
-  <label><input id="shadow" type="checkbox" checked> Shadow</label>
-  <label><input id="spin" type="checkbox"> Spin</label>
-  <button id="colors" title="Each chain's colour and style, and the colour of the ligands">Chains…</button>
+  <button id="open" title="Open a structure file, and a trajectory with it or after it">Open…</button>
+  <span class="set"><span>Save</span><button id="save" title="The picture as it is, at its best">PNG</button><button id="svg" title="A vector drawing from this direction, fitted to the whole structure. Of the looks it has sticker and silhouette.">SVG</button><button id="gif" title="An animation: the trajectory if there is one, else a full turn">GIF</button></span>
+  <span class="rule"></span>
   <button id="reset" title="Back to the automatic view (double-click the picture)">Reset view</button>
+  <label><input id="spin" type="checkbox"> Spin</label>
   <button id="pace" hidden></button>
-  <button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button>
-  <button id="open">Open…</button>
-  <button id="save">Save PNG</button>
-  <button id="svg" title="A vector drawing from this direction, fitted to the whole structure. Of the looks it has sticker and silhouette.">Save SVG</button>
-  <button id="gif" title="An animation: the trajectory if there is one, else a full turn">Save GIF</button>
+  <span class="rule"></span>
+  <button id="sideToggle" title="Show or hide the settings" aria-pressed="false">Settings</button>
   <input id="file" type="file" multiple hidden>
 </div>
+<aside id="side">
+  <div class="top"><span>Settings</span><button id="sideClose" title="Hide the settings">×</button></div>
+  <details open><summary>Structure</summary><div class="body">
+    <label class="field"><span>Style</span><select id="style"></select></label>
+    <label class="field" title="How a cartoon draws helices"><span>Helix</span><select id="helix"></select></label>
+    <label class="field" title="How the bases of a nucleic acid are drawn"><span>Bases</span><select id="nucleic"></select></label>
+    <label class="field"><span>Ligands</span><select id="ligands"></select></label>
+    <label class="field" title="Bonds between residues: glycans, disulfides, metals"><span>Links</span><select id="links"></select></label>
+    <label class="field" title="Side chains of the residues this near a ligand"><span>Pocket</span><select id="pocket">
+      <option value="0">off</option><option value="3.5">3.5 Å</option><option value="4">4 Å</option>
+      <option value="5">5 Å</option><option value="6">6 Å</option><option value="8">8 Å</option></select></label>
+    <label class="field" title="Biological assembly id; empty for the deposited coordinates"><span>Assembly</span><input id="assembly" type="text"></label>
+  </div></details>
+  <details open><summary>Look</summary><div class="body">
+    <label class="field"><span>Look</span><select id="look"></select></label>
+    <label class="field slide" title="Width of the outlines, in pixels"><span>Outline</span><input id="outline" type="range" min="0" max="3" step="0.1" value="1.4"><output></output></label>
+    <label class="field slide" title="How readily a step in depth is inked: more lines to the right"><span>Detail</span><input id="detail" type="range" min="0.25" max="3" step="0.05" value="1"><output></output></label>
+    <label class="field slide" title="How much an outline takes the colour of what it outlines"><span>Ink tint</span><input id="tint" type="range" min="0" max="1" step="0.05" value="0.45"><output></output></label>
+    <label class="field slide" title="Depth of the shading by light, where the look shades that way; flat colour at the left"><span>Light</span><input id="contrast" type="range" min="0" max="2" step="0.05" value="1"><output></output></label>
+    <label class="field slide" title="Strength of the highlight; matt at the left"><span>Gloss</span><input id="gloss" type="range" min="0" max="2" step="0.05" value="1"><output></output></label>
+    <label class="field slide" title="Contact shadows: the darkening of what lies behind its surroundings"><span>Shade</span><input id="shade" type="range" min="0" max="1" step="0.05" value="1"><output></output></label>
+    <label class="field slide" title="Fading with depth"><span>Fog</span><input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"><output></output></label>
+    <div class="acts"><label class="check" title="The shadow the molecule casts on the background"><input id="shadow" type="checkbox" checked> Drop shadow</label><span style="flex:1"></span><button id="preset" title="The sliders back to what the look has by itself">Preset</button></div>
+  </div></details>
+  <details open><summary>Colour</summary><div class="body">
+    <label class="field"><span>Colour by</span><select id="color"></select></label>
+    <label class="field"><span>Palette</span><select id="palette"></select></label>
+    <div class="field" title="Colour behind the molecule"><span>Background</span><span class="pair"><select id="back">
+      <option value="">auto</option><option value="ffffff">white</option><option value="e8eaee">light</option>
+      <option value="2a2d34">dark</option><option value="000000">black</option><option value="custom">custom</option></select>
+      <input id="backColor" type="color" value="#ffffff" title="Background colour" hidden></span></div>
+    <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a"><span>Ligand carbon</span><button data-clear="ligand" title="Back to grey">reset</button></div>
+  </div></details>
+  <details id="chainsBox"><summary>Chains</summary><div class="body">
+    <label class="field" title="Which id names a chain: the file's own (label_asym_id) or the authors' (auth_asym_id), the one papers use"><span>Ids</span><select id="chain_ids"></select></label>
+    <div class="row all"><input id="allChains" type="color" value="#4c8ec9"><span>All chains</span><button data-clear="chains" title="Back to the palette and one style">reset</button></div>
+    <div id="chainRows"></div>
+  </div></details>
+  <div class="foot"><button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button></div>
+</aside>
 <div id="player">
   <button id="play" title="Play or pause (space)">Play</button>
   <input id="seek" type="range" min="0" max="0" value="0" title="Frame (left and right arrow keys)">
   <span id="count"></span>
-</div>
-<div id="swatches">
-  <div class="head"><b>Chains</b><button id="swatchesClose" title="Close">×</button></div>
-  <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a"><span>Ligand carbon</span><button data-clear="ligand" title="Back to grey">reset</button></div>
-  <div class="row"><span title="Which id names a chain: the file's own (label_asym_id) or the authors' (auth_asym_id), the one papers use">Ids</span><select id="chain_ids"></select></div>
-  <div class="row all"><input id="allChains" type="color" value="#4c8ec9"><span>All chains</span><button data-clear="chains" title="Back to the palette and one style">reset</button></div>
-  <div id="chainRows"></div>
 </div>
 <div id="tag"></div>
 <div id="status">starting…</div>
@@ -432,8 +472,12 @@ function rotate(ax, ay, az) {
   turn = orthonormal(multiply(rz, multiply(ry, multiply(rx, turn))));
 }
 
+// The picture's place on the page, in CSS pixels: the window less the
+// settings beside it.
+function viewSize() { return [Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight)]; }
 function fullSize() {
-  return [Math.max(1, Math.round(innerWidth * devicePixelRatio)), Math.max(1, Math.round(innerHeight * devicePixelRatio))];
+  const [w, h] = viewSize();
+  return [Math.max(1, Math.round(w * devicePixelRatio)), Math.max(1, Math.round(h * devicePixelRatio))];
 }
 
 // quality: "draft" while the view is moving (drawn small and stretched, so
@@ -449,6 +493,14 @@ function presetOf(look) {
 function preset() {
   const values = presetOf(document.getElementById("look").value);
   for (const name of SLIDERS) document.getElementById(name).value = values[name];
+  readouts();
+}
+// The number beside each slider.
+function readouts() {
+  for (const name of SLIDERS) {
+    const range = document.getElementById(name);
+    range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(name === "outline" ? 1 : 2).replace(/0$/, "");
+  }
 }
 
 function describe(quality) {
@@ -567,10 +619,11 @@ function saveGif() {
   if (!hasModel || making) return;
   if (playing) setPlaying(false);
   const m = describe("settled");
-  const scale = Math.min(1, 720 / Math.max(innerWidth, innerHeight));
+  const [viewWidth, viewHeight] = viewSize();
+  const scale = Math.min(1, 720 / Math.max(viewWidth, viewHeight));
   m.kind = "gif";
-  m.width = Math.max(16, Math.round(innerWidth * scale));
-  m.height = Math.max(16, Math.round(innerHeight * scale));
+  m.width = Math.max(16, Math.round(viewWidth * scale));
+  m.height = Math.max(16, Math.round(viewHeight * scale));
   m.ints.supersample = 2;
   m.floats.outline = Number(document.getElementById("outline").value) * scale;
   const flat = getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255];
@@ -620,7 +673,7 @@ function refresh() { clearTimeout(settleTimer); askChains(); request("settled");
 // The list of chains under Colours, kept up with the file, the palette
 // and the colouring: each chain shows the colour it has.
 function askChains() {
-  if (!hasModel || !document.getElementById("swatches").classList.contains("open")) return;
+  if (!hasModel || !document.body.classList.contains("side-open") || !document.getElementById("chainsBox").open) return;
   const key = [loadSerial, document.getElementById("palette").value, document.getElementById("color").value,
     document.getElementById("chain_ids").value].join();
   if (key === chainsFor) return;
@@ -712,6 +765,7 @@ async function run(line) {
       return say(`${verb} takes a number from ${range.min} to ${range.max}.`, true);
     }
     range.value = value;
+    readouts();
     refresh();
     return say(`${verb}: ${range.value}`);
   }
@@ -1819,7 +1873,7 @@ worker.onmessage = event => {
       if (FRAMES_BASE64.length > 0) frameBytes = fromBase64(FRAMES_BASE64);
       load();
     }
-    else document.getElementById("empty").style.display = "flex";
+    else { document.getElementById("empty").style.display = "flex"; setStatus(""); }
   } else if (m.kind === "loaded") {
     hasModel = m.ok;
     loadSerial++;
@@ -1930,6 +1984,7 @@ function wire() {
     for (const name of SLIDERS) {
       if (INITIAL[name] != null) document.getElementById(name).value = INITIAL[name];
     }
+    readouts();
     const pocket = document.getElementById("pocket");
     pocket.value = "0";
     // A distance the list does not have is added to it.
@@ -1990,8 +2045,7 @@ function wire() {
     if (!hasModel) return;
     const m = describe("settled");
     m.kind = "svg";
-    m.width = Math.max(16, innerWidth);
-    m.height = Math.max(16, innerHeight);
+    [m.width, m.height] = viewSize().map(size => Math.max(16, size));
     m.floats.outline = Number(document.getElementById("outline").value);
     setStatus("making an SVG…");
     worker.postMessage(m);
@@ -2009,16 +2063,20 @@ function wire() {
     refresh();
   });
   backColor.addEventListener("input", interact);
-  const swatches = document.getElementById("swatches");
-  document.getElementById("colors").addEventListener("click", () => {
-    // Under the controls, however many lines they take.
-    const top = document.getElementById("panel").getBoundingClientRect().bottom + 8;
-    swatches.style.top = top + "px";
-    swatches.style.maxHeight = `calc(100% - ${top + 60}px)`;
-    swatches.classList.toggle("open");
+  // The settings beside the picture: shown from the start where there is
+  // room for both.
+  const swatches = document.getElementById("side"), sideToggle = document.getElementById("sideToggle");
+  const showSide = open => {
+    document.body.classList.toggle("side-open", open);
+    sideToggle.setAttribute("aria-pressed", String(open));
+    // The picture's place has changed, as when the window is resized.
+    interact();
     askChains();
-  });
-  document.getElementById("swatchesClose").addEventListener("click", () => swatches.classList.remove("open"));
+  };
+  sideToggle.addEventListener("click", () => showSide(!document.body.classList.contains("side-open")));
+  document.getElementById("sideClose").addEventListener("click", () => showSide(false));
+  showSide(innerWidth >= 860);
+  document.getElementById("chainsBox").addEventListener("toggle", askChains);
   document.getElementById("ligandCarbon").addEventListener("input", event => { ligandCarbon = event.target.value.slice(1); interact(); });
   document.getElementById("allChains").addEventListener("input", event => {
     for (const chain of chains) tints.set(chain.id, parseInt(event.target.value.slice(1), 16));
@@ -2030,7 +2088,7 @@ function wire() {
     if (what === "ligand") { ligandCarbon = ""; document.getElementById("ligandCarbon").value = "#9a9a9a"; refresh(); }
     if (what === "chains") { tints.clear(); shows.clear(); showChains(); refresh(); }
   });
-  for (const name of SLIDERS) document.getElementById(name).addEventListener("input", interact);
+  for (const name of SLIDERS) document.getElementById(name).addEventListener("input", () => { readouts(); interact(); });
   // Another look brings its own values.
   document.getElementById("look").addEventListener("change", () => { preset(); refresh(); });
   document.getElementById("preset").addEventListener("click", () => { preset(); refresh(); });
@@ -2044,7 +2102,7 @@ function wire() {
     pan[1] *= next / zoom;
     zoom = next;
   };
-  const move = (dx, dy) => { pan[0] += dx / innerWidth; pan[1] += dy / innerHeight; };
+  const move = (dx, dy) => { pan[0] += dx / viewSize()[0]; pan[1] += dy / viewSize()[1]; };
   canvas.addEventListener("contextmenu", event => event.preventDefault());
   canvas.addEventListener("pointerdown", event => {
     canvas.setPointerCapture(event.pointerId);
