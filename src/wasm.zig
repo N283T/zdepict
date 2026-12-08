@@ -34,6 +34,8 @@ const Slot = enum(usize) {
     palette,
     ligands,
     links,
+    helix,
+    nucleic,
     supersample,
     shadow,
     has_background,
@@ -497,6 +499,8 @@ fn options(width: u32, height: u32) zmolsnap.Options {
             .palette = enumOf(zmolsnap.style.Palette, .palette),
             .ligands = enumOf(zmolsnap.style.Ligands, .ligands),
             .links = enumOf(zmolsnap.bonds.Links, .links),
+            .helix = enumOf(zmolsnap.style.Helix, .helix),
+            .nucleic = enumOf(zmolsnap.style.Nucleic, .nucleic),
             .loop_smoothing = @intCast(@min(int(.smooth), 8)),
             .mark = mark,
             .chain_colors = chain_colors.items,
@@ -712,6 +716,8 @@ const names = blk: {
         .{ "palette", zmolsnap.style.Palette },
         .{ "ligands", zmolsnap.style.Ligands },
         .{ "links", zmolsnap.bonds.Links },
+        .{ "helix", zmolsnap.style.Helix },
+        .{ "nucleic", zmolsnap.style.Nucleic },
         .{ "slot", Slot },
     };
     for (lists, 0..) |list, i| {

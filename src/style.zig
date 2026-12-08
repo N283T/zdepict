@@ -15,6 +15,9 @@ pub const Style = enum {
     cartoon,
     /// One smooth tube along each chain, whatever its secondary structure.
     backbone,
+    /// The same tube, thin where B-factors are low and thick where they
+    /// are high.
+    putty,
     /// Every heavy atom's bonds as thick sticks (licorice).
     sticks,
     /// Balls for the atoms and thin sticks for their bonds.
@@ -31,7 +34,7 @@ pub const Style = enum {
 
     /// Whether the polymer is drawn along its trace.
     pub fn traced(self: Style) bool {
-        return self == .cartoon or self == .backbone;
+        return self == .cartoon or self == .backbone or self == .putty;
     }
 };
 
@@ -128,6 +131,24 @@ pub fn pack(rgb: Rgb) u32 {
 
 pub const Ligands = enum { auto, sticks, spheres, none };
 
+/// How the bases of a nucleic acid are drawn along its backbone tube.
+pub const Nucleic = enum {
+    /// A rod from the backbone to the far end of the base.
+    rods,
+    /// A flat box over each base.
+    slabs,
+    /// The sugar and the rings of the base, filled.
+    rings,
+};
+
+/// How a cartoon draws helices.
+pub const Helix = enum {
+    /// A ribbon that follows the helix around.
+    ribbon,
+    /// A straight cylinder along the helix's axis.
+    cylinder,
+};
+
 /// Everything a caller chooses about the drawing itself, as opposed to the
 /// file it is written to.
 pub const Options = struct {
@@ -136,6 +157,8 @@ pub const Options = struct {
     color: ColorBy = .auto,
     palette: Palette = .default,
     ligands: Ligands = .auto,
+    nucleic: Nucleic = .rods,
+    helix: Helix = .ribbon,
     /// Which bonds between residues are drawn with the ligands.
     links: @import("bonds.zig").Links = .all,
     /// How many times coil residues are averaged with their neighbours.
@@ -367,6 +390,38 @@ pub fn isMetalOrHeavy(element: [2]u8) bool {
     return true;
 }
 
+/// The B-factors a picture treats as its lowest and highest: two standard
+/// deviations either side of the residues' mean, within what occurs, so
+/// that one wild value does not flatten the rest.
+pub fn bRange(s: *const structure.Structure) [2]f32 {
+    var n: f64 = 0;
+    var sum: f64 = 0;
+    var squares: f64 = 0;
+    var lowest = std.math.inf(f32);
+    var highest = -std.math.inf(f32);
+    for (s.chains) |c| {
+        for (c.residues) |r| {
+            n += 1;
+            sum += r.b_factor;
+            squares += @as(f64, r.b_factor) * r.b_factor;
+            lowest = @min(lowest, r.b_factor);
+            highest = @max(highest, r.b_factor);
+        }
+    }
+    if (n == 0) return .{ 0, 1 };
+    const mean = sum / n;
+    const spread: f32 = @floatCast(2 * @sqrt(@max(squares / n - mean * mean, 0)));
+    const middle: f32 = @floatCast(mean);
+    return .{ @max(lowest, middle - spread), @min(highest, middle + spread) };
+}
+
+/// Where `b_factor` lies in `range`, 0 to 1; the middle when the range is
+/// empty.
+pub fn bLevel(range: [2]f32, b_factor: f32) f32 {
+    if (!(range[1] > range[0])) return 0.5;
+    return std.math.clamp((b_factor - range[0]) / (range[1] - range[0]), 0, 1);
+}
+
 /// Colour choices resolved against one structure.
 pub const Scheme = struct {
     by: ColorBy,
@@ -412,7 +467,9 @@ pub const Scheme = struct {
     pub fn init(options: Options, s: *const structure.Structure, chosen: Style) Scheme {
         const by_atom = chosen == .sticks or chosen == .balls;
         var resolved: ColorBy = options.color;
-        if (resolved == .auto) resolved = if (by_atom) .element else if (s.chains.len > 1) .chain else .rainbow;
+        if (resolved == .auto) {
+            resolved = if (by_atom) .element else if (chosen == .putty) .bfactor else if (s.chains.len > 1) .chain else .rainbow;
+        }
         if (resolved == .element and !chosen.atomic()) resolved = .chain;
         var scheme: Scheme = .{
             .by = resolved,
@@ -422,29 +479,9 @@ pub const Scheme = struct {
             .by_atom = by_atom,
         };
         if (resolved == .bfactor) {
-            // Two standard deviations either side of the mean, within what
-            // occurs: one wild value does not flatten the rest.
-            var n: f64 = 0;
-            var sum: f64 = 0;
-            var squares: f64 = 0;
-            var lowest = std.math.inf(f32);
-            var highest = -std.math.inf(f32);
-            for (s.chains) |c| {
-                for (c.residues) |r| {
-                    n += 1;
-                    sum += r.b_factor;
-                    squares += @as(f64, r.b_factor) * r.b_factor;
-                    lowest = @min(lowest, r.b_factor);
-                    highest = @max(highest, r.b_factor);
-                }
-            }
-            if (n > 0) {
-                const mean = sum / n;
-                const spread: f32 = @floatCast(2 * @sqrt(@max(squares / n - mean * mean, 0)));
-                const middle: f32 = @floatCast(mean);
-                scheme.b_low = @max(lowest, middle - spread);
-                scheme.b_high = @min(highest, middle + spread);
-            }
+            const range = bRange(s);
+            scheme.b_low = range[0];
+            scheme.b_high = range[1];
         }
         return scheme;
     }
@@ -476,7 +513,7 @@ pub const Scheme = struct {
             else
                 0.5),
             .plddt => plddt(r.b_factor),
-            .bfactor => bfactor(if (self.b_high > self.b_low) (r.b_factor - self.b_low) / (self.b_high - self.b_low) else 0.5),
+            .bfactor => bfactor(bLevel(.{ self.b_low, self.b_high }, r.b_factor)),
             .hydrophobicity => hydrophobicityColor(r.comp_key),
             .residue => residueColor(r.comp_key),
         };

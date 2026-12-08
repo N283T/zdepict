@@ -69,6 +69,8 @@
   <label>Look <select id="look"></select></label>
   <label>Colour <select id="color"></select></label>
   <label>Palette <select id="palette"></select></label>
+  <label title="How a cartoon draws helices">Helix <select id="helix"></select></label>
+  <label title="How the bases of a nucleic acid are drawn">Bases <select id="nucleic"></select></label>
   <label>Ligands <select id="ligands"></select></label>
   <label title="Bonds between residues: glycans, disulfides, metals">Links <select id="links"></select></label>
   <label title="Biological assembly id; empty for the deposited coordinates">Assembly <input id="assembly" type="text"></label>
@@ -260,7 +262,7 @@ const canvas = document.getElementById("view");
 const context = canvas.getContext("2d");
 const draftCanvas = document.createElement("canvas");
 const statusLine = document.getElementById("status");
-const controls = ["style", "look", "color", "palette", "ligands", "links"];
+const controls = ["style", "look", "color", "palette", "ligands", "links", "helix", "nucleic"];
 // Colours chosen by hand: of single chains, by id (0xRRGGBB), and of the
 // ligands' carbon atoms ("" for the usual grey).
 const tints = new Map();
