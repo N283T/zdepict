@@ -12,7 +12,8 @@
 //! surface nets: every grid cell the surface passes gets one vertex, at the
 //! mean of where the surface crosses the cell's edges, and every grid edge
 //! the surface crosses gets a quadrilateral joining the four cells around
-//! it. The grid's spacing is 0.8 A, or more where that would need over
+//! it. The grid's spacing is 0.8 A for a picture in pixels (a vector picture
+//! asks for a coarser one), or more where that would need over
 //! three million grid points; an atom's `R` is then at least 1.5 spacings,
 //! so that a huge assembly becomes a coarse, blobby surface, not a broken
 //! one.
@@ -27,7 +28,8 @@ const Vec3 = vec.Vec3;
 
 const sharpness: f32 = 2.0;
 const inflate: f32 = 0.3;
-const finest: f32 = 0.8;
+/// The grid's spacing for a picture in pixels.
+pub const fine: f32 = 0.8;
 const max_points: f32 = 3.0e6;
 /// Beyond this many `R` an atom adds under exp(-5) and is left out.
 const reach: f32 = 1.88;
@@ -45,9 +47,10 @@ pub const Mesh = struct {
 
 const none = std.math.maxInt(u32);
 
-/// Meshes the surface of the atoms for which `skip` is false. Everything
-/// returned is allocated from `arena`.
-pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool) Allocator.Error!Mesh {
+/// Meshes the surface of the atoms for which `skip` is false, on a grid of
+/// `finest` Angstroms or coarser. Everything returned is allocated from
+/// `arena`.
+pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool, finest: f32) Allocator.Error!Mesh {
     var lo: Vec3 = @splat(std.math.inf(f32));
     var hi: Vec3 = @splat(-std.math.inf(f32));
     var count: usize = 0;
@@ -244,7 +247,7 @@ test "the surface of one atom is a closed sphere of its radius" {
     const atoms = [_]structure.Atom{
         .{ .pos = .{ 10, -3, 2 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 },
     };
-    const mesh = try build(arena_state.allocator(), &atoms, &.{false});
+    const mesh = try build(arena_state.allocator(), &atoms, &.{false}, fine);
     try std.testing.expect(mesh.quads.len > 50);
     const radius = style.vdwRadius("C ".*) + inflate;
     for (mesh.positions, mesh.normals, mesh.owners) |p, normal, owner| {
