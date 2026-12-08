@@ -418,26 +418,37 @@ zmolsnap -o 4hhb.html 4hhb.cif.gz
 ```
 
 An `.html` output is one self-contained file: the page, a WebAssembly build
-of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
-right-drag (or Control-drag, or two fingers) moves it, the wheel zooms, and
-the controls change style, look, colouring, palette, helices, bases, links, pocket, assembly,
-background and shadow, spin it, open another file (also by
-dropping it on the page) and save a PNG, a GIF or an SVG (a vector drawing
-from the same direction, fitted to the whole structure). Chains… opens a list of the
-chains with a colour and a style to pick for each (or `hidden`), a colour
-for all at once and one for the ligands' carbon atoms; Ids there switches the
-list, and the chain a click names, between the file's ids and the authors'
-(choices made by id are dropped, since the other ids name other chains). The sliders (Outline, Fog, Detail, Tint, Shade, Light, Gloss) adjust the look:
-picking a look sets them to its own values, as Preset does again. The
-line at the bottom right takes commands: `paint <selection> <colour>` (any
-CSS colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
-control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`) and `help`; the up
-arrow recalls what was typed. Back takes any
-colour as `custom`. Reset view goes back to the automatic view, as a
-double-click on the picture does; Defaults puts every setting back to how
-the page opened and leaves the view. When the moving view has slowed itself
-to keep pace, a Slowed button says how and tries full speed again. It needs
-no server and no network.
+of the same renderer, and the structure. It needs no server and no network.
+Drag turns the picture, shift-drag rolls it, right-drag (or Control-drag, or
+two fingers) moves it, the wheel zooms, and a click names the residue under
+it.
+
+The bar at the top opens another file (dropping one on the page does too),
+saves a PNG, an SVG (a vector drawing from the same direction, fitted to the
+whole structure) or a GIF, resets the view (as a double-click on the picture
+does) and spins it. When the moving view has slowed itself to keep pace, a
+Slowed button there says how and tries full speed again.
+
+Settings shows or hides the panel beside the picture, which has the picture
+to itself otherwise:
+
+- **Structure**: style, helices, bases, ligands, links, pocket, assembly.
+- **Look**: the look and its sliders (Outline, Detail, Ink tint, Light,
+  Gloss, Shade, Fog) with the drop shadow. Picking a look sets the sliders
+  to its own values, as Preset does again.
+- **Colour**: colouring, palette, background (any colour as `custom`) and
+  the colour of the ligands' carbon atoms.
+- **Chains**: a colour and a style to pick for each chain (or `hidden`) and
+  a colour for all at once. Ids switches the list, and the chain a click
+  names, between the file's ids and the authors' (choices made by id are
+  dropped, since the other ids name other chains).
+- Defaults puts every setting back to how the page opened and leaves the
+  view.
+
+The line at the bottom takes commands: `paint <selection> <colour>` (any CSS
+colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
+control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
+`preset` and `help`; the up arrow recalls what was typed.
 
 - While the view moves (dragging, zooming, spinning, playing) the picture
   is drawn by the graphics processor with WebGL 2, at full size and in the
