@@ -56,7 +56,8 @@ pub const Options = struct {
     /// of its width and height.
     pan: [2]f32 = .{ 0, 0 },
     /// Fit the picture to the sphere around the structure instead of to its
-    /// outline, so that the scale does not change as the view turns.
+    /// outline, so that the scale does not change as the view turns, nor as
+    /// the outline, the shadow or the look changes.
     steady: bool = false,
     /// Fit the picture to this part of the view plane instead (see
     /// `extent`), so that a sequence of pictures shares one scale.
@@ -282,9 +283,13 @@ fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: sty
     };
     if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
     if (options.box) |given| box = given;
-    // Leave room for the outline and the drop shadow.
-    const shadow_room: f32 = if (shadow) 0.02 * @as(f32, @floatFromInt(width)) else 0;
-    const margin = (options.margin / cell_f + outline + shadow_room) * @as(f32, @floatFromInt(ss));
+    // Leave room for the outline and the drop shadow. A steady picture
+    // keeps the shadow's room and leaves the outline to the margin, whatever
+    // is drawn: its scale must not change as the outline, the shadow or the
+    // look does.
+    const shadow_room: f32 = if (shadow or options.steady) 0.02 * @as(f32, @floatFromInt(width)) else 0;
+    const outline_room: f32 = if (options.steady) 0 else outline;
+    const margin = (options.margin / cell_f + outline_room + shadow_room) * @as(f32, @floatFromInt(ss));
     const extent_x = @max(box.max[0] - box.min[0], 1e-3);
     const extent_y = @max(box.max[1] - box.min[1], 1e-3);
     var out: Placement = .{ .scale = @min(@max(w - 2 * margin, 1) / extent_x, @max(h - 2 * margin, 1) / extent_y), .origin_x = 0, .origin_y = 0, .cell = cell };

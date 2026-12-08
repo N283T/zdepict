@@ -1197,7 +1197,7 @@ function gpuDraw(g) {
   // As `place` in root.zig fits a steady picture.
   const outline = Number(document.getElementById("outline").value) * devicePixelRatio;
   const shadow = document.getElementById("shadow").checked;
-  const margin = (20 + outline + (shadow ? 0.02 * outWidth : 0)) * samples;
+  const margin = (20 + 0.02 * outWidth) * samples;
   const scale = Math.min(Math.max(width - 2 * margin, 1), Math.max(height - 2 * margin, 1)) / (2 * mesh.radius) *
     Math.min(50, Math.max(0.05, zoom));
   // The geometry is in the space of the view it was made for.
