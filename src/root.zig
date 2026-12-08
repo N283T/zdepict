@@ -259,7 +259,7 @@ fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) st
 pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
     const view = turned(loaded.view, options.turn);
     return switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, solid.resolveStyle(model, options.draw.style), options.draw.ligands),
+        .entry => |*model| solid.extent(model, view, solid.resolveStyle(model, options.draw.style), options.draw),
         .compound => |*c| solid.compoundExtent(c, view, if (options.draw.style == .atoms) .atoms else .cartoon),
     };
 }
@@ -279,7 +279,7 @@ fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: sty
     const outline = if (look == .pixel and options.outline > 0) 0.8 else options.outline;
     const shadow = options.shadow and look != .pixel;
     var box: solid.Box = switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, chosen, options.draw.ligands),
+        .entry => |*model| solid.extent(model, view, chosen, options.draw),
         .compound => |*c| solid.compoundExtent(c, view, chosen),
     };
     if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
@@ -341,6 +341,8 @@ pub fn pick(loaded: *const Loaded, options: Options, x: f32, y: f32) ?Picked {
     var best_z: f32 = -std.math.inf(f32);
     for (model.atoms, 0..) |atom, index| {
         if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
+        if (!atom.hetero and options.draw.chain_styles.len > 0 and
+            options.draw.chainStyle(model.asymName(atom.chain), chosen) == null) continue;
         const p = view.apply(atom.pos);
         const dx = placed.origin_x + p[0] * placed.scale - px;
         const dy = placed.origin_y - p[1] * placed.scale - py;

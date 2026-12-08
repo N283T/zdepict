@@ -126,6 +126,24 @@ pub const ChainColor = struct {
     }
 };
 
+/// How the chains with this `label_asym_id` are drawn, where that is not
+/// as the rest: in a style of their own, or (`null`) not at all.
+pub const ChainStyle = struct {
+    asym: []const u8,
+    style: ?Style,
+
+    /// As the HTML viewer takes it: the id and the style's name, or
+    /// "hidden".
+    pub fn jsonStringify(self: ChainStyle, json: anytype) !void {
+        try json.beginObject();
+        try json.objectField("id");
+        try json.write(self.asym);
+        try json.objectField("style");
+        try json.write(if (self.style) |chosen| @tagName(chosen) else "hidden");
+        try json.endObject();
+    }
+};
+
 /// 0xRRGGBB.
 pub fn pack(rgb: Rgb) u32 {
     return (@as(u32, rgb[0]) << 16) | (@as(u32, rgb[1]) << 8) | rgb[2];
@@ -171,8 +189,22 @@ pub const Options = struct {
     mark: ?u32 = null,
     /// Colours chosen for single chains.
     chain_colors: []const ChainColor = &.{},
+    /// Chains drawn in a style of their own, or hidden.
+    chain_styles: []const ChainStyle = &.{},
+
     /// Colour of the carbon atoms of ligands; `null` for the usual grey.
     ligand_carbon: ?Rgb = null,
+
+    /// The style of the chains with this id, where `default` is the
+    /// picture's; `null` when they are hidden.
+    pub fn chainStyle(self: Options, asym: []const u8, default: Style) ?Style {
+        for (self.chain_styles) |one| {
+            if (!std.mem.eql(u8, one.asym, asym)) continue;
+            const chosen = one.style orelse return null;
+            return if (chosen == .auto) default else chosen;
+        }
+        return default;
+    }
 };
 
 pub const highlight: Rgb = .{ 0xff, 0xd2, 0x1f };

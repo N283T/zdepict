@@ -62,6 +62,11 @@ pub const Mesh = struct {
     }
 
     pub fn triangle(self: *Mesh, p: [3]Vec3, n: [3]Vec3, rgb: [3]u8, id: u32) void {
+        self.blended(p, n, .{ rgb, rgb, rgb }, id);
+    }
+
+    /// A triangle with a colour at each corner.
+    pub fn blended(self: *Mesh, p: [3]Vec3, n: [3]Vec3, colors: [3][3]u8, id: u32) void {
         const out = self.vertices.addManyAsSlice(self.gpa, 3 * element_size) catch {
             self.failed = true;
             return;
@@ -74,6 +79,7 @@ pub const Mesh = struct {
                 v[12 + k] = @bitCast(@as(i8, @intFromFloat(@round(std.math.clamp(normal[k], -1, 1) * 127))));
             }
             v[15] = 0;
+            const rgb = colors[corner];
             v[16..20].* = .{ rgb[0], rgb[1], rgb[2], 255 };
             std.mem.writeInt(u32, v[20..24], id, .little);
         }

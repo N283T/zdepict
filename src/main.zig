@@ -64,6 +64,10 @@ const usage =
     \\                          Give a chain (label_asym_id) a colour of its
     \\                          own, such as 'A=#d04a4a'. Several may be
     \\                          given, also as 'A=#d04a4a,B=#4a7cd0'.
+    \\      --chain-style <id>=<name>
+    \\                          Draw a chain in a style of its own, or not at
+    \\                          all with 'hidden', such as 'A=surface' or
+    \\                          'A=sticks,C=hidden'
     \\      --ligand-carbon <hex>
     \\                          Colour of the ligands' carbon atoms
     \\                          (default: grey)
@@ -143,6 +147,8 @@ const Args = struct {
     /// What `options.draw.chain_colors` points into.
     chain_colors: [max_chain_colors]zmolsnap.style.ChainColor = undefined,
     chain_color_count: usize = 0,
+    chain_styles: [max_chain_colors]zmolsnap.style.ChainStyle = undefined,
+    chain_style_count: usize = 0,
     movie: ?movie.Kind = null,
     trajectory: ?[]const u8 = null,
     models: bool = false,
@@ -162,12 +168,12 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",              "--output",      "--format",   "--width",  "--height",        "--background", "--style",
-    "--color",         "--palette",     "--ligands",  "--links",  "--smooth",        "--look",       "--outline",
-    "--fog",           "--supersample", "--assembly", "--colors", "--rotate",        "--zoom",       "--component",
-    "--out-dir",       "--inputs",      "-j",         "--jobs",   "-t",              "--trajectory", "--fps",
-    "--first",         "--last",        "--stride",   "--frames", "--smooth-frames", "--occlusion",  "--chain-color",
-    "--ligand-carbon", "--helix",       "--nucleic",
+    "-o",              "--output",      "--format",   "--width",       "--height",        "--background", "--style",
+    "--color",         "--palette",     "--ligands",  "--links",       "--smooth",        "--look",       "--outline",
+    "--fog",           "--supersample", "--assembly", "--colors",      "--rotate",        "--zoom",       "--component",
+    "--out-dir",       "--inputs",      "-j",         "--jobs",        "-t",              "--trajectory", "--fps",
+    "--first",         "--last",        "--stride",   "--frames",      "--smooth-frames", "--occlusion",  "--chain-color",
+    "--ligand-carbon", "--helix",       "--nucleic",  "--chain-style",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -244,6 +250,17 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.helix = std.meta.stringToEnum(style.Helix, value) orelse return false;
     } else if (eql(u8, name, "--nucleic")) {
         o.draw.nucleic = std.meta.stringToEnum(style.Nucleic, value) orelse return false;
+    } else if (eql(u8, name, "--chain-style")) {
+        var pairs = std.mem.tokenizeScalar(u8, value, ',');
+        while (pairs.next()) |pair| {
+            const at = std.mem.indexOfScalar(u8, pair, '=') orelse return false;
+            if (at == 0 or args.chain_style_count == max_chain_colors) return false;
+            const wanted = pair[at + 1 ..];
+            const chosen: ?style.Style = if (eql(u8, wanted, "hidden")) null else std.meta.stringToEnum(style.Style, wanted) orelse return false;
+            args.chain_styles[args.chain_style_count] = .{ .asym = pair[0..at], .style = chosen };
+            args.chain_style_count += 1;
+        }
+        o.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
     } else if (eql(u8, name, "--ligand-carbon")) {
         o.draw.ligand_carbon = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--links")) {
@@ -642,6 +659,7 @@ fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
         .assembly = options.assembly orelse "",
         .component = options.component orelse "",
         .chain_colors = options.draw.chain_colors,
+        .chain_styles = options.draw.chain_styles,
         .ligand_carbon = if (options.draw.ligand_carbon) |rgb| zmolsnap.style.pack(rgb) else null,
     };
 }

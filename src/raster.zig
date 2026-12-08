@@ -135,7 +135,13 @@ pub const Target = struct {
     /// Draws a triangle with per-vertex normals. Both faces are visible; the
     /// stored normal always points at the viewer.
     pub fn triangle(self: *Target, p: [3]Vec3, n: [3]Vec3, rgb: Rgb, id: u32) void {
-        if (self.record) |mesh| return mesh.triangle(p, n, rgb, id);
+        self.blended(p, n, .{ rgb, rgb, rgb }, id);
+    }
+
+    /// A triangle with a colour at each corner, blended across it.
+    pub fn blended(self: *Target, p: [3]Vec3, n: [3]Vec3, colors: [3]Rgb, id: u32) void {
+        if (self.record) |mesh| return mesh.blended(p, n, colors, id);
+        const plain = std.mem.eql(u8, &colors[0], &colors[1]) and std.mem.eql(u8, &colors[0], &colors[2]);
         var px: [3]f32 = undefined;
         var py: [3]f32 = undefined;
         for (0..3) |k| {
@@ -169,7 +175,15 @@ pub const Target = struct {
                 if (normal[2] < 0) normal = vec.scale(normal, -1);
                 self.depth[i] = z;
                 self.normal[i] = normal;
-                self.albedo[i] = rgb;
+                if (plain) {
+                    self.albedo[i] = colors[0];
+                } else {
+                    for (0..3) |k| {
+                        const mixed = w0 * @as(f32, @floatFromInt(colors[0][k])) + w1 * @as(f32, @floatFromInt(colors[1][k])) +
+                            w2 * @as(f32, @floatFromInt(colors[2][k]));
+                        self.albedo[i][k] = @intFromFloat(std.math.clamp(@round(mixed), 0, 255));
+                    }
+                }
                 self.id[i] = id;
             }
         }
