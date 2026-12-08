@@ -712,8 +712,9 @@ const TUNING = {
   blueprint: { ao: [0.30, 0.45, 0.45], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 0.9 },
   chalk: { ao: [0.30, 0.45, 0.45], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 1.4 },
   neon: { ao: [0.30, 0.45, 0.45], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 1 },
+  sticker: { ao: [0.25, 0.35, 0.36], from: 0.7, full: 1.5, idInk: 1, strength: 1, width: 1.3 },
 };
-const LOOKS = ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "chalk", "neon"];
+const LOOKS = ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "chalk", "neon", "sticker"];
 const PAPER = { blueprint: [0x1c, 0x4a, 0x86], chalk: [0x26, 0x34, 0x2d], neon: [0x06, 0x07, 0x0f], hatch: [0xf4, 0xef, 0xe3] };
 // The colour behind the molecule: the one chosen, else the look's own.
 // Without either the picture is clear there and the page shows through.
@@ -945,7 +946,7 @@ uniform vec3 uPlainInk;
 out vec4 oColor;
 
 const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
-const int TOON = 0, FLAT = 1, SOFT = 2, SKETCH = 3, COMIC = 4, HATCH = 5, BLUEPRINT = 6, CHALK = 7, NEON = 8;
+const int TOON = 0, FLAT = 1, SOFT = 2, SKETCH = 3, COMIC = 4, HATCH = 5, BLUEPRINT = 6, CHALK = 7, NEON = 8, STICKER = 9;
 
 float smooth_(float lo, float hi, float x) {
   if (hi <= lo) return x >= hi ? 1.0 : 0.0;
@@ -1007,7 +1008,7 @@ void main() {
       if (amount > e) { e = amount; source = q; }
     }
   }
-  bool tinted = uLook == TOON || uLook == FLAT || uLook == SOFT;
+  bool tinted = uLook == TOON || uLook == FLAT || uLook == SOFT || uLook == STICKER;
   vec3 inkHere = e > 0.0 ? inkColour(texelFetch(uAlbedo, source, 0).rgb, tinted) : uPlainInk;
   uint gx = uint(xf * 2.0 / uSamples), gy = uint(yf * 2.0 / uSamples);
   if (uLook == CHALK) e *= 0.60 + 0.40 * grain(gx, gy);
@@ -1032,6 +1033,10 @@ void main() {
     if (uLook == TOON) {
       lit = 0.66 + 0.20 * smooth_(0.24, 0.30, lambert) + 0.14 * smooth_(0.66, 0.72, lambert);
       highlight = 0.22 * smooth_(0.972, 0.985, highlightCos);
+    } else if (uLook == STICKER) {
+      lit = 0.74 + 0.16 * smooth_(0.24, 0.30, lambert) + 0.10 * smooth_(0.66, 0.72, lambert);
+      highlight = 0.30 * smooth_(0.972, 0.985, highlightCos);
+      fog *= 0.35;
     } else if (uLook == FLAT) {
       lit = 0.94 + 0.06 * normal.z;
     } else if (uLook == SOFT) {
@@ -1082,9 +1087,13 @@ void main() {
   } else {
     // Around the silhouette: ink over the drop shadow over the paper.
     float shade = 0.0;
+    // The sticker's white border, as far as the blurred cover reaches. The
+    // renderer also fills the gaps shut inside it; here they stay open.
+    float border = uLook == STICKER ? smooth_(0.092, 0.108, texture(uDrop, uv).g) : 0.0;
     if (uShadow > 0.5 && !dark && uLook != HATCH) {
       vec2 from = (gl_FragCoord.xy + vec2(-floor(0.012 * uSize.x), floor(0.020 * uSize.x))) / uSize;
-      shade = 0.26 * texture(uDrop, from).g;
+      float cover = texture(uDrop, from).g;
+      shade = uLook == STICKER ? 0.30 * smooth_(0.0, 0.10, cover) : 0.26 * cover;
     }
     if (uHasPaper > 0.5) {
       float lift = 0.0;
@@ -1094,12 +1103,13 @@ void main() {
         if (phase(xf, minor * 5.0) * minor * 5.0 < uSamples || phase(yf, minor * 5.0) * minor * 5.0 < uSamples) lift = 0.14;
       }
       vec3 c = paper * (1.0 - shade);
-      c += (1.0 - c) * lift;
+      c += (1.0 - c) * max(lift, border);
       rgb = c + (inkHere - c) * e;
       alpha = 1.0;
     } else {
-      alpha = e + shade * (1.0 - e);
-      rgb = alpha > 0.0 ? inkHere * e / alpha : vec3(0.0);
+      float under = shade * (1.0 - border) + border;
+      alpha = e + under * (1.0 - e);
+      rgb = alpha > 0.0 ? (inkHere * e + border * (1.0 - e)) / alpha : vec3(0.0);
     }
   }
   if (uLook == NEON && uInk.x > 0.0) rgb = min(rgb + uGlowGain * texture(uGlow, uv).rgb, 1.0);
@@ -1391,7 +1401,7 @@ function gpuDraw(g) {
   const dark = look === "blueprint" || look === "chalk" || look === "neon";
   const smallBlur = gpuBlur(g, "small", blurSigma(Math.max(1.6 * scale, 0.004 * width) / 2), width, height, bind);
   const largeBlur = gpuBlur(g, "large", blurSigma(Math.max(6 * scale, 0.022 * width) / 2), width, height, bind);
-  const dropBlur = shadow && !dark && look !== "hatch"
+  const dropBlur = (shadow || look === "sticker") && !dark && look !== "hatch"
     ? gpuBlur(g, "drop", blurSigma(0.012 * width), width, height, bind)
     : largeBlur;
   // The glow of the neon look: the edges' light, blurred as the renderer

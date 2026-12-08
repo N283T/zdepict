@@ -156,8 +156,10 @@ Movies:
 
 PNG only:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
-                          blueprint, chalk, neon or pixel (default: auto;
-                          toon for cartoons, flat otherwise)
+                          blueprint, chalk, neon, sticker or pixel
+                          (default: auto; toon for cartoons, flat
+                          otherwise). sticker adds a white border
+                          around the whole shape.
       --outline <px>      Ink width; 0 for none (default: 1.4)
       --no-shadow         No drop shadow
       --occlusion <0-1>   Contact shadows: darkens what lies behind its
@@ -260,6 +262,13 @@ gives one chain a colour of its own, over any colouring, and
 - `chalk`: coloured chalk on a blackboard.
 - `neon`: glowing outlines on black. Use `--colors 0` for a smooth glow.
 - `pixel`: pixel art, large square pixels and 28 colours.
+- `sticker`: a die-cut sticker for slides and icons. Bright cel shading
+  and bold ink inside a white border that follows the whole shape and
+  fills the gaps inside it. Without `--background` everything outside the
+  border is transparent, so the picture drops onto any slide; a small
+  `--width` and `--height` make an icon.
+
+  ![sticker](docs/gallery/4hhb-sticker.png)
 
 `hatch`, `blueprint`, `chalk` and `neon` bring their own background;
 `--background` replaces it.

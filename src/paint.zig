@@ -69,6 +69,7 @@ fn tuning(look: style.Look) Tuning {
         .blueprint => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 0.9 },
         .chalk => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.4 },
         .neon => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0 },
+        .sticker => .{ .ao_small = 0.25, .ao_large = 0.35, .ao_limit = 0.36, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.3 },
     };
 }
 
@@ -195,6 +196,17 @@ pub fn defaultBackground(look: style.Look) ?Rgb {
     };
 }
 
+/// The white border of the `sticker` look reaches as far from the
+/// silhouette as the blurred cover stays above this: about one and a
+/// quarter of the blur's width, and across any gap narrower than twice
+/// that. Gaps it leaves open inside the shape are filled all the same.
+pub const sticker_border_at: f32 = 0.10;
+
+/// How much of a sample `cover` away from the silhouette is border.
+fn stickerBorder(cover: f32) f32 {
+    return smoothstep(sticker_border_at - 0.008, sticker_border_at + 0.008, cover);
+}
+
 fn isDark(look: style.Look) bool {
     return look == .blueprint or look == .chalk or look == .neon;
 }
@@ -279,8 +291,45 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     defer gpa.free(shadow);
     const shadow_dx: isize = @intFromFloat(0.012 * width_f);
     const shadow_dy: isize = @intFromFloat(0.020 * width_f);
-    if (options.shadow) {
+    // The cover, blurred: the drop shadow, and the sticker's border.
+    if (options.shadow or look == .sticker) {
         shadow = try blur(gpa, mask, w, h, @max(1, @as(usize, @intFromFloat(0.012 * width_f))));
+    }
+
+    // A sticker is cut around its outside only: a gap that the border does
+    // not close but that is shut in on every side is border too. `outside`
+    // marks the samples that the picture's edge reaches without crossing
+    // the border.
+    var outside: []bool = &.{};
+    defer gpa.free(outside);
+    if (look == .sticker) {
+        outside = try gpa.alloc(bool, n);
+        @memset(outside, false);
+        var stack: std.ArrayList(u32) = .empty;
+        defer stack.deinit(gpa);
+        const Fill = struct {
+            fn push(list: *std.ArrayList(u32), a: Allocator, seen: []bool, cover: []const f32, i: usize) Allocator.Error!void {
+                if (seen[i] or cover[i] >= sticker_border_at + 0.008) return;
+                seen[i] = true;
+                try list.append(a, @intCast(i));
+            }
+        };
+        for (0..w) |x| {
+            try Fill.push(&stack, gpa, outside, shadow, x);
+            try Fill.push(&stack, gpa, outside, shadow, (h - 1) * w + x);
+        }
+        for (0..h) |y| {
+            try Fill.push(&stack, gpa, outside, shadow, y * w);
+            try Fill.push(&stack, gpa, outside, shadow, y * w + w - 1);
+        }
+        while (stack.pop()) |i| {
+            const x = i % w;
+            const y = i / w;
+            if (x > 0) try Fill.push(&stack, gpa, outside, shadow, i - 1);
+            if (x + 1 < w) try Fill.push(&stack, gpa, outside, shadow, i + 1);
+            if (y > 0) try Fill.push(&stack, gpa, outside, shadow, i - w);
+            if (y + 1 < h) try Fill.push(&stack, gpa, outside, shadow, i + w);
+        }
     }
 
     // Ink.
@@ -385,7 +434,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
         .blueprint => .{ 0xee, 0xf4, 0xff },
         else => .{ style.ink[0], style.ink[1], style.ink[2] },
     };
-    const tinted = look == .toon or look == .flat or look == .soft or look == .pixel;
+    const tinted = look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker;
     const samples: f32 = @floatFromInt(ss * ss);
     const ss_f: f32 = @floatFromInt(ss);
     const out_w_f: f32 = @floatFromInt(out_w);
@@ -474,6 +523,13 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 lit = 0.66 + 0.20 * smoothstep(0.24, 0.30, lambert) + 0.14 * smoothstep(0.66, 0.72, lambert);
                                 highlight = 0.22 * smoothstep(0.972, 0.985, highlight_cos);
                             },
+                            .sticker => {
+                                // Cel shading, brighter and with little
+                                // depth fade: print colours.
+                                lit = 0.74 + 0.16 * smoothstep(0.24, 0.30, lambert) + 0.10 * smoothstep(0.66, 0.72, lambert);
+                                highlight = 0.30 * smoothstep(0.972, 0.985, highlight_cos);
+                                fog *= 0.35;
+                            },
                             .flat => lit = 0.94 + 0.06 * normal[2],
                             .soft => {
                                 lit = 0.40 + 0.60 * @max(lambert, 0);
@@ -540,12 +596,16 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         // Background: ink around the silhouette over the
                         // drop shadow over the paper.
                         var shade: f32 = 0;
+                        var border: f32 = 0;
+                        if (look == .sticker) border = if (outside[i]) stickerBorder(shadow[i]) else 1;
                         if (use_shadow) {
                             // Past the picture's edge the shadow is that of
                             // the edge: what is cut off there goes on.
                             const from_x: usize = @intCast(std.math.clamp(@as(isize, @intCast(x)) - shadow_dx, 0, @as(isize, @intCast(w)) - 1));
                             const from_y: usize = @intCast(std.math.clamp(@as(isize, @intCast(y)) - shadow_dy, 0, @as(isize, @intCast(h)) - 1));
-                            shade = 0.26 * shadow[from_y * w + from_x];
+                            const cover = shadow[from_y * w + from_x];
+                            // A sticker's shadow is cast by its border.
+                            shade = if (look == .sticker) 0.30 * smoothstep(0, sticker_border_at, cover) else 0.26 * cover;
                         }
                         if (background != null) {
                             var lift: f32 = 0;
@@ -560,14 +620,16 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             }
                             for (0..3) |k| {
                                 var c = paper[k] * (1 - shade);
-                                c += (255 - c) * lift;
+                                c += (255 - c) * @max(lift, border);
                                 rgb[k] = c + (ink_here[k] - c) * e;
                             }
                             alpha = 1;
                         } else {
-                            // Ink over a translucent black shadow.
-                            alpha = e + shade * (1 - e);
-                            for (0..3) |k| rgb[k] = if (alpha > 0) ink_here[k] * e / alpha else 0;
+                            // Ink over the white border over a translucent
+                            // black shadow.
+                            const under = shade * (1 - border) + border;
+                            alpha = e + under * (1 - e);
+                            for (0..3) |k| rgb[k] = if (alpha > 0) (ink_here[k] * e + 255 * border * (1 - e)) / alpha else 0;
                         }
                     }
                     if (glow[0].len > 0) {
@@ -609,5 +671,20 @@ test "a sphere is opaque at its centre and inked at its rim" {
     try std.testing.expectEqual(@as(u8, 255), pixels[centre + 3]);
     try std.testing.expect(pixels[centre] > 120);
     // Top-left corner is outside the sphere and its outline.
+    try std.testing.expectEqual(@as(u8, 0), pixels[3]);
+}
+
+test "a sticker has a white border around its silhouette" {
+    var target = try Target.init(std.testing.allocator, 600, 600);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 150);
+    target.sphere(.{ 0, 0, 0 }, 1, .{ 200, 100, 50 }, 1);
+    const pixels = try finish(std.testing.allocator, &target, .{ .look = .sticker, .supersample = 3, .shadow = false, .outline = 0 });
+    defer std.testing.allocator.free(pixels);
+    // The sphere is 50 pixels in radius about (100, 100). The pixel next to
+    // it is border, one eight pixels out is not.
+    const beside = (100 * 200 + 151) * 4;
+    for (0..4) |k| try std.testing.expectEqual(@as(u8, 255), pixels[beside + k]);
+    try std.testing.expectEqual(@as(u8, 0), pixels[(100 * 200 + 158) * 4 + 3]);
     try std.testing.expectEqual(@as(u8, 0), pixels[3]);
 }
