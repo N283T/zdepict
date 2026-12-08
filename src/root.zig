@@ -341,17 +341,32 @@ pub const Picked = struct {
     component: []const u8,
     /// `auth_seq_id`, or `label_seq_id` where there is none.
     number: i32,
-    /// `label_asym_id`.
+    /// The chain's id, of the kind `options.draw.chain_ids` asks for.
     chain: []const u8,
+    /// Where in the picture the residue or group is, in pixels, and the
+    /// radius of a circle around it.
+    at: [2]f32 = .{ 0, 0 },
+    reach: f32 = 0,
 };
 
 /// The residue or hetero group drawn at pixel (`x`, `y`) of the picture
-/// `options` describes, or `null` where there is none within reach. It is
-/// the atom nearest the reader among those whose centre is within about an
-/// atom's radius of the point, so in a cartoon, which draws no atoms of the
-/// polymer, it is the residue whose atoms lie there. Chemical components
-/// have nothing to pick.
-pub fn pick(loaded: *const Loaded, options: Options, x: f32, y: f32) ?Picked {
+/// `options` describes, or `null` where nothing is drawn within a few
+/// pixels. It is the one that is seen there: the geometry of the picture
+/// is asked what surface lies under the point, and the atom nearest that
+/// spot of the surface says whose it is. So what lies in front hides what
+/// is behind it, and a gap shows what is behind. Chemical components have
+/// nothing to pick.
+pub fn pick(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, x: f32, y: f32) ?Picked {
+    if (loaded.subject != .entry) return null;
+    var made = solidOf(gpa, loaded, options) catch return null;
+    defer made.deinit();
+    return pickOn(loaded, options, &made.mesh, options.turn, x, y);
+}
+
+/// `pick` with geometry that is already made: `geometry` is the mesh of
+/// `solidOf` for these options, apart from their turn, which was
+/// `made_turn` then.
+pub fn pickOn(loaded: *const Loaded, options: Options, geometry: *const mesh.Mesh, made_turn: vec.Mat3, x: f32, y: f32) ?Picked {
     const model = switch (loaded.subject) {
         .entry => |*entry| entry,
         .compound => return null,
@@ -359,32 +374,72 @@ pub fn pick(loaded: *const Loaded, options: Options, x: f32, y: f32) ?Picked {
     const view = turned(loaded.view, options.turn);
     const chosen = solid.resolveStyle(model, options.draw.style);
     const placed = place(loaded, options, view, chosen, resolveLook(options.draw.look, chosen, false), 1);
-    const px = x / @as(f32, @floatFromInt(placed.cell));
-    const py = y / @as(f32, @floatFromInt(placed.cell));
-    const reach = @max(1.9 * placed.scale, 5);
+    const cell: f32 = @floatFromInt(placed.cell);
+    // A point of the mesh is the point of the picture turned back by the
+    // turn of now and on by the turn the mesh was made with.
+    var back: vec.Mat3 = undefined;
+    for (0..3) |i| {
+        for (0..3) |j| {
+            back[i][j] = made_turn[i][0] * options.turn[j][0] + made_turn[i][1] * options.turn[j][1] + made_turn[i][2] * options.turn[j][2];
+        }
+    }
+    const toward = vec.apply(back, .{ 0, 0, 1 });
+    // The point itself, then a ring around it: a thin stick is easy to miss.
+    const near = 3 / placed.scale;
+    const offsets = [_][2]f32{ .{ 0, 0 }, .{ near, 0 }, .{ -near, 0 }, .{ 0, near }, .{ 0, -near } };
+    const spot: vec.Vec3 = for (offsets) |offset| {
+        const vx = (x / cell - placed.origin_x) / placed.scale + offset[0];
+        const vy = (placed.origin_y - y / cell) / placed.scale + offset[1];
+        if (geometry.farthest(vec.apply(back, .{ vx, vy, 0 }), toward)) |depth| break .{ vx, vy, depth };
+    } else return null;
+
     var best: ?usize = null;
-    var best_z: f32 = -std.math.inf(f32);
+    var best_d: f32 = 6 * 6;
     for (model.atoms, 0..) |atom, index| {
         if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
         if (!atom.hetero and options.draw.chain_styles.len > 0 and
             options.draw.chainStyle(model.chainId(atom.chain, options.draw.chain_ids), chosen) == null) continue;
-        const p = view.apply(atom.pos);
-        const dx = placed.origin_x + p[0] * placed.scale - px;
-        const dy = placed.origin_y - p[1] * placed.scale - py;
-        if (dx * dx + dy * dy > reach * reach) continue;
-        if (p[2] > best_z) {
-            best_z = p[2];
+        const d = vec.sub(view.apply(atom.pos), spot);
+        const distance = vec.dot(d, d);
+        if (distance < best_d) {
+            best_d = distance;
             best = index;
         }
     }
     const index = best orelse return null;
     const atom = model.atoms[index];
+
+    // The circle: around the whole group where its atoms are drawn, around
+    // the residue's place in the chain where the chain is a ribbon.
+    var first = index;
+    while (first > 0 and model.atoms[first - 1].group == atom.group) first -= 1;
+    var end = index + 1;
+    while (end < model.atoms.len and model.atoms[end].group == atom.group) end += 1;
+    const whole = atom.hetero or chosen == .atoms;
+    var center: vec.Vec3 = .{ 0, 0, 0 };
+    var backbone: ?vec.Vec3 = null;
+    for (model.atoms[first..end]) |a| {
+        const p = view.apply(a.pos);
+        center = vec.add(center, p);
+        if (a.name_key == structure.nameKey("CA") or a.name_key == structure.nameKey("P")) backbone = p;
+    }
+    center = vec.scale(center, 1 / @as(f32, @floatFromInt(end - first)));
+    if (!whole) center = backbone orelse center;
+    var spread: f32 = 0;
+    if (whole) {
+        for (model.atoms[first..end]) |a| {
+            const d = vec.sub(view.apply(a.pos), center);
+            spread = @max(spread, @sqrt(d[0] * d[0] + d[1] * d[1]));
+        }
+    }
     return .{
         .atom = @intCast(index),
         .hetero = atom.hetero,
         .component = model.componentId(atom.comp_key),
         .number = atom.number,
         .chain = model.chainId(atom.chain, options.draw.chain_ids),
+        .at = .{ (placed.origin_x + center[0] * placed.scale) * cell, (placed.origin_y - center[1] * placed.scale) * cell },
+        .reach = @max((spread + 2.2) * placed.scale * cell, 10),
     };
 }
 

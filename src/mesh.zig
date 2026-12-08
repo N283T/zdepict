@@ -84,7 +84,65 @@ pub const Mesh = struct {
             std.mem.writeInt(u32, v[20..24], id, .little);
         }
     }
+
+    fn getFloat(bytes: []const u8) f32 {
+        return @bitCast(std.mem.readInt(u32, bytes[0..4], .little));
+    }
+
+    fn getPoint(bytes: []const u8) Vec3 {
+        return .{ getFloat(bytes), getFloat(bytes[4..]), getFloat(bytes[8..]) };
+    }
+
+    /// How far along `direction` (a unit vector) from `origin` the line
+    /// through them last touches the mesh: the surface that someone
+    /// looking back along `direction` sees. `null` where it misses.
+    pub fn farthest(self: *const Mesh, origin: Vec3, direction: Vec3) ?f32 {
+        var best: ?f32 = null;
+        var at: usize = 0;
+        while (at + 3 * element_size <= self.vertices.items.len) : (at += 3 * element_size) {
+            const a = getPoint(self.vertices.items[at..]);
+            const edge1 = vec.sub(getPoint(self.vertices.items[at + element_size ..]), a);
+            const edge2 = vec.sub(getPoint(self.vertices.items[at + 2 * element_size ..]), a);
+            const p = vec.cross(direction, edge2);
+            const det = vec.dot(edge1, p);
+            if (@abs(det) < 1e-12) continue;
+            const inv = 1 / det;
+            const from = vec.sub(origin, a);
+            const u = vec.dot(from, p) * inv;
+            if (u < 0 or u > 1) continue;
+            const q = vec.cross(from, edge1);
+            const v = vec.dot(direction, q) * inv;
+            if (v < 0 or u + v > 1) continue;
+            const t = vec.dot(edge2, q) * inv;
+            if (best == null or t > best.?) best = t;
+        }
+        at = 0;
+        while (at + element_size <= self.spheres.items.len) : (at += element_size) {
+            const to = vec.sub(getPoint(self.spheres.items[at..]), origin);
+            const radius = getFloat(self.spheres.items[at + 12 ..]);
+            const along = vec.dot(to, direction);
+            const off = vec.dot(to, to) - along * along;
+            if (off > radius * radius) continue;
+            const t = along + @sqrt(radius * radius - off);
+            if (best == null or t > best.?) best = t;
+        }
+        return best;
+    }
 };
+
+test "a line through a mesh finds the surface nearest the eye" {
+    var mesh = Mesh.init(std.testing.allocator);
+    defer mesh.deinit();
+    const up: Vec3 = .{ 0, 0, 1 };
+    mesh.triangle(.{ .{ -1, -1, 0 }, .{ 3, -1, 0 }, .{ -1, 3, 0 } }, .{ up, up, up }, .{ 1, 2, 3 }, 1);
+    mesh.triangle(.{ .{ -1, -1, 2 }, .{ 0.5, -1, 2 }, .{ -1, 0.5, 2 } }, .{ up, up, up }, .{ 1, 2, 3 }, 2);
+    mesh.sphere(.{ 5, 5, 1 }, 0.5, .{ 1, 2, 3 }, 3);
+    // Under both triangles the upper one is seen, beside it the lower.
+    try std.testing.expectEqual(@as(?f32, 2), mesh.farthest(.{ -0.5, -0.5, 0 }, up));
+    try std.testing.expectEqual(@as(?f32, 0), mesh.farthest(.{ 1, 1, 0 }, up));
+    try std.testing.expectApproxEqAbs(@as(f32, 1.5), mesh.farthest(.{ 5, 5, 0 }, up).?, 1e-5);
+    try std.testing.expectEqual(@as(?f32, null), mesh.farthest(.{ 9, 9, 0 }, up));
+}
 
 test "a mesh keeps spheres and triangles as 24-byte elements" {
     var mesh = Mesh.init(std.testing.allocator);

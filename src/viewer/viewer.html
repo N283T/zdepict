@@ -18,6 +18,10 @@
   @media (max-width: 700px) { body.side-open { --side: 0px; } }
   canvas { position: fixed; left: 0; top: 0; width: calc(100% - var(--side)); height: 100%; touch-action: none; cursor: grab; }
   canvas.dragging { cursor: grabbing; }
+  canvas.picking { cursor: crosshair; }
+  canvas.picking.dragging { cursor: grabbing; }
+  #ring { position: fixed; display: none; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0, 0, 0, 0.35); transform: translate(-50%, -50%); }
   #gl { pointer-events: none; opacity: 0; }
   button, select, input[type=text] { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line);
     border-radius: 5px; padding: 2px 8px; }
@@ -37,7 +41,7 @@
   #panel .set button:first-of-type { border-radius: 5px 0 0 5px; margin-left: 0; }
   #panel .set button:last-of-type { border-radius: 0 5px 5px 0; }
   #panel .rule { width: 1px; align-self: stretch; background: var(--line); }
-  #sideToggle[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+  #sideToggle[aria-pressed=true], #pick[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 
   #side { position: fixed; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; width: 300px; max-width: 100%;
     box-sizing: border-box; overflow-y: auto; background: var(--solid); border-left: 1px solid var(--line); }
@@ -54,6 +58,7 @@
   #side .field select, #side .field input[type=text] { width: 100%; box-sizing: border-box; }
   #side .field.slide { grid-template-columns: 76px minmax(0, 1fr) 30px; }
   #side .field.slide input { width: 100%; margin: 0; }
+  #side .field.slide.idle { opacity: 0.4; }
   #side .field output { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
   #side .pair { display: flex; gap: 6px; align-items: center; min-width: 0; }
   #side .pair select { flex: 1; min-width: 0; }
@@ -113,6 +118,7 @@
   <span class="rule"></span>
   <button id="reset" title="Back to the automatic view (double-click the picture)">Reset view</button>
   <label><input id="spin" type="checkbox"> Spin</label>
+  <button id="pick" title="Point at a residue to see which it is, click to pick it out (P)" aria-pressed="false">Pick</button>
   <button id="pace" hidden></button>
   <span class="rule"></span>
   <button id="sideToggle" title="Show or hide the settings" aria-pressed="false">Settings</button>
@@ -133,12 +139,12 @@
   </div></details>
   <details open><summary>Look</summary><div class="body">
     <label class="field"><span>Look</span><select id="look"></select></label>
-    <label class="field slide" title="Width of the outlines, in pixels"><span>Outline</span><input id="outline" type="range" min="0" max="3" step="0.1" value="1.4"><output></output></label>
-    <label class="field slide" title="How readily a step in depth is inked: more lines to the right"><span>Detail</span><input id="detail" type="range" min="0.25" max="3" step="0.05" value="1"><output></output></label>
+    <label class="field slide" title="Width of the outlines, in pixels"><span>Outline</span><input id="outline" type="range" min="0" max="8" step="0.1" value="1.4"><output></output></label>
+    <label class="field slide" title="How readily a step in depth is inked: more lines to the right"><span>Detail</span><input id="detail" type="range" min="0.1" max="6" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="How much an outline takes the colour of what it outlines"><span>Ink tint</span><input id="tint" type="range" min="0" max="1" step="0.05" value="0.45"><output></output></label>
-    <label class="field slide" title="Depth of the shading by light, where the look shades that way; flat colour at the left"><span>Light</span><input id="contrast" type="range" min="0" max="2" step="0.05" value="1"><output></output></label>
-    <label class="field slide" title="Strength of the highlight; matt at the left"><span>Gloss</span><input id="gloss" type="range" min="0" max="2" step="0.05" value="1"><output></output></label>
-    <label class="field slide" title="Contact shadows: the darkening of what lies behind its surroundings"><span>Shade</span><input id="shade" type="range" min="0" max="1" step="0.05" value="1"><output></output></label>
+    <label class="field slide" title="Depth of the shading by light, where the look shades that way; flat colour at the left"><span>Light</span><input id="contrast" type="range" min="0" max="4" step="0.05" value="1"><output></output></label>
+    <label class="field slide" title="Strength of the highlight; matt at the left"><span>Gloss</span><input id="gloss" type="range" min="0" max="5" step="0.05" value="1"><output></output></label>
+    <label class="field slide" title="Contact shadows: the darkening of what lies behind its surroundings"><span>Shade</span><input id="shade" type="range" min="0" max="3" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="Fading with depth"><span>Fog</span><input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"><output></output></label>
     <div class="acts"><label class="check" title="The shadow the molecule casts on the background"><input id="shadow" type="checkbox" checked> Drop shadow</label><span style="flex:1"></span><button id="preset" title="The sliders back to what the look has by itself">Preset</button></div>
   </div></details>
@@ -163,6 +169,7 @@
   <input id="seek" type="range" min="0" max="0" value="0" title="Frame (left and right arrow keys)">
   <span id="count"></span>
 </div>
+<div id="ring"></div>
 <div id="tag"></div>
 <div id="status">starting…</div>
 <div id="prompt">
@@ -189,7 +196,7 @@ addEventListener("unhandledrejection", event => {
 // given the way to post its replies and returns what takes a message.
 function zmolsnapRenderer(postMessage) {
 let onmessage;
-let wasm = null, slot = {}, shown = -1, looks = [], tinted = "[[],[]]";
+let wasm = null, slot = {}, shown = -1, built = "", looks = [], tinted = "[[],[]]";
 
 function text(ptr, len) {
   return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
@@ -277,8 +284,12 @@ onmessage = async event => {
   } else if (m.kind === "pick") {
     if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
     setSlots(m);
-    const length = wasm.zs_pick(m.x, m.y, m.width, m.height);
-    postMessage({ kind: "picked", found: length ? JSON.parse(text(wasm.zs_pick_text(), length)) : null, at: m.at });
+    // The geometry of the last mesh serves while nothing but the turn has
+    // changed; otherwise the pick makes it anew.
+    const key = m.base + "|" + m.frame;
+    const length = wasm.zs_pick(m.x, m.y, m.width, m.height, key === built ? 1 : 0, m.hover ? 1 : 0);
+    built = key;
+    postMessage({ kind: "picked", found: length ? JSON.parse(text(wasm.zs_pick_text(), length)) : null, at: m.at, hover: m.hover, motion: m.motion });
   } else if (m.kind === "gif") {
     setSlots(m);
     let failed = wasm.zs_gif_begin(m.width, m.height, m.fps, m.flat) ? "" : message();
@@ -322,7 +333,8 @@ onmessage = async event => {
     reply.sphereCount = head[3];
     reply.look = looks[head[4]];
     reply.radius = new Float32Array(wasm.memory.buffer, at + 24, 1)[0];
-    wasm.zs_mesh_free();
+    // The renderer keeps its geometry: a pick asks it what is seen.
+    built = m.base + "|" + m.frame;
     postMessage(reply, [reply.vertices, reply.spheres]);
   } else if (m.kind === "draw") {
     if (m.frame >= 0 && m.frame !== shown) {
@@ -495,8 +507,21 @@ function preset() {
   for (const name of SLIDERS) document.getElementById(name).value = values[name];
   readouts();
 }
+// The sliders that do nothing in a look are greyed: not every look shades
+// by light, has a highlight or fades with depth.
+const NO_EFFECT = {
+  gloss: ["flat", "sketch", "hatch", "blueprint", "chalk", "neon", "silhouette"],
+  contrast: ["hatch", "blueprint", "chalk", "silhouette"],
+  fog: ["hatch", "silhouette"],
+};
+function idleSliders() {
+  const chosen = document.getElementById("look").value;
+  const look = chosen === "auto" ? (mesh && mesh.look) || "toon" : chosen;
+  for (const name in NO_EFFECT) document.getElementById(name).parentElement.classList.toggle("idle", NO_EFFECT[name].includes(look));
+}
 // The number beside each slider.
 function readouts() {
+  idleSliders();
   for (const name of SLIDERS) {
     const range = document.getElementById(name);
     range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(name === "outline" ? 1 : 2).replace(/0$/, "");
@@ -603,14 +628,33 @@ function label(found) {
 
 // What is under a point of the page is picked out: named, and highlighted
 // in the pictures that follow. A click on nothing clears it.
-function pick(clientX, clientY) {
+function pick(clientX, clientY, hover) {
   if (!hasModel || info.component) return;
   const m = describe("settled");
   m.kind = "pick";
   m.x = clientX * devicePixelRatio;
   m.y = clientY * devicePixelRatio;
   m.at = [clientX, clientY];
+  m.base = meshBase();
+  m.hover = !!hover;
   worker.postMessage(m);
+}
+
+// In Pick mode what the pointer is on is named and circled before any
+// click. One question is out at a time: the pointer's latest place waits.
+let picking = false, hoverBusy = false, hoverNext = null;
+function hover(clientX, clientY) {
+  if (hoverBusy) { hoverNext = [clientX, clientY]; return; }
+  hoverBusy = true;
+  hoverNext = null;
+  pick(clientX, clientY, true);
+}
+function hideRing() { document.getElementById("ring").style.display = "none"; }
+function setPicking(on) {
+  picking = on;
+  canvas.classList.toggle("picking", on);
+  document.getElementById("pick").setAttribute("aria-pressed", String(on));
+  if (!on) { hideRing(); hoverNext = null; if (!picked) hideTag(); }
 }
 
 // An animation of what is on show: the trajectory from its first frame to
@@ -655,7 +699,7 @@ function download(blob, extension) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-function hideTag() { document.getElementById("tag").style.display = "none"; }
+function hideTag() { document.getElementById("tag").style.display = "none"; hideRing(); }
 
 function spinning() { return document.getElementById("spin").checked; }
 
@@ -1298,7 +1342,7 @@ void main() {
     }
     lit = max(1.0 - (1.0 - lit) * uContrast, 0.0);
     highlight = min(highlight * uGloss, 1.0);
-    float shaded = uLook == HATCH ? 1.0 : (dark && uLook != NEON) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion;
+    float shaded = max(uLook == HATCH ? 1.0 : (dark && uLook != NEON) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion, 0.0);
     vec3 c = base * lit * shaded;
     c += (1.0 - c) * highlight;
     c += (far - c) * fog;
@@ -1751,6 +1795,7 @@ function takeMesh(m) {
     return;
   }
   mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, radius: m.radius };
+  idleSliders();
   if (glUp || spinning() || playing) scheduleGl();
 }
 
@@ -1902,10 +1947,27 @@ worker.onmessage = event => {
     document.title = fileName + " · zmolsnap";
     turn = identity.slice(); zoom = 1; pan = [0, 0]; lastMs = 0;
     refresh();
+  } else if (m.kind === "picked" && m.hover) {
+    hoverBusy = false;
+    const next = hoverNext;
+    if (next && picking) { hover(next[0], next[1]); return; }
+    // The view has moved on since: the answer is for a picture that is gone.
+    if (!picking || m.motion !== motion || canvas.classList.contains("dragging")) return;
+    const tag = document.getElementById("tag"), ring = document.getElementById("ring");
+    if (!m.found) { hideTag(); return; }
+    tag.textContent = label(m.found);
+    tag.style.left = m.at[0] + "px";
+    tag.style.top = m.at[1] + "px";
+    tag.style.display = "block";
+    ring.style.left = m.found.at[0] / devicePixelRatio + "px";
+    ring.style.top = m.found.at[1] / devicePixelRatio + "px";
+    ring.style.width = ring.style.height = 2 * m.found.reach / devicePixelRatio + "px";
+    ring.style.display = "block";
   } else if (m.kind === "picked") {
     picked = m.found;
     pickSerial++;
     const tag = document.getElementById("tag");
+    hideRing();
     if (picked) {
       tag.textContent = label(picked);
       tag.style.left = m.at[0] + "px";
@@ -2034,6 +2096,8 @@ function wire() {
     if (event.key === " ") { event.preventDefault(); setPlaying(!playing); }
     else if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
     else if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
+    else if ((event.key === "p" || event.key === "P") && !event.ctrlKey && !event.metaKey && !event.altKey) setPicking(!picking);
+    else if (event.key === "Escape" && picking) setPicking(false);
   });
   document.getElementById("open").addEventListener("click", () => document.getElementById("file").click());
   document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
@@ -2114,6 +2178,7 @@ function wire() {
   });
   canvas.addEventListener("pointermove", event => {
     const last = pointers.get(event.pointerId);
+    if (!last && picking && pointers.size === 0 && event.pointerType !== "touch") hover(event.clientX, event.clientY);
     if (!last) return;
     const dx = event.clientX - last[0], dy = event.clientY - last[1];
     // A press that hardly moves is a click, not a turn.
@@ -2144,6 +2209,8 @@ function wire() {
     release(event);
   });
   canvas.addEventListener("pointercancel", release);
+  canvas.addEventListener("pointerleave", () => { hoverNext = null; if (picking) hideTag(); });
+  document.getElementById("pick").addEventListener("click", () => setPicking(!picking));
   canvas.addEventListener("wheel", event => {
     event.preventDefault();
     zoomTo(zoom * Math.exp(-event.deltaY * 0.0015));

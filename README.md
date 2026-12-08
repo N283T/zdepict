@@ -186,18 +186,18 @@ PNG only:
                           is flat shapes. These two apply to SVG too.
       --outline <px>      Ink width; 0 for none (default: the look's own,
                           1.4 for most)
-      --detail <0.25-4>   How readily a step in depth is inked: 2 draws
+      --detail <0.1-10>   How readily a step in depth is inked: 2 draws
                           lines at half the step, 0.5 at twice it
                           (default: 1)
       --ink-tint <0-1>    How much an outline takes the colour of what
                           it outlines; 0 is plain dark ink (default:
                           0.45)
-      --contrast <0-2>    Depth of the shading by light: 0 is flat
+      --contrast <0-4>    Depth of the shading by light: 0 is flat
                           colour, 1 the look's own (default: 1)
-      --gloss <0-2>       Strength of the highlight; 0 is matt
+      --gloss <0-5>       Strength of the highlight; 0 is matt
                           (default: 1)
       --no-shadow         No drop shadow
-      --occlusion <0-1>   Contact shadows: darkens what lies behind its
+      --occlusion <0-3>   Contact shadows: darkens what lies behind its
                           surroundings; 0 for none (default: 1)
       --fog <0-1>         Depth fade (default: 0.3)
       --supersample <n>   Antialiasing factor, 1-4 (default: 3)
@@ -217,6 +217,8 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 - PDBx/mmCIF text, BinaryCIF and the legacy PDB format are told apart by
   their content, not by the file name. Any of them may be compressed with
   gzip or Zstandard.
+- PQR files are read as PDB format, whether their atom records are in
+  PDB's columns or set apart by spaces (with a chain id or without).
 - A file with `chem_comp_atom` and no `atom_site` is a chemical component
   (below).
 - GROMACS `.gro` is told by its content too (a count on the second line,
@@ -445,7 +447,8 @@ to itself otherwise:
 - **Structure**: style, helices, bases, ligands, links, pocket, assembly.
 - **Look**: the look and its sliders (Outline, Detail, Ink tint, Light,
   Gloss, Shade, Fog) with the drop shadow. Picking a look sets the sliders
-  to its own values, as Preset does again.
+  to its own values, as Preset does again. A slider that does nothing in
+  the look is greyed.
 - **Colour**: colouring, palette, background (any colour as `custom`) and
   the colour of the ligands' carbon atoms.
 - **Chains**: a colour and a style to pick for each chain (or `hidden`) and
@@ -468,7 +471,10 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
   pixel look, and a browser without WebGL 2, get a small stretched draft
   from the renderer instead.
 - A click on a residue or a ligand names it (`LYS 139 · chain C`) and
-  highlights it; a click on nothing clears that.
+  highlights it; a click on nothing clears that. It is what is seen at
+  that point that is picked: what lies in front hides what is behind, and
+  a gap shows what is behind it. Pick (or the P key) names and circles
+  what the pointer is on before any click.
 - With `--trajectory` the viewer carries the frames too and gets a player:
   Play (or the space bar), a slider, and the arrow keys to step. The frames
   are superposed and reduced to the atoms that are drawn, positions to

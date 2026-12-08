@@ -134,18 +134,18 @@ const usage =
     \\                          is flat shapes. These two apply to SVG too.
     \\      --outline <px>      Ink width; 0 for none (default: the look's own,
     \\                          1.4 for most)
-    \\      --detail <0.25-4>   How readily a step in depth is inked: 2 draws
+    \\      --detail <0.1-10>   How readily a step in depth is inked: 2 draws
     \\                          lines at half the step, 0.5 at twice it
     \\                          (default: 1)
     \\      --ink-tint <0-1>    How much an outline takes the colour of what
     \\                          it outlines; 0 is plain dark ink (default:
     \\                          0.45)
-    \\      --contrast <0-2>    Depth of the shading by light: 0 is flat
+    \\      --contrast <0-4>    Depth of the shading by light: 0 is flat
     \\                          colour, 1 the look's own (default: 1)
-    \\      --gloss <0-2>       Strength of the highlight; 0 is matt
+    \\      --gloss <0-5>       Strength of the highlight; 0 is matt
     \\                          (default: 1)
     \\      --no-shadow         No drop shadow
-    \\      --occlusion <0-1>   Contact shadows: darkens what lies behind its
+    \\      --occlusion <0-3>   Contact shadows: darkens what lies behind its
     \\                          surroundings; 0 for none (default: 1)
     \\      --fog <0-1>         Depth fade (default: 0.3)
     \\      --supersample <n>   Antialiasing factor, 1-4 (default: 3)
@@ -368,19 +368,19 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.ink_tint = v;
     } else if (eql(u8, name, "--detail")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.25 and v <= 4)) return false;
+        if (!(v >= 0.1 and v <= 10)) return false;
         o.detail = v;
     } else if (eql(u8, name, "--contrast")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 2)) return false;
+        if (!(v >= 0 and v <= 4)) return false;
         o.contrast = v;
     } else if (eql(u8, name, "--gloss")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 2)) return false;
+        if (!(v >= 0 and v <= 5)) return false;
         o.gloss = v;
     } else if (eql(u8, name, "--occlusion")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 1)) return false;
+        if (!(v >= 0 and v <= 3)) return false;
         o.occlusion = v;
     } else if (eql(u8, name, "--fog")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;

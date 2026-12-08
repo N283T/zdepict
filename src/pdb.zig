@@ -115,6 +115,36 @@ const Biomt = struct {
     }
 };
 
+/// An atom record whose fields are set apart by spaces: serial, atom name,
+/// residue name, chain (which may be missing), residue number, x, y, z.
+const Loose = struct {
+    name: []const u8,
+    comp: []const u8,
+    chain: []const u8,
+    residue: []const u8,
+    number: ?i32,
+    pos: [3]f32,
+
+    fn of(rest: []const u8) ?Loose {
+        var fields = std.mem.tokenizeAny(u8, rest, " \t");
+        _ = fields.next() orelse return null;
+        var out: Loose = undefined;
+        out.name = fields.next() orelse return null;
+        out.comp = fields.next() orelse return null;
+        out.residue = fields.next() orelse return null;
+        out.chain = " ";
+        if (!std.ascii.isDigit(out.residue[0]) and out.residue[0] != '-') {
+            out.chain = out.residue;
+            out.residue = fields.next() orelse return null;
+        }
+        var digits: usize = if (out.residue[0] == '-') 1 else 0;
+        while (digits < out.residue.len and std.ascii.isDigit(out.residue[digits])) digits += 1;
+        out.number = std.fmt.parseInt(i32, out.residue[0..digits], 10) catch null;
+        for (&out.pos) |*value| value.* = std.fmt.parseFloat(f32, fields.next() orelse return null) catch return null;
+        return out;
+    }
+};
+
 pub fn parse(builder: *structure.Builder, source: []const u8) Allocator.Error!void {
     const scratch = builder.scratch;
     builder.pdb_rules = true;
@@ -130,34 +160,50 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Allocator.Error!vo
         const is_atom = std.mem.eql(u8, record, "ATOM  ");
         const is_hetatm = std.mem.eql(u8, record, "HETATM");
         if (is_atom or is_hetatm) {
-            if (line.len < 54) continue;
-            const chain = line[21..22];
-            const raw_name = line[12..16];
-            const name = std.mem.trim(u8, raw_name, " ");
-            var element = structure.elementOf(null, name);
-            const symbol = field(line, 76, 78);
-            if (symbol.len > 0 and std.ascii.isAlphabetic(symbol[0])) {
-                element = structure.elementOf(symbol, name);
-            } else if (is_hetatm and std.ascii.isAlphabetic(raw_name[0]) and std.ascii.isAlphabetic(raw_name[1])) {
-                element = structure.elementOf(raw_name[0..2], name);
+            if (line.len >= 54) fixed: {
+                const chain = line[21..22];
+                const raw_name = line[12..16];
+                const name = std.mem.trim(u8, raw_name, " ");
+                var element = structure.elementOf(null, name);
+                const symbol = field(line, 76, 78);
+                if (symbol.len > 0 and std.ascii.isAlphabetic(symbol[0])) {
+                    element = structure.elementOf(symbol, name);
+                } else if (is_hetatm and std.ascii.isAlphabetic(raw_name[0]) and std.ascii.isAlphabetic(raw_name[1])) {
+                    element = structure.elementOf(raw_name[0..2], name);
+                }
+                const alt = line[16..17];
+                try builder.atomRow(.{
+                    .pos = .{
+                        number(line, 30, 38) orelse break :fixed,
+                        number(line, 38, 46) orelse break :fixed,
+                        number(line, 46, 54) orelse break :fixed,
+                    },
+                    .asym = chain,
+                    .name = name,
+                    .comp = field(line, 17, 20),
+                    .element = element,
+                    .seq = if (terminated[chain[0]]) null else integer(line, 22, 26),
+                    .residue_key = structure.key(line[22..27]),
+                    .alt = if (alt[0] == ' ') null else alt,
+                    .model = model,
+                    .b_factor = number(line, 60, 66) orelse 0,
+                    .number = integer(line, 22, 26),
+                });
+                continue;
             }
-            const alt = line[16..17];
+            // Not in columns: fields set apart by spaces, as PQR files
+            // are allowed to be. The chain may be left out.
+            const loose = Loose.of(line[6..]) orelse continue;
             try builder.atomRow(.{
-                .pos = .{
-                    number(line, 30, 38) orelse continue,
-                    number(line, 38, 46) orelse continue,
-                    number(line, 46, 54) orelse continue,
-                },
-                .asym = chain,
-                .name = name,
-                .comp = field(line, 17, 20),
-                .element = element,
-                .seq = if (terminated[chain[0]]) null else integer(line, 22, 26),
-                .residue_key = structure.key(line[22..27]),
-                .alt = if (alt[0] == ' ') null else alt,
+                .pos = loose.pos,
+                .asym = loose.chain,
+                .name = loose.name,
+                .comp = loose.comp,
+                .element = structure.elementOf(null, loose.name),
+                .seq = if (terminated[loose.chain[0]]) null else loose.number,
+                .residue_key = structure.key(loose.residue),
                 .model = model,
-                .b_factor = number(line, 60, 66) orelse 0,
-                .number = integer(line, 22, 26),
+                .number = loose.number,
             });
         } else if (std.mem.eql(u8, record, "TER   ") or std.mem.eql(u8, line[0..3], "TER")) {
             if (line.len > 21) terminated[line[21]] = true else {
@@ -291,6 +337,19 @@ const demo =
     \\END
     \\
 ;
+
+test "an atom record set apart by spaces is read, with a chain or without" {
+    const with = Loose.of("    12  CA   TRP A   25A     -8.608    3.135  -11.618  0.0368 1.9080").?;
+    try std.testing.expectEqualStrings("CA", with.name);
+    try std.testing.expectEqualStrings("TRP", with.comp);
+    try std.testing.expectEqualStrings("A", with.chain);
+    try std.testing.expectEqual(@as(?i32, 25), with.number);
+    try std.testing.expectEqual(@as(f32, -11.618), with.pos[2]);
+    const without = Loose.of(" 2 N ASN -3 1.5 2.5 3.5 0.1 1.8").?;
+    try std.testing.expectEqualStrings(" ", without.chain);
+    try std.testing.expectEqual(@as(?i32, -3), without.number);
+    try std.testing.expectEqual(@as(?Loose, null), Loose.of(" 2 N ASN 1 1.5 2.5"));
+}
 
 test "parse reads atoms, insertion codes, ligands and BIOMT" {
     const gpa = std.testing.allocator;
