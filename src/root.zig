@@ -71,7 +71,11 @@ pub const Options = struct {
     // The rest applies to PNG only.
     /// Outline width in pixels; 0 draws no ink.
     outline: f32 = 1.4,
+    /// The drop shadow on the background.
     shadow: bool = true,
+    /// Strength of the contact shadows, 0 to 1: the darkening of what lies
+    /// behind its surroundings.
+    occlusion: f32 = 1,
     fog: f32 = 0.30,
     supersample: u32 = 3,
     /// Palette size of the PNG, 2 to 256, or 0 for full colour.
@@ -430,6 +434,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         .outline = outline,
         .background = options.background,
         .shadow = shadow,
+        .occlusion = std.math.clamp(options.occlusion, 0, 1),
         .fog = options.fog,
     });
     if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look };

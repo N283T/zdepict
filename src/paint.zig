@@ -34,6 +34,8 @@ pub const Options = struct {
     /// `null` leaves the background transparent.
     background: ?Rgb = null,
     shadow: bool = true,
+    /// Strength of the contact shadows; 0 disables them.
+    occlusion: f32 = 1,
     /// 0 disables the depth cue.
     fog: f32 = 0.30,
     /// How much an outline takes the colour of the object it outlines:
@@ -458,7 +460,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         const lambert = dot(normal, light);
                         const highlight_cos = dot(normal, half_vector);
                         const depth = target.depth[i];
-                        const occlusion = @min(
+                        const occlusion = options.occlusion * @min(
                             tune.ao_small * @max(small[i] - depth, 0) / small_reach +
                                 tune.ao_large * @max(large[i] - depth, 0) / large_reach,
                             tune.ao_limit,

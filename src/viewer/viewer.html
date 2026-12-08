@@ -353,6 +353,9 @@ function describe(quality) {
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
       fog: Number(document.getElementById("fog").value), zoom, pan_x: pan[0], pan_y: pan[1],
+      // The Shadow box is for every shadow: the drop shadow and the
+      // contact shadows alike.
+      occlusion: document.getElementById("shadow").checked ? 1 : 0,
     },
   };
   return m;
@@ -561,10 +564,11 @@ async function openFiles(files) {
 // The renderer above draws every picture that stays: the settled view, a
 // saved PNG, a GIF. While the view turns, zooms, spins or plays, the same
 // geometry (`zs_mesh`) is drawn with WebGL instead, and lit, shaded and
-// inked by shaders that follow `paint.zig` step for step. Depth-buffer
-// shading and the drop shadow are blurred with mipmaps here, which is
-// coarser than the renderer's blur, as is the glow of the neon look; the
-// pixel look and a browser without WebGL 2 keep the small draft.
+// inked by shaders that follow `paint.zig` step for step. The depth and the
+// drop shadow are blurred as wide as the renderer blurs them, on a reduced
+// copy as it does, and so is the glow of the neon look, though that starts
+// from the edges and not from the ink drawn over them. The pixel look and a
+// browser without WebGL 2 keep the small draft.
 // ---------------------------------------------------------------------
 const glCanvas = document.getElementById("gl");
 let gpu = null, gpuOff = false, gpuSamples = 0, gpuPace = 0, gpuFence = null, gpuFenceAt = 0;
@@ -720,6 +724,46 @@ void main() {
   }
   oRange = vec4(low, high, 0.0, 1.0);
 }`,
+  // One pass, across or down, of a Gaussian blur on a reduced copy of the
+  // picture: of the depth with the background pushed to the far plane
+  // (kept as its distance from that plane) and of what is covered, which
+  // the first pass reads from the mipmaps of the geometry; or of a colour,
+  // which it reads from the mipmaps of `uSource`.
+  blurFragment: `#version 300 es
+precision highp float;
+uniform sampler2D uAlbedo;
+uniform sampler2D uNormal;
+uniform sampler2D uSource;
+uniform sampler2D uRange;
+uniform int uFirst;
+uniform float uLevel;
+uniform vec2 uInverse;
+uniform vec2 uStep;
+uniform float uSigma;
+out vec4 oBlur;
+void main() {
+  vec2 uv = gl_FragCoord.xy * uInverse;
+  vec2 range = texelFetch(uRange, ivec2(0), 0).rg;
+  float zMin = range.r > range.g ? 0.0 : range.r;
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int k = -9; k <= 9; k++) {
+    float weight = exp(-0.5 * float(k * k) / (uSigma * uSigma));
+    vec2 at = uv + float(k) * uStep;
+    vec4 value;
+    if (uFirst == 1) {
+      float cover = textureLod(uAlbedo, at, uLevel).a;
+      value = vec4(textureLod(uNormal, at, uLevel).a - cover * zMin, cover, 0.0, 1.0);
+    } else if (uFirst == 2) {
+      value = textureLod(uSource, at, uLevel);
+    } else {
+      value = texture(uSource, at);
+    }
+    sum += weight * value;
+    total += weight;
+  }
+  oBlur = sum / total;
+}`,
   // Edge pixels: those with a neighbour that is farther by a real step or
   // belongs to another object. Kept with their depth and object id.
   edgeFragment: `#version 300 es
@@ -761,6 +805,9 @@ uniform sampler2D uEdge;
 uniform sampler2D uGlow;
 uniform float uGlowGain;
 uniform sampler2D uRange;
+uniform sampler2D uSmall;    // blurred depth above the far plane, and cover
+uniform sampler2D uLarge;
+uniform sampler2D uDrop;
 uniform vec2 uSize;
 uniform float uScale;        // samples per Angstrom
 uniform float uSamples;      // samples per picture pixel, each way
@@ -790,10 +837,6 @@ float grain(uint x, uint y) {
   return float(h & 0xffffu) / 65535.0;
 }
 float phase(float x, float period) { return fract(x / period); }
-float blurred(sampler2D source, vec2 uv, float sigma) {
-  return textureLod(source, uv, log2(max(2.0 * sigma, 1.0))).a;
-}
-float sigmaOf(float reach) { float r = max(1.0, floor(reach)); return sqrt(r * (r + 1.0)); }
 
 vec3 inkColour(vec3 source, bool tinted) {
   if (uLook == NEON) return source + (1.0 - source) * 0.30;
@@ -858,8 +901,8 @@ void main() {
     // Contact shadows: darker where the depth lies behind its surroundings.
     float smallReach = max(1.6 * uScale, 0.004 * uSize.x);
     float largeReach = max(6.0 * uScale, 0.022 * uSize.x);
-    float smallDepth = blurred(uNormal, uv, sigmaOf(smallReach / 2.0)) + (1.0 - blurred(uAlbedo, uv, sigmaOf(smallReach / 2.0))) * zMin;
-    float largeDepth = blurred(uNormal, uv, sigmaOf(largeReach / 2.0)) + (1.0 - blurred(uAlbedo, uv, sigmaOf(largeReach / 2.0))) * zMin;
+    float smallDepth = texture(uSmall, uv).r + zMin;
+    float largeDepth = texture(uLarge, uv).r + zMin;
     float occlusion = min(
       uOcclusion.x * max(smallDepth - depth, 0.0) / (smallReach / uScale) +
       uOcclusion.y * max(largeDepth - depth, 0.0) / (largeReach / uScale), uOcclusion.z);
@@ -920,7 +963,7 @@ void main() {
     float shade = 0.0;
     if (uShadow > 0.5 && !dark && uLook != HATCH) {
       vec2 from = (gl_FragCoord.xy + vec2(-floor(0.012 * uSize.x), floor(0.020 * uSize.x))) / uSize;
-      shade = 0.26 * blurred(uAlbedo, from, sigmaOf(0.012 * uSize.x));
+      shade = 0.26 * texture(uDrop, from).g;
     }
     if (uHasPaper > 0.5) {
       float lift = 0.0;
@@ -938,10 +981,7 @@ void main() {
       rgb = alpha > 0.0 ? inkHere * e / alpha : vec3(0.0);
     }
   }
-  if (uLook == NEON && uInk.x > 0.0) {
-    float lod = log2(max(2.0 * sigmaOf(max(2.0, floor(0.006 * uSize.x))), 1.0));
-    rgb = min(rgb + uGlowGain * textureLod(uGlow, uv, lod).rgb, 1.0);
-  }
+  if (uLook == NEON && uInk.x > 0.0) rgb = min(rgb + uGlowGain * texture(uGlow, uv).rgb, 1.0);
   oColor = vec4(rgb * alpha, alpha);
 }`,
 };
@@ -977,6 +1017,8 @@ function gpuStart() {
   g.range = compile(GLSL.screenVertex, GLSL.rangeFragment);
   g.edge = compile(GLSL.screenVertex, GLSL.edgeFragment);
   g.paint = compile(GLSL.screenVertex, GLSL.paintFragment);
+  g.blur = compile(GLSL.screenVertex, GLSL.blurFragment);
+  g.blurs = {};
 
   // Both kinds of element are 24 bytes: three or four floats, then bytes.
   const layout = (buffer, instanced) => {
@@ -1009,6 +1051,8 @@ function gpuResize(g, width, height, samples) {
   for (const texture of g.textures || []) gl.deleteTexture(texture);
   for (const frame of g.frames || []) gl.deleteFramebuffer(frame);
   if (g.depth) gl.deleteRenderbuffer(g.depth);
+  for (const held of Object.values(g.blurs)) gpuBlurFree(g, held);
+  g.blurs = {};
   g.textures = []; g.frames = [];
   const texture = (format, w, h, mipmapped) => {
     const made = gl.createTexture();
@@ -1052,6 +1096,77 @@ function gpuResize(g, width, height, samples) {
   g.texture = texture;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   g.width = width; g.height = height;
+}
+
+function gpuBlurFree(g, held) {
+  for (const texture of held.textures) g.gl.deleteTexture(texture);
+  for (const frame of held.frames) g.gl.deleteFramebuffer(frame);
+}
+
+// The radius of the renderer's blur, as `blur` in paint.zig works it: three
+// box blurs of `radius`, on a copy reduced two or four times when wide.
+// Returns the standard deviation of what that amounts to, in samples.
+function blurSigma(radius) {
+  const r = Math.max(1, Math.floor(radius));
+  const factor = r >= 12 ? 4 : r >= 5 ? 2 : 1;
+  const reduced = Math.max(1, Math.floor(r / factor));
+  return factor * Math.sqrt(reduced * (reduced + 1));
+}
+
+// Blurs the depth and the cover of the picture in `g`'s geometry buffers,
+// or the colours of `colour` when given, by `sigma` samples, and returns
+// the texture: on a copy small enough that the blur is a few of its pixels
+// wide, which the mipmaps already hold.
+function gpuBlur(g, name, sigma, width, height, bind, colour) {
+  const gl = g.gl;
+  const top = Math.floor(Math.log2(Math.max(width, height)));
+  const level = Math.min(top, Math.max(0, Math.floor(Math.log2(sigma / 1.5))));
+  const w = Math.max(1, width >> level), h = Math.max(1, height >> level);
+  let held = g.blurs[name];
+  if (!held || held.w !== w || held.h !== h) {
+    if (held) gpuBlurFree(g, held);
+    held = g.blurs[name] = { w, h, textures: [], frames: [] };
+    for (let i = 0; i < 2; i++) {
+      const texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, w, h);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const frame = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+      held.textures.push(texture);
+      held.frames.push(frame);
+    }
+  }
+  // In pixels of the reduced copy, less what the copy and its stretching
+  // back blur by themselves. A pixel of the copy is not quite as many
+  // samples wide as it is high: the mipmaps round their sizes down.
+  const own = cell => Math.sqrt(Math.max(sigma * sigma - cell * cell / 4, 0.09)) / cell;
+  const u = g.blur.uniforms;
+  gl.useProgram(g.blur.program);
+  gl.viewport(0, 0, w, h);
+  bind(0, g.albedo, u.uAlbedo);
+  bind(1, g.normal, u.uNormal);
+  bind(3, g.ranges[g.ranges.length - 1].texture, u.uRange);
+  gl.uniform1f(u.uLevel, level);
+  gl.uniform2f(u.uInverse, 1 / w, 1 / h);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, held.frames[0]);
+  bind(2, colour || held.textures[1], u.uSource);
+  gl.uniform1i(u.uFirst, colour ? 2 : 1);
+  gl.uniform1f(u.uSigma, own(width / w));
+  gl.uniform2f(u.uStep, 1 / w, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, held.frames[1]);
+  bind(2, held.textures[0], u.uSource);
+  gl.uniform1i(u.uFirst, 0);
+  gl.uniform1f(u.uSigma, own(height / h));
+  gl.uniform2f(u.uStep, 0, 1 / h);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  return held.textures[1];
 }
 
 function gpuUpload(g, m) {
@@ -1150,6 +1265,18 @@ function gpuDraw(g) {
 
   const paper = paperOf(look);
   const plain = PLAIN_INK[look] || [0x22, 0x22, 0x28];
+  // The blurs `finish` in paint.zig makes: of the depth, near and wide, for
+  // the contact shadows, and of the cover for the drop shadow.
+  const dark = look === "blueprint" || look === "chalk" || look === "neon";
+  const smallBlur = gpuBlur(g, "small", blurSigma(Math.max(1.6 * scale, 0.004 * width) / 2), width, height, bind);
+  const largeBlur = gpuBlur(g, "large", blurSigma(Math.max(6 * scale, 0.022 * width) / 2), width, height, bind);
+  const dropBlur = shadow && !dark && look !== "hatch"
+    ? gpuBlur(g, "drop", blurSigma(0.012 * width), width, height, bind)
+    : largeBlur;
+  // The glow of the neon look: the edges' light, blurred as the renderer
+  // blurs its ink's, and a little wider for the width the ink has there.
+  const glowSigma = Math.hypot(blurSigma(Math.max(2, 0.006 * width)), 0.5 * inkWidth);
+  const glowBlur = look === "neon" ? gpuBlur(g, "glow", glowSigma, width, height, bind, g.glow) : g.albedo;
   const u = g.paint.uniforms;
   gl.bindFramebuffer(gl.FRAMEBUFFER, samples > 1 ? g.outFrame : null);
   gl.viewport(0, 0, width, height);
@@ -1158,13 +1285,17 @@ function gpuDraw(g) {
   bind(1, g.normal, u.uNormal);
   bind(2, g.edgeTexture, u.uEdge);
   bind(3, g.ranges[g.ranges.length - 1].texture, u.uRange);
-  bind(4, g.glow || g.albedo, u.uGlow);
+  bind(4, glowBlur, u.uGlow);
+  bind(5, smallBlur, u.uSmall);
+  bind(6, largeBlur, u.uLarge);
+  bind(7, dropBlur, u.uDrop);
   gl.uniform1f(u.uGlowGain, 1.1 * Math.max(inkWidth, 1) * tune.strength);
   gl.uniform2f(u.uSize, width, height);
   gl.uniform1f(u.uScale, scale);
   gl.uniform1f(u.uSamples, samples);
   gl.uniform1i(u.uLook, LOOKS.indexOf(look));
-  gl.uniform3f(u.uOcclusion, tune.ao[0], tune.ao[1], tune.ao[2]);
+  // Without the Shadow box there are no contact shadows either.
+  gl.uniform3f(u.uOcclusion, shadow ? tune.ao[0] : 0, shadow ? tune.ao[1] : 0, tune.ao[2]);
   gl.uniform4f(u.uInk, inkWidth, inkFrom, inkFull, tune.idInk);
   gl.uniform1f(u.uInkStrength, tune.strength);
   gl.uniform1f(u.uInkTint, 0.45);

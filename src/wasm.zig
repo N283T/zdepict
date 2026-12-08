@@ -44,6 +44,7 @@ const Slot = enum(usize) {
     /// f32 from here on.
     outline,
     fog,
+    occlusion,
     zoom,
     pan_x,
     pan_y,
@@ -423,6 +424,7 @@ fn options(width: u32, height: u32) zmolsnap.Options {
         .outline = float(.outline, 0),
         .shadow = int(.shadow) != 0,
         .fog = float(.fog, 0),
+        .occlusion = float(.occlusion, 0),
         .supersample = std.math.clamp(int(.supersample), 1, 4),
     };
 }
