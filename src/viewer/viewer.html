@@ -214,7 +214,31 @@ function fromBase64(text) {
   return bytes;
 }
 
-const worker = new Worker(URL.createObjectURL(new Blob([document.getElementById("worker").textContent], { type: "text/javascript" })));
+// The renderer's thread. Some sandboxed frames refuse a worker made from the
+// page's own text; there the same code runs on the page's thread, which
+// leaves the page stiff while a full picture is drawn but still works.
+function startRenderer(source) {
+  try {
+    return new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+  } catch (error) {
+    const page = {
+      onmessage: null,
+      onerror: null,
+      postMessage(m) {
+        setTimeout(() => receive({ data: m }).catch(e => { if (page.onerror) page.onerror({ message: String(e) }); }), 0);
+      },
+    };
+    const script = document.createElement("script");
+    script.textContent = "window.zmolsnapRenderer = postMessage => { let onmessage;\n" + source +
+      "\nreturn event => onmessage(event); };";
+    document.head.append(script);
+    script.remove();
+    const receive = window.zmolsnapRenderer(m => setTimeout(() => { if (page.onmessage) page.onmessage({ data: m }); }, 0));
+    delete window.zmolsnapRenderer;
+    return page;
+  }
+}
+const worker = startRenderer(document.getElementById("worker").textContent);
 let names = null;
 let fileBytes = null, fileName = INITIAL.name || "", component = INITIAL.component || "";
 let hasModel = false, info = null, picked = null;
