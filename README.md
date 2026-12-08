@@ -463,8 +463,8 @@ The line at the bottom takes commands: `paint <selection> <colour>` (any CSS
 colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
 control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `preset` and `help`; the up arrow recalls what was typed and `/` goes to
-the line. The name of what is open is beside it, and the `?` at its end
-lists what the mouse and the keys do.
+the line. The `?` at its end lists what the mouse and the keys do; what
+is open is named in the corner above the picture.
 
 - While the view moves (dragging, zooming, spinning, playing) the picture
   is drawn by the graphics processor with WebGL 2, at full size and in the
