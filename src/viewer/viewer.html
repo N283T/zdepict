@@ -566,7 +566,7 @@ async function openFiles(files) {
 // pixel look and a browser without WebGL 2 keep the small draft.
 // ---------------------------------------------------------------------
 const glCanvas = document.getElementById("gl");
-let gpu = null, gpuOff = false, gpuSamples = 0, gpuPace = 0, gpuFence = null;
+let gpu = null, gpuOff = false, gpuSamples = 0, gpuPace = 0, gpuFence = null, gpuFenceAt = 0;
 // What is uploaded, and the geometry asked for.
 let mesh = null, meshBusy = false, loadSerial = 0, pickSerial = 0;
 let glUp = false, glScheduled = false, glSpunAt = 0, motion = 0;
@@ -1218,8 +1218,10 @@ function scheduleGl() {
 function glFrame(now) {
   glScheduled = false;
   if (!hasModel || gpuOff) return;
-  // One frame at a time: the graphics processor is still on the last one.
-  if (gpuFence) { scheduleGl(); return; }
+  // One frame at a time: the graphics processor may still be on the last
+  // one. That is asked here, not left to the timer below, which can come
+  // after the next frame is due and would cost that frame.
+  if (gpuFence && !gpuSettle(false)) { scheduleGl(); return; }
   const live = spinning() || playing;
   if (live) {
     motion++;
@@ -1240,23 +1242,39 @@ function glFrame(now) {
   if (!glUp) { glUp = true; glCanvas.style.opacity = "1"; canvas.style.opacity = "0"; }
   if (live) scheduleGl();
   // How long the graphics processor takes over a frame is known when it
-  // signals the end of it. Two samples a pixel each way is four times the
-  // work: give that up on a graphics processor that cannot keep pace, and
-  // give the whole thing up on one that is slower than the draft.
-  const gl = gpu.gl, started = performance.now();
+  // signals the end of it.
+  const gl = gpu.gl;
   gpuFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gpuFenceAt = performance.now();
   gl.flush();
-  const poll = () => {
-    if (gpuOff || gl.isContextLost()) { gpuFence = null; return; }
-    if (gl.clientWaitSync(gpuFence, 0, 0) === gl.TIMEOUT_EXPIRED) { setTimeout(poll, 4); return; }
-    gl.deleteSync(gpuFence);
-    gpuFence = null;
-    const took = performance.now() - started;
-    gpuPace = gpuPace > 0 ? 0.8 * gpuPace + 0.2 * took : took;
-    if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; }
-    else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; hideGl(); request("draft"); }
+  const mine = gpuFence;
+  const poll = due => {
+    if (gpuFence !== mine) return;
+    // A timer that comes late, as in a page that is hidden or busy, says
+    // nothing about the graphics processor.
+    const timely = !document.hidden && performance.now() - due < 12;
+    if (!gpuSettle(timely)) { const next = performance.now() + 4; setTimeout(() => poll(next), 4); }
   };
-  setTimeout(poll, 0);
+  const first = performance.now();
+  setTimeout(() => poll(first), 0);
+}
+
+// Whether the graphics processor has finished the last frame. When `timed`,
+// the time it took counts towards its pace. Two samples a pixel each way is
+// four times the work: that is given up on a graphics processor that cannot
+// keep pace, and the whole thing on one that is slower than the draft.
+function gpuSettle(timed) {
+  const gl = gpu.gl;
+  if (gpuOff || gl.isContextLost()) { gpuFence = null; return true; }
+  if (gl.clientWaitSync(gpuFence, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+  gl.deleteSync(gpuFence);
+  gpuFence = null;
+  if (!timed) return true;
+  const took = performance.now() - gpuFenceAt;
+  gpuPace = gpuPace > 0 ? 0.8 * gpuPace + 0.2 * took : took;
+  if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; }
+  else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; hideGl(); request("draft"); }
+  return true;
 }
 
 glCanvas.addEventListener("webglcontextlost", event => {
