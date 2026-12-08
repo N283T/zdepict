@@ -187,7 +187,7 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 - `cartoon`: helices as ribbons, strands as arrows, coil and nucleic acid
   backbone as tubes with a rod per base, ligands as ball and stick.
   `--helix cylinder` draws each helix as a straight cylinder along its
-  axis instead. `--nucleic slabs` draws a flat box over each base, and
+  axis instead, and the loops either side run to the middle of its ends. `--nucleic slabs` draws a flat box over each base, and
   `--nucleic rings` fills the sugar and the rings of each base; both need
   the atoms of the base and fall back to the rod without them. An SVG
   always draws the rod.
