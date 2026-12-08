@@ -447,7 +447,9 @@ to itself otherwise. Dragging the panel's edge makes it wider or narrower
 (a double-click there puts it back), and the browser remembers the width:
 
 - **Structure**: style, helices, bases, ligands, links, pocket, assembly.
-- **Look**: the look and its sliders (Outline, Detail, Ink tint, Light,
+- **Look**: the looks as small pictures of what is open, from where it is
+  seen (names alone where the structure is too large to draw thirteen
+  times), and the sliders (Outline, Detail, Ink tint, Light,
   Gloss, Shade, Fog) with the drop shadow. Picking a look sets the sliders
   to its own values, as Preset does again. A slider that does nothing in
   the look is greyed.
