@@ -137,6 +137,8 @@ PNG only:
                           toon for cartoons, flat otherwise)
       --outline <px>      Ink width; 0 for none (default: 1.4)
       --no-shadow         No drop shadow
+      --occlusion <0-1>   Contact shadows: darkens what lies behind its
+                          surroundings; 0 for none (default: 1)
       --fog <0-1>         Depth fade (default: 0.3)
       --supersample <n>   Antialiasing factor, 1-4 (default: 3)
       --colors <n>        Palette size, 2-256, or 0 for full colour
@@ -235,7 +237,8 @@ and no network.
 - While the view moves (dragging, zooming, spinning, playing) the picture
   is drawn by the graphics processor with WebGL 2, at full size and in the
   same look; when it comes to rest the renderer's own picture replaces it.
-  The two differ slightly in soft shading and shadows. The pixel look, and
+  The two agree but for the glow of the neon look, which is close. The
+  Shadow box turns off the drop shadow and the contact shadows alike. The pixel look, and
   a browser without WebGL 2, get a small stretched draft from the renderer
   instead.
 - A click on a residue or a ligand names it (`LYS 139 · chain C`) and

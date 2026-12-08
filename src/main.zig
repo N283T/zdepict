@@ -86,6 +86,8 @@ const usage =
     \\                          toon for cartoons, flat otherwise)
     \\      --outline <px>      Ink width; 0 for none (default: 1.4)
     \\      --no-shadow         No drop shadow
+    \\      --occlusion <0-1>   Contact shadows: darkens what lies behind its
+    \\                          surroundings; 0 for none (default: 1)
     \\      --fog <0-1>         Depth fade (default: 0.3)
     \\      --supersample <n>   Antialiasing factor, 1-4 (default: 3)
     \\      --colors <n>        Palette size, 2-256, or 0 for full colour
@@ -140,7 +142,7 @@ const valued = [_][]const u8{
     "--color",   "--palette",     "--ligands",  "--links",  "--smooth",        "--look",       "--outline",
     "--fog",     "--supersample", "--assembly", "--colors", "--rotate",        "--zoom",       "--component",
     "--out-dir", "--inputs",      "-j",         "--jobs",   "-t",              "--trajectory", "--fps",
-    "--first",   "--last",        "--stride",   "--frames", "--smooth-frames",
+    "--first",   "--last",        "--stride",   "--frames", "--smooth-frames", "--occlusion",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -239,6 +241,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
         o.outline = v;
+    } else if (eql(u8, name, "--occlusion")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0 and v <= 1)) return false;
+        o.occlusion = v;
     } else if (eql(u8, name, "--fog")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 1)) return false;
