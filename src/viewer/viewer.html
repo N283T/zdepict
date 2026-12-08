@@ -76,7 +76,18 @@
   <span id="count"></span>
 </div>
 <div id="tag"></div>
-<div id="status"></div>
+<div id="status">starting…</div>
+<script>
+"use strict";
+// Whatever stops the page is said where it can be read, since not every
+// place that shows this page shows a console.
+addEventListener("error", event => {
+  document.getElementById("status").textContent = "viewer error: " + event.message;
+});
+addEventListener("unhandledrejection", event => {
+  document.getElementById("status").textContent = "viewer error: " + String(event.reason);
+});
+</script>
 <div id="drop">Drop to open</div>
 <script>
 "use strict";
@@ -221,28 +232,59 @@ function fromBase64(text) {
 }
 
 // The renderer's thread. Sandboxed frames may refuse a worker made from a
-// blob of the page's text, and some refuse one from a data: address too;
-// each way is tried in turn. When none works the renderer runs on the
-// page's thread, which leaves the page stiff while a full picture is drawn.
+// blob of the page's text, and some refuse one from a data: address too,
+// either at once or only when the worker fails to load. Each way is tried
+// in turn until one answers; what was sent to a way that never answered is
+// sent again to the next. When none works the renderer runs on the page's
+// thread, which leaves the page stiff while a full picture is drawn.
 let rendererOnPage = false;
 function startRenderer() {
   const source = "onmessage = (" + zmolsnapRenderer + ")((m, t) => postMessage(m, t));";
-  try {
-    return new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
-  } catch (error) { /* the next way */ }
-  try {
-    return new Worker("data:text/javascript," + encodeURIComponent(source));
-  } catch (error) { /* the next way */ }
-  rendererOnPage = true;
-  const page = {
+  const ways = [
+    () => new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" }))),
+    () => new Worker("data:text/javascript," + encodeURIComponent(source)),
+  ];
+  let send = null, answered = false, unanswered = [];
+  const handle = {
     onmessage: null,
     onerror: null,
-    postMessage(m) {
-      setTimeout(() => receive({ data: m }).catch(e => { if (page.onerror) page.onerror({ message: String(e) }); }), 0);
+    postMessage(m, transfer) {
+      if (!answered) unanswered.push(m);
+      send(m, answered ? transfer : undefined);
     },
   };
-  const receive = zmolsnapRenderer(m => setTimeout(() => { if (page.onmessage) page.onmessage({ data: m }); }, 0));
-  return page;
+  const answer = event => {
+    answered = true;
+    unanswered = [];
+    if (handle.onmessage) handle.onmessage(event);
+  };
+  const fail = event => { if (handle.onerror) handle.onerror(event); };
+  function next() {
+    while (ways.length) {
+      let worker;
+      try { worker = ways.shift()(); } catch (error) { continue; }
+      let dropped = false;
+      const drop = () => {
+        if (dropped || answered) return;
+        dropped = true;
+        worker.terminate();
+        const again = unanswered;
+        unanswered = [];
+        next();
+        for (const m of again) handle.postMessage(m);
+      };
+      worker.onmessage = event => { if (!dropped) answer(event); };
+      worker.onerror = event => { if (answered) fail(event); else drop(); };
+      setTimeout(drop, 5000);
+      send = (m, transfer) => worker.postMessage(m, transfer || []);
+      return;
+    }
+    rendererOnPage = true;
+    const receive = zmolsnapRenderer(m => setTimeout(() => answer({ data: m }), 0));
+    send = m => setTimeout(() => receive({ data: m }).catch(error => fail({ message: String(error) })), 0);
+  }
+  next();
+  return handle;
 }
 const worker = startRenderer();
 let names = null;
@@ -1391,7 +1433,7 @@ function wire() {
   });
 }
 
-worker.onerror = event => { statusLine.textContent = "viewer failed to start: " + event.message; };
+worker.onerror = event => { statusLine.textContent = "viewer error: " + (event.message || "the renderer stopped"); };
 worker.postMessage({ kind: "start", wasm: fromBase64(WASM_BASE64) });
 </script>
 </body>
