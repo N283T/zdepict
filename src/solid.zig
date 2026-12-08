@@ -408,7 +408,9 @@ pub fn resolveStyle(s: *const structure.Structure, requested: style.Style) style
 }
 
 /// View-space extent of what `draw` will draw for `chosen`.
-pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.Style, ligands: style.Ligands) Box {
+pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.Style, options: style.Options) Box {
+    const ligands = options.ligands;
+    const some_hidden = options.chain_styles.len > 0;
     var min: [2]f32 = @splat(std.math.inf(f32));
     var max: [2]f32 = @splat(-std.math.inf(f32));
     const grow = struct {
@@ -420,10 +422,19 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
         }
     }.f;
     if (chosen.atomic()) {
-        for (s.atoms) |atom| grow(&min, &max, view.apply(atom.pos), if (chosen == .surface) 2.6 else 1.9);
+        var cursor: scene.ResidueCursor = .{};
+        for (s.atoms) |atom| {
+            if (some_hidden and !atom.hetero) {
+                if (cursor.chainOf(s, atom)) |index| {
+                    if (options.chainStyle(s.chains[index].asym, chosen) == null) continue;
+                }
+            }
+            grow(&min, &max, view.apply(atom.pos), if (chosen == .surface) 2.6 else 1.9);
+        }
     } else {
         const pad: f32 = if (chosen == .residues) 3.6 else 2.0;
         for (s.chains) |chain| {
+            if (some_hidden and options.chainStyle(chain.asym, chosen) == null) continue;
             for (chain.residues) |residue| {
                 grow(&min, &max, view.apply(residue.trace), pad);
                 if (residue.base_tip) |tip| grow(&min, &max, view.apply(tip), 0.6);
@@ -451,132 +462,154 @@ pub fn draw(
     defer scratch_arena.deinit();
     const scratch = scratch_arena.allocator();
 
-    const chosen = resolveStyle(s, options.style);
-    var scheme = style.Scheme.init(options, s, chosen);
-    scheme.setMark(s, options.mark);
+    const default = resolveStyle(s, options.style);
     const params: ribbon.Params = .{ .loop_smoothing = options.loop_smoothing };
+    const passes: scene.Passes = try .init(scratch, s, options, default);
+    // Ids of a cartoon's pieces, kept apart from pass to pass.
+    var next_id: u32 = 0;
 
-    switch (chosen) {
-        .auto => unreachable,
-        .cartoon, .backbone, .putty => {
-            var next_id: u32 = 0;
-            const bases: ?scene.Bases = if (options.nucleic != .rods) try .find(scratch, s, view) else null;
-            const drawer: PieceDrawer = .{
-                .target = target,
-                .scratch = scratch,
-                .view = view,
-                .params = params,
-                .next_id = &next_id,
-                .radius = if (chosen == .backbone) backbone_radius else coil_radius,
-                .nucleic = options.nucleic,
-                .bases = if (bases) |*found| found else null,
-                .helix = if (chosen == .cartoon) options.helix else .ribbon,
-                .putty = if (chosen == .putty) style.bRange(s) else null,
-            };
-            try scene.forEachPiece(scratch, s, view, scheme, chosen != .cartoon, drawer);
-        },
-        .residues => for (s.chains, 0..) |chain, chain_index| {
-            for (chain.residues, 0..) |residue, i| {
-                target.sphere(
-                    view.apply(residue.trace),
-                    if (residue.kind == .nucleic) 3.6 else 2.6,
-                    scheme.residue(chain, chain_index, i),
-                    @intCast(chain_index + 1),
-                );
-            }
-        },
-        .surface => {
-            const colors = try scratch.alloc(Rgb, s.atoms.len);
-            const skip = try scratch.alloc(bool, s.atoms.len);
-            var cursor: scene.ResidueCursor = .{};
-            const by_residue = scheme.by.perResidue();
-            for (s.atoms, colors, skip) |atom, *color, *skipped| {
-                const chain_index = cursor.chainOf(s, atom);
-                skipped.* = atom.hetero;
-                if (atom.hetero) continue;
-                const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
-                // One colour over a chain or a residue, without the
-                // lighter carbon that tells the spheres of `atoms` apart.
-                color.* = if (scheme.by == .element or chain_index == null)
-                    scheme.atom(atom, s, chain_index, residue_index)
-                else if (residue_index) |r|
-                    scheme.residue(s.chains[chain_index.?], chain_index.?, r)
-                else
-                    scheme.chain(s.chains[chain_index.?], chain_index.?);
-            }
-            const made = try surface.build(scratch, s.atoms, skip);
-            const places = try scratch.alloc(Vec3, made.positions.len);
-            const facing = try scratch.alloc(Vec3, made.positions.len);
-            for (made.positions, made.normals, places, facing) |p, n, *place, *normal| {
-                place.* = view.apply(p);
-                normal.* = vec.apply(view.rotation, n);
-            }
-            for (made.quads) |quad| {
-                // A quadrilateral belongs to the atom of its first corner.
-                const owner = s.atoms[made.owners[quad[0]]];
-                target.quad(
-                    .{ places[quad[0]], places[quad[1]], places[quad[2]], places[quad[3]] },
-                    .{ facing[quad[0]], facing[quad[1]], facing[quad[2]], facing[quad[3]] },
-                    colors[made.owners[quad[0]]],
-                    owner.chain + 1,
-                );
-            }
-        },
-        .atoms, .sticks, .balls => {
-            const colors = try scratch.alloc(Rgb, s.atoms.len);
-            var cursor: scene.ResidueCursor = .{};
-            const by_residue = scheme.by.perResidue();
-            for (s.atoms, colors) |atom, *color| {
-                const chain_index = cursor.chainOf(s, atom);
-                const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
-                color.* = scheme.atom(atom, s, chain_index, residue_index);
-                // Sticks and balls leave the hetero atoms to the ligands.
-                if (chosen != .atoms and atom.hetero) continue;
-                const polymer = !atom.hetero and chain_index != null;
-                target.sphere(
-                    view.apply(atom.pos),
-                    switch (chosen) {
-                        .atoms => style.vdwRadius(atom.element),
-                        .sticks => stick_radius,
-                        else => ball_radius,
-                    },
-                    color.*,
-                    if (polymer) atom.chain + 1 else hetero_id_base + atom.group,
-                );
-            }
-            if (chosen != .atoms) {
-                const radius: f32 = if (chosen == .sticks) stick_radius else ball_stick_radius;
-                // The atoms' spheres close the sticks, so these are open;
-                // a large structure gets fewer faces around each.
-                const sides: usize = if (s.atoms.len > 20000) 6 else 8;
-                for (try bonds.polymer(scratch, s)) |bond| {
-                    const from = view.apply(s.atoms[bond.a].pos);
-                    const to = view.apply(s.atoms[bond.b].pos);
-                    const id = s.atoms[bond.a].chain + 1;
-                    if (std.mem.eql(u8, &colors[bond.a], &colors[bond.b])) {
-                        cylinder(target, from, to, radius, sides, colors[bond.a], id);
-                    } else {
-                        const mid = vec.lerp(from, to, 0.5);
-                        cylinder(target, from, mid, radius, sides, colors[bond.a], id);
-                        cylinder(target, mid, to, radius, sides, colors[bond.b], id);
+    for (std.enums.values(style.Style)) |pass| {
+        if (!passes.has(pass)) continue;
+        const chosen = pass;
+        const skip = try passes.skips(scratch, chosen);
+        var scheme = style.Scheme.init(options, s, chosen);
+        scheme.setMark(s, options.mark);
+        switch (chosen) {
+            .auto => unreachable,
+            .cartoon, .backbone, .putty => {
+                const bases: ?scene.Bases = if (options.nucleic != .rods) try .find(scratch, s, view) else null;
+                const drawer: PieceDrawer = .{
+                    .target = target,
+                    .scratch = scratch,
+                    .view = view,
+                    .params = params,
+                    .next_id = &next_id,
+                    .radius = if (chosen == .backbone) backbone_radius else coil_radius,
+                    .nucleic = options.nucleic,
+                    .bases = if (bases) |*found| found else null,
+                    .helix = if (chosen == .cartoon) options.helix else .ribbon,
+                    .putty = if (chosen == .putty) style.bRange(s) else null,
+                };
+                try scene.forEachPiece(scratch, s, view, scheme, chosen != .cartoon, skip, drawer);
+            },
+            .residues => for (s.chains, 0..) |chain, chain_index| {
+                if (skip[chain_index]) continue;
+                for (chain.residues, 0..) |residue, i| {
+                    target.sphere(
+                        view.apply(residue.trace),
+                        if (residue.kind == .nucleic) 3.6 else 2.6,
+                        scheme.residue(chain, chain_index, i),
+                        @intCast(chain_index + 1),
+                    );
+                }
+            },
+            .surface => {
+                const colors = try scratch.alloc(Rgb, s.atoms.len);
+                const left_out = try scratch.alloc(bool, s.atoms.len);
+                var cursor: scene.ResidueCursor = .{};
+                const by_residue = scheme.by.perResidue();
+                for (s.atoms, colors, left_out) |atom, *color, *skipped| {
+                    const chain_index = cursor.chainOf(s, atom);
+                    skipped.* = atom.hetero or !passes.covers(chosen, atom, chain_index);
+                    if (skipped.*) continue;
+                    const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
+                    // One colour over a chain or a residue, without the
+                    // lighter carbon that tells the spheres of `atoms` apart.
+                    color.* = if (scheme.by == .element or chain_index == null)
+                        scheme.atom(atom, s, chain_index, residue_index)
+                    else if (residue_index) |r|
+                        scheme.residue(s.chains[chain_index.?], chain_index.?, r)
+                    else
+                        scheme.chain(s.chains[chain_index.?], chain_index.?);
+                }
+                const made = try surface.build(scratch, s.atoms, left_out);
+                const places = try scratch.alloc(Vec3, made.positions.len);
+                const facing = try scratch.alloc(Vec3, made.positions.len);
+                for (made.positions, made.normals, places, facing) |p, n, *place, *normal| {
+                    place.* = view.apply(p);
+                    normal.* = vec.apply(view.rotation, n);
+                }
+                for (made.quads) |quad| {
+                    // A quadrilateral belongs to the atom of its first corner.
+                    const owner = s.atoms[made.owners[quad[0]]];
+                    // Colours run smoothly from corner to corner.
+                    for ([2][3]usize{ .{ 0, 1, 2 }, .{ 0, 2, 3 } }) |half| {
+                        const a = quad[half[0]];
+                        const b = quad[half[1]];
+                        const c = quad[half[2]];
+                        target.blended(
+                            .{ places[a], places[b], places[c] },
+                            .{ facing[a], facing[b], facing[c] },
+                            .{ colors[made.owners[a]], colors[made.owners[b]], colors[made.owners[c]] },
+                            owner.chain + 1,
+                        );
                     }
                 }
-            }
-        },
+            },
+            .atoms, .sticks, .balls => {
+                const colors = try scratch.alloc(Rgb, s.atoms.len);
+                const mine = try scratch.alloc(bool, s.atoms.len);
+                var cursor: scene.ResidueCursor = .{};
+                const by_residue = scheme.by.perResidue();
+                for (s.atoms, colors, mine) |atom, *color, *covered| {
+                    const chain_index = cursor.chainOf(s, atom);
+                    covered.* = passes.covers(chosen, atom, chain_index);
+                    if (!covered.*) continue;
+                    const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
+                    color.* = scheme.atom(atom, s, chain_index, residue_index);
+                    // Sticks and balls leave the hetero atoms to the ligands.
+                    if (chosen != .atoms and atom.hetero) continue;
+                    const polymer = !atom.hetero and chain_index != null;
+                    target.sphere(
+                        view.apply(atom.pos),
+                        switch (chosen) {
+                            .atoms => style.vdwRadius(atom.element),
+                            .sticks => stick_radius,
+                            else => ball_radius,
+                        },
+                        color.*,
+                        if (polymer) atom.chain + 1 else hetero_id_base + atom.group,
+                    );
+                }
+                if (chosen != .atoms) {
+                    const radius: f32 = if (chosen == .sticks) stick_radius else ball_stick_radius;
+                    // The atoms' spheres close the sticks, so these are open;
+                    // a large structure gets fewer faces around each.
+                    const sides: usize = if (s.atoms.len > 20000) 6 else 8;
+                    for (try bonds.polymer(scratch, s)) |bond| {
+                        if (!mine[bond.a] or !mine[bond.b]) continue;
+                        const from = view.apply(s.atoms[bond.a].pos);
+                        const to = view.apply(s.atoms[bond.b].pos);
+                        const id = s.atoms[bond.a].chain + 1;
+                        if (std.mem.eql(u8, &colors[bond.a], &colors[bond.b])) {
+                            cylinder(target, from, to, radius, sides, colors[bond.a], id);
+                        } else {
+                            const mid = vec.lerp(from, to, 0.5);
+                            cylinder(target, from, mid, radius, sides, colors[bond.a], id);
+                            cylinder(target, mid, to, radius, sides, colors[bond.b], id);
+                        }
+                    }
+                }
+            },
+        }
     }
 
+    const chosen = default;
+    var scheme = style.Scheme.init(options, s, chosen);
+    scheme.setMark(s, options.mark);
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
             const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic());
             const found = all.bonds;
             const anchors: scene.Anchors = if (chosen.traced())
-                try .find(scratch, s, view, scheme, chosen != .cartoon, params, all.shown)
+                try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)
             else
                 .{};
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
+                if (passes.hides(s, a) or passes.hides(s, c)) continue;
                 const pa = anchors.place(s, view, bond.a);
                 const pc = anchors.place(s, view, bond.b);
                 const neighbour: ?Vec3 = if (bond.order > 1)
@@ -596,6 +629,7 @@ pub fn draw(
             // ribbon and only needs its stick closed off.
             for (all.shown) |index| {
                 const atom = s.atoms[index];
+                if (passes.hides(s, atom)) continue;
                 const on_trace = for ([_][]const u8{ "CA", "P", "C4'" }) |name| {
                     if (atom.name_key == structure.nameKey(name)) break true;
                 } else false;

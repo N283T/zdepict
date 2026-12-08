@@ -426,6 +426,31 @@ export fn zs_chain_color(ptr: [*]const u8, len: usize, rgb: u32) u32 {
     return 1;
 }
 
+/// Styles the page chose for single chains. The ids are copies.
+var chain_styles: std.ArrayList(zmolsnap.style.ChainStyle) = .empty;
+
+/// Forgets every chain's own style.
+export fn zs_chain_styles_clear() void {
+    for (chain_styles.items) |one| gpa.free(one.asym);
+    chain_styles.clearRetainingCapacity();
+}
+
+/// Draws the chains with this `label_asym_id` in the style numbered
+/// `chosen` (as `zs_names` numbers them), or not at all when it is
+/// negative, in the pictures that follow. Returns 1 on success.
+export fn zs_chain_style(ptr: [*]const u8, len: usize, chosen: i32) u32 {
+    const styles = std.enums.values(zmolsnap.style.Style);
+    const asym = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    chain_styles.append(gpa, .{
+        .asym = asym,
+        .style = if (chosen < 0) null else styles[@min(@as(usize, @intCast(chosen)), styles.len - 1)],
+    }) catch {
+        gpa.free(asym);
+        return 0;
+    };
+    return 1;
+}
+
 var chains_text: std.ArrayList(u8) = .empty;
 
 /// JSON: the polymer chains of what is loaded, one entry for each
@@ -504,6 +529,7 @@ fn options(width: u32, height: u32) zmolsnap.Options {
             .loop_smoothing = @intCast(@min(int(.smooth), 8)),
             .mark = mark,
             .chain_colors = chain_colors.items,
+            .chain_styles = chain_styles.items,
             .ligand_carbon = if (int(.has_ligand_carbon) != 0) rgbOf(int(.ligand_carbon)) else null,
         },
         .turn = turn,

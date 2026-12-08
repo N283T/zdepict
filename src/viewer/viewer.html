@@ -26,7 +26,7 @@
   #panel button { cursor: pointer; }
   #panel input[type=color], #swatches input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid var(--line);
     border-radius: 4px; background: transparent; cursor: pointer; }
-  #swatches { position: fixed; top: 10px; right: 10px; display: none; flex-direction: column; gap: 4px; width: 200px;
+  #swatches { position: fixed; top: 10px; right: 10px; display: none; flex-direction: column; gap: 4px; width: 290px;
     overflow-y: auto; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line);
     border-radius: 8px; backdrop-filter: blur(6px); box-sizing: border-box; }
   #swatches.open { display: flex; }
@@ -34,6 +34,8 @@
   #swatches .row { display: flex; gap: 8px; align-items: center; }
   #swatches .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #swatches .row small { color: var(--dim); }
+  #swatches select { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 5px;
+    padding: 1px 4px; max-width: 108px; }
   #swatches .all { padding-bottom: 4px; border-bottom: 1px solid var(--line); }
   #swatches button { font: inherit; color: var(--dim); background: transparent; border: 0; padding: 0 2px; cursor: pointer; }
   #swatches button:hover { color: var(--text); }
@@ -82,7 +84,7 @@
   <label title="Fading with depth">Fog <input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"></label>
   <label><input id="shadow" type="checkbox" checked> Shadow</label>
   <label><input id="spin" type="checkbox"> Spin</label>
-  <button id="colors" title="Colours of single chains and of the ligands">Colours…</button>
+  <button id="colors" title="Each chain's colour and style, and the colour of the ligands">Chains…</button>
   <button id="reset" title="Back to the automatic view">Reset</button>
   <button id="open">Open…</button>
   <button id="save">Save PNG</button>
@@ -95,9 +97,9 @@
   <span id="count"></span>
 </div>
 <div id="swatches">
-  <div class="head"><b>Colours</b><button id="swatchesClose" title="Close">×</button></div>
+  <div class="head"><b>Chains</b><button id="swatchesClose" title="Close">×</button></div>
   <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a"><span>Ligand carbon</span><button data-clear="ligand" title="Back to grey">reset</button></div>
-  <div class="row all"><input id="allChains" type="color" value="#4c8ec9"><span>All chains</span><button data-clear="chains" title="Back to the palette">reset</button></div>
+  <div class="row all"><input id="allChains" type="color" value="#4c8ec9"><span>All chains</span><button data-clear="chains" title="Back to the palette and one style">reset</button></div>
   <div id="chainRows"></div>
 </div>
 <div id="tag"></div>
@@ -122,7 +124,7 @@ addEventListener("unhandledrejection", event => {
 // given the way to post its replies and returns what takes a message.
 function zmolsnapRenderer(postMessage) {
 let onmessage;
-let wasm = null, slot = {}, shown = -1, looks = [], tinted = "[]";
+let wasm = null, slot = {}, shown = -1, looks = [], tinted = "[[],[]]";
 
 function text(ptr, len) {
   return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
@@ -143,17 +145,23 @@ function setSlots(m) {
   for (const [name, value] of Object.entries(m.floats)) f[slot[name]] = value;
   for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
   // The chains' own colours, when they are not the ones last handed over.
-  const tints = JSON.stringify(m.tints || []);
+  const tints = JSON.stringify([m.tints || [], m.shows || []]);
   if (tints === tinted) return;
   tinted = tints;
   wasm.zs_chain_colors_clear();
+  wasm.zs_chain_styles_clear();
   const encoder = new TextEncoder();
-  for (const [id, rgb] of m.tints || []) {
-    const [ptr, len] = pass(encoder.encode(id));
-    if (!ptr) continue;
-    wasm.zs_chain_color(ptr, len, rgb);
-    wasm.zs_free(ptr, len);
-  }
+  const each = (list, give) => {
+    for (const [id, value] of list || []) {
+      const [ptr, len] = pass(encoder.encode(id));
+      if (!ptr) continue;
+      give(ptr, len, value);
+      wasm.zs_free(ptr, len);
+    }
+  };
+  each(m.tints, wasm.zs_chain_color);
+  // A style by its number, or -1 for a hidden chain.
+  each(m.shows, wasm.zs_chain_style);
 }
 
 onmessage = async event => {
@@ -266,6 +274,8 @@ const controls = ["style", "look", "color", "palette", "ligands", "links", "heli
 // Colours chosen by hand: of single chains, by id (0xRRGGBB), and of the
 // ligands' carbon atoms ("" for the usual grey).
 const tints = new Map();
+// Styles chosen for single chains, by id: a style's name, or "hidden".
+const shows = new Map();
 let ligandCarbon = "";
 let chains = [], chainsFor = "";
 // The background as six hex digits, or "" for the look's own.
@@ -402,6 +412,7 @@ function describe(quality) {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
     ints, turn: turn.slice(), tints: [...tints],
+    shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : names.style.indexOf(name)]),
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
       fog: Number(document.getElementById("fog").value), zoom, pan_x: pan[0], pan_y: pan[1],
@@ -586,9 +597,20 @@ function showChains() {
     count.textContent = chain.residues;
     const clear = document.createElement("button");
     clear.textContent = "reset";
-    clear.title = "Back to the palette";
-    clear.addEventListener("click", () => { tints.delete(chain.id); showChains(); refresh(); });
-    row.append(input, name, count, clear);
+    clear.title = "Back to the palette and the style of the rest";
+    clear.addEventListener("click", () => { tints.delete(chain.id); shows.delete(chain.id); showChains(); refresh(); });
+    // The chain's own style: as the rest, one of the styles, or hidden.
+    const how = document.createElement("select");
+    how.title = `How chain ${chain.id} is drawn`;
+    how.add(new Option("as the rest", ""));
+    for (const value of names.style) if (value !== "auto") how.add(new Option(value, value));
+    how.add(new Option("hidden", "hidden"));
+    how.value = shows.get(chain.id) || "";
+    how.addEventListener("change", () => {
+      if (how.value) shows.set(chain.id, how.value); else shows.delete(chain.id);
+      refresh();
+    });
+    row.append(input, name, count, how, clear);
     rows.append(row);
   }
 }
@@ -645,6 +667,7 @@ async function openFiles(files) {
     component = "";
     // Another file has other chains.
     tints.clear();
+    shows.clear();
     frameBytes = null;
     frameName = "";
   }
@@ -1415,7 +1438,7 @@ function gpuDraw(g) {
 // What the geometry depends on, apart from the frame of a trajectory.
 function meshBase() {
   return [loadSerial, pickSerial, ...controls.map(name => document.getElementById(name).selectedIndex),
-    ligandCarbon, JSON.stringify([...tints])].join();
+    ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows])].join();
 }
 
 // True when there is geometry to draw for what is on show now. Geometry
@@ -1699,9 +1722,10 @@ function wire() {
   swatches.addEventListener("click", event => {
     const what = event.target.dataset.clear;
     if (what === "ligand") { ligandCarbon = ""; document.getElementById("ligandCarbon").value = "#9a9a9a"; refresh(); }
-    if (what === "chains") { tints.clear(); showChains(); refresh(); }
+    if (what === "chains") { tints.clear(); shows.clear(); showChains(); refresh(); }
   });
   for (const given of INITIAL.chain_colors || []) tints.set(given.id, given.rgb);
+  for (const given of INITIAL.chain_styles || []) shows.set(given.id, given.style);
   if (INITIAL.ligand_carbon != null) {
     ligandCarbon = hex6(INITIAL.ligand_carbon);
     document.getElementById("ligandCarbon").value = "#" + ligandCarbon;

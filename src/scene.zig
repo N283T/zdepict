@@ -124,6 +124,53 @@ const Builder = struct {
     }
 };
 
+/// The styles a picture is drawn in. Chains may each have their own, so a
+/// picture is drawn in passes, one per style, each over the chains of that
+/// style. Atoms that belong to no chain, and all hetero atoms, go with the
+/// picture's own style.
+pub const Passes = struct {
+    default: style.Style,
+    /// Per chain; `null` for a hidden one.
+    per_chain: []?style.Style,
+
+    pub fn init(scratch: Allocator, s: *const structure.Structure, options: style.Options, default: style.Style) Allocator.Error!Passes {
+        const per_chain = try scratch.alloc(?style.Style, s.chains.len);
+        for (s.chains, per_chain) |chain, *one| one.* = options.chainStyle(chain.asym, default);
+        return .{ .default = default, .per_chain = per_chain };
+    }
+
+    pub fn has(self: Passes, chosen: style.Style) bool {
+        if (chosen == .auto) return false;
+        if (chosen == self.default) return true;
+        for (self.per_chain) |one| {
+            if (one != null and one.? == chosen) return true;
+        }
+        return false;
+    }
+
+    /// Whether the pass for `chosen` draws this atom.
+    pub fn covers(self: Passes, chosen: style.Style, atom: structure.Atom, chain_index: ?usize) bool {
+        if (atom.hetero) return chosen == self.default;
+        const index = chain_index orelse return chosen == self.default;
+        const one = self.per_chain[index] orelse return false;
+        return one == chosen;
+    }
+
+    /// Whether this atom's chain is hidden.
+    pub fn hides(self: Passes, s: *const structure.Structure, atom: structure.Atom) bool {
+        if (atom.hetero) return false;
+        const index = chainIndexOf(s, atom.chain) orelse return false;
+        return self.per_chain[index] == null;
+    }
+
+    /// For each chain, whether the pass for `chosen` leaves it out.
+    pub fn skips(self: Passes, scratch: Allocator, chosen: style.Style) Allocator.Error![]bool {
+        const out = try scratch.alloc(bool, self.per_chain.len);
+        for (self.per_chain, out) |one, *skip| skip.* = one == null or one.? != chosen;
+        return out;
+    }
+};
+
 /// One connected piece of a chain, in view space.
 pub const Piece = struct {
     trace: []Vec3,
@@ -256,9 +303,12 @@ pub fn forEachPiece(
     scheme: style.Scheme,
     /// Draw helices and strands as coil too: the `backbone` style.
     coil_only: bool,
+    /// Chains to leave out, by index; empty for none.
+    skip: []const bool,
     context: anytype,
 ) !void {
     for (s.chains, 0..) |chain, chain_index| {
+        if (skip.len > 0 and skip[chain_index]) continue;
         var start: usize = 0;
         while (start < chain.residues.len) {
             var end = start;
@@ -303,6 +353,7 @@ pub const Anchors = struct {
         view: orient.View,
         scheme: style.Scheme,
         coil_only: bool,
+        skip: []const bool,
         params: ribbon.Params,
         shown: []const u32,
     ) Allocator.Error!Anchors {
@@ -330,7 +381,7 @@ pub const Anchors = struct {
                 }
             }
         };
-        try forEachPiece(scratch, s, view, scheme, coil_only, Collector{ .scratch = scratch, .params = params, .wanted = &wanted, .out = &anchors });
+        try forEachPiece(scratch, s, view, scheme, coil_only, skip, Collector{ .scratch = scratch, .params = params, .wanted = &wanted, .out = &anchors });
         return anchors;
     }
 
@@ -506,37 +557,35 @@ pub fn chainIndexOf(s: *const structure.Structure, ordinal: u32) ?usize {
     return null;
 }
 
-/// Builds the scene. The caller owns the result.
-pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, options: style.Options) Allocator.Error!Scene {
-    var scratch_arena = std.heap.ArenaAllocator.init(gpa);
-    defer scratch_arena.deinit();
-    const scratch = scratch_arena.allocator();
-
-    var b: Builder = .{ .gpa = gpa, .scratch = scratch };
-    errdefer b.prims.deinit(gpa);
-
-    const chosen: style.Style = switch (options.style) {
-        .auto => if (s.residueCount() > residue_threshold) .residues else .cartoon,
-        else => |given| given,
-    };
+/// Draws the polymer of the chains whose style is `chosen`.
+fn drawPass(
+    b: *Builder,
+    scratch: Allocator,
+    s: *const structure.Structure,
+    view: orient.View,
+    options: style.Options,
+    passes: Passes,
+    chosen: style.Style,
+    params: ribbon.Params,
+) Allocator.Error!void {
+    const skip = try passes.skips(scratch, chosen);
     var scheme = style.Scheme.init(options, s, chosen);
     scheme.setMark(s, options.mark);
-    const params: ribbon.Params = .{ .loop_smoothing = options.loop_smoothing };
-
     switch (chosen) {
         .auto => unreachable,
         .cartoon, .backbone, .putty => {
             const drawer: PieceDrawer = .{
-                .b = &b,
+                .b = b,
                 .view = view,
                 .params = params,
                 .width = if (chosen == .backbone) backbone_width else coil_width,
                 .helix = if (chosen == .cartoon) options.helix else .ribbon,
                 .putty = if (chosen == .putty) style.bRange(s) else null,
             };
-            try forEachPiece(scratch, s, view, scheme, chosen != .cartoon, drawer);
+            try forEachPiece(scratch, s, view, scheme, chosen != .cartoon, skip, drawer);
         },
         .residues => for (s.chains, 0..) |chain, chain_index| {
+            if (skip[chain_index]) continue;
             for (chain.residues, 0..) |residue, i| {
                 try b.ball(view.apply(residue.trace), if (residue.kind == .nucleic) 3.4 else 2.3, scheme.residue(chain, chain_index, i));
             }
@@ -545,10 +594,13 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
         .atoms, .sticks, .balls, .surface => {
             const spheres = chosen == .atoms or chosen == .surface;
             const colors = try scratch.alloc(Rgb, s.atoms.len);
+            const mine = try scratch.alloc(bool, s.atoms.len);
             var cursor: ResidueCursor = .{};
             const by_residue = scheme.by.perResidue();
-            for (s.atoms, colors) |atom, *color| {
+            for (s.atoms, colors, mine) |atom, *color, *covered| {
                 const chain_index = cursor.chainOf(s, atom);
+                covered.* = passes.covers(chosen, atom, chain_index);
+                if (!covered.*) continue;
                 const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
                 color.* = scheme.atom(atom, s, chain_index, residue_index);
                 if (chosen != .atoms and atom.hetero) continue;
@@ -562,6 +614,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             if (!spheres) {
                 const width: f32 = if (chosen == .sticks) stick_width else ball_stick_width;
                 for (try bonds.polymer(scratch, s)) |bond| {
+                    if (!mine[bond.a] or !mine[bond.b]) continue;
                     const from = view.apply(s.atoms[bond.a].pos);
                     const to = view.apply(s.atoms[bond.b].pos);
                     const mid = vec.lerp(from, to, 0.5);
@@ -571,6 +624,30 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             }
         },
     }
+}
+
+/// Builds the scene. The caller owns the result.
+pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, options: style.Options) Allocator.Error!Scene {
+    var scratch_arena = std.heap.ArenaAllocator.init(gpa);
+    defer scratch_arena.deinit();
+    const scratch = scratch_arena.allocator();
+
+    var b: Builder = .{ .gpa = gpa, .scratch = scratch };
+    errdefer b.prims.deinit(gpa);
+
+    const chosen: style.Style = switch (options.style) {
+        .auto => if (s.residueCount() > residue_threshold) .residues else .cartoon,
+        else => |given| given,
+    };
+    const params: ribbon.Params = .{ .loop_smoothing = options.loop_smoothing };
+    const passes: Passes = try .init(scratch, s, options, chosen);
+
+    for (std.enums.values(style.Style)) |pass| {
+        if (!passes.has(pass)) continue;
+        try drawPass(&b, scratch, s, view, options, passes, pass, params);
+    }
+    var scheme = style.Scheme.init(options, s, chosen);
+    scheme.setMark(s, options.mark);
 
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
@@ -578,16 +655,18 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic());
             const found = all.bonds;
             const anchors: Anchors = if (chosen.traced())
-                try .find(scratch, s, view, scheme, chosen != .cartoon, params, all.shown)
+                try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)
             else
                 .{};
             for (all.shown) |index| {
                 const atom = s.atoms[index];
+                if (passes.hides(s, atom)) continue;
                 try b.ball(anchors.place(s, view, index), 0.3, scheme.ligand(atom));
             }
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
+                if (passes.hides(s, a) or passes.hides(s, c)) continue;
                 const pa = anchors.place(s, view, bond.a);
                 const pc = anchors.place(s, view, bond.b);
                 const neighbour: ?Vec3 = if (bond.order > 1)
@@ -724,7 +803,7 @@ test "a link's side chain ends on the ribbon, not on the trace atom" {
     s.chains = &chains;
     const view: orient.View = .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity };
     const scheme = style.Scheme.init(.{ .color = .chain }, &s, .cartoon);
-    const anchors = try Anchors.find(arena, &s, view, scheme, false, .{}, &.{2});
+    const anchors = try Anchors.find(arena, &s, view, scheme, false, &.{}, .{}, &.{2});
     // 1-2-1 with the neighbours at y = -1: (-1 + 2 - 1) / 4.
     const at = anchors.place(&s, view, 2);
     try std.testing.expectApproxEqAbs(@as(f32, 6.6), at[0], 1e-5);

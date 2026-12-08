@@ -23,6 +23,7 @@ pub const Initial = struct {
     assembly: []const u8 = "",
     component: []const u8 = "",
     chain_colors: []const style.ChainColor = &.{},
+    chain_styles: []const style.ChainStyle = &.{},
     /// 0xRRGGBB.
     ligand_carbon: ?u32 = null,
 };

@@ -115,6 +115,10 @@ Drawing:
                           Give a chain (label_asym_id) a colour of its
                           own, such as 'A=#d04a4a'. Several may be
                           given, also as 'A=#d04a4a,B=#4a7cd0'.
+      --chain-style <id>=<name>
+                          Draw a chain in a style of its own, or not at
+                          all with 'hidden', such as 'A=surface' or
+                          'A=sticks,C=hidden'
       --ligand-carbon <hex>
                           Colour of the ligands' carbon atoms
                           (default: grey)
@@ -212,6 +216,10 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   0.8 A, coarser for very large structures. Each patch has the colour of
   the atom nearest it, so every colouring applies; `element` colours it by
   atom. An SVG draws the atoms instead.
+
+`--chain-style A=surface,C=hidden` draws single chains in a style of their
+own, or leaves them out; the rest keep `--style`. Ligands are drawn as
+before, also those beside a hidden chain.
 - `auto`: cartoon, or atoms above 3500 residues, where a cartoon stops being
   readable. The SVG writer uses one disc per residue above 6000 residues.
 
@@ -294,9 +302,10 @@ of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
 right-drag (or Control-drag, or two fingers) moves it, the wheel zooms, and
 the controls change style, look, colouring, palette, helices, bases, links, assembly,
 background, outline, fog and shadow, spin it, open another file (also by
-dropping it on the page) and save a PNG. Colours… opens a list of the
-chains with a colour to pick for each, for all at once and for the ligands'
-carbon atoms, and Back takes any colour as `custom`. It needs no server and
+dropping it on the page) and save a PNG. Chains… opens a list of the
+chains with a colour and a style to pick for each (or `hidden`), a colour
+for all at once and one for the ligands' carbon atoms, and Back takes any
+colour as `custom`. It needs no server and
 no network.
 
 - While the view moves (dragging, zooming, spinning, playing) the picture
