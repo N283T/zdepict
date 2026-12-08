@@ -29,6 +29,7 @@ pub const secondary = @import("secondary.zig");
 pub const solid = @import("solid.zig");
 pub const structure = @import("structure.zig");
 pub const style = @import("style.zig");
+pub const surface = @import("surface.zig");
 pub const svg = @import("svg.zig");
 pub const vec = @import("vec.zig");
 

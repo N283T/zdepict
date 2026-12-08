@@ -541,7 +541,9 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
                 try b.ball(view.apply(residue.trace), if (residue.kind == .nucleic) 3.4 else 2.3, scheme.residue(chain, chain_index, i));
             }
         },
-        .atoms, .sticks, .balls => {
+        // A vector picture has no surface: it draws the atoms under it.
+        .atoms, .sticks, .balls, .surface => {
+            const spheres = chosen == .atoms or chosen == .surface;
             const colors = try scratch.alloc(Rgb, s.atoms.len);
             var cursor: ResidueCursor = .{};
             const by_residue = scheme.by.perResidue();
@@ -551,13 +553,13 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
                 color.* = scheme.atom(atom, s, chain_index, residue_index);
                 if (chosen != .atoms and atom.hetero) continue;
                 const radius: f32 = switch (chosen) {
-                    .atoms => style.vdwRadius(atom.element) * 0.92,
+                    .atoms, .surface => style.vdwRadius(atom.element) * 0.92,
                     .sticks => 0.5 * stick_width,
                     else => ball_radius,
                 };
                 try b.ball(view.apply(atom.pos), radius, color.*);
             }
-            if (chosen != .atoms) {
+            if (!spheres) {
                 const width: f32 = if (chosen == .sticks) stick_width else ball_stick_width;
                 for (try bonds.polymer(scratch, s)) |bond| {
                     const from = view.apply(s.atoms[bond.a].pos);
