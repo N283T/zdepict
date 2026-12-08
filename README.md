@@ -156,10 +156,11 @@ Movies:
 
 PNG only:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
-                          blueprint, chalk, neon, sticker or pixel
-                          (default: auto; toon for cartoons, flat
-                          otherwise). sticker adds a white border
-                          around the whole shape.
+                          blueprint, chalk, neon, sticker, silhouette
+                          or pixel (default: auto; toon for cartoons,
+                          flat otherwise). sticker adds a white
+                          border around the whole shape; silhouette
+                          is flat shapes. These two apply to SVG too.
       --outline <px>      Ink width; 0 for none (default: 1.4)
       --no-shadow         No drop shadow
       --occlusion <0-1>   Contact shadows: darkens what lies behind its
@@ -267,8 +268,24 @@ gives one chain a colour of its own, over any colouring, and
   fills the gaps inside it. Without `--background` everything outside the
   border is transparent, so the picture drops onto any slide; a small
   `--width` and `--height` make an icon.
+- `silhouette`: flat shapes. Every body (a chain of a surface, a stretch
+  of chain in a cartoon, a ligand) is its plain colour with ink only
+  around it, and `--color auto` is one colour a chain. It suits
+  `--style surface` and `atoms` best.
 
-  ![sticker](docs/gallery/4hhb-sticker.png)
+  | ![sticker](docs/gallery/4hhb-sticker.png) | ![silhouette](docs/gallery/4hhb-silhouette.svg) |
+  |---|---|
+  | `--look sticker` | `--look silhouette --style surface -o 4hhb.svg` |
+
+`sticker` and `silhouette` are the two looks an SVG has as well:
+
+- `--look sticker` puts the same white border, as one path, behind the
+  usual SVG drawing, with a plain darker copy of it for a shadow
+  (`--no-shadow` leaves that out).
+- `--look silhouette` writes the shapes themselves: one smooth path per
+  body, traced from the picture, in the mean of the body's colours. A
+  surface of haemoglobin is six paths and under 50 kB; `--outline` sets the
+  line's width.
 
 `hatch`, `blueprint`, `chalk` and `neon` bring their own background;
 `--background` replaces it.

@@ -1,0 +1,167 @@
+//! Vector outlines of a rasterized picture, for SVG.
+//!
+//! Two looks are made of whole shapes and not of the cartoon's pieces: the
+//! `sticker`'s border and the `silhouette`. Both are found by drawing the
+//! solid geometry into a `raster.Target`, as a PNG is, and tracing it.
+//!
+//! Definitions:
+//! - A body is everything the solid painter gave one id: a stretch of
+//!   chain in a cartoon, a chain of a surface, a ligand.
+//! - The silhouette of a body is the part of the picture where it is the
+//!   nearest thing, its steps rounded by a light blur. Bodies are written
+//!   far to near, each in the mean of its colours.
+//! - The sticker's border is the outside of where the blurred cover of the
+//!   whole picture stays above `paint.sticker_border_at`, as in a PNG;
+//!   holes in it are not kept, which fills every gap shut inside it.
+
+const std = @import("std");
+const raster = @import("raster.zig");
+const paint = @import("paint.zig");
+const style = @import("style.zig");
+const trace = @import("trace.zig");
+
+const Allocator = std.mem.Allocator;
+const Writer = std.Io.Writer;
+const Rgb = style.Rgb;
+const Target = raster.Target;
+
+/// Samples of the target per pixel of the SVG, each way.
+pub const samples = 2;
+
+/// The border of a sticker around what `target` holds: closed loops in
+/// samples, the points a smooth path needs. Allocated from `arena`.
+pub fn border(arena: Allocator, target: *const Target) Allocator.Error![]const []const trace.Point {
+    const w = target.width;
+    const h = target.height;
+    const mask = try arena.alloc(f32, w * h);
+    for (mask, target.id) |*m, id| m.* = if (id != raster.background) 1 else 0;
+    const reach = @max(1, @as(usize, @intFromFloat(0.012 * @as(f32, @floatFromInt(w)))));
+    const cover = try paint.blur(arena, mask, w, h, reach);
+    var out: std.ArrayList([]const trace.Point) = .empty;
+    for (try trace.loops(arena, cover, w, h, paint.sticker_border_at)) |loop| {
+        if (loop.area <= 0) continue;
+        try out.append(arena, try trace.simplify(arena, loop.points, 0.5));
+    }
+    return out.items;
+}
+
+pub const Options = struct {
+    /// Size of the picture in pixels; the target is `samples` times it.
+    width: u32,
+    height: u32,
+    background: ?Rgb = null,
+    /// Outline width in pixels; 0 for none.
+    outline: f32 = 1.4,
+};
+
+const Body = struct {
+    id: u32,
+    min: [2]usize,
+    max: [2]usize,
+    count: usize = 0,
+    depth: f64 = 0,
+    color: [3]u64 = .{ 0, 0, 0 },
+
+    fn farFirst(_: void, a: Body, b: Body) bool {
+        const da = a.depth / @as(f64, @floatFromInt(a.count));
+        const db = b.depth / @as(f64, @floatFromInt(b.count));
+        if (da != db) return da < db;
+        return a.id < b.id;
+    }
+};
+
+fn hex(w: *Writer, rgb: [3]f32) Writer.Error!void {
+    var bytes: [3]u8 = undefined;
+    for (rgb, &bytes) |value, *byte| byte.* = @intFromFloat(std.math.clamp(@round(value), 0, 255));
+    try w.print("#{x:0>2}{x:0>2}{x:0>2}", .{ bytes[0], bytes[1], bytes[2] });
+}
+
+/// Writes what `target` holds as an SVG of flat shapes, one path per body.
+pub fn writeSilhouette(gpa: Allocator, w: *Writer, target: *const Target, options: Options) (Allocator.Error || Writer.Error)!void {
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+
+    var index: std.AutoHashMapUnmanaged(u32, u32) = .empty;
+    defer index.deinit(gpa);
+    var bodies: std.ArrayList(Body) = .empty;
+    defer bodies.deinit(gpa);
+    for (0..target.height) |y| {
+        for (0..target.width) |x| {
+            const i = y * target.width + x;
+            const id = target.id[i];
+            if (id == raster.background) continue;
+            const entry = try index.getOrPut(gpa, id);
+            if (!entry.found_existing) {
+                entry.value_ptr.* = @intCast(bodies.items.len);
+                try bodies.append(gpa, .{ .id = id, .min = .{ x, y }, .max = .{ x, y } });
+            }
+            const body = &bodies.items[entry.value_ptr.*];
+            body.min = .{ @min(body.min[0], x), @min(body.min[1], y) };
+            body.max = .{ @max(body.max[0], x), @max(body.max[1], y) };
+            body.count += 1;
+            body.depth += target.depth[i];
+            for (0..3) |k| body.color[k] += target.albedo[i][k];
+        }
+    }
+    std.mem.sort(Body, bodies.items, {}, Body.farFirst);
+
+    try w.print(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {d} {d}\" width=\"{d}\" height=\"{d}\">\n",
+        .{ options.width, options.height, options.width, options.height },
+    );
+    if (options.background) |bg| {
+        try w.print("<rect width=\"100%\" height=\"100%\" fill=\"#{x:0>2}{x:0>2}{x:0>2}\"/>\n", .{ bg[0], bg[1], bg[2] });
+    }
+    try w.print("<g fill-rule=\"evenodd\" stroke-linejoin=\"round\" stroke-width=\"{d:.2}\">\n", .{options.outline});
+
+    const scale = 1.0 / @as(f32, samples);
+    // A body or a hole of under four pixels is a speck, not a shape.
+    const least = 4.0 * samples * samples;
+    for (bodies.items) |body| {
+        _ = arena_state.reset(.retain_capacity);
+        const arena = arena_state.allocator();
+        // Room around the body for the blur to fade in.
+        const pad = 3;
+        const x0 = body.min[0] -| pad;
+        const y0 = body.min[1] -| pad;
+        const x1 = @min(body.max[0] + pad, target.width - 1);
+        const y1 = @min(body.max[1] + pad, target.height - 1);
+        const bw = x1 - x0 + 1;
+        const bh = y1 - y0 + 1;
+        const field = try arena.alloc(f32, bw * bh);
+        for (0..bh) |y| {
+            const row = target.id[(y0 + y) * target.width + x0 ..][0..bw];
+            for (field[y * bw ..][0..bw], row) |*f, id| f.* = if (id == body.id) 1 else 0;
+        }
+        trace.soften(field, try arena.alloc(f32, field.len), bw, bh, 2);
+
+        var mean: [3]f32 = undefined;
+        for (body.color, &mean) |sum, *m| m.* = @as(f32, @floatFromInt(sum)) / @as(f32, @floatFromInt(body.count));
+        var any = false;
+        for (try trace.loops(arena, field, bw, bh, 0.5)) |loop| {
+            if (@abs(loop.area) < least) continue;
+            if (!any) {
+                try w.writeAll("<path fill=\"");
+                try hex(w, mean);
+                if (options.outline > 0) {
+                    // Ink as the PNG looks tint it: a dark shade of the
+                    // body's own colour.
+                    var ink: [3]f32 = undefined;
+                    for (mean, style.ink, &ink) |m, plain, *c| {
+                        const p: f32 = @floatFromInt(plain);
+                        c.* = p + (0.30 * m - p) * 0.45;
+                    }
+                    try w.writeAll("\" stroke=\"");
+                    try hex(w, ink);
+                }
+                try w.writeAll("\" d=\"");
+                any = true;
+            }
+            const points = try trace.simplify(arena, loop.points, 0.6);
+            const shift: trace.Point = .{ @as(f32, @floatFromInt(x0)) * scale, @as(f32, @floatFromInt(y0)) * scale };
+            try trace.writePath(w, points, scale, shift, 2.5);
+        }
+        if (any) try w.writeAll("\"/>\n");
+    }
+    try w.writeAll("</g>\n</svg>\n");
+}

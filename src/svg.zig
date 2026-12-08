@@ -11,6 +11,7 @@
 
 const std = @import("std");
 const scene_mod = @import("scene.zig");
+const trace = @import("trace.zig");
 
 const Allocator = std.mem.Allocator;
 const Prim = scene_mod.Prim;
@@ -25,20 +26,24 @@ pub const Options = struct {
     margin: f32 = 16,
     /// `null` leaves the background transparent.
     background: ?Rgb = null,
+    /// The border of a sticker, as closed loops in pixels: drawn white
+    /// behind everything, over its shadow when there is one.
+    border: []const []const trace.Point = &.{},
+    shadow: bool = true,
 };
 
-const Transform = struct {
+pub const Transform = struct {
     scale: f32,
     cx: f32,
     cy: f32,
     half_w: f32,
     half_h: f32,
 
-    fn x(self: Transform, v: f32) f32 {
+    pub fn x(self: Transform, v: f32) f32 {
         return (v - self.cx) * self.scale + self.half_w;
     }
 
-    fn y(self: Transform, v: f32) f32 {
+    pub fn y(self: Transform, v: f32) f32 {
         return self.half_h - (v - self.cy) * self.scale;
     }
 };
@@ -49,21 +54,26 @@ fn farToNear(_: void, a: Prim, b: Prim) bool {
     return a.index < b.index;
 }
 
-/// Sorts `scene.prims` in place and writes the picture.
-pub fn write(gpa: Allocator, w: *Writer, scene: *scene_mod.Scene, options: Options) (Allocator.Error || Writer.Error)!void {
+/// Where the view plane lands in the picture.
+pub fn transformOf(scene: *const scene_mod.Scene, options: Options) Transform {
     const width: f32 = @floatFromInt(options.width);
     const height: f32 = @floatFromInt(options.height);
     const extent_x = @max(scene.max[0] - scene.min[0], 1e-3);
     const extent_y = @max(scene.max[1] - scene.min[1], 1e-3);
     const room_x = @max(width - 2 * options.margin, 1);
     const room_y = @max(height - 2 * options.margin, 1);
-    const t: Transform = .{
+    return .{
         .scale = @min(room_x / extent_x, room_y / extent_y),
         .cx = 0.5 * (scene.min[0] + scene.max[0]),
         .cy = 0.5 * (scene.min[1] + scene.max[1]),
         .half_w = 0.5 * width,
         .half_h = 0.5 * height,
     };
+}
+
+/// Sorts `scene.prims` in place and writes the picture.
+pub fn write(gpa: Allocator, w: *Writer, scene: *scene_mod.Scene, options: Options) (Allocator.Error || Writer.Error)!void {
+    const t = transformOf(scene, options);
     const outline = std.math.clamp(t.scale * 0.14, 0.5, 1.5);
 
     try w.print(
@@ -89,6 +99,19 @@ pub fn write(gpa: Allocator, w: *Writer, scene: *scene_mod.Scene, options: Optio
     if (face_classes.count() > 0) try w.writeAll("</style>\n");
     if (options.background) |bg| {
         try w.print("<rect width=\"100%\" height=\"100%\" fill=\"{f}\"/>\n", .{hex(bg)});
+    }
+    if (options.border.len > 0) {
+        // A filter would blur the shadow, but few programs that place an
+        // SVG on a slide draw filters: it is a second, darker copy.
+        const passes: []const []const u8 = if (options.shadow) &.{ "shadow", "paper" } else &.{"paper"};
+        for (passes) |pass| {
+            if (pass[0] == 's') {
+                const w_f: f32 = @floatFromInt(options.width);
+                try w.print("<path fill=\"#000\" fill-opacity=\".2\" transform=\"translate({d:.1} {d:.1})\" d=\"", .{ 0.005 * w_f, 0.009 * w_f });
+            } else try w.writeAll("<path fill=\"#fff\" d=\"");
+            for (options.border) |loop| try trace.writePath(w, loop, 1, .{ 0, 0 }, 4);
+            try w.writeAll("\"/>\n");
+        }
     }
 
     var points: std.ArrayList([2]f32) = .empty;

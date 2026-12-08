@@ -69,6 +69,8 @@ fn tuning(look: style.Look) Tuning {
         .blueprint => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 0.9 },
         .chalk => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.4 },
         .neon => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0 },
+        // No shade and no ink within a body: ink only where bodies meet.
+        .silhouette => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 1e6, .ink_full = 2e6, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.2 },
         .sticker => .{ .ao_small = 0.25, .ao_large = 0.35, .ao_limit = 0.36, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.3 },
     };
 }
@@ -137,7 +139,7 @@ fn blurExact(gpa: Allocator, src: []const f32, width: usize, height: usize, radi
 /// A blur of `radius`, the same size as `src`. A wide blur has no detail
 /// finer than its radius, so it is computed on a reduced copy of the image
 /// and stretched back, which costs a fraction of the full-size passes.
-fn blur(gpa: Allocator, src: []const f32, width: usize, height: usize, radius: usize) Allocator.Error![]f32 {
+pub fn blur(gpa: Allocator, src: []const f32, width: usize, height: usize, radius: usize) Allocator.Error![]f32 {
     const factor: usize = if (radius >= 12) 4 else if (radius >= 5) 2 else 1;
     if (factor == 1 or width < 4 * factor or height < 4 * factor) return blurExact(gpa, src, width, height, radius);
 
@@ -434,7 +436,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
         .blueprint => .{ 0xee, 0xf4, 0xff },
         else => .{ style.ink[0], style.ink[1], style.ink[2] },
     };
-    const tinted = look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker;
+    const tinted = look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker or look == .silhouette;
     const samples: f32 = @floatFromInt(ss * ss);
     const ss_f: f32 = @floatFromInt(ss);
     const out_w_f: f32 = @floatFromInt(out_w);
@@ -523,6 +525,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 lit = 0.66 + 0.20 * smoothstep(0.24, 0.30, lambert) + 0.14 * smoothstep(0.66, 0.72, lambert);
                                 highlight = 0.22 * smoothstep(0.972, 0.985, highlight_cos);
                             },
+                            .silhouette => fog = 0,
                             .sticker => {
                                 // Cel shading, brighter and with little
                                 // depth fade: print colours.

@@ -30,6 +30,8 @@ pub const solid = @import("solid.zig");
 pub const structure = @import("structure.zig");
 pub const style = @import("style.zig");
 pub const surface = @import("surface.zig");
+pub const trace = @import("trace.zig");
+pub const outlines = @import("outline.zig");
 pub const svg = @import("svg.zig");
 pub const vec = @import("vec.zig");
 
@@ -70,7 +72,8 @@ pub const Options = struct {
     /// `null` leaves the background transparent, or gives the look's own
     /// background for the looks that have one.
     background: ?style.Rgb = null,
-    // The rest applies to PNG only.
+    // The rest applies to PNG only, but that the silhouette look as SVG
+    // has `outline` and the sticker's border as SVG has `shadow`.
     /// Outline width in pixels; 0 draws no ink.
     outline: f32 = 1.4,
     /// The drop shadow on the background.
@@ -406,6 +409,27 @@ pub fn solidOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) 
     return out;
 }
 
+/// Places `loaded` in `target`, which has `ss` samples to a pixel, as a
+/// picture of `options` in `look` has it, and draws its solid geometry
+/// there. Returns the style drawn.
+fn drawSolid(gpa: std.mem.Allocator, loaded: *const Loaded, target: *raster.Target, options: Options, view: orient.View, look: style.Look, ss: u32) std.mem.Allocator.Error!style.Style {
+    const chosen: style.Style = switch (loaded.subject) {
+        .entry => |*model| solid.resolveStyle(model, options.draw.style),
+        .compound => if (options.draw.style == .atoms) .atoms else .cartoon,
+    };
+    const placed = place(loaded, options, view, chosen, look, ss);
+    target.scale = placed.scale;
+    target.origin_x = placed.origin_x;
+    target.origin_y = placed.origin_y;
+    var draw_options = options.draw;
+    draw_options.style = chosen;
+    switch (loaded.subject) {
+        .entry => |*model| _ = try solid.draw(gpa, target, model, view, draw_options),
+        .compound => |*c| solid.drawCompound(target, c, view, draw_options),
+    }
+    return chosen;
+}
+
 /// Draws `loaded` as pixels.
 pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
     const view = turned(loaded.view, options.turn);
@@ -426,17 +450,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const ss = std.math.clamp(options.supersample, 1, 4);
     var target = try raster.Target.init(gpa, width * ss, height * ss);
     defer target.deinit(gpa);
-    const placed = place(loaded, options, view, chosen, look, ss);
-    target.scale = placed.scale;
-    target.origin_x = placed.origin_x;
-    target.origin_y = placed.origin_y;
-
-    var draw_options = options.draw;
-    draw_options.style = chosen;
-    switch (loaded.subject) {
-        .entry => |*model| _ = try solid.draw(gpa, &target, model, view, draw_options),
-        .compound => |*c| solid.drawCompound(&target, c, view, draw_options),
-    }
+    _ = try drawSolid(gpa, loaded, &target, options, view, look, ss);
 
     const pixels = try paint.finish(gpa, &target, .{
         .look = look,
@@ -472,17 +486,64 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, o
     switch (options.format) {
         .svg => {
             const view = turned(loaded.view, options.turn);
+            if (options.draw.look == .silhouette) {
+                // Shapes traced from the picture a PNG would be made of.
+                const n = outlines.samples;
+                var target = try raster.Target.init(gpa, options.width * n, options.height * n);
+                defer target.deinit(gpa);
+                var plain = options;
+                plain.shadow = false;
+                const chosen = try drawSolid(gpa, loaded, &target, plain, view, .silhouette, n);
+                try outlines.writeSilhouette(gpa, w, &target, .{
+                    .width = options.width,
+                    .height = options.height,
+                    .background = options.background,
+                    .outline = options.outline,
+                });
+                summary.style = chosen;
+                summary.look = .silhouette;
+                return summary;
+            }
             var drawn = switch (loaded.subject) {
                 .entry => |*model| try scene.build(gpa, model, view, options.draw),
                 .compound => |*c| try scene.buildCompound(gpa, c, view, options.draw),
             };
             defer drawn.deinit(gpa);
-            try svg.write(gpa, w, &drawn, .{
+            var svg_options: svg.Options = .{
                 .width = options.width,
                 .height = options.height,
                 .margin = options.margin,
                 .background = options.background,
-            });
+                .shadow = options.shadow,
+            };
+            var arena_state = std.heap.ArenaAllocator.init(gpa);
+            defer arena_state.deinit();
+            if (options.draw.look == .sticker) {
+                // The border is found on a rasterized copy of the picture,
+                // laid exactly over the SVG's own drawing.
+                const arena = arena_state.allocator();
+                const width_f: f32 = @floatFromInt(options.width);
+                svg_options.margin += (if (options.shadow) @as(f32, 0.032) else 0.018) * width_f;
+                const t = svg.transformOf(&drawn, svg_options);
+                const n = outlines.samples;
+                var target = try raster.Target.init(gpa, options.width * n, options.height * n);
+                defer target.deinit(gpa);
+                target.scale = t.scale * n;
+                target.origin_x = t.x(0) * n;
+                target.origin_y = t.y(0) * n;
+                var draw_options = options.draw;
+                draw_options.style = drawn.style;
+                switch (loaded.subject) {
+                    .entry => |*model| _ = try solid.draw(gpa, &target, model, view, draw_options),
+                    .compound => |*c| solid.drawCompound(&target, c, view, draw_options),
+                }
+                const loops = try outlines.border(arena, &target);
+                for (loops) |loop| {
+                    for (@constCast(loop)) |*point| point.* = .{ point[0] / n, point[1] / n };
+                }
+                svg_options.border = loops;
+            }
+            try svg.write(gpa, w, &drawn, svg_options);
             summary.style = drawn.style;
         },
         .png => {
@@ -549,6 +610,33 @@ test "render writes a deterministic SVG" {
     defer second.deinit();
     _ = try render(std.testing.allocator, tiny, &second.writer, .{ .format = .svg });
     try std.testing.expectEqualStrings(first.written(), second.written());
+}
+
+test "an SVG has the silhouette look and the sticker's border" {
+    const gpa = std.testing.allocator;
+    var flat: std.Io.Writer.Allocating = .init(gpa);
+    defer flat.deinit();
+    const summary = try render(gpa, tiny, &flat.writer, .{ .format = .svg, .draw = .{ .look = .silhouette } });
+    try std.testing.expectEqual(style.Look.silhouette, summary.look);
+    try std.testing.expect(std.mem.startsWith(u8, flat.written(), "<svg "));
+    try std.testing.expect(std.mem.endsWith(u8, flat.written(), "</svg>\n"));
+    // The chain and the zinc: a path each, and nothing else.
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, flat.written(), "<path "));
+
+    var plain: std.Io.Writer.Allocating = .init(gpa);
+    defer plain.deinit();
+    _ = try render(gpa, tiny, &plain.writer, .{ .format = .svg });
+    var sticker: std.Io.Writer.Allocating = .init(gpa);
+    defer sticker.deinit();
+    _ = try render(gpa, tiny, &sticker.writer, .{ .format = .svg, .draw = .{ .look = .sticker } });
+    // The border and its shadow go behind the same drawing.
+    try std.testing.expectEqual(@as(usize, 0), std.mem.count(u8, plain.written(), "fill=\"#fff\""));
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, sticker.written(), "<path fill=\"#fff\""));
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, sticker.written(), "fill-opacity=\".2\""));
+    try std.testing.expectEqual(
+        std.mem.count(u8, plain.written(), "<path ") + 2,
+        std.mem.count(u8, sticker.written(), "<path "),
+    );
 }
 
 test "render writes a deterministic PNG in every style and look" {
