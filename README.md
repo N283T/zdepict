@@ -334,8 +334,9 @@ background, outline, fog and shadow, spin it, open another file (also by
 dropping it on the page) and save a PNG. Chains… opens a list of the
 chains with a colour and a style to pick for each (or `hidden`), a colour
 for all at once and one for the ligands' carbon atoms, and Back takes any
-colour as `custom`. It needs no server and
-no network.
+colour as `custom`. Reset view goes back to the automatic view, as a
+double-click on the picture does; Defaults puts every setting back to how
+the page opened and leaves the view. It needs no server and no network.
 
 - While the view moves (dragging, zooming, spinning, playing) the picture
   is drawn by the graphics processor with WebGL 2, at full size and in the
