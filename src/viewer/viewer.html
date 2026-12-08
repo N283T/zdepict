@@ -14,7 +14,7 @@
   @media (prefers-color-scheme: dark) { body { background: #17181c; } }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
   canvas.dragging { cursor: grabbing; }
-  #gl { pointer-events: none; visibility: hidden; }
+  #gl { pointer-events: none; opacity: 0; }
   #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center;
     max-width: calc(100% - 44px); padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
     backdrop-filter: blur(6px); }
@@ -492,7 +492,7 @@ async function openFiles(files) {
 // pixel look and a browser without WebGL 2 keep the small draft.
 // ---------------------------------------------------------------------
 const glCanvas = document.getElementById("gl");
-let gpu = null, gpuOff = false, gpuSamples = 0, gpuPace = 0, gpuDrawnAt = 0;
+let gpu = null, gpuOff = false, gpuSamples = 0, gpuPace = 0, gpuFence = null;
 // What is uploaded, and the geometry asked for.
 let mesh = null, meshBusy = false, loadSerial = 0, pickSerial = 0;
 let glUp = false, glScheduled = false, glSpunAt = 0, motion = 0;
@@ -852,7 +852,12 @@ void main() {
 };
 
 function gpuStart() {
-  const gl = glCanvas.getContext("webgl2", { alpha: true, antialias: false, depth: false, premultipliedAlpha: true });
+  const gl = glCanvas.getContext("webgl2", {
+    alpha: true, antialias: false, depth: false, premultipliedAlpha: true,
+    // The picture stays up between frames, and a software renderer would be
+    // slower than the draft.
+    preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: true,
+  });
   if (!gl || !gl.getExtension("EXT_color_buffer_float")) return null;
   const compile = (vertex, fragment) => {
     const program = gl.createProgram();
@@ -903,7 +908,7 @@ function gpuStart() {
 }
 
 // The buffers a picture of `width` by `height` samples is built in.
-function gpuResize(g, width, height) {
+function gpuResize(g, width, height, samples) {
   if (g.width === width && g.height === height) return;
   const gl = g.gl;
   for (const texture of g.textures || []) gl.deleteTexture(texture);
@@ -940,16 +945,16 @@ function gpuResize(g, width, height) {
   gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, g.depth);
   if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error("framebuffer");
   g.edgeTexture = texture(gl.RGBA32F, width, height, false);
-  g.glow = texture(gl.RGBA16F, width, height, true);
-  g.edgeFrame = frame(g.edgeTexture, g.glow);
+  g.edgeFrame = frame(g.edgeTexture);
+  g.glow = null;
   g.ranges = [];
   for (let w = width, h = height; w > 1 || h > 1;) {
     w = Math.ceil(w / 8); h = Math.ceil(h / 8);
     const made = texture(gl.RGBA32F, w, h, false);
     g.ranges.push({ texture: made, frame: frame(made), width: w, height: h });
   }
-  g.outTexture = texture(gl.RGBA8, width, height, false);
-  g.outFrame = frame(g.outTexture);
+  if (samples > 1) g.outFrame = frame(texture(gl.RGBA8, width, height, false));
+  g.texture = texture;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   g.width = width; g.height = height;
 }
@@ -970,7 +975,14 @@ function gpuDraw(g) {
   if (glCanvas.width !== outWidth || glCanvas.height !== outHeight) { glCanvas.width = outWidth; glCanvas.height = outHeight; }
   const samples = gpuSamples;
   const width = outWidth * samples, height = outHeight * samples;
-  gpuResize(g, width, height);
+  gpuResize(g, width, height, samples);
+  if (look === "neon" && !g.glow) {
+    // Only the neon look pays for the buffer its glow is blurred in.
+    g.glow = g.texture(gl.RGBA16F, width, height, true);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, g.edgeFrame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, g.glow, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+  }
 
   // As `place` in root.zig fits a steady picture.
   const outline = Number(document.getElementById("outline").value) * devicePixelRatio;
@@ -1051,7 +1063,7 @@ function gpuDraw(g) {
   bind(1, g.normal, u.uNormal);
   bind(2, g.edgeTexture, u.uEdge);
   bind(3, g.ranges[g.ranges.length - 1].texture, u.uRange);
-  bind(4, g.glow, u.uGlow);
+  bind(4, g.glow || g.albedo, u.uGlow);
   gl.uniform1f(u.uGlowGain, 1.1 * Math.max(inkWidth, 1) * tune.strength);
   gl.uniform2f(u.uSize, width, height);
   gl.uniform1f(u.uScale, scale);
@@ -1119,7 +1131,7 @@ function takeMesh(m) {
 function hideGl() {
   if (!glUp) return;
   glUp = false;
-  glCanvas.style.visibility = "hidden";
+  glCanvas.style.opacity = "";
   canvas.style.opacity = "";
 }
 
@@ -1132,6 +1144,8 @@ function scheduleGl() {
 function glFrame(now) {
   glScheduled = false;
   if (!hasModel || gpuOff) return;
+  // One frame at a time: the graphics processor is still on the last one.
+  if (gpuFence) { scheduleGl(); return; }
   const live = spinning() || playing;
   if (live) {
     motion++;
@@ -1139,7 +1153,8 @@ function glFrame(now) {
     if (playing) advance();
   }
   glSpunAt = now;
-  if (!gpuReady()) { if (live) request("draft"); return; }
+  // Geometry that is out of date gives way to the draft until the new comes.
+  if (!gpuReady()) { hideGl(); request("draft"); return; }
   try {
     gpuDraw(gpu);
   } catch (error) {
@@ -1148,15 +1163,26 @@ function glFrame(now) {
     request("draft");
     return;
   }
-  if (!glUp) { glUp = true; glCanvas.style.visibility = "visible"; canvas.style.opacity = "0"; }
-  // Two samples a pixel each way is four times the work: give it up on a
-  // graphics processor that cannot keep pace with it.
-  if (now - gpuDrawnAt < 250) {
-    gpuPace = gpuPace > 0 ? 0.9 * gpuPace + 0.1 * (now - gpuDrawnAt) : now - gpuDrawnAt;
-    if (gpuSamples > 1 && gpuPace > 40) { gpuSamples = 1; gpuPace = 0; }
-  }
-  gpuDrawnAt = now;
+  if (!glUp) { glUp = true; glCanvas.style.opacity = "1"; canvas.style.opacity = "0"; }
   if (live) scheduleGl();
+  // How long the graphics processor takes over a frame is known when it
+  // signals the end of it. Two samples a pixel each way is four times the
+  // work: give that up on a graphics processor that cannot keep pace, and
+  // give the whole thing up on one that is slower than the draft.
+  const gl = gpu.gl, started = performance.now();
+  gpuFence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  gl.flush();
+  const poll = () => {
+    if (gpuOff || gl.isContextLost()) { gpuFence = null; return; }
+    if (gl.clientWaitSync(gpuFence, 0, 0) === gl.TIMEOUT_EXPIRED) { setTimeout(poll, 4); return; }
+    gl.deleteSync(gpuFence);
+    gpuFence = null;
+    const took = performance.now() - started;
+    gpuPace = gpuPace > 0 ? 0.8 * gpuPace + 0.2 * took : took;
+    if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; }
+    else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; hideGl(); request("draft"); }
+  };
+  setTimeout(poll, 0);
 }
 
 glCanvas.addEventListener("webglcontextlost", event => {
