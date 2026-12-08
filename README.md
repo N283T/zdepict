@@ -93,16 +93,22 @@ What to draw:
       --hydrogens         Keep the hydrogens of a chemical component
 
 Drawing:
-      --style <name>      auto, cartoon, backbone, sticks, balls, atoms
-                          or residues (default: auto; auto draws very
-                          large structures coarser). backbone is one
-                          tube per chain, sticks and balls draw every
-                          atom's bonds.
+      --style <name>      auto, cartoon, backbone, putty, sticks, balls,
+                          atoms or residues (default: auto; auto draws
+                          very large structures coarser). backbone is
+                          one tube per chain, putty the same tube made
+                          thicker where B-factors are higher, sticks
+                          and balls draw every atom's bonds.
+      --helix <name>      ribbon or cylinder: how a cartoon draws
+                          helices (default: ribbon)
+      --nucleic <name>    rods, slabs or rings: how the bases of a
+                          nucleic acid are drawn (default: rods; rings
+                          fills the sugar and the rings of each base)
       --color <name>      auto, chain, entity, ss, rainbow, plddt,
                           element, bfactor, hydrophobicity or residue
                           (default: auto; chain for several chains,
                           rainbow for one, element for sticks and
-                          balls)
+                          balls, bfactor for putty)
       --palette <name>    default, pastel, vivid, earth or colorblind
       --chain-color <id>=<hex>
                           Give a chain (label_asym_id) a colour of its
@@ -180,8 +186,16 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 
 - `cartoon`: helices as ribbons, strands as arrows, coil and nucleic acid
   backbone as tubes with a rod per base, ligands as ball and stick.
+  `--helix cylinder` draws each helix as a straight cylinder along its
+  axis instead. `--nucleic slabs` draws a flat box over each base, and
+  `--nucleic rings` fills the sugar and the rings of each base; both need
+  the atoms of the base and fall back to the rod without them. An SVG
+  always draws the rod.
 - `backbone`: one smooth tube along each chain, whatever its secondary
   structure.
+- `putty`: that tube with a radius that follows the B-factor, from 0.2 A at
+  the entry's lowest to 1.5 A at its highest (over two standard deviations
+  either side of the mean), coloured by B-factor unless told otherwise.
 - `sticks`: every heavy atom's bonds as thick sticks. The bonds inside a
   residue are those its component records, or else atoms closer than
   1.95 A (2.2 A with sulfur or heavier); residues are joined `C` to `N` and
@@ -269,7 +283,7 @@ zmolsnap -o 4hhb.html 4hhb.cif.gz
 An `.html` output is one self-contained file: the page, a WebAssembly build
 of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
 right-drag (or Control-drag, or two fingers) moves it, the wheel zooms, and
-the controls change style, look, colouring, palette, links, assembly,
+the controls change style, look, colouring, palette, helices, bases, links, assembly,
 background, outline, fog and shadow, spin it, open another file (also by
 dropping it on the page) and save a PNG. Colours… opens a list of the
 chains with a colour to pick for each, for all at once and for the ligands'

@@ -167,6 +167,27 @@ fn cylinder(t: *Target, a: Vec3, b: Vec3, radius: f32, sides: usize, rgb: Rgb, i
     }
 }
 
+/// A flat plate: the polygon `points` made `thickness` thick.
+fn prism(t: *Target, points: []const Vec3, thickness: f32, rgb: Rgb, id: u32) void {
+    const n = points.len;
+    var center: Vec3 = .{ 0, 0, 0 };
+    for (points) |p| center = vec.add(center, vec.scale(p, 1 / @as(f32, @floatFromInt(n))));
+    var sum: Vec3 = .{ 0, 0, 0 };
+    for (0..n) |i| sum = vec.add(sum, vec.cross(vec.sub(points[i], center), vec.sub(points[(i + 1) % n], center)));
+    const normal = vec.normalizeOr(sum, .{ 0, 0, 1 });
+    const up = vec.scale(normal, 0.5 * thickness);
+    const down = vec.scale(normal, -0.5 * thickness);
+    for (0..n) |i| {
+        const a = points[i];
+        const b = points[(i + 1) % n];
+        t.triangle(.{ vec.add(center, up), vec.add(a, up), vec.add(b, up) }, .{ normal, normal, normal }, rgb, id);
+        const under = vec.scale(normal, -1);
+        t.triangle(.{ vec.add(center, down), vec.add(b, down), vec.add(a, down) }, .{ under, under, under }, rgb, id);
+        const out = vec.normalizeOr(vec.cross(vec.sub(b, a), normal), normal);
+        t.quad(.{ vec.add(a, down), vec.add(b, down), vec.add(b, up), vec.add(a, up) }, .{ out, out, out, out }, rgb, id);
+    }
+}
+
 /// A straight rod with round ends.
 fn rod(t: *Target, a: Vec3, b: Vec3, radius: f32, rgb: Rgb, id: u32) void {
     const axis = vec.normalizeOr(vec.sub(b, a), .{ 0, 0, 1 });
@@ -189,6 +210,80 @@ const PieceDrawer = struct {
     next_id: *u32,
     /// Radius of a protein's tube.
     radius: f32 = coil_radius,
+    nucleic: style.Nucleic = .rods,
+    bases: ?*const scene.Bases = null,
+    helix: style.Helix = .ribbon,
+    /// The B-factors the `putty` style draws thinnest and thickest.
+    putty: ?[2]f32 = null,
+
+    /// Draws the base of nucleotide `i` of the piece, which the backbone
+    /// passes at `from`.
+    fn base(self: PieceDrawer, p: scene.Piece, residue: structure.Residue, i: usize, from: Vec3, id: u32) void {
+        const t = self.target;
+        const rgb = p.color[i];
+        const found: ?scene.Base = if (self.nucleic != .rods and self.bases != null) self.bases.?.get(p.chain, p.first + i) else null;
+        var six: [6]Vec3 = undefined;
+        const atoms = found orelse scene.Base{};
+        if (found != null and scene.Base.whole(&atoms.six, &six)) {
+            var five: [5]Vec3 = undefined;
+            const purine = atoms.purine() and scene.Base.whole(&atoms.five, &five);
+            // The atom of the base that the sugar holds.
+            const joint = if (purine) five[4] else six[0];
+            const sugar_end = atoms.sugar[0] orelse residue.sugar;
+            switch (self.nucleic) {
+                .rods => unreachable,
+                .rings => {
+                    var sugar: [5]Vec3 = undefined;
+                    if (scene.Base.whole(&atoms.sugar, &sugar)) {
+                        rod(t, from, sugar[3], 0.2, rgb, id);
+                        prism(t, &sugar, 0.36, rgb, id);
+                        rod(t, sugar[0], joint, 0.2, rgb, id);
+                    } else rod(t, from, joint, 0.2, rgb, id);
+                    prism(t, &six, 0.36, rgb, id);
+                    if (purine) prism(t, &five, 0.36, rgb, id);
+                    return;
+                },
+                .slabs => {
+                    // A box in the plane of the base, as long and as wide
+                    // as its rings.
+                    var center: Vec3 = .{ 0, 0, 0 };
+                    for (six) |point| center = vec.add(center, vec.scale(point, 1.0 / 6.0));
+                    var sum: Vec3 = .{ 0, 0, 0 };
+                    for (0..6) |k| sum = vec.add(sum, vec.cross(vec.sub(six[k], center), vec.sub(six[(k + 1) % 6], center)));
+                    const normal = vec.normalizeOr(sum, .{ 0, 0, 1 });
+                    const tip = residue.base_tip orelse center;
+                    var along = vec.sub(tip, joint);
+                    along = vec.normalizeOr(vec.sub(along, vec.scale(normal, vec.dot(along, normal))), .{ 1, 0, 0 });
+                    const across = vec.cross(normal, along);
+                    var lo: [2]f32 = @splat(std.math.inf(f32));
+                    var hi: [2]f32 = @splat(-std.math.inf(f32));
+                    const rings: []const Vec3 = if (purine) &(six ++ five) else &six;
+                    for (rings) |point| {
+                        const d = vec.sub(point, center);
+                        const q = [2]f32{ vec.dot(d, along), vec.dot(d, across) };
+                        for (0..2) |k| {
+                            lo[k] = @min(lo[k], q[k] - 0.25);
+                            hi[k] = @max(hi[k], q[k] + 0.25);
+                        }
+                    }
+                    const corners = [4]Vec3{
+                        vec.add(center, vec.add(vec.scale(along, lo[0]), vec.scale(across, lo[1]))),
+                        vec.add(center, vec.add(vec.scale(along, hi[0]), vec.scale(across, lo[1]))),
+                        vec.add(center, vec.add(vec.scale(along, hi[0]), vec.scale(across, hi[1]))),
+                        vec.add(center, vec.add(vec.scale(along, lo[0]), vec.scale(across, hi[1]))),
+                    };
+                    if (sugar_end) |c1| {
+                        rod(t, from, c1, 0.3, rgb, id);
+                        rod(t, c1, joint, 0.3, rgb, id);
+                    } else rod(t, from, joint, 0.3, rgb, id);
+                    prism(t, &corners, 0.5, rgb, id);
+                    return;
+                },
+            }
+        }
+        const tip = residue.base_tip orelse return;
+        rod(t, from, self.view.apply(tip), base_radius, rgb, id);
+    }
 
     pub fn piece(self: PieceDrawer, p: scene.Piece, residues: []const structure.Residue) Allocator.Error!void {
         const t = self.target;
@@ -202,12 +297,37 @@ const PieceDrawer = struct {
         }
         const path = try ribbon.trace(self.scratch, p.trace, p.guide, p.ss, self.params);
         const tube: f32 = if (p.kind == .nucleic) nucleic_radius else self.radius;
+        const sub: usize = self.params.subdivisions;
 
         if (p.kind == .nucleic) {
             for (residues, 0..) |residue, i| {
-                const tip = residue.base_tip orelse continue;
-                const from = path.pos[@min(i * @as(usize, self.params.subdivisions), path.pos.len - 1)];
-                rod(t, from, self.view.apply(tip), base_radius, p.color[i], id);
+                self.base(p, residue, i, path.pos[@min(i * sub, path.pos.len - 1)], id);
+            }
+        }
+        const cylinders = self.helix == .cylinder;
+        if (cylinders) {
+            var i: usize = 0;
+            while (i < p.ss.len) {
+                var j = i;
+                while (j + 1 < p.ss.len and p.ss[j + 1] == p.ss[i]) j += 1;
+                defer i = j + 1;
+                if (p.ss[i] != .helix) continue;
+                const axis = scene.helixAxis(p.trace, i, j);
+                const along = vec.normalizeOr(vec.sub(axis[1], axis[0]), .{ 1, 0, 0 });
+                const helper: Vec3 = if (@abs(along[2]) < 0.9) .{ 0, 0, 1 } else .{ 1, 0, 0 };
+                const side = vec.normalizeOr(vec.cross(along, helper), .{ 1, 0, 0 });
+                const radius = scene.helix_cylinder_radius;
+                var end: Ring = .{ .center = axis[0], .side = side, .normal = vec.cross(along, side), .a = radius, .b = radius };
+                ellipseCap(t, end, vec.scale(along, -1), p.color[i], id);
+                const n: f32 = @floatFromInt(j - i + 1);
+                // A piece per residue, in the residue's colour.
+                for (i..j + 1) |r| {
+                    const t0 = @as(f32, @floatFromInt(r - i)) / n;
+                    const t1 = @as(f32, @floatFromInt(r - i + 1)) / n;
+                    cylinder(t, vec.lerp(axis[0], axis[1], t0), vec.lerp(axis[0], axis[1], t1), radius, 20, p.color[r], id);
+                }
+                end.center = axis[1];
+                ellipseCap(t, end, along, p.color[j], id);
             }
         }
 
@@ -216,18 +336,38 @@ const PieceDrawer = struct {
             const previous: ?ribbon.Segment = if (s > 0) path.segments[s - 1] else null;
             const next: ?ribbon.Segment = if (s + 1 < path.segments.len) path.segments[s + 1] else null;
             const tangent = vec.normalizeOr(vec.sub(path.pos[s + 1], path.pos[s]), .{ 1, 0, 0 });
-            var r0: Ring = .{ .center = path.pos[s], .side = path.side[s], .normal = path.normal[s], .a = tube, .b = tube };
-            var r1: Ring = .{ .center = path.pos[s + 1], .side = path.side[s + 1], .normal = path.normal[s + 1], .a = tube, .b = tube };
+            var tube0 = tube;
+            var tube1 = tube;
+            if (self.putty) |range| {
+                if (p.kind != .nucleic) {
+                    // The radius runs smoothly from each residue's to the
+                    // next's.
+                    const at = [2]usize{ s, s + 1 };
+                    var radii: [2]f32 = undefined;
+                    for (at, &radii) |station, *radius| {
+                        const i = @min(station / sub, residues.len - 1);
+                        const j = @min(i + 1, residues.len - 1);
+                        const part = @as(f32, @floatFromInt(station % sub)) / @as(f32, @floatFromInt(sub));
+                        const here = scene.puttyRadius(style.bLevel(range, residues[i].b_factor));
+                        const there = scene.puttyRadius(style.bLevel(range, residues[j].b_factor));
+                        radius.* = here + (there - here) * part;
+                    }
+                    tube0 = radii[0];
+                    tube1 = radii[1];
+                }
+            }
+            var r0: Ring = .{ .center = path.pos[s], .side = path.side[s], .normal = path.normal[s], .a = tube0, .b = tube0 };
+            var r1: Ring = .{ .center = path.pos[s + 1], .side = path.side[s + 1], .normal = path.normal[s + 1], .a = tube1, .b = tube1 };
 
             switch (segment.ss) {
                 .coil => {
                     ellipseSegment(t, r0, r1, rgb, id);
                     // A sphere at every joint closes the tube at its ends and
                     // rounds the bends between segments.
-                    t.sphere(r0.center, tube, rgb, id);
-                    if (next == null or next.?.ss != .coil) t.sphere(r1.center, tube, rgb, id);
+                    t.sphere(r0.center, tube0, rgb, id);
+                    if (next == null or next.?.ss != .coil or (cylinders and next.?.ss == .helix)) t.sphere(r1.center, tube1, rgb, id);
                 },
-                .helix => {
+                .helix => if (!cylinders) {
                     r0.a = segment.w0;
                     r1.a = segment.w1;
                     r0.b = helix_thickness;
@@ -316,8 +456,9 @@ pub fn draw(
 
     switch (chosen) {
         .auto => unreachable,
-        .cartoon, .backbone => {
+        .cartoon, .backbone, .putty => {
             var next_id: u32 = 0;
+            const bases: ?scene.Bases = if (options.nucleic != .rods) try .find(scratch, s, view) else null;
             const drawer: PieceDrawer = .{
                 .target = target,
                 .scratch = scratch,
@@ -325,8 +466,12 @@ pub fn draw(
                 .params = params,
                 .next_id = &next_id,
                 .radius = if (chosen == .backbone) backbone_radius else coil_radius,
+                .nucleic = options.nucleic,
+                .bases = if (bases) |*found| found else null,
+                .helix = if (chosen == .cartoon) options.helix else .ribbon,
+                .putty = if (chosen == .putty) style.bRange(s) else null,
             };
-            try scene.forEachPiece(scratch, s, view, scheme, chosen == .backbone, drawer);
+            try scene.forEachPiece(scratch, s, view, scheme, chosen != .cartoon, drawer);
         },
         .residues => for (s.chains, 0..) |chain, chain_index| {
             for (chain.residues, 0..) |residue, i| {
@@ -387,7 +532,7 @@ pub fn draw(
             const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic());
             const found = all.bonds;
             const anchors: scene.Anchors = if (chosen.traced())
-                try .find(scratch, s, view, scheme, chosen == .backbone, params, all.shown)
+                try .find(scratch, s, view, scheme, chosen != .cartoon, params, all.shown)
             else
                 .{};
             for (found, 0..) |bond, bond_index| {

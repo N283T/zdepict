@@ -131,6 +131,91 @@ pub const Piece = struct {
     ss: []Ss,
     color: []Rgb,
     kind: structure.ResidueKind,
+    /// Index of the chain, and of the piece's first residue in it.
+    chain: usize,
+    first: usize,
+};
+
+/// Radius of the tube of the `putty` style at a B-factor `level` of 0 to 1.
+pub fn puttyRadius(level: f32) f32 {
+    return 0.22 + 1.25 * level * level;
+}
+
+/// The straight line a helix of residues `a` to `b` (inclusive) of a piece
+/// winds around, from beside its first trace atom to beside its last.
+pub fn helixAxis(trace: []const Vec3, a: usize, b: usize) [2]Vec3 {
+    const n = b - a + 1;
+    // One turn is 3.6 residues: the mean of four is near the axis.
+    const span = @min(n, 4);
+    var head: Vec3 = .{ 0, 0, 0 };
+    var tail: Vec3 = .{ 0, 0, 0 };
+    for (0..span) |k| {
+        head = vec.add(head, vec.scale(trace[a + k], 1 / @as(f32, @floatFromInt(span))));
+        tail = vec.add(tail, vec.scale(trace[b - k], 1 / @as(f32, @floatFromInt(span))));
+    }
+    const along = vec.normalizeOr(vec.sub(tail, head), vec.normalizeOr(vec.sub(trace[b], trace[a]), .{ 1, 0, 0 }));
+    return .{
+        vec.add(head, vec.scale(along, vec.dot(vec.sub(trace[a], head), along))),
+        vec.add(head, vec.scale(along, vec.dot(vec.sub(trace[b], head), along))),
+    };
+}
+
+pub const helix_cylinder_radius: f32 = 2.1;
+
+/// The atoms of a nucleotide that its sugar and base are drawn from, in
+/// view space; `null` where the entry lacks one.
+pub const Base = struct {
+    /// C1', C2', C3', C4', O4'.
+    sugar: [5]?Vec3 = @splat(null),
+    /// N1, C2, N3, C4, C5, C6.
+    six: [6]?Vec3 = @splat(null),
+    /// C4, C5, N7, C8, N9: a purine's second ring.
+    five: [5]?Vec3 = @splat(null),
+
+    pub fn whole(ring: []const ?Vec3, out: []Vec3) bool {
+        for (ring, out) |point, *to| to.* = point orelse return false;
+        return true;
+    }
+
+    pub fn purine(self: *const Base) bool {
+        return self.five[2] != null and self.five[3] != null and self.five[4] != null;
+    }
+};
+
+pub const Bases = struct {
+    at: std.AutoHashMapUnmanaged(u64, Base) = .empty,
+
+    fn key(chain: usize, residue: usize) u64 {
+        return (@as(u64, chain) << 32) | residue;
+    }
+
+    pub fn get(self: *const Bases, chain: usize, residue: usize) ?Base {
+        return self.at.get(key(chain, residue));
+    }
+
+    pub fn find(scratch: Allocator, s: *const structure.Structure, view: orient.View) Allocator.Error!Bases {
+        const k = structure.nameKey;
+        const sugar = comptime [_]u32{ k("C1'"), k("C2'"), k("C3'"), k("C4'"), k("O4'") };
+        const six = comptime [_]u32{ k("N1"), k("C2"), k("N3"), k("C4"), k("C5"), k("C6") };
+        const five = comptime [_]u32{ k("C4"), k("C5"), k("N7"), k("C8"), k("N9") };
+        var out: Bases = .{};
+        var cursor: ResidueCursor = .{};
+        for (s.atoms) |atom| {
+            if (atom.hetero) continue;
+            const chain = cursor.chainOf(s, atom) orelse continue;
+            const residue = cursor.residueOf(s, atom) orelse continue;
+            if (s.chains[chain].residues[residue].kind != .nucleic) continue;
+            const entry = try out.at.getOrPut(scratch, key(chain, residue));
+            if (!entry.found_existing) entry.value_ptr.* = .{};
+            const p = view.apply(atom.pos);
+            inline for (.{ sugar, six, five }, .{ "sugar", "six", "five" }) |names, field| {
+                for (names, 0..) |name, i| {
+                    if (atom.name_key == name) @field(entry.value_ptr.*, field)[i] = p;
+                }
+            }
+        }
+        return out;
+    }
 };
 
 /// Calls `context.piece(Piece, residues)` for every connected piece of every
@@ -161,6 +246,8 @@ pub fn forEachPiece(
                 .ss = try scratch.alloc(Ss, residues.len),
                 .color = try scratch.alloc(Rgb, residues.len),
                 .kind = residues[0].kind,
+                .chain = chain_index,
+                .first = start,
             };
             for (residues, 0..) |residue, i| {
                 piece.trace[i] = view.apply(residue.trace);
@@ -230,6 +317,9 @@ const PieceDrawer = struct {
     params: ribbon.Params,
     /// Width of a protein's tube.
     width: f32 = coil_width,
+    helix: style.Helix = .ribbon,
+    /// The B-factors the `putty` style draws thinnest and thickest.
+    putty: ?[2]f32 = null,
 
     pub fn piece(self: PieceDrawer, p: Piece, residues: []const structure.Residue) Allocator.Error!void {
         const b = self.b;
@@ -243,14 +333,51 @@ const PieceDrawer = struct {
 
         const path = try ribbon.trace(b.scratch, p.trace, p.guide, p.ss, self.params);
         const strip = b.strip();
-        const width: f32 = if (p.kind == .nucleic) nucleic_width else self.width;
+        var width: f32 = if (p.kind == .nucleic) nucleic_width else self.width;
         var previous_run: ?usize = null;
         var previous_arrow = false;
+        if (self.helix == .cylinder) {
+            // A stick along the axis of every helix, a piece per residue.
+            var i: usize = 0;
+            while (i < p.ss.len) {
+                var j = i;
+                while (j + 1 < p.ss.len and p.ss[j + 1] == p.ss[i]) j += 1;
+                defer i = j + 1;
+                if (p.ss[i] != .helix) continue;
+                const axis = helixAxis(p.trace, i, j);
+                const n: f32 = @floatFromInt(j - i + 1);
+                // One strip, so that the pieces are outlined as one body.
+                const body = b.strip();
+                for (i..j + 1) |r| {
+                    const from = vec.lerp(axis[0], axis[1], @as(f32, @floatFromInt(r - i)) / n);
+                    const to = vec.lerp(axis[0], axis[1], @as(f32, @floatFromInt(r - i + 1)) / n);
+                    var prim: Prim = .{
+                        .kind = .tube,
+                        .z = 0.5 * (from[2] + to[2]),
+                        .strip = body,
+                        .index = @intCast(r - i),
+                        .size = 2 * helix_cylinder_radius,
+                        .base = p.color[r],
+                    };
+                    prim.points[0] = .{ from[0], from[1] };
+                    prim.points[1] = .{ to[0], to[1] };
+                    try b.add(prim);
+                }
+            }
+        }
         for (path.segments, 0..) |segment, s| {
             const a = path.pos[s];
             const c = path.pos[s + 1];
             const z = 0.5 * (a[2] + c[2]);
             const base = p.color[segment.residue];
+            if (segment.ss == .helix and self.helix == .cylinder) {
+                previous_run = null;
+                previous_arrow = false;
+                continue;
+            }
+            if (self.putty) |range| {
+                if (p.kind != .nucleic) width = 2 * puttyRadius(style.bLevel(range, residues[segment.residue].b_factor));
+            }
 
             if (segment.ss == .coil) {
                 // A coil that starts or ends the piece gets a rounded,
@@ -374,14 +501,16 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
 
     switch (chosen) {
         .auto => unreachable,
-        .cartoon, .backbone => {
+        .cartoon, .backbone, .putty => {
             const drawer: PieceDrawer = .{
                 .b = &b,
                 .view = view,
                 .params = params,
                 .width = if (chosen == .backbone) backbone_width else coil_width,
+                .helix = if (chosen == .cartoon) options.helix else .ribbon,
+                .putty = if (chosen == .putty) style.bRange(s) else null,
             };
-            try forEachPiece(scratch, s, view, scheme, chosen == .backbone, drawer);
+            try forEachPiece(scratch, s, view, scheme, chosen != .cartoon, drawer);
         },
         .residues => for (s.chains, 0..) |chain, chain_index| {
             for (chain.residues, 0..) |residue, i| {
@@ -423,7 +552,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic());
             const found = all.bonds;
             const anchors: Anchors = if (chosen.traced())
-                try .find(scratch, s, view, scheme, chosen == .backbone, params, all.shown)
+                try .find(scratch, s, view, scheme, chosen != .cartoon, params, all.shown)
             else
                 .{};
             for (all.shown) |index| {

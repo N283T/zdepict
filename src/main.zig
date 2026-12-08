@@ -42,16 +42,22 @@ const usage =
     \\      --hydrogens         Keep the hydrogens of a chemical component
     \\
     \\Drawing:
-    \\      --style <name>      auto, cartoon, backbone, sticks, balls, atoms
-    \\                          or residues (default: auto; auto draws very
-    \\                          large structures coarser). backbone is one
-    \\                          tube per chain, sticks and balls draw every
-    \\                          atom's bonds.
+    \\      --style <name>      auto, cartoon, backbone, putty, sticks, balls,
+    \\                          atoms or residues (default: auto; auto draws
+    \\                          very large structures coarser). backbone is
+    \\                          one tube per chain, putty the same tube made
+    \\                          thicker where B-factors are higher, sticks
+    \\                          and balls draw every atom's bonds.
+    \\      --helix <name>      ribbon or cylinder: how a cartoon draws
+    \\                          helices (default: ribbon)
+    \\      --nucleic <name>    rods, slabs or rings: how the bases of a
+    \\                          nucleic acid are drawn (default: rods; rings
+    \\                          fills the sugar and the rings of each base)
     \\      --color <name>      auto, chain, entity, ss, rainbow, plddt,
     \\                          element, bfactor, hydrophobicity or residue
     \\                          (default: auto; chain for several chains,
     \\                          rainbow for one, element for sticks and
-    \\                          balls)
+    \\                          balls, bfactor for putty)
     \\      --palette <name>    default, pastel, vivid, earth or colorblind
     \\      --chain-color <id>=<hex>
     \\                          Give a chain (label_asym_id) a colour of its
@@ -160,7 +166,7 @@ const valued = [_][]const u8{
     "--fog",           "--supersample", "--assembly", "--colors", "--rotate",        "--zoom",       "--component",
     "--out-dir",       "--inputs",      "-j",         "--jobs",   "-t",              "--trajectory", "--fps",
     "--first",         "--last",        "--stride",   "--frames", "--smooth-frames", "--occlusion",  "--chain-color",
-    "--ligand-carbon",
+    "--ligand-carbon", "--helix",       "--nucleic",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -233,6 +239,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             args.chain_color_count += 1;
         }
         o.draw.chain_colors = args.chain_colors[0..args.chain_color_count];
+    } else if (eql(u8, name, "--helix")) {
+        o.draw.helix = std.meta.stringToEnum(style.Helix, value) orelse return false;
+    } else if (eql(u8, name, "--nucleic")) {
+        o.draw.nucleic = std.meta.stringToEnum(style.Nucleic, value) orelse return false;
     } else if (eql(u8, name, "--ligand-carbon")) {
         o.draw.ligand_carbon = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--links")) {
@@ -626,6 +636,8 @@ fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
         .palette = @tagName(options.draw.palette),
         .ligands = @tagName(options.draw.ligands),
         .links = @tagName(options.draw.links),
+        .helix = @tagName(options.draw.helix),
+        .nucleic = @tagName(options.draw.nucleic),
         .assembly = options.assembly orelse "",
         .component = options.component orelse "",
         .chain_colors = options.draw.chain_colors,
