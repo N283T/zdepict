@@ -75,16 +75,18 @@
   #side .all { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
   #chainRows { display: flex; flex-direction: column; gap: 4px; }
 
-  /* One bar under the picture: what is open, the command line, the help. */
+  /* Under the picture: the command line and the help. What is open is
+     named in the corner above, out of the command line's way. */
   #bar { position: fixed; left: 10px; right: calc(var(--side) + 10px); bottom: 10px; display: flex; gap: 8px;
     align-items: flex-end; pointer-events: none; }
   #bar > * { pointer-events: auto; }
-  #status { padding: 4px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--dim);
-    box-sizing: border-box; min-width: 0; flex: 0 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status { position: fixed; top: 10px; right: calc(var(--side) + 10px); max-width: calc(100% - var(--side) - 370px);
+    padding: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--dim);
+    box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status:empty { display: none; }
   #status b { color: var(--text); font-weight: 600; }
   #prompt { display: flex; flex-direction: column; align-items: stretch; gap: 4px; flex: 1 1 140px; min-width: 120px;
-    max-width: 520px; margin-left: auto; pointer-events: none; }
+    max-width: 640px; margin: 0 auto; pointer-events: none; }
   #prompt .line { display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--panel);
     border: 1px solid var(--line); border-radius: 6px; color: var(--dim); pointer-events: auto; }
   #prompt .line:focus-within { border-color: var(--accent); }
@@ -109,10 +111,6 @@
     white-space: pre-line; text-align: left; max-width: 100%; box-sizing: border-box; }
   #said:empty { display: none; }
   #said.bad { color: #e06c5a; }
-  @media (max-width: 700px) {
-    #bar { flex-wrap: wrap; }
-    #status { flex-basis: 100%; }
-  }
   #player { position: fixed; left: calc((100% - var(--side)) / 2); bottom: 52px; transform: translateX(-50%); display: none;
     gap: 8px; align-items: center; width: min(560px, calc(100% - var(--side) - 40px)); box-sizing: border-box;
     padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--dim);
@@ -120,6 +118,10 @@
   #player button { padding: 4px 8px; }
   #player input { flex: 1; min-width: 0; }
   #player span { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  @media (max-width: 900px) {
+    #status { top: auto; bottom: 46px; left: 10px; right: auto; max-width: calc(100% - var(--side) - 20px); padding: 2px 8px; }
+    #player { bottom: 80px; }
+  }
   #tag { position: fixed; display: none; padding: 2px 8px; background: var(--panel); border: 1px solid var(--line);
     border-radius: 6px; color: var(--text); font-weight: 600; pointer-events: none; transform: translate(12px, -130%);
     white-space: nowrap; }
@@ -192,8 +194,8 @@
 </div>
 <div id="ring"></div>
 <div id="tag"></div>
+<div id="status">starting…</div>
 <div id="bar">
-  <div id="status">starting…</div>
   <div id="prompt">
     <div id="said"></div>
     <label class="line" title="Commands: paint, sticks, clear, any setting by name. Type help for the list."><span aria-hidden="true">›</span><input id="command" type="text" spellcheck="false" autocomplete="off" aria-label="Command" placeholder="paint /A:10-20 orange"></label>
