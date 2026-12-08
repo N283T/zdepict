@@ -90,6 +90,7 @@
   <button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button>
   <button id="open">Open…</button>
   <button id="save">Save PNG</button>
+  <button id="svg" title="A vector drawing from this direction, fitted to the whole structure. Of the looks it has sticker and silhouette.">Save SVG</button>
   <button id="gif" title="An animation: the trajectory if there is one, else a full turn">Save GIF</button>
   <input id="file" type="file" multiple hidden>
 </div>
@@ -224,6 +225,13 @@ onmessage = async event => {
     if (!length) { postMessage({ kind: "gif", failed: failed || "OutOfMemory" }); return; }
     const bytes = new Uint8Array(new Uint8Array(wasm.memory.buffer, wasm.zs_gif_bytes(), length));
     postMessage({ kind: "gif", bytes }, [bytes.buffer]);
+  } else if (m.kind === "svg") {
+    if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
+    setSlots(m);
+    const length = wasm.zs_svg(m.width, m.height);
+    if (!length) { postMessage({ kind: "svg", failed: message() }); return; }
+    const bytes = new Uint8Array(new Uint8Array(wasm.memory.buffer, wasm.zs_svg_bytes(), length));
+    postMessage({ kind: "svg", bytes }, [bytes.buffer]);
   } else if (m.kind === "mesh") {
     // The geometry, for the page to draw with the graphics processor.
     const reply = { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn };
@@ -1691,6 +1699,10 @@ worker.onmessage = event => {
     if (!playing && !spinning()) refresh(); else setStatus(null);
   } else if (m.kind === "gifProgress") {
     setStatus(`making a GIF: frame ${m.done} of ${m.of}…`);
+  } else if (m.kind === "svg") {
+    if (m.failed) notice = "cannot make the SVG: " + explain(m.failed);
+    else download(new Blob([m.bytes], { type: "image/svg+xml" }), "svg");
+    setStatus(null);
   } else if (m.kind === "gif") {
     making = false;
     if (m.failed) { notice = "cannot make the GIF: " + explain(m.failed); setStatus(null); return; }
@@ -1777,6 +1789,16 @@ function wire() {
   document.getElementById("save").addEventListener("click", () => {
     clearTimeout(settleTimer);
     request("best", () => canvas.toBlob(blob => download(blob, "png")));
+  });
+  document.getElementById("svg").addEventListener("click", () => {
+    if (!hasModel) return;
+    const m = describe("settled");
+    m.kind = "svg";
+    m.width = Math.max(16, innerWidth);
+    m.height = Math.max(16, innerHeight);
+    m.floats.outline = Number(document.getElementById("outline").value);
+    setStatus("making an SVG…");
+    worker.postMessage(m);
   });
   document.getElementById("gif").addEventListener("click", saveGif);
   document.getElementById("shadow").addEventListener("change", refresh);
