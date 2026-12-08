@@ -14,7 +14,7 @@
   body { background: #fff; }
   @media (prefers-color-scheme: dark) { body { background: #17181c; } }
   /* The picture has the window but for the settings beside it. */
-  body.side-open { --side: 300px; }
+  body.side-open { --side: var(--side-width, 300px); }
   @media (max-width: 700px) { body.side-open { --side: 0px; } }
   canvas { position: fixed; left: 0; top: 0; width: calc(100% - var(--side)); height: 100%; touch-action: none; cursor: grab; }
   canvas.dragging { cursor: grabbing; }
@@ -43,13 +43,20 @@
   #panel .rule { width: 1px; align-self: stretch; background: var(--line); }
   #sideToggle[aria-pressed=true], #pick[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 
-  #side { position: fixed; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; width: 300px; max-width: 100%;
+  #side { position: fixed; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; width: var(--side-width, 300px); max-width: 100%;
     box-sizing: border-box; overflow-y: auto; background: var(--solid); border-left: 1px solid var(--line); }
   #side .top { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px;
     border-bottom: 1px solid var(--line); color: var(--dim); }
   #side .top button { border: 0; padding: 0 4px; font-size: 16px; line-height: 1; color: var(--dim); }
   #side .top button:hover { color: var(--text); }
   body.side-open #side { display: flex; }
+  /* The panel's edge, to drag: wider than it looks, so it is easy to catch. */
+  #sideGrip { position: fixed; top: 0; bottom: 0; right: calc(var(--side) - 4px); width: 8px; display: none;
+    cursor: col-resize; touch-action: none; }
+  #sideGrip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; }
+  #sideGrip:hover::after, #sideGrip.dragging::after { background: var(--accent); }
+  body.side-open #sideGrip { display: block; }
+  @media (max-width: 700px) { body.side-open #sideGrip { display: none; } }
   #side details { border-bottom: 1px solid var(--line); }
   #side summary { padding: 8px 12px; font-weight: 600; cursor: pointer; user-select: none; }
   #side summary:hover { color: var(--accent); }
@@ -187,6 +194,7 @@
   </div></details>
   <div class="foot"><button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button></div>
 </aside>
+<div id="sideGrip" title="Drag to resize the settings (double-click for the usual width)"></div>
 <div id="player">
   <button id="play" title="Play or pause (space)" aria-label="Play or pause"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></button>
   <input id="seek" type="range" min="0" max="0" value="0" title="Frame (left and right arrow keys)">
@@ -2181,6 +2189,30 @@ function wire() {
     askChains();
   };
   sideToggle.addEventListener("click", () => showSide(!document.body.classList.contains("side-open")));
+  // The panel is as wide as it is dragged, and stays so on this machine.
+  const grip = document.getElementById("sideGrip");
+  const stored = () => { try { return Number(localStorage.getItem("zmolsnap.side")) || 0; } catch { return 0; } };
+  const sideWidth = (width, keep) => {
+    const fitted = Math.round(Math.max(220, Math.min(width, 640, innerWidth - 240)));
+    document.documentElement.style.setProperty("--side-width", fitted + "px");
+    if (keep) { try { localStorage.setItem("zmolsnap.side", String(fitted)); } catch { /* no storage here */ } }
+    interact();
+  };
+  if (stored()) sideWidth(stored(), false);
+  grip.addEventListener("pointerdown", event => {
+    event.preventDefault();
+    grip.setPointerCapture(event.pointerId);
+    grip.classList.add("dragging");
+  });
+  grip.addEventListener("pointermove", event => { if (grip.classList.contains("dragging")) sideWidth(innerWidth - event.clientX, false); });
+  const settle = event => {
+    if (!grip.classList.contains("dragging")) return;
+    grip.classList.remove("dragging");
+    sideWidth(innerWidth - event.clientX, true);
+  };
+  grip.addEventListener("pointerup", settle);
+  grip.addEventListener("pointercancel", settle);
+  grip.addEventListener("dblclick", () => sideWidth(300, true));
   document.getElementById("sideClose").addEventListener("click", () => showSide(false));
   const help = document.getElementById("help"), hints = document.getElementById("hints");
   const showHints = open => { hints.classList.toggle("open", open); help.setAttribute("aria-expanded", String(open)); };

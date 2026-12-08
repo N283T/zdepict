@@ -443,7 +443,8 @@ pointed at. When the moving view has slowed itself to keep pace, a
 Slowed button there says how and tries full speed again.
 
 Settings shows or hides the panel beside the picture, which has the picture
-to itself otherwise:
+to itself otherwise. Dragging the panel's edge makes it wider or narrower
+(a double-click there puts it back), and the browser remembers the width:
 
 - **Structure**: style, helices, bases, ligands, links, pocket, assembly.
 - **Look**: the look and its sliders (Outline, Detail, Ink tint, Light,
