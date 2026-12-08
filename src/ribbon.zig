@@ -7,7 +7,9 @@
 //! strand) and how wide.
 //!
 //! Definitions:
-//! - The curve is a Catmull-Rom spline through one point per residue. That
+//! - The curve is the natural cubic spline through one point per residue:
+//!   it turns as evenly as it can, so a helix is round and not a polygon
+//!   with a corner at every residue. That
 //!   point is the trace atom, except that strand residues are averaged with
 //!   their neighbours (1-2-1) so a strand is a flat arrow and not a zigzag,
 //!   and coil residues are averaged the same way `loop_smoothing` times so
@@ -60,16 +62,34 @@ pub const Path = struct {
     segments: []Segment,
 };
 
-fn catmullRom(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3, t: f32) Vec3 {
-    const t2 = t * t;
-    const t3 = t2 * t;
-    var out: Vec3 = undefined;
-    for (0..3) |k| {
-        out[k] = 0.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * t +
-            (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 +
-            (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3);
+/// The second derivatives, at each point, of the natural cubic spline
+/// through `points` at unit steps: the curve that passes through every
+/// point with no jump in direction or in curvature.
+fn secondDerivatives(arena: Allocator, points: []const Vec3) Allocator.Error![]Vec3 {
+    const n = points.len;
+    const m = try arena.alloc(Vec3, n);
+    @memset(m, .{ 0, 0, 0 });
+    if (n < 3) return m;
+    // The system is tridiagonal, 1 4 1; solved by elimination.
+    const upper = try arena.alloc(f32, n);
+    upper[0] = 0;
+    for (1..n - 1) |i| {
+        const rhs = vec.scale(vec.add(vec.sub(points[i - 1], vec.scale(points[i], 2)), points[i + 1]), 6);
+        const pivot = 4 - upper[i - 1];
+        upper[i] = 1 / pivot;
+        m[i] = vec.scale(vec.sub(rhs, m[i - 1]), 1 / pivot);
     }
-    return out;
+    var i = n - 2;
+    while (i >= 1) : (i -= 1) m[i] = vec.sub(m[i], vec.scale(m[i + 1], upper[i]));
+    return m;
+}
+
+/// The spline between points `a` and `b`, a fraction `t` of the way.
+fn splinePoint(a: Vec3, b: Vec3, ma: Vec3, mb: Vec3, t: f32) Vec3 {
+    const u = 1 - t;
+    const ca = (u * u * u - u) / 6;
+    const cb = (t * t * t - t) / 6;
+    return vec.add(vec.lerp(a, b, t), vec.add(vec.scale(ma, ca), vec.scale(mb, cb)));
 }
 
 /// The point the curve passes through at each residue of a piece of at least
@@ -153,7 +173,6 @@ pub fn trace(
     {
         const raw = try arena.dupe(Vec3, side);
         for (1..n - 1) |i| {
-            if (ss[i] == .helix) continue;
             side[i] = vec.normalizeOr(vec.add(vec.add(raw[i - 1], vec.scale(raw[i], 2)), raw[i + 1]), raw[i]);
         }
     }
@@ -167,14 +186,11 @@ pub fn trace(
         .segments = try arena.alloc(Segment, station_count - 1),
     };
     const sub_f: f32 = @floatFromInt(sub);
+    const bend = try secondDerivatives(arena, path);
     for (0..station_count) |s| {
         const i = @min(s / sub, n - 2);
         const t = @as(f32, @floatFromInt(s - i * sub)) / sub_f;
-        const p1 = path[i];
-        const p2 = path[i + 1];
-        const p0 = if (i > 0) path[i - 1] else vec.sub(vec.scale(p1, 2), p2);
-        const p3 = if (i + 2 < n) path[i + 2] else vec.sub(vec.scale(p2, 2), p1);
-        result.pos[s] = catmullRom(p0, p1, p2, p3, t);
+        result.pos[s] = splinePoint(path[i], path[i + 1], bend[i], bend[i + 1], t);
         result.side[s] = vec.normalizeOr(vec.lerp(side[i], side[i + 1], t), side[i]);
     }
     // Make the frame orthogonal: the face normal is perpendicular to the
@@ -241,5 +257,28 @@ test "trace gives a strand an arrowhead that ends in a point" {
     // Frames are orthonormal.
     for (path.side, path.normal) |d, m| {
         try std.testing.expectApproxEqAbs(@as(f32, 0), vec.dot(d, m), 1e-4);
+    }
+}
+
+test "a helix is traced round, not as a polygon" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    // An ideal alpha helix about the z axis: 100 degrees and 1.5 A a residue.
+    var points: [12]Vec3 = undefined;
+    var guides: [12]?Vec3 = undefined;
+    var ss: [12]Ss = undefined;
+    for (0..12) |i| {
+        const turn = std.math.degreesToRadians(100.0) * @as(f32, @floatFromInt(i));
+        points[i] = .{ 2.3 * @cos(turn), 2.3 * @sin(turn), 1.5 * @as(f32, @floatFromInt(i)) };
+        guides[i] = vec.add(points[i], .{ 0, 0, 1.2 });
+        ss[i] = .helix;
+    }
+    const params: Params = .{};
+    const path = try trace(arena_state.allocator(), &points, &guides, &ss, params);
+    // Away from the ends the curve stays within 0.12 A of the helix's
+    // radius; a Catmull-Rom spline cuts 0.39 A inside it between residues.
+    const sub: usize = params.subdivisions;
+    for (path.pos[2 * sub .. path.pos.len - 2 * sub]) |p| {
+        try std.testing.expectApproxEqAbs(@as(f32, 2.3), @sqrt(p[0] * p[0] + p[1] * p[1]), 0.12);
     }
 }
