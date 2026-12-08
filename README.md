@@ -476,7 +476,7 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 - A trajectory file (`.xtc`, `.trr` or `.dcd`) dropped on the page, alone or
   together with its structure, plays on the structure that is up. The page
   reads it itself, with ztraj's readers, and the atoms must be those of an
-  mmCIF, BinaryCIF or PDB file; AMBER NetCDF, `.gro` and `.prmtop` need the
+  mmCIF, BinaryCIF, PDB or `.gro` file; AMBER NetCDF and `.prmtop` need the
   command line. A file that is cut off or damaged plays up to its last
   whole frame.
 - A file with several models, such as an NMR ensemble, plays its models.
