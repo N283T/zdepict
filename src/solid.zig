@@ -192,6 +192,18 @@ fn prism(t: *Target, points: []const Vec3, thickness: f32, rgb: Rgb, id: u32) vo
     }
 }
 
+/// Faces around a stick. Where it enters a ball its end is a polygon of
+/// this many corners, which shows as a scalloped seam when they are few.
+const stick_sides = 20;
+
+/// Half a bond: a stick from the atom at `atom` to the middle of the bond
+/// at `mid`, round at the atom and open at the middle, where the other
+/// half continues it.
+fn halfBond(t: *Target, atom: Vec3, mid: Vec3, radius: f32, rgb: Rgb, id: u32) void {
+    cylinder(t, atom, mid, radius, stick_sides, rgb, id);
+    t.sphere(atom, radius, rgb, id);
+}
+
 /// A straight rod with round ends.
 fn rod(t: *Target, a: Vec3, b: Vec3, radius: f32, rgb: Rgb, id: u32) void {
     const axis = vec.normalizeOr(vec.sub(b, a), .{ 0, 0, 1 });
@@ -367,9 +379,12 @@ const PieceDrawer = struct {
             switch (if (as_tube) .coil else segment.ss) {
                 .coil => {
                     ellipseSegment(t, r0, r1, rgb, id);
-                    // A sphere at every joint closes the tube at its ends and
-                    // rounds the bends between segments.
-                    t.sphere(r0.center, tube0, rgb, id);
+                    // Segments share the ring between them, so the tube is
+                    // one skin; a sphere closes it only where it begins and
+                    // ends. One at every joint would show through the skin
+                    // on the outside of each bend.
+                    const goes_on = previous != null and (previous.?.ss == .coil or (cylinders and previous.?.ss == .helix));
+                    if (!goes_on) t.sphere(r0.center, tube0, rgb, id);
                     if (next == null or (next.?.ss != .coil and !(cylinders and next.?.ss == .helix))) t.sphere(r1.center, tube1, rgb, id);
                 },
                 .helix => {
@@ -583,7 +598,7 @@ pub fn draw(
                     const radius: f32 = if (chosen == .sticks) stick_radius else ball_stick_radius;
                     // The atoms' spheres close the sticks, so these are open;
                     // a large structure gets fewer faces around each.
-                    const sides: usize = if (s.atoms.len > 20000) 6 else 8;
+                    const sides: usize = if (s.atoms.len > 20000) 8 else 14;
                     for (try bonds.polymer(scratch, s)) |bond| {
                         if (!mine[bond.a] or !mine[bond.b]) continue;
                         const from = view.apply(s.atoms[bond.a].pos);
@@ -629,8 +644,8 @@ pub fn draw(
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
                     const mid = vec.lerp(from, to, 0.5);
-                    rod(target, from, mid, radius, scheme.ligand(a), hetero_id_base + a.group);
-                    rod(target, mid, to, radius, scheme.ligand(c), hetero_id_base + c.group);
+                    halfBond(target, from, mid, radius, scheme.ligand(a), hetero_id_base + a.group);
+                    halfBond(target, to, mid, radius, scheme.ligand(c), hetero_id_base + c.group);
                 }
             }
             // Polymer atoms a link reaches. The trace atom lies in the
@@ -702,8 +717,8 @@ pub fn drawCompound(target: *Target, c: *const compound.Compound, view: orient.V
                 const from = vec.add(pa, offset);
                 const to = vec.add(pd, offset);
                 const mid = vec.lerp(from, to, 0.5);
-                rod(target, from, mid, radius, style.compoundColor(a.element, options), @intCast(id));
-                rod(target, mid, to, radius, style.compoundColor(d.element, options), @intCast(id));
+                halfBond(target, from, mid, radius, style.compoundColor(a.element, options), @intCast(id));
+                halfBond(target, to, mid, radius, style.compoundColor(d.element, options), @intCast(id));
             }
         }
     }
