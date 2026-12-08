@@ -86,6 +86,7 @@
   <label><input id="spin" type="checkbox"> Spin</label>
   <button id="colors" title="Each chain's colour and style, and the colour of the ligands">Chains…</button>
   <button id="reset" title="Back to the automatic view (double-click the picture)">Reset view</button>
+  <button id="pace" hidden></button>
   <button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button>
   <button id="open">Open…</button>
   <button id="save">Save PNG</button>
@@ -1468,9 +1469,32 @@ function gpuRepace() {
   const key = gpuCost();
   if (key === gpuCostKey) return;
   gpuCostKey = key;
+  gpuFullSpeed();
+}
+// Undoes whatever the moving view gave up to keep pace. If the graphics
+// processor still cannot keep up, it is given up again within a second.
+function gpuFullSpeed() {
   if (gpuOff && gpuGaveUp !== null) { gpuOff = false; gpuGaveUp = null; }
   if (gpu) { gpuSamples = devicePixelRatio >= 2 ? 1 : 2; gpuWarm = Math.max(gpuWarm, 4); }
   gpuPace = 0; glEvery = 1; glAsked = 0; glMissed = 0;
+  paceShow();
+}
+// The button that says what the moving view has given up, there only
+// while it has.
+function paceShow() {
+  const button = document.getElementById("pace");
+  const gaveUp = gpuOff && gpuGaveUp !== null;
+  const coarse = gpu !== null && !gpuOff && gpuSamples < (devicePixelRatio >= 2 ? 1 : 2);
+  const sparse = !gpuOff && glEvery > 1;
+  const slowed = gaveUp || coarse || sparse;
+  if (button.hidden === !slowed && !slowed) return;
+  button.hidden = !slowed;
+  if (!slowed) return;
+  const what = gaveUp ? "draft only" : [sparse ? `1 frame in ${glEvery}` : "", coarse ? "coarser" : ""].filter(Boolean).join(", ");
+  button.textContent = `Slowed: ${what} ↺`;
+  button.title = "The moving view could not keep pace and " +
+    (gaveUp ? "fell back to the small draft" : [sparse ? `draws every ${glEvery} screen refreshes` : "", coarse ? "takes fewer samples a pixel" : ""].filter(Boolean).join(" and ")) +
+    ". Click to try full speed again.";
 }
 
 // True when there is geometry to draw for what is on show now. Geometry
@@ -1543,6 +1567,7 @@ function glFrame(now) {
       else if (glEvery > 1 && glMissed === 0 && gpuPace > 0 && glTick > 0 && gpuPace < 0.55 * (glEvery - 1) * glTick) glEvery--;
       glAsked = 0;
       glMissed = 0;
+      paceShow();
     }
   }
   if (unfinished) { scheduleGl(); return; }
@@ -1599,8 +1624,8 @@ function gpuSettle(timed) {
   if (!timed) return true;
   const took = performance.now() - gpuFenceAt;
   gpuPace = gpuPace > 0 ? 0.8 * gpuPace + 0.2 * took : took;
-  if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; gpuWarm = 4; glEvery = 1; glAsked = 0; glMissed = 0; }
-  else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; gpuGaveUp = gpuCostKey; hideGl(); request("draft"); }
+  if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; gpuWarm = 4; glEvery = 1; glAsked = 0; glMissed = 0; paceShow(); }
+  else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; gpuGaveUp = gpuCostKey; hideGl(); request("draft"); paceShow(); }
   return true;
 }
 
@@ -1720,6 +1745,7 @@ function wire() {
     return was.trim() !== assembly.value.trim();
   };
   defaults();
+  document.getElementById("pace").addEventListener("click", () => { gpuFullSpeed(); interact(); });
   document.getElementById("defaults").addEventListener("click", () => {
     const reload = defaults();
     // The moving view finds its pace afresh as well.
