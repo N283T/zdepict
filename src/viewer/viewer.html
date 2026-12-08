@@ -6,9 +6,11 @@
 <title>zmolsnap</title>
 <style>
   :root { color-scheme: light dark; --panel: rgba(250, 250, 252, 0.94); --line: #c9ccd3; --text: #1d1f24; --dim: #666b75;
-    --accent: #3c78dc; --solid: #f7f7f9; --side: 0px; }
+    --accent: #3c78dc; --solid: #f7f7f9; --side: 0px;
+    --fill: rgba(60, 66, 80, 0.08); --fill-strong: rgba(60, 66, 80, 0.15); --raised: #ffffff; --tint: rgba(60, 120, 220, 0.14); }
   @media (prefers-color-scheme: dark) {
-    :root { --panel: rgba(32, 34, 40, 0.94); --line: #474b55; --text: #e9eaee; --dim: #9a9fab; --accent: #6ea0f0; --solid: #202228; }
+    :root { --panel: rgba(32, 34, 40, 0.94); --line: #474b55; --text: #e9eaee; --dim: #9a9fab; --accent: #6ea0f0; --solid: #202228;
+      --fill: rgba(255, 255, 255, 0.07); --fill-strong: rgba(255, 255, 255, 0.13); --raised: #3a3d47; --tint: rgba(110, 160, 240, 0.2); }
   }
   html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.4 system-ui, sans-serif; color: var(--text); }
   body { background: #fff; }
@@ -23,32 +25,45 @@
   #ring { position: fixed; display: none; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0, 0, 0, 0.35); transform: translate(-50%, -50%); }
   #gl { pointer-events: none; opacity: 0; }
-  button, select, input[type=text] { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--line);
-    border-radius: 5px; padding: 2px 8px; }
+  button, select, input[type=text] { font: inherit; color: var(--text); background: var(--fill); border: 1px solid transparent;
+    border-radius: 6px; padding: 3px 8px; }
   button { cursor: pointer; }
-  button:hover { border-color: var(--dim); }
+  button:hover, select:hover { background: var(--fill-strong); }
+  button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type=text]:focus { outline: none; border-color: var(--accent); }
+  select { appearance: none; -webkit-appearance: none; padding-right: 22px; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%23888c96' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 6px center; background-size: 12px; }
   input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 4px;
     background: transparent; cursor: pointer; }
-  input[type=range], input[type=checkbox] { accent-color: var(--accent); }
+  input[type=checkbox] { accent-color: var(--accent); }
+  input[type=range] { appearance: none; -webkit-appearance: none; height: 16px; background: transparent; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--fill-strong); }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--fill-strong); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
+    background: var(--accent); border: 2px solid var(--solid); box-shadow: 0 0 0 1px var(--accent); }
+  input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: var(--accent);
+    border: 2px solid var(--solid); box-shadow: 0 0 0 1px var(--accent); }
 
   #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center;
     max-width: calc(100% - var(--side) - 20px); box-sizing: border-box; padding: 6px 8px; background: var(--panel);
-    border: 1px solid var(--line); border-radius: 8px; backdrop-filter: blur(6px); }
+    border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(6px); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); }
+  #panel button { background: transparent; }
+  #panel button:hover { background: var(--fill-strong); }
   #panel label { display: flex; gap: 4px; align-items: center; color: var(--dim); }
   #panel .set { display: flex; align-items: center; color: var(--dim); }
-  #panel .set > .icon { margin-right: 6px; }
-  #panel .set button { border-radius: 0; margin-left: -1px; }
-  #panel .set button:first-of-type { border-radius: 5px 0 0 5px; margin-left: 0; }
-  #panel .set button:last-of-type { border-radius: 0 5px 5px 0; }
+  #panel .set > .icon { margin-right: 4px; }
+  #panel .set { gap: 2px; padding: 2px 2px 2px 8px; background: var(--fill); border-radius: 7px; }
+  #panel .set button { padding: 2px 7px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
   #panel .rule { width: 1px; align-self: stretch; background: var(--line); }
-  #sideToggle[aria-pressed=true], #pick[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+  #sideToggle[aria-pressed=true], #pick[aria-pressed=true] { background: var(--tint); color: var(--accent); }
 
   #side { position: fixed; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; width: var(--side-width, 300px); max-width: 100%;
     box-sizing: border-box; overflow-y: auto; background: var(--solid); border-left: 1px solid var(--line); }
-  #side .top { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px;
-    border-bottom: 1px solid var(--line); color: var(--dim); }
-  #side .top button { border: 0; padding: 0 4px; font-size: 16px; line-height: 1; color: var(--dim); }
-  #side .top button:hover { color: var(--text); }
+  #side .top { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px;
+    border-bottom: 1px solid var(--line); font-weight: 600; position: sticky; top: 0; background: var(--solid); z-index: 1; }
+  #side .top button { background: transparent; padding: 0 6px; font-size: 16px; line-height: 1.3; color: var(--dim); }
+  #side .top button:hover { color: var(--text); background: var(--fill-strong); }
   body.side-open #side { display: flex; }
   /* The panel's edge, to drag: wider than it looks, so it is easy to catch. */
   #sideGrip { position: fixed; top: 0; bottom: 0; right: calc(var(--side) - 4px); width: 8px; display: none;
@@ -58,25 +73,46 @@
   body.side-open #sideGrip { display: block; }
   @media (max-width: 700px) { body.side-open #sideGrip { display: none; } }
   #side details { border-bottom: 1px solid var(--line); }
-  #side summary { padding: 8px 12px; font-weight: 600; cursor: pointer; user-select: none; }
-  #side summary:hover { color: var(--accent); }
-  #side .body { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 12px; }
+  #side summary { display: flex; align-items: center; gap: 6px; padding: 10px 14px; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); cursor: pointer; user-select: none; list-style: none; }
+  #side summary::-webkit-details-marker { display: none; }
+  #side summary::before { content: ""; width: 6px; height: 6px; border-right: 1.6px solid currentColor;
+    border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); transition: transform 0.12s; margin-right: 2px; }
+  #side details[open] > summary::before { transform: rotate(45deg) translate(-1px, -1px); }
+  #side summary:hover { color: var(--text); }
+  #side .body { display: flex; flex-direction: column; gap: 8px; padding: 0 14px 14px; }
   #side .field { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; align-items: center; color: var(--dim); }
   #side .field select, #side .field input[type=text] { width: 100%; box-sizing: border-box; }
   #side .field.slide { grid-template-columns: 76px minmax(0, 1fr) 30px; }
   #side .field.slide input { width: 100%; margin: 0; }
   #side .field.slide.idle { opacity: 0.4; }
+  /* A choice among a few: all of them on show, one pressed. */
+  .seg { display: flex; gap: 2px; padding: 2px; background: var(--fill); border-radius: 7px; min-width: 0; }
+  .seg button { flex: 1 1 0; min-width: 0; padding: 2px 4px; background: transparent; color: var(--dim); border-radius: 5px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seg button:hover { color: var(--text); background: transparent; }
+  .seg button[aria-pressed=true] { background: var(--raised); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); }
+  select.chosen { display: none; }
+  /* The looks, each as a small picture of what is open. */
+  #lookGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
+  #lookGrid button { display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 3px 3px 4px; background: transparent;
+    border-radius: 8px; color: var(--dim); font-size: 11px; }
+  #lookGrid button:hover { background: var(--fill); color: var(--text); }
+  #lookGrid button[aria-pressed=true] { background: var(--tint); color: var(--accent); font-weight: 600; }
+  #lookGrid canvas { position: static; width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 5px; cursor: pointer;
+    background: var(--fill); display: block; }
+  #lookGrid button[aria-pressed=true] canvas { box-shadow: 0 0 0 2px var(--accent); }
   #side .field output { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
   #side .pair { display: flex; gap: 6px; align-items: center; min-width: 0; }
   #side .pair select { flex: 1; min-width: 0; }
   #side .check { display: flex; gap: 6px; align-items: center; color: var(--dim); }
   #side .acts { display: flex; gap: 6px; justify-content: flex-end; }
-  #side .foot { padding: 10px 12px; display: flex; justify-content: flex-end; }
+  #side .foot { padding: 12px 14px; display: flex; justify-content: flex-end; }
   #side .row { display: flex; gap: 8px; align-items: center; }
   #side .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #side .row small { color: var(--dim); }
-  #side .row select { padding: 1px 4px; max-width: 104px; }
-  #side .row button { color: var(--dim); border: 0; padding: 0 2px; }
+  #side .row select { padding: 1px 20px 1px 6px; max-width: 104px; }
+  #side .row button { color: var(--dim); background: transparent; padding: 0 4px; }
   #side .row button:hover { color: var(--text); }
   #side .row.own span { color: var(--text); font-weight: 600; }
   #side .all { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
@@ -110,10 +146,11 @@
     stroke-linejoin: round; flex: none; }
   #panel button, #panel .toggle, #player button { display: inline-flex; align-items: center; gap: 5px; }
   #panel .only { padding: 4px 6px; }
+  #panel #open { font-weight: 600; }
   #panel button[hidden] { display: none; }
-  #panel .toggle { padding: 4px 6px; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
-  #panel .toggle:hover { border-color: var(--dim); }
-  #panel .toggle:has(input:checked) { border-color: var(--accent); color: var(--accent); }
+  #panel .toggle { padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+  #panel .toggle:hover { background: var(--fill-strong); }
+  #panel .toggle:has(input:checked) { background: var(--tint); color: var(--accent); }
   #said { padding: 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--dim);
     white-space: pre-line; text-align: left; max-width: 100%; box-sizing: border-box; }
   #said:empty { display: none; }
@@ -167,8 +204,9 @@
       <option value="5">5 Å</option><option value="6">6 Å</option><option value="8">8 Å</option></select></label>
     <label class="field" title="Biological assembly id; empty for the deposited coordinates"><span>Assembly</span><input id="assembly" type="text"></label>
   </div></details>
-  <details open><summary>Look</summary><div class="body">
-    <label class="field"><span>Look</span><select id="look"></select></label>
+  <details open id="lookBox"><summary>Look</summary><div class="body">
+    <select id="look" class="chosen" aria-label="Look"></select>
+    <div id="lookGrid"></div>
     <label class="field slide" title="Width of the outlines, in pixels"><span>Outline</span><input id="outline" type="range" min="0" max="8" step="0.1" value="1.4"><output></output></label>
     <label class="field slide" title="How readily a step in depth is inked: more lines to the right"><span>Detail</span><input id="detail" type="range" min="0.1" max="6" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="How much an outline takes the colour of what it outlines"><span>Ink tint</span><input id="tint" type="range" min="0" max="1" step="0.05" value="0.45"><output></output></label>
@@ -381,6 +419,18 @@ onmessage = async event => {
     // The renderer keeps its geometry: a pick asks it what is seen.
     built = m.base + "|" + m.frame;
     postMessage(reply, [reply.vertices, reply.spheres]);
+  } else if (m.kind === "thumb") {
+    // A small picture in one of the looks, for the page to choose by.
+    if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
+    setSlots(m);
+    const started = performance.now();
+    const image = wasm.zs_render(m.width, m.height);
+    const reply = { kind: "thumb", serial: m.serial, index: m.index, elapsed: performance.now() - started };
+    if (!image) { postMessage(reply); return; }
+    reply.pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
+    reply.width = m.width;
+    reply.height = m.height;
+    postMessage(reply, [reply.pixels.buffer]);
   } else if (m.kind === "draw") {
     if (m.frame >= 0 && m.frame !== shown) {
       if (!wasm.zs_frame(m.frame)) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
@@ -603,8 +653,83 @@ function describe(quality) {
   return m;
 }
 
+// A short choice shows all its options as buttons, and the looks show as
+// small pictures. The select stays, out of sight, as what the rest of the
+// page reads and sets; the buttons follow it.
+const choices = [];
+function offer(select, box, fill) {
+  for (const option of select.options) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.value = option.value;
+    fill(button, option);
+    button.addEventListener("click", event => {
+      event.preventDefault();
+      if (select.value === option.value) return;
+      select.value = option.value;
+      select.dispatchEvent(new Event("change"));
+    });
+    box.append(button);
+  }
+  select.classList.add("chosen");
+  choices.push([select, box]);
+}
+function syncChoices() {
+  for (const [select, box] of choices) {
+    for (const button of box.children) button.setAttribute("aria-pressed", String(button.dataset.value === select.value));
+  }
+}
+
+// The pictures of the looks: of what is open, from where it is seen, each
+// with the look's own values. They are drawn one at a time once the view
+// has been still a moment, and given up where one alone takes long.
+let thumbKey = "", thumbSerial = 0, thumbTimer = 0;
+function thumbsDue() {
+  clearTimeout(thumbTimer);
+  if (!hasModel || rendererOnPage || !document.body.classList.contains("side-open") || !document.getElementById("lookBox").open) return;
+  thumbTimer = setTimeout(() => {
+    const key = [loadSerial, pickSerial, ...controls.filter(name => name !== "look").map(name => document.getElementById(name).selectedIndex),
+      document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
+      JSON.stringify(paints), sticks, frame, turn.map(value => value.toFixed(2))].join();
+    if (key === thumbKey) return;
+    thumbKey = key;
+    nextThumb(0, ++thumbSerial);
+  }, 500);
+}
+function nextThumb(index, serial) {
+  if (serial !== thumbSerial || index >= names.look.length) return;
+  if (busy) { setTimeout(() => nextThumb(index, serial), 200); return; }
+  const look = names.look[index], own = presetOf(look), m = describe("settled");
+  const scale = Math.min(2, devicePixelRatio);
+  m.kind = "thumb";
+  m.serial = serial;
+  m.index = index;
+  m.width = Math.round(112 * scale);
+  m.height = Math.round(84 * scale);
+  m.ints.look = index;
+  m.ints.supersample = 2;
+  m.ints.shadow = 0;
+  Object.assign(m.floats, { zoom: 1.35, pan_x: 0, pan_y: 0, fog: own.fog, occlusion: own.shade, ink_tint: own.tint, detail: own.detail,
+    contrast: own.contrast, gloss: own.gloss, outline: Math.max(0.7, own.outline * m.height / Math.max(viewSize()[1], 1)) });
+  worker.postMessage(m);
+}
+function takeThumb(m) {
+  if (m.serial !== thumbSerial) return;
+  const tile = document.getElementById("lookGrid").children[m.index];
+  if (tile && m.pixels) {
+    const small = tile.querySelector("canvas");
+    small.width = m.width;
+    small.height = m.height;
+    small.getContext("2d").putImageData(new ImageData(m.pixels, m.width, m.height), 0, 0);
+  }
+  // Too large a structure for this: the names serve.
+  if (m.elapsed > 150) return;
+  nextThumb(m.index + 1, m.serial);
+}
+
 function request(quality, then) {
   if (!hasModel) return;
+  syncChoices();
   const m = describe(quality);
   if (then) afterDraw.set(m.id, then);
   if (busy) { if (waiting) afterDraw.delete(waiting.id); waiting = m; return; }
@@ -630,6 +755,7 @@ function show(m) {
   if (m.draft) lastMs = lastMs > 0 ? 0.7 * lastMs + 0.3 * perFullFrame : perFullFrame;
   else {
     setStatus(null, m.elapsed);
+    thumbsDue();
     // The view has come to rest on this picture; have the geometry ready
     // for when it moves again.
     if (m.motion === motion) hideGl();
@@ -1953,6 +2079,7 @@ glCanvas.addEventListener("webglcontextlost", event => {
 
 worker.onmessage = event => {
   const m = event.data;
+  if (m.kind === "thumb") { takeThumb(m); return; }
   if (m.kind === "mesh") takeMesh(m);
   else if (m.kind === "selected") {
     const waiting = asked.get(m.serial);
@@ -2059,7 +2186,22 @@ function wire() {
     const select = document.getElementById(name);
     for (const value of names[name]) select.add(new Option(value, value));
     select.addEventListener("change", refresh);
+    if (name === "look") {
+      offer(select, document.getElementById("lookGrid"), (button, option) => {
+        const name = document.createElement("span");
+        name.textContent = option.text;
+        button.append(document.createElement("canvas"), name);
+      });
+    } else if (select.options.length <= 4) {
+      const box = document.createElement("div");
+      box.className = "seg";
+      box.setAttribute("role", "group");
+      select.after(box);
+      offer(select, box, (button, option) => { button.textContent = option.text; });
+    }
   }
+  syncChoices();
+  document.getElementById("lookBox").addEventListener("toggle", thumbsDue);
   document.getElementById("assembly").addEventListener("change", load);
   const command = document.getElementById("command"), typed = [];
   let recalled = 0;
@@ -2186,6 +2328,7 @@ function wire() {
     sideToggle.setAttribute("aria-pressed", String(open));
     // The picture's place has changed, as when the window is resized.
     interact();
+    thumbsDue();
     askChains();
   };
   sideToggle.addEventListener("click", () => showSide(!document.body.classList.contains("side-open")));
