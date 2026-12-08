@@ -336,7 +336,9 @@ chains with a colour and a style to pick for each (or `hidden`), a colour
 for all at once and one for the ligands' carbon atoms, and Back takes any
 colour as `custom`. Reset view goes back to the automatic view, as a
 double-click on the picture does; Defaults puts every setting back to how
-the page opened and leaves the view. It needs no server and no network.
+the page opened and leaves the view. When the moving view has slowed itself
+to keep pace, a Slowed button says how and tries full speed again. It needs
+no server and no network.
 
 - While the view moves (dragging, zooming, spinning, playing) the picture
   is drawn by the graphics processor with WebGL 2, at full size and in the
