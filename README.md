@@ -93,12 +93,24 @@ What to draw:
       --hydrogens         Keep the hydrogens of a chemical component
 
 Drawing:
-      --style <name>      auto, cartoon, atoms or residues (default: auto;
-                          auto draws very large structures coarser)
-      --color <name>      auto, chain, entity, ss, rainbow or plddt
+      --style <name>      auto, cartoon, backbone, sticks, balls, atoms
+                          or residues (default: auto; auto draws very
+                          large structures coarser). backbone is one
+                          tube per chain, sticks and balls draw every
+                          atom's bonds.
+      --color <name>      auto, chain, entity, ss, rainbow, plddt,
+                          element, bfactor, hydrophobicity or residue
                           (default: auto; chain for several chains,
-                          rainbow for one)
-      --palette <name>    default, pastel, vivid or earth
+                          rainbow for one, element for sticks and
+                          balls)
+      --palette <name>    default, pastel, vivid, earth or colorblind
+      --chain-color <id>=<hex>
+                          Give a chain (label_asym_id) a colour of its
+                          own, such as 'A=#d04a4a'. Several may be
+                          given, also as 'A=#d04a4a,B=#4a7cd0'.
+      --ligand-carbon <hex>
+                          Colour of the ligands' carbon atoms
+                          (default: grey)
       --ligands <name>    auto, sticks, spheres or none
       --links <name>      Bonds between residues, from struct_conn: all,
                           covalent (no metal coordination) or none
@@ -168,10 +180,37 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 
 - `cartoon`: helices as ribbons, strands as arrows, coil and nucleic acid
   backbone as tubes with a rod per base, ligands as ball and stick.
+- `backbone`: one smooth tube along each chain, whatever its secondary
+  structure.
+- `sticks`: every heavy atom's bonds as thick sticks. The bonds inside a
+  residue are those its component records, or else atoms closer than
+  1.95 A (2.2 A with sulfur or heavier); residues are joined `C` to `N` and
+  `O3'` to `P`.
+- `balls`: the same bonds as thin sticks between balls.
 - `atoms`: one sphere per heavy atom.
 - `residues`: one sphere per residue.
 - `auto`: cartoon, or atoms above 3500 residues, where a cartoon stops being
   readable. The SVG writer uses one disc per residue above 6000 residues.
+
+### Colours
+
+- `chain`, `entity`: one palette colour per chain, or per entity.
+- `ss`: helix, strand and coil.
+- `rainbow`: blue at the start of each chain to red at its end.
+- `plddt`: AlphaFold's confidence bands, from the B-factor column.
+- `element`: by element, carbon in the colour of its chain. It is what
+  `sticks` and `balls` use by default, where every atom but carbon keeps
+  its element's colour under any colouring; a cartoon has no atoms to
+  colour and draws `chain`.
+- `bfactor`: blue for low B-factors through white to red for high, by
+  residue, over two standard deviations either side of the entry's mean.
+- `hydrophobicity`: Kyte and Doolittle's hydropathy of each amino acid, blue
+  (hydrophilic) through white to orange (hydrophobic).
+- `residue`: a colour for each kind of amino acid and nucleotide.
+
+`--palette colorblind` is Okabe and Ito's set. `--chain-color A=#d04a4a`
+gives one chain a colour of its own, over any colouring, and
+`--ligand-carbon` colours the carbon atoms of the ligands.
 
 ### Looks (PNG)
 
@@ -229,18 +268,21 @@ zmolsnap -o 4hhb.html 4hhb.cif.gz
 
 An `.html` output is one self-contained file: the page, a WebAssembly build
 of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
-right-drag (or Control-drag, or two fingers) moves it, the wheel zooms, and the controls change style, look, colouring, palette,
-links, assembly, background, outline, fog and shadow, spin it, open another
-file (also by dropping it on the page) and save a PNG. It needs no server
-and no network.
+right-drag (or Control-drag, or two fingers) moves it, the wheel zooms, and
+the controls change style, look, colouring, palette, links, assembly,
+background, outline, fog and shadow, spin it, open another file (also by
+dropping it on the page) and save a PNG. Colours… opens a list of the
+chains with a colour to pick for each, for all at once and for the ligands'
+carbon atoms, and Back takes any colour as `custom`. It needs no server and
+no network.
 
 - While the view moves (dragging, zooming, spinning, playing) the picture
   is drawn by the graphics processor with WebGL 2, at full size and in the
   same look; when it comes to rest the renderer's own picture replaces it.
   The two agree but for the glow of the neon look, which is close. The
-  Shadow box turns off the drop shadow and the contact shadows alike. The pixel look, and
-  a browser without WebGL 2, get a small stretched draft from the renderer
-  instead.
+  Shadow box turns off the drop shadow and the contact shadows alike. The
+  pixel look, and a browser without WebGL 2, get a small stretched draft
+  from the renderer instead.
 - A click on a residue or a ligand names it (`LYS 139 · chain C`) and
   highlights it; a click on nothing clears that.
 - With `--trajectory` the viewer carries the frames too and gets a player:

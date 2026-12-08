@@ -248,7 +248,7 @@ fn pixelCell(width: u32, height: u32) u32 {
 
 fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) style.Look {
     return switch (requested) {
-        .auto => if (chosen == .cartoon or is_compound) .toon else .flat,
+        .auto => if (chosen == .atoms or chosen == .residues) (if (is_compound) .toon else .flat) else .toon,
         else => |given| given,
     };
 }

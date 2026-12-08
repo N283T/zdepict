@@ -42,12 +42,24 @@ const usage =
     \\      --hydrogens         Keep the hydrogens of a chemical component
     \\
     \\Drawing:
-    \\      --style <name>      auto, cartoon, atoms or residues (default: auto;
-    \\                          auto draws very large structures coarser)
-    \\      --color <name>      auto, chain, entity, ss, rainbow or plddt
+    \\      --style <name>      auto, cartoon, backbone, sticks, balls, atoms
+    \\                          or residues (default: auto; auto draws very
+    \\                          large structures coarser). backbone is one
+    \\                          tube per chain, sticks and balls draw every
+    \\                          atom's bonds.
+    \\      --color <name>      auto, chain, entity, ss, rainbow, plddt,
+    \\                          element, bfactor, hydrophobicity or residue
     \\                          (default: auto; chain for several chains,
-    \\                          rainbow for one)
-    \\      --palette <name>    default, pastel, vivid or earth
+    \\                          rainbow for one, element for sticks and
+    \\                          balls)
+    \\      --palette <name>    default, pastel, vivid, earth or colorblind
+    \\      --chain-color <id>=<hex>
+    \\                          Give a chain (label_asym_id) a colour of its
+    \\                          own, such as 'A=#d04a4a'. Several may be
+    \\                          given, also as 'A=#d04a4a,B=#4a7cd0'.
+    \\      --ligand-carbon <hex>
+    \\                          Colour of the ligands' carbon atoms
+    \\                          (default: grey)
     \\      --ligands <name>    auto, sticks, spheres or none
     \\      --links <name>      Bonds between residues, from struct_conn: all,
     \\                          covalent (no metal coordination) or none
@@ -108,6 +120,8 @@ const Exit = struct {
     const usage_error: u8 = 2;
 };
 
+const max_chain_colors = 128;
+
 const Args = struct {
     inputs: std.ArrayList([]const u8) = .empty,
     output: ?[]const u8 = null,
@@ -119,6 +133,9 @@ const Args = struct {
     verbose: bool = false,
     all_components: bool = false,
     options: zmolsnap.Options = .{},
+    /// What `options.draw.chain_colors` points into.
+    chain_colors: [max_chain_colors]zmolsnap.style.ChainColor = undefined,
+    chain_color_count: usize = 0,
     movie: ?movie.Kind = null,
     trajectory: ?[]const u8 = null,
     models: bool = false,
@@ -138,11 +155,12 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",        "--output",      "--format",   "--width",  "--height",        "--background", "--style",
-    "--color",   "--palette",     "--ligands",  "--links",  "--smooth",        "--look",       "--outline",
-    "--fog",     "--supersample", "--assembly", "--colors", "--rotate",        "--zoom",       "--component",
-    "--out-dir", "--inputs",      "-j",         "--jobs",   "-t",              "--trajectory", "--fps",
-    "--first",   "--last",        "--stride",   "--frames", "--smooth-frames", "--occlusion",
+    "-o",              "--output",      "--format",   "--width",  "--height",        "--background", "--style",
+    "--color",         "--palette",     "--ligands",  "--links",  "--smooth",        "--look",       "--outline",
+    "--fog",           "--supersample", "--assembly", "--colors", "--rotate",        "--zoom",       "--component",
+    "--out-dir",       "--inputs",      "-j",         "--jobs",   "-t",              "--trajectory", "--fps",
+    "--first",         "--last",        "--stride",   "--frames", "--smooth-frames", "--occlusion",  "--chain-color",
+    "--ligand-carbon",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -205,6 +223,18 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.color = std.meta.stringToEnum(style.ColorBy, value) orelse return false;
     } else if (eql(u8, name, "--palette")) {
         o.draw.palette = std.meta.stringToEnum(style.Palette, value) orelse return false;
+    } else if (eql(u8, name, "--chain-color")) {
+        var pairs = std.mem.tokenizeScalar(u8, value, ',');
+        while (pairs.next()) |pair| {
+            const at = std.mem.indexOfScalar(u8, pair, '=') orelse return false;
+            if (at == 0 or args.chain_color_count == max_chain_colors) return false;
+            const rgb = style.parseColor(pair[at + 1 ..]) orelse return false;
+            args.chain_colors[args.chain_color_count] = .{ .asym = pair[0..at], .rgb = rgb };
+            args.chain_color_count += 1;
+        }
+        o.draw.chain_colors = args.chain_colors[0..args.chain_color_count];
+    } else if (eql(u8, name, "--ligand-carbon")) {
+        o.draw.ligand_carbon = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--links")) {
         o.draw.links = std.meta.stringToEnum(zmolsnap.bonds.Links, value) orelse return false;
     } else if (eql(u8, name, "--ligands")) {
@@ -598,6 +628,8 @@ fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
         .links = @tagName(options.draw.links),
         .assembly = options.assembly orelse "",
         .component = options.component orelse "",
+        .chain_colors = options.draw.chain_colors,
+        .ligand_carbon = if (options.draw.ligand_carbon) |rgb| zmolsnap.style.pack(rgb) else null,
     };
 }
 

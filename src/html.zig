@@ -2,6 +2,7 @@
 //! WebAssembly build of zmolsnap and, optionally, a structure to show.
 
 const std = @import("std");
+const style = @import("zmolsnap").style;
 
 const template = @embedFile("viewer/viewer.html");
 const wasm = @embedFile("viewer.wasm");
@@ -19,6 +20,9 @@ pub const Initial = struct {
     fps: f32 = 20,
     assembly: []const u8 = "",
     component: []const u8 = "",
+    chain_colors: []const style.ChainColor = &.{},
+    /// 0xRRGGBB.
+    ligand_carbon: ?u32 = null,
 };
 
 fn base64(w: *std.Io.Writer, bytes: []const u8) std.Io.Writer.Error!void {

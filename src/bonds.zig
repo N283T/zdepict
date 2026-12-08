@@ -63,6 +63,13 @@ pub const Links = enum {
 /// Returns bonds as index pairs into `s.atoms`: those inside hetero groups,
 /// then the links between residues with what they need of polymer residues.
 pub fn find(gpa: std.mem.Allocator, s: *const structure.Structure, links: Links) std.mem.Allocator.Error!Found {
+    return findWith(gpa, s, links, true);
+}
+
+/// As `find`; without `side_chains` a link to a polymer residue brings
+/// nothing of that residue with it, for pictures that draw the polymer's
+/// atoms anyway (see `polymer`), and `shown` is empty.
+pub fn findWith(gpa: std.mem.Allocator, s: *const structure.Structure, links: Links, side_chains: bool) std.mem.Allocator.Error!Found {
     const atoms = s.atoms;
     var out: std.ArrayList(Bond) = .empty;
     errdefer out.deinit(gpa);
@@ -120,8 +127,10 @@ pub fn find(gpa: std.mem.Allocator, s: *const structure.Structure, links: Links)
                 .order = link.order,
                 .kind = if (link.kind == .metal) .metal else .link,
             });
-            for ([_]u32{ link.a, link.b }) |end| {
-                if (!atoms[end].hetero) try reach(gpa, s, end, &out, &seen, &marked);
+            if (side_chains) {
+                for ([_]u32{ link.a, link.b }) |end| {
+                    if (!atoms[end].hetero) try reach(gpa, s, end, &out, &seen, &marked);
+                }
             }
         }
         try shown.ensureTotalCapacity(gpa, marked.count());
@@ -132,6 +141,82 @@ pub fn find(gpa: std.mem.Allocator, s: *const structure.Structure, links: Links)
     const bond_list = try out.toOwnedSlice(gpa);
     errdefer gpa.free(bond_list);
     return .{ .bonds = bond_list, .shown = try shown.toOwnedSlice(gpa) };
+}
+
+/// The bonds of the polymer itself, for pictures that draw its atoms:
+/// inside every residue as its component records them, or else between
+/// atoms closer than 1.95 A (2.2 A when either is heavier than fluorine),
+/// and along the chain from each residue to the next of the same chain:
+/// `C` to `N` closer than 1.9 A, `O3'` to `P` closer than 2.2 A. Every
+/// bond counts as single.
+pub fn polymer(gpa: std.mem.Allocator, s: *const structure.Structure) std.mem.Allocator.Error![]Bond {
+    const atoms = s.atoms;
+    var out: std.ArrayList(Bond) = .empty;
+    errdefer out.deinit(gpa);
+    var by_name: std.AutoHashMapUnmanaged(u32, u32) = .empty;
+    defer by_name.deinit(gpa);
+
+    // The atom of the residue before that the next one bonds to.
+    var carbonyl: ?u32 = null;
+    var o3: ?u32 = null;
+    var start: usize = 0;
+    while (start < atoms.len) {
+        var end = start + 1;
+        while (end < atoms.len and atoms[end].group == atoms[start].group) end += 1;
+        defer start = end;
+        if (atoms[start].hetero) {
+            carbonyl = null;
+            o3 = null;
+            continue;
+        }
+        if (start > 0 and atoms[start - 1].chain != atoms[start].chain) {
+            carbonyl = null;
+            o3 = null;
+        }
+        var next_carbonyl: ?u32 = null;
+        var next_o3: ?u32 = null;
+        for (start..end) |i| {
+            const index: u32 = @intCast(i);
+            if (named(atoms[i], "C")) next_carbonyl = index;
+            if (named(atoms[i], "O3'")) next_o3 = index;
+            if (named(atoms[i], "N")) {
+                if (carbonyl) |c| {
+                    if (vec.distance(atoms[c].pos, atoms[i].pos) < 1.9) try out.append(gpa, .{ .a = c, .b = index });
+                }
+            }
+            if (named(atoms[i], "P")) {
+                if (o3) |o| {
+                    if (vec.distance(atoms[o].pos, atoms[i].pos) < 2.2) try out.append(gpa, .{ .a = o, .b = index });
+                }
+            }
+        }
+        carbonyl = next_carbonyl;
+        o3 = next_o3;
+        if (end - start < 2) continue;
+
+        const known = s.componentBonds(atoms[start].comp_key);
+        if (known.len > 0) {
+            by_name.clearRetainingCapacity();
+            for (start..end) |i| try by_name.put(gpa, atoms[i].name_key, @intCast(i));
+            for (known) |bond| {
+                const a = by_name.get(bond.a) orelse continue;
+                const b = by_name.get(bond.b) orelse continue;
+                try out.append(gpa, .{ .a = a, .b = b });
+            }
+            continue;
+        }
+        if (end - start > 512) continue;
+        for (start..end) |i| {
+            for (i + 1..end) |j| {
+                const heavy = style.isMetalOrHeavy(atoms[i].element) or style.isMetalOrHeavy(atoms[j].element);
+                const limit: f32 = if (heavy) 2.2 else 1.95;
+                if (vec.distance(atoms[i].pos, atoms[j].pos) < limit) {
+                    try out.append(gpa, .{ .a = @intCast(i), .b = @intCast(j) });
+                }
+            }
+        }
+    }
+    return out.toOwnedSlice(gpa);
 }
 
 fn pairKey(a: u32, b: u32) u64 {
@@ -322,6 +407,30 @@ test "find bonds within a hetero group only" {
     try std.testing.expectEqual(@as(u8, 1), found[0].order);
     try std.testing.expect(isLone(&atoms, 2));
     try std.testing.expect(!isLone(&atoms, 0));
+}
+
+test "the polymer's bonds run inside residues and along the chain" {
+    const k = structure.nameKey;
+    const atoms = [_]structure.Atom{
+        .{ .pos = .{ 0, 0, 0 }, .element = "N ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1, .seq = 1, .name_key = k("N") },
+        .{ .pos = .{ 1.46, 0, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1, .seq = 1, .name_key = k("CA") },
+        .{ .pos = .{ 2.2, 1.3, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1, .seq = 1, .name_key = k("C") },
+        .{ .pos = .{ 3.5, 1.3, 0 }, .element = "N ".*, .chain = 0, .entity = 0, .hetero = false, .group = 2, .seq = 2, .name_key = k("N") },
+        .{ .pos = .{ 4.3, 2.5, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 2, .seq = 2, .name_key = k("CA") },
+        // The next chain starts close by and is not bonded to this one.
+        .{ .pos = .{ 5.2, 2.5, 0 }, .element = "N ".*, .chain = 1, .entity = 0, .hetero = false, .group = 3, .seq = 1, .name_key = k("N") },
+    };
+    var s: structure.Structure = .{ .arena = std.heap.ArenaAllocator.init(std.testing.allocator) };
+    defer s.deinit();
+    s.atoms = @constCast(&atoms);
+    const found = try polymer(std.testing.allocator, &s);
+    defer std.testing.allocator.free(found);
+    // C-N along the chain, then N-CA and CA-C of the first residue and
+    // N-CA of the second.
+    try std.testing.expectEqual(@as(usize, 4), found.len);
+    var along = false;
+    for (found) |bond| along = along or (bond.a == 2 and bond.b == 3);
+    try std.testing.expect(along);
 }
 
 test "a double bond is two sticks spread toward the neighbour" {

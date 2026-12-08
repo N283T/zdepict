@@ -72,6 +72,10 @@ pub const Scene = struct {
 pub const residue_threshold = 6000;
 
 const coil_width: f32 = 0.55;
+const backbone_width: f32 = 0.9;
+const stick_width: f32 = 0.5;
+const ball_stick_width: f32 = 0.3;
+const ball_radius: f32 = 0.4;
 const nucleic_width: f32 = 1.3;
 pub const protein_break: f32 = 4.5;
 pub const nucleic_break: f32 = 8.5;
@@ -136,6 +140,8 @@ pub fn forEachPiece(
     s: *const structure.Structure,
     view: orient.View,
     scheme: style.Scheme,
+    /// Draw helices and strands as coil too: the `backbone` style.
+    coil_only: bool,
     context: anytype,
 ) !void {
     for (s.chains, 0..) |chain, chain_index| {
@@ -159,7 +165,7 @@ pub fn forEachPiece(
             for (residues, 0..) |residue, i| {
                 piece.trace[i] = view.apply(residue.trace);
                 piece.guide[i] = if (residue.guide) |g| view.apply(g) else null;
-                piece.ss[i] = if (residue.kind == .nucleic) .coil else residue.ss;
+                piece.ss[i] = if (coil_only or residue.kind == .nucleic) .coil else residue.ss;
                 piece.color[i] = scheme.residue(chain, chain_index, start + i);
             }
             try context.piece(piece, residues);
@@ -180,6 +186,7 @@ pub const Anchors = struct {
         s: *const structure.Structure,
         view: orient.View,
         scheme: style.Scheme,
+        coil_only: bool,
         params: ribbon.Params,
         shown: []const u32,
     ) Allocator.Error!Anchors {
@@ -207,7 +214,7 @@ pub const Anchors = struct {
                 }
             }
         };
-        try forEachPiece(scratch, s, view, scheme, Collector{ .scratch = scratch, .params = params, .wanted = &wanted, .out = &anchors });
+        try forEachPiece(scratch, s, view, scheme, coil_only, Collector{ .scratch = scratch, .params = params, .wanted = &wanted, .out = &anchors });
         return anchors;
     }
 
@@ -221,6 +228,8 @@ const PieceDrawer = struct {
     b: *Builder,
     view: orient.View,
     params: ribbon.Params,
+    /// Width of a protein's tube.
+    width: f32 = coil_width,
 
     pub fn piece(self: PieceDrawer, p: Piece, residues: []const structure.Residue) Allocator.Error!void {
         const b = self.b;
@@ -234,7 +243,7 @@ const PieceDrawer = struct {
 
         const path = try ribbon.trace(b.scratch, p.trace, p.guide, p.ss, self.params);
         const strip = b.strip();
-        const width: f32 = if (p.kind == .nucleic) nucleic_width else coil_width;
+        const width: f32 = if (p.kind == .nucleic) nucleic_width else self.width;
         var previous_run: ?usize = null;
         var previous_arrow = false;
         for (path.segments, 0..) |segment, s| {
@@ -359,27 +368,51 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
         .auto => if (s.residueCount() > residue_threshold) .residues else .cartoon,
         else => |given| given,
     };
-    var scheme = style.Scheme.init(options.color, options.palette, s);
+    var scheme = style.Scheme.init(options, s, chosen);
     scheme.setMark(s, options.mark);
+    const params: ribbon.Params = .{ .loop_smoothing = options.loop_smoothing };
 
     switch (chosen) {
         .auto => unreachable,
-        .cartoon => {
-            const drawer: PieceDrawer = .{ .b = &b, .view = view, .params = .{ .loop_smoothing = options.loop_smoothing } };
-            try forEachPiece(scratch, s, view, scheme, drawer);
+        .cartoon, .backbone => {
+            const drawer: PieceDrawer = .{
+                .b = &b,
+                .view = view,
+                .params = params,
+                .width = if (chosen == .backbone) backbone_width else coil_width,
+            };
+            try forEachPiece(scratch, s, view, scheme, chosen == .backbone, drawer);
         },
         .residues => for (s.chains, 0..) |chain, chain_index| {
             for (chain.residues, 0..) |residue, i| {
                 try b.ball(view.apply(residue.trace), if (residue.kind == .nucleic) 3.4 else 2.3, scheme.residue(chain, chain_index, i));
             }
         },
-        .atoms => {
+        .atoms, .sticks, .balls => {
+            const colors = try scratch.alloc(Rgb, s.atoms.len);
             var cursor: ResidueCursor = .{};
-            const by_residue = scheme.by == .ss or scheme.by == .rainbow or scheme.by == .plddt;
-            for (s.atoms) |atom| {
+            const by_residue = scheme.by.perResidue();
+            for (s.atoms, colors) |atom, *color| {
                 const chain_index = cursor.chainOf(s, atom);
                 const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
-                try b.ball(view.apply(atom.pos), style.vdwRadius(atom.element) * 0.92, scheme.atom(atom, s, chain_index, residue_index));
+                color.* = scheme.atom(atom, s, chain_index, residue_index);
+                if (chosen != .atoms and atom.hetero) continue;
+                const radius: f32 = switch (chosen) {
+                    .atoms => style.vdwRadius(atom.element) * 0.92,
+                    .sticks => 0.5 * stick_width,
+                    else => ball_radius,
+                };
+                try b.ball(view.apply(atom.pos), radius, color.*);
+            }
+            if (chosen != .atoms) {
+                const width: f32 = if (chosen == .sticks) stick_width else ball_stick_width;
+                for (try bonds.polymer(scratch, s)) |bond| {
+                    const from = view.apply(s.atoms[bond.a].pos);
+                    const to = view.apply(s.atoms[bond.b].pos);
+                    const mid = vec.lerp(from, to, 0.5);
+                    try b.stick(from, mid, width, colors[bond.a]);
+                    try b.stick(mid, to, width, colors[bond.b]);
+                }
             }
         },
     }
@@ -387,10 +420,10 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const all = try bonds.find(scratch, s, options.links);
+            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic());
             const found = all.bonds;
-            const anchors: Anchors = if (chosen == .cartoon)
-                try .find(scratch, s, view, scheme, .{ .loop_smoothing = options.loop_smoothing }, all.shown)
+            const anchors: Anchors = if (chosen.traced())
+                try .find(scratch, s, view, scheme, chosen == .backbone, params, all.shown)
             else
                 .{};
             for (all.shown) |index| {
@@ -535,8 +568,8 @@ test "a link's side chain ends on the ribbon, not on the trace atom" {
     s.atoms = &atoms;
     s.chains = &chains;
     const view: orient.View = .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity };
-    const scheme = style.Scheme.init(.chain, .default, &s);
-    const anchors = try Anchors.find(arena, &s, view, scheme, .{}, &.{2});
+    const scheme = style.Scheme.init(.{ .color = .chain }, &s, .cartoon);
+    const anchors = try Anchors.find(arena, &s, view, scheme, false, .{}, &.{2});
     // 1-2-1 with the neighbours at y = -1: (-1 + 2 - 1) / 4.
     const at = anchors.place(&s, view, 2);
     try std.testing.expectApproxEqAbs(@as(f32, 6.6), at[0], 1e-5);
