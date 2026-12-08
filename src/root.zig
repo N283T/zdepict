@@ -290,7 +290,9 @@ fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: sty
     // look does.
     const shadow_room: f32 = if (shadow or options.steady) 0.02 * @as(f32, @floatFromInt(width)) else 0;
     const outline_room: f32 = if (options.steady) 0 else outline;
-    const margin = (options.margin / cell_f + outline_room + shadow_room) * @as(f32, @floatFromInt(ss));
+    // The sticker's border is as wide as the shadow's blur and a quarter.
+    const border_room: f32 = if (look == .sticker and !options.steady) 0.016 * @as(f32, @floatFromInt(width)) else 0;
+    const margin = (options.margin / cell_f + outline_room + shadow_room + border_room) * @as(f32, @floatFromInt(ss));
     const extent_x = @max(box.max[0] - box.min[0], 1e-3);
     const extent_y = @max(box.max[1] - box.min[1], 1e-3);
     var out: Placement = .{ .scale = @min(@max(w - 2 * margin, 1) / extent_x, @max(h - 2 * margin, 1) / extent_y), .origin_x = 0, .origin_y = 0, .cell = cell };

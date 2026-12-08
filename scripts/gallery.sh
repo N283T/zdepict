@@ -51,6 +51,7 @@ snap 4hhb-blueprint.png 4hhb --look blueprint
 snap 4hhb-chalk.png 4hhb --look chalk
 snap 4hhb-neon.png 4hhb --look neon --colors 0
 snap 4hhb-pixel.png 4hhb --look pixel
+snap 4hhb-sticker.png 4hhb --look sticker
 snap 1ehz-neon.png 1ehz --look neon --colors 0
 snap 6vxx-blueprint.png 6vxx --look blueprint
 snap 1igt-hatch.png 1igt --look hatch
