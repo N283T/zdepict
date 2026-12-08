@@ -571,6 +571,11 @@ let gpu = null, gpuOff = false, gpuSamples = 0, gpuPace = 0, gpuFence = null, gp
 // What is uploaded, and the geometry asked for.
 let mesh = null, meshBusy = false, loadSerial = 0, pickSerial = 0;
 let glUp = false, glScheduled = false, glSpunAt = 0, motion = 0;
+// The beat of the moving view. A frame that comes now and then a screen
+// refresh late is seen as a hitch, where every frame a refresh later is
+// not: so a frame is drawn every `glEvery` refreshes, and that is raised
+// when the graphics processor is caught unfinished too often.
+let glEvery = 1, glTick = 0, glSeenAt = 0, glDrawnAt = 0, glAsked = 0, glMissed = 0, gpuWarm = 0;
 
 const TUNING = {
   toon: { ao: [0.30, 0.40, 0.42], from: 0.7, full: 1.5, idInk: 0.9, strength: 1, width: 1 },
@@ -1207,6 +1212,7 @@ function takeMesh(m) {
       gpu = gpuStart();
       if (!gpu) { gpuOff = true; return; }
       gpuSamples = devicePixelRatio >= 2 ? 1 : 2;
+      gpuWarm = 8;
     }
     gpuUpload(gpu, m);
   } catch (error) {
@@ -1234,10 +1240,27 @@ function scheduleGl() {
 function glFrame(now) {
   glScheduled = false;
   if (!hasModel || gpuOff) return;
+  // How long a screen refresh is: the shortest time between two calls.
+  const since = now - glSeenAt;
+  glSeenAt = now;
+  if (since > 3 && since < 50) glTick = glTick > 0 ? Math.min(since, glTick * 1.02) : since;
+  if (glEvery > 1 && glTick > 0 && now - glDrawnAt < (glEvery - 0.5) * glTick) { scheduleGl(); return; }
   // One frame at a time: the graphics processor may still be on the last
   // one. That is asked here, not left to the timer below, which can come
   // after the next frame is due and would cost that frame.
-  if (gpuFence && !gpuSettle(false)) { scheduleGl(); return; }
+  const unfinished = gpuFence !== null && !gpuSettle(false);
+  if (now - glDrawnAt < 100 && gpuWarm === 0) {
+    glAsked++;
+    if (unfinished) glMissed++;
+    if (glAsked >= 60) {
+      if (glMissed > 2 && glEvery < 4) glEvery++;
+      else if (glEvery > 1 && glMissed === 0 && gpuPace > 0 && glTick > 0 && gpuPace < 0.55 * (glEvery - 1) * glTick) glEvery--;
+      glAsked = 0;
+      glMissed = 0;
+    }
+  }
+  if (unfinished) { scheduleGl(); return; }
+  glDrawnAt = now;
   const live = spinning() || playing;
   if (live) {
     motion++;
@@ -1285,10 +1308,12 @@ function gpuSettle(timed) {
   if (gl.clientWaitSync(gpuFence, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
   gl.deleteSync(gpuFence);
   gpuFence = null;
+  // The first frames pay for what is set up once and say nothing either.
+  if (gpuWarm > 0) { gpuWarm--; return true; }
   if (!timed) return true;
   const took = performance.now() - gpuFenceAt;
   gpuPace = gpuPace > 0 ? 0.8 * gpuPace + 0.2 * took : took;
-  if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; }
+  if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; gpuWarm = 4; glEvery = 1; glAsked = 0; glMissed = 0; }
   else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; hideGl(); request("draft"); }
   return true;
 }
