@@ -78,10 +78,14 @@
 <div id="tag"></div>
 <div id="status"></div>
 <div id="drop">Drop to open</div>
-<script id="worker" type="text/plain">
+<script>
 "use strict";
-// The renderer runs here, off the page's thread, so that the page stays
-// responsive while a picture is drawn.
+// The renderer. It runs in a worker made from this function's text, off the
+// page's thread, so that the page stays responsive while a picture is
+// drawn; where no worker can be made the page calls it directly. It is
+// given the way to post its replies and returns what takes a message.
+function zmolsnapRenderer(postMessage) {
+let onmessage;
 let wasm = null, slot = {}, shown = -1, looks = [];
 
 function text(ptr, len) {
@@ -192,6 +196,8 @@ onmessage = async event => {
     postMessage({ kind: "drawn", id: m.id, pixels, width: m.width, height: m.height, elapsed, draft: m.draft, motion: m.motion }, [pixels.buffer]);
   }
 };
+return event => onmessage(event);
+}
 </script>
 <script>
 "use strict";
@@ -214,31 +220,31 @@ function fromBase64(text) {
   return bytes;
 }
 
-// The renderer's thread. Some sandboxed frames refuse a worker made from the
-// page's own text; there the same code runs on the page's thread, which
-// leaves the page stiff while a full picture is drawn but still works.
-function startRenderer(source) {
+// The renderer's thread. Sandboxed frames may refuse a worker made from a
+// blob of the page's text, and some refuse one from a data: address too;
+// each way is tried in turn. When none works the renderer runs on the
+// page's thread, which leaves the page stiff while a full picture is drawn.
+let rendererOnPage = false;
+function startRenderer() {
+  const source = "onmessage = (" + zmolsnapRenderer + ")((m, t) => postMessage(m, t));";
   try {
     return new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
-  } catch (error) {
-    const page = {
-      onmessage: null,
-      onerror: null,
-      postMessage(m) {
-        setTimeout(() => receive({ data: m }).catch(e => { if (page.onerror) page.onerror({ message: String(e) }); }), 0);
-      },
-    };
-    const script = document.createElement("script");
-    script.textContent = "window.zmolsnapRenderer = postMessage => { let onmessage;\n" + source +
-      "\nreturn event => onmessage(event); };";
-    document.head.append(script);
-    script.remove();
-    const receive = window.zmolsnapRenderer(m => setTimeout(() => { if (page.onmessage) page.onmessage({ data: m }); }, 0));
-    delete window.zmolsnapRenderer;
-    return page;
-  }
+  } catch (error) { /* the next way */ }
+  try {
+    return new Worker("data:text/javascript," + encodeURIComponent(source));
+  } catch (error) { /* the next way */ }
+  rendererOnPage = true;
+  const page = {
+    onmessage: null,
+    onerror: null,
+    postMessage(m) {
+      setTimeout(() => receive({ data: m }).catch(e => { if (page.onerror) page.onerror({ message: String(e) }); }), 0);
+    },
+  };
+  const receive = zmolsnapRenderer(m => setTimeout(() => { if (page.onmessage) page.onmessage({ data: m }); }, 0));
+  return page;
 }
-const worker = startRenderer(document.getElementById("worker").textContent);
+const worker = startRenderer();
 let names = null;
 let fileBytes = null, fileName = INITIAL.name || "", component = INITIAL.component || "";
 let hasModel = false, info = null, picked = null;
@@ -368,7 +374,9 @@ function setStatus(message, ms) {
     name.textContent = label(picked);
     statusLine.append(name, " · ");
   }
-  statusLine.append(bold, ` · ${what}` + (ms ? ` · ${ms.toFixed(0)} ms` : "") + " · drag to turn, shift-drag to roll, wheel to zoom");
+  statusLine.append(bold, ` · ${what}` + (ms ? ` · ${ms.toFixed(0)} ms` : "") + " · drag to turn, shift-drag to roll, wheel to zoom" +
+    (rendererOnPage ? " · no worker here: the page waits while a picture is drawn" : "") +
+    (gpuOff ? " · no WebGL here: the moving view is a draft" : ""));
 }
 
 function label(found) {
