@@ -131,7 +131,18 @@ const usage =
     \\                          flat otherwise). sticker adds a white
     \\                          border around the whole shape; silhouette
     \\                          is flat shapes. These two apply to SVG too.
-    \\      --outline <px>      Ink width; 0 for none (default: 1.4)
+    \\      --outline <px>      Ink width; 0 for none (default: the look's own,
+    \\                          1.4 for most)
+    \\      --detail <0.25-4>   How readily a step in depth is inked: 2 draws
+    \\                          lines at half the step, 0.5 at twice it
+    \\                          (default: 1)
+    \\      --ink-tint <0-1>    How much an outline takes the colour of what
+    \\                          it outlines; 0 is plain dark ink (default:
+    \\                          0.45)
+    \\      --contrast <0-2>    Depth of the shading by light: 0 is flat
+    \\                          colour, 1 the look's own (default: 1)
+    \\      --gloss <0-2>       Strength of the highlight; 0 is matt
+    \\                          (default: 1)
     \\      --no-shadow         No drop shadow
     \\      --occlusion <0-1>   Contact shadows: darkens what lies behind its
     \\                          surroundings; 0 for none (default: 1)
@@ -200,7 +211,7 @@ const valued = [_][]const u8{
     "--out-dir",       "--inputs",      "-j",         "--jobs",        "-t",              "--trajectory", "--fps",
     "--first",         "--last",        "--stride",   "--frames",      "--smooth-frames", "--occlusion",  "--chain-color",
     "--ligand-carbon", "--helix",       "--nucleic",  "--chain-style", "--chain-ids",     "--pocket",     "--sticks",
-    "--paint",
+    "--paint",         "--ink-tint",    "--detail",   "--contrast",    "--gloss",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -350,6 +361,22 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
         o.outline = v;
+    } else if (eql(u8, name, "--ink-tint")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0 and v <= 1)) return false;
+        o.ink_tint = v;
+    } else if (eql(u8, name, "--detail")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.25 and v <= 4)) return false;
+        o.detail = v;
+    } else if (eql(u8, name, "--contrast")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0 and v <= 2)) return false;
+        o.contrast = v;
+    } else if (eql(u8, name, "--gloss")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0 and v <= 2)) return false;
+        o.gloss = v;
     } else if (eql(u8, name, "--occlusion")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 1)) return false;
@@ -710,6 +737,13 @@ fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
         .chain_ids = @tagName(options.draw.chain_ids),
         .pocket = options.draw.pocket,
         .sticks = options.draw.sticks,
+        .outline = options.outline,
+        .fog = options.fog,
+        .shade = options.occlusion,
+        .tint = options.ink_tint,
+        .detail = options.detail,
+        .contrast = options.contrast,
+        .gloss = options.gloss,
         .paints = options.draw.paints,
         .assembly = options.assembly orelse "",
         .component = options.component orelse "",

@@ -75,8 +75,14 @@ pub const Options = struct {
     background: ?style.Rgb = null,
     // The rest applies to PNG only, but that the silhouette look as SVG
     // has `outline` and the sticker's border as SVG has `shadow`.
-    /// Outline width in pixels; 0 draws no ink.
-    outline: f32 = 1.4,
+    /// Outline width in pixels; 0 draws no ink, `null` is the look's own
+    /// (`paint.outlineOf`).
+    outline: ?f32 = null,
+    /// See `paint.Options` for these four.
+    ink_tint: f32 = 0.45,
+    detail: f32 = 1,
+    contrast: f32 = 1,
+    gloss: f32 = 1,
     /// The drop shadow on the background.
     shadow: bool = true,
     /// Strength of the contact shadows, 0 to 1: the darkening of what lies
@@ -274,13 +280,20 @@ pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
 /// its large pixels).
 const Placement = struct { scale: f32, origin_x: f32, origin_y: f32, cell: u32 };
 
+/// The outline's width in pixels: the one asked for, else the look's own.
+/// The pixel look has one width, or none.
+fn outlineFor(options: Options, look: style.Look) f32 {
+    const asked = options.outline orelse return paint.outlineOf(look);
+    return if (look == .pixel and asked > 0) paint.outlineOf(look) else asked;
+}
+
 fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style, look: style.Look, ss: u32) Placement {
     const cell: u32 = if (look == .pixel) pixelCell(options.width, options.height) else 1;
     const width = @max(options.width / cell, 1);
     const w: f32 = @floatFromInt(width * ss);
     const h: f32 = @floatFromInt(@max(options.height / cell, 1) * ss);
     const cell_f: f32 = @floatFromInt(cell);
-    const outline = if (look == .pixel and options.outline > 0) 0.8 else options.outline;
+    const outline = outlineFor(options, look);
     const shadow = options.shadow and look != .pixel;
     var box: solid.Box = switch (loaded.subject) {
         .entry => |*model| solid.extent(model, view, chosen, options.draw),
@@ -445,7 +458,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const cell: u32 = if (look == .pixel) pixelCell(options.width, options.height) else 1;
     const width = @max(options.width / cell, 1);
     const height = @max(options.height / cell, 1);
-    const outline = if (look == .pixel and options.outline > 0) 0.8 else options.outline;
+    const outline = outlineFor(options, look);
     const shadow = options.shadow and look != .pixel;
 
     const ss = std.math.clamp(options.supersample, 1, 4);
@@ -461,6 +474,10 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         .shadow = shadow,
         .occlusion = std.math.clamp(options.occlusion, 0, 1),
         .fog = options.fog,
+        .ink_tint = std.math.clamp(options.ink_tint, 0, 1),
+        .detail = options.detail,
+        .contrast = std.math.clamp(options.contrast, 0, 2),
+        .gloss = std.math.clamp(options.gloss, 0, 2),
     });
     if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look };
 
@@ -499,7 +516,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, o
                     .width = options.width,
                     .height = options.height,
                     .background = options.background,
-                    .outline = options.outline,
+                    .outline = outlineFor(options, .silhouette),
                 });
                 summary.style = chosen;
                 summary.look = .silhouette;

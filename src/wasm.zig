@@ -52,6 +52,10 @@ const Slot = enum(usize) {
     fog,
     occlusion,
     pocket,
+    ink_tint,
+    detail,
+    contrast,
+    gloss,
     zoom,
     pan_x,
     pan_y,
@@ -599,6 +603,10 @@ fn options(width: u32, height: u32) zmolsnap.Options {
         .shadow = int(.shadow) != 0,
         .fog = float(.fog, 0),
         .occlusion = float(.occlusion, 0),
+        .ink_tint = float(.ink_tint, 0),
+        .detail = float(.detail, 0),
+        .contrast = float(.contrast, 0),
+        .gloss = float(.gloss, 0),
         .supersample = std.math.clamp(int(.supersample), 1, 4),
     };
 }
