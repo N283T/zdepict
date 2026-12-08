@@ -19,6 +19,7 @@ pub const input = @import("input.zig");
 pub const mesh = @import("mesh.zig");
 pub const orient = @import("orient.zig");
 pub const paint = @import("paint.zig");
+pub const gro = @import("gro.zig");
 pub const pdb = @import("pdb.zig");
 pub const png = @import("png.zig");
 pub const quantize = @import("quantize.zig");
@@ -28,6 +29,7 @@ pub const scene = @import("scene.zig");
 pub const secondary = @import("secondary.zig");
 pub const solid = @import("solid.zig");
 pub const select = @import("select.zig");
+pub const small = @import("small.zig");
 pub const structure = @import("structure.zig");
 pub const style = @import("style.zig");
 pub const surface = @import("surface.zig");
@@ -147,8 +149,12 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) (struc
     var points: std.ArrayList(vec.Vec3) = .empty;
     defer points.deinit(gpa);
 
-    if (options.component != null or compound.looksLike(source)) {
-        var c = try compound.read(gpa, source, .{ .id = options.component, .hydrogens = options.hydrogens });
+    const small_format = if (options.component == null) small.detect(source) else null;
+    if (small_format != null or options.component != null or compound.looksLike(source)) {
+        var c = if (small_format) |format|
+            try small.read(gpa, source, format, .{ .hydrogens = options.hydrogens })
+        else
+            try compound.read(gpa, source, .{ .id = options.component, .hydrogens = options.hydrogens });
         errdefer c.deinit();
         try points.ensureTotalCapacity(gpa, c.atoms.len);
         for (c.atoms) |atom| points.appendAssumeCapacity(atom.pos);

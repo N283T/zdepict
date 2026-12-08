@@ -62,6 +62,7 @@
 const std = @import("std");
 const cif = @import("cif.zig");
 const pdb = @import("pdb.zig");
+const gro = @import("gro.zig");
 const bcif = @import("bcif.zig");
 const vec = @import("vec.zig");
 
@@ -1039,6 +1040,8 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
         try bcif.parse(&builder, source)
     else if (pdb.looksLike(source))
         try pdb.parse(&builder, source)
+    else if (gro.looksLike(source))
+        try gro.parse(&builder, source)
     else
         try parse(&builder, source);
     return finish(gpa, &builder, options);
