@@ -198,6 +198,9 @@ pub const Options = struct {
     chain_colors: []const ChainColor = &.{},
     /// Chains drawn in a style of their own, or hidden.
     chain_styles: []const ChainStyle = &.{},
+    /// Side chains are drawn for the residues this many A or nearer to a
+    /// ligand; 0 for none. See `bonds.zig`.
+    pocket: f32 = 0,
     /// Which id `chain_colors` and `chain_styles` name chains by.
     chain_ids: structure.ChainIds = .label,
 
