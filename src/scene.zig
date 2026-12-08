@@ -21,6 +21,7 @@ const style = @import("style.zig");
 const ribbon = @import("ribbon.zig");
 const bonds = @import("bonds.zig");
 const compound = @import("compound.zig");
+const surface = @import("surface.zig");
 
 const Allocator = std.mem.Allocator;
 const Vec3 = vec.Vec3;
@@ -37,6 +38,8 @@ pub const Kind = enum {
     ink,
     /// Disc: one point, radius `size`.
     ball,
+    /// Quadrilateral of a surface: filled, without ink.
+    face,
 };
 
 pub const Prim = struct {
@@ -590,9 +593,80 @@ fn drawPass(
                 try b.ball(view.apply(residue.trace), if (residue.kind == .nucleic) 3.4 else 2.3, scheme.residue(chain, chain_index, i));
             }
         },
-        // A vector picture has no surface: it draws the atoms under it.
-        .atoms, .sticks, .balls, .surface => {
-            const spheres = chosen == .atoms or chosen == .surface;
+        .surface => {
+            const colors = try scratch.alloc(Rgb, s.atoms.len);
+            const left_out = try scratch.alloc(bool, s.atoms.len);
+            var cursor: ResidueCursor = .{};
+            const by_residue = scheme.by.perResidue();
+            for (s.atoms, colors, left_out) |atom, *color, *skipped| {
+                const chain_index = cursor.chainOf(s, atom);
+                skipped.* = atom.hetero or !passes.covers(chosen, atom, chain_index);
+                if (skipped.*) continue;
+                const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
+                color.* = if (scheme.by == .element or chain_index == null)
+                    scheme.atom(atom, s, chain_index, residue_index)
+                else if (residue_index) |r|
+                    scheme.residue(s.chains[chain_index.?], chain_index.?, r)
+                else
+                    scheme.chain(s.chains[chain_index.?], chain_index.?);
+            }
+            // Coarser than for pixels, and coarser the larger the structure:
+            // every face is written into the file.
+            const thousands = @as(f32, @floatFromInt(s.atoms.len)) / 1000;
+            const made = try surface.build(scratch, s.atoms, left_out, @max(1.2, 0.73 * std.math.cbrt(thousands)));
+            const places = try scratch.alloc(Vec3, made.positions.len);
+            for (made.positions, places) |p, *place| place.* = view.apply(p);
+
+            // The faces turned to the reader, in two tones. An edge is inked
+            // where the surface turns away behind it (the silhouette) and
+            // where two chains meet.
+            const Side = struct { front: u8 = 0, back: u8 = 0, chain: u32 = 0, mixed: bool = false };
+            var edges: std.AutoHashMapUnmanaged(u64, Side) = .empty;
+            const sun = vec.normalizeOr(light, light);
+            const group = b.strip();
+            for (made.quads, 0..) |quad, index| {
+                var normal: Vec3 = .{ 0, 0, 0 };
+                var z: f32 = 0;
+                for (quad) |corner| {
+                    normal = vec.add(normal, vec.apply(view.rotation, made.normals[corner]));
+                    z += 0.25 * places[corner][2];
+                }
+                normal = vec.normalizeOr(normal, .{ 0, 0, 1 });
+                const front = normal[2] > 0;
+                const owner = made.owners[quad[0]];
+                const chain = s.atoms[owner].chain;
+                for (0..4) |k| {
+                    const from = quad[k];
+                    const to = quad[(k + 1) % 4];
+                    const entry = try edges.getOrPut(scratch, (@as(u64, @min(from, to)) << 32) | @max(from, to));
+                    if (!entry.found_existing) entry.value_ptr.* = .{ .chain = chain };
+                    if (front) entry.value_ptr.front += 1 else entry.value_ptr.back += 1;
+                    if (entry.value_ptr.chain != chain) entry.value_ptr.mixed = true;
+                }
+                if (!front) continue;
+                var prim: Prim = .{
+                    .kind = .face,
+                    .z = z,
+                    .strip = group,
+                    .index = @intCast(index),
+                    .base = colors[owner],
+                    .shade = if (vec.dot(normal, sun) > 0.3) 1.0 else 0.8,
+                };
+                for (quad, &prim.points) |corner, *point| point.* = .{ places[corner][0], places[corner][1] };
+                try b.add(prim);
+            }
+            var it = edges.iterator();
+            while (it.next()) |entry| {
+                const side = entry.value_ptr.*;
+                if (side.front == 0) continue;
+                if (side.back == 0 and !side.mixed) continue;
+                const from = places[@intCast(entry.key_ptr.* >> 32)];
+                const to = places[@intCast(entry.key_ptr.* & 0xffffffff)];
+                try b.inkLine(from, to, @max(from[2], to[2]) + 0.05);
+            }
+        },
+        .atoms, .sticks, .balls => {
+            const spheres = chosen == .atoms;
             const colors = try scratch.alloc(Rgb, s.atoms.len);
             const mine = try scratch.alloc(bool, s.atoms.len);
             var cursor: ResidueCursor = .{};
@@ -605,7 +679,7 @@ fn drawPass(
                 color.* = scheme.atom(atom, s, chain_index, residue_index);
                 if (chosen != .atoms and atom.hetero) continue;
                 const radius: f32 = switch (chosen) {
-                    .atoms, .surface => style.vdwRadius(atom.element) * 0.92,
+                    .atoms => style.vdwRadius(atom.element) * 0.92,
                     .sticks => 0.5 * stick_width,
                     else => ball_radius,
                 };
@@ -744,11 +818,11 @@ fn finish(scene: *Scene) void {
         z_min = @min(z_min, prim.z);
         z_max = @max(z_max, prim.z);
         const count: usize = switch (prim.kind) {
-            .ribbon => 4,
+            .ribbon, .face => 4,
             .tube, .ink => 2,
             .ball => 1,
         };
-        const pad = if (prim.kind == .ribbon or prim.kind == .ink) 0 else prim.size;
+        const pad = if (prim.kind == .ribbon or prim.kind == .ink or prim.kind == .face) 0 else prim.size;
         for (prim.points[0..count]) |p| {
             for (0..2) |k| {
                 min[k] = @min(min[k], p[k] - pad);

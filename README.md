@@ -215,7 +215,10 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   It is not the solvent-excluded surface. The grid it is sampled on is
   0.8 A, coarser for very large structures. Each patch has the colour of
   the atom nearest it, so every colouring applies; `element` colours it by
-  atom. An SVG draws the atoms instead.
+  atom. In an SVG the surface is its faces toward the reader in two
+  tones, with ink along its outline and where two chains meet, on a
+  coarser grid (1.2 A, more for large structures) to keep the file near
+  1 to 2 MB.
 
 `--chain-style A=surface,C=hidden` draws single chains in a style of their
 own, or leaves them out; the rest keep `--style`. Ligands are drawn as

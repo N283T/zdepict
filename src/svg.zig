@@ -75,6 +75,18 @@ pub fn write(gpa: Allocator, w: *Writer, scene: *scene_mod.Scene, options: Optio
             ".e,.b{{stroke-width:{d:.2}}}.f{{stroke-width:.6;stroke-linejoin:round}}.h{{stroke-linejoin:round}}</style>\n",
         .{outline},
     );
+    // A class for each colour the faces of a surface have.
+    var face_classes: std.AutoHashMapUnmanaged(Rgb, u32) = .empty;
+    defer face_classes.deinit(gpa);
+    for (scene.prims) |prim| {
+        if (prim.kind != .face) continue;
+        const entry = try face_classes.getOrPut(gpa, prim.color);
+        if (entry.found_existing) continue;
+        entry.value_ptr.* = face_classes.count() - 1;
+        if (entry.value_ptr.* == 0) try w.writeAll("<style>[class^=c]{stroke-width:.6;stroke-linejoin:round}");
+        try w.print(".c{d}{{fill:{f};stroke:{f}}}", .{ entry.value_ptr.*, hex(prim.color), hex(prim.color) });
+    }
+    if (face_classes.count() > 0) try w.writeAll("</style>\n");
     if (options.background) |bg| {
         try w.print("<rect width=\"100%\" height=\"100%\" fill=\"{f}\"/>\n", .{hex(bg)});
     }
@@ -87,26 +99,47 @@ pub fn write(gpa: Allocator, w: *Writer, scene: *scene_mod.Scene, options: Optio
     var plan = try Plan.build(gpa, scene.prims, outline / t.scale);
     defer plan.deinit(gpa);
 
+    // Faces and ink lines come by the thousand: those of one colour that
+    // follow each other share a path, and a face's colour is a class.
+    var open: ?Prim = null;
     for (plan.runs.items) |planned| {
         members.clearRetainingCapacity();
         var at: u32 = planned.head;
         while (at != none) : (at = plan.next[at]) try members.append(gpa, scene.prims[at]);
         const run = members.items;
         const first = run[0];
+        if (open) |last| {
+            const goes_on = first.kind == last.kind and std.mem.eql(u8, &first.color, &last.color);
+            if (!goes_on) {
+                try w.writeAll("\"/>\n");
+                open = null;
+            }
+        }
+        if (first.kind == .face) {
+            if (open == null) try w.print("<path class=\"c{d}\" d=\"", .{face_classes.get(first.color).?});
+            open = first;
+            try writePolyline(w, t, first.points[0..4]);
+            try w.writeAll("Z");
+            continue;
+        }
+        if (first.kind == .ink) {
+            if (open == null) try w.print("<path class=\"e\" stroke=\"{f}\" d=\"", .{hex(first.color)});
+            open = first;
+            try writePolyline(w, t, first.points[0..2]);
+            continue;
+        }
         switch (first.kind) {
+            .face => unreachable,
             .ribbon => try writeRibbon(gpa, w, t, run, &points),
             .tube => try writeTube(gpa, w, t, run, &points, outline, scene.prims, &plan),
-            .ink => {
-                try w.print("<path class=\"e\" stroke=\"{f}\" d=\"", .{hex(first.color)});
-                try writePolyline(w, t, first.points[0..2]);
-                try w.writeAll("\"/>\n");
-            },
+            .ink => unreachable,
             .ball => try w.print(
                 "<circle class=\"b\" cx=\"{d:.1}\" cy=\"{d:.1}\" r=\"{d:.1}\" fill=\"{f}\" stroke=\"{f}\"/>\n",
                 .{ t.x(first.points[0][0]), t.y(first.points[0][1]), @max(first.size * t.scale, 0.8), hex(first.color), hex(first.ink) },
             ),
         }
     }
+    if (open != null) try w.writeAll("\"/>\n");
     try w.writeAll("</svg>\n");
 }
 
@@ -118,12 +151,12 @@ const Box = struct {
 
     fn of(prim: Prim, pad: f32) Box {
         const count: usize = switch (prim.kind) {
-            .ribbon => 4,
+            .ribbon, .face => 4,
             .tube, .ink => 2,
             .ball => 1,
         };
         const grow = pad + switch (prim.kind) {
-            .ribbon, .ink => 0,
+            .ribbon, .ink, .face => 0,
             .tube => 0.5 * prim.size,
             .ball => prim.size,
         };

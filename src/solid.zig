@@ -522,7 +522,7 @@ pub fn draw(
                     else
                         scheme.chain(s.chains[chain_index.?], chain_index.?);
                 }
-                const made = try surface.build(scratch, s.atoms, left_out);
+                const made = try surface.build(scratch, s.atoms, left_out, surface.fine);
                 const places = try scratch.alloc(Vec3, made.positions.len);
                 const facing = try scratch.alloc(Vec3, made.positions.len);
                 for (made.positions, made.normals, places, facing) |p, n, *place, *normal| {
