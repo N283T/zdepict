@@ -1454,10 +1454,29 @@ function meshBase() {
     ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows])].join();
 }
 
+// What a frame of the moving view costs depends on these. The pace found
+// for one setting says nothing about another: a wide outline is several
+// times the work of none, and must not leave the view slowed, or given up
+// to the draft, once it is narrow again.
+let gpuCostKey = "", gpuGaveUp = null;
+function gpuCost() {
+  return [document.getElementById("look").value, document.getElementById("style").value,
+    document.getElementById("outline").value, document.getElementById("shadow").checked, fullSize()].join();
+}
+function gpuRepace() {
+  const key = gpuCost();
+  if (key === gpuCostKey) return;
+  gpuCostKey = key;
+  if (gpuOff && gpuGaveUp !== null) { gpuOff = false; gpuGaveUp = null; }
+  if (gpu) { gpuSamples = devicePixelRatio >= 2 ? 1 : 2; gpuWarm = Math.max(gpuWarm, 4); }
+  gpuPace = 0; glEvery = 1; glAsked = 0; glMissed = 0;
+}
+
 // True when there is geometry to draw for what is on show now. Geometry
 // that is out of date is asked for; meanwhile a trajectory's last frame
 // still serves.
 function gpuReady() {
+  gpuRepace();
   if (gpuOff || !hasModel) return false;
   const base = meshBase(), wanted = frameCount > 0 ? frame : -1;
   if ((!mesh || mesh.base !== base || mesh.frame !== wanted) && !meshBusy) {
@@ -1580,7 +1599,7 @@ function gpuSettle(timed) {
   const took = performance.now() - gpuFenceAt;
   gpuPace = gpuPace > 0 ? 0.8 * gpuPace + 0.2 * took : took;
   if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; gpuWarm = 4; glEvery = 1; glAsked = 0; glMissed = 0; }
-  else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; hideGl(); request("draft"); }
+  else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; gpuGaveUp = gpuCostKey; hideGl(); request("draft"); }
   return true;
 }
 
