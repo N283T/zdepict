@@ -112,13 +112,17 @@ Drawing:
                           balls, bfactor for putty)
       --palette <name>    default, pastel, vivid, earth or colorblind
       --chain-color <id>=<hex>
-                          Give a chain (label_asym_id) a colour of its
-                          own, such as 'A=#d04a4a'. Several may be
-                          given, also as 'A=#d04a4a,B=#4a7cd0'.
+                          Give a chain a colour of its own, such as
+                          'A=#d04a4a'. Several may be given, also as
+                          'A=#d04a4a,B=#4a7cd0'.
       --chain-style <id>=<name>
                           Draw a chain in a style of its own, or not at
                           all with 'hidden', such as 'A=surface' or
                           'A=sticks,C=hidden'
+      --chain-ids <name>  label or auth: which id those two name a
+                          chain by, the file's own (label_asym_id,
+                          the default) or the authors' (auth_asym_id,
+                          the one papers use). A PDB file has one id.
       --ligand-carbon <hex>
                           Colour of the ligands' carbon atoms
                           (default: grey)
@@ -226,6 +230,12 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 `--chain-style A=surface,C=hidden` draws single chains in a style of their
 own, or leaves them out; the rest keep `--style`. Ligands are drawn as
 before, also those beside a hidden chain.
+
+Both options name a chain by its `label_asym_id`, the id the file keeps for
+itself. `--chain-ids auth` makes them take `auth_asym_id`, the id the
+authors gave and papers use (`H` and `L` of an antibody). In an mmCIF file
+the two often differ, and one author id covers every label chain that
+carries it. A PDB file has one id, which is both.
 - `auto`: cartoon, or atoms above 3500 residues, where a cartoon stops being
   readable. The SVG writer uses one disc per residue above 6000 residues.
 
@@ -334,7 +344,9 @@ background, outline, fog and shadow, spin it, open another file (also by
 dropping it on the page) and save a PNG, a GIF or an SVG (a vector drawing
 from the same direction, fitted to the whole structure). Chains… opens a list of the
 chains with a colour and a style to pick for each (or `hidden`), a colour
-for all at once and one for the ligands' carbon atoms, and Back takes any
+for all at once and one for the ligands' carbon atoms; Ids there switches the
+list, and the chain a click names, between the file's ids and the authors'
+(choices made by id are dropped, since the other ids name other chains). Back takes any
 colour as `custom`. Reset view goes back to the automatic view, as a
 double-click on the picture does; Defaults puts every setting back to how
 the page opened and leaves the view. When the moving view has slowed itself

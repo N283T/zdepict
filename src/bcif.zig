@@ -445,6 +445,7 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Error!void {
         const atom_name = try category.column("label_atom_id");
         const comp = try category.column("label_comp_id");
         const asym = try category.column("label_asym_id");
+        const auth_asym = try category.column("auth_asym_id");
         const seq = try category.column("label_seq_id");
         const auth_seq = try category.column("auth_seq_id");
         const alt = try category.column("label_alt_id");
@@ -471,6 +472,7 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Error!void {
             try builder.atomRow(.{
                 .pos = .{ x.float(row) orelse continue, y.float(row) orelse continue, z.float(row) orelse continue },
                 .asym = (try asym.str(row)) orelse continue,
+                .auth = try auth_asym.str(row),
                 .name = name,
                 .comp = (try comp.str(row)) orelse "",
                 .element = structure.elementOf(try symbol.str(row), name),

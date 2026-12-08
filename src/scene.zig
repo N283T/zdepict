@@ -138,7 +138,7 @@ pub const Passes = struct {
 
     pub fn init(scratch: Allocator, s: *const structure.Structure, options: style.Options, default: style.Style) Allocator.Error!Passes {
         const per_chain = try scratch.alloc(?style.Style, s.chains.len);
-        for (s.chains, per_chain) |chain, *one| one.* = options.chainStyle(chain.asym, default);
+        for (s.chains, per_chain) |chain, *one| one.* = options.chainStyle(chain.id(options.chain_ids), default);
         return .{ .default = default, .per_chain = per_chain };
     }
 

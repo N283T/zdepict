@@ -133,7 +133,7 @@ pub const ChainColor = struct {
     }
 };
 
-/// How the chains with this `label_asym_id` are drawn, where that is not
+/// How the chains with this id (see `Options.chain_ids`) are drawn, where that is not
 /// as the rest: in a style of their own, or (`null`) not at all.
 pub const ChainStyle = struct {
     asym: []const u8,
@@ -198,15 +198,17 @@ pub const Options = struct {
     chain_colors: []const ChainColor = &.{},
     /// Chains drawn in a style of their own, or hidden.
     chain_styles: []const ChainStyle = &.{},
+    /// Which id `chain_colors` and `chain_styles` name chains by.
+    chain_ids: structure.ChainIds = .label,
 
     /// Colour of the carbon atoms of ligands; `null` for the usual grey.
     ligand_carbon: ?Rgb = null,
 
     /// The style of the chains with this id, where `default` is the
     /// picture's; `null` when they are hidden.
-    pub fn chainStyle(self: Options, asym: []const u8, default: Style) ?Style {
+    pub fn chainStyle(self: Options, id: []const u8, default: Style) ?Style {
         for (self.chain_styles) |one| {
-            if (!std.mem.eql(u8, one.asym, asym)) continue;
+            if (!std.mem.eql(u8, one.asym, id)) continue;
             const chosen = one.style orelse return null;
             return if (chosen == .auto) default else chosen;
         }
@@ -470,6 +472,7 @@ pub const Scheme = struct {
     /// The atom whose residue or group is highlighted.
     mark: ?structure.Atom = null,
     chain_colors: []const ChainColor = &.{},
+    chain_ids: structure.ChainIds = .label,
     ligand_carbon: ?Rgb = null,
     /// Atoms are drawn one by one as sticks or balls: all but carbon keep
     /// the colour of their element.
@@ -517,6 +520,7 @@ pub const Scheme = struct {
             .by = resolved,
             .palette = options.palette,
             .chain_colors = options.chain_colors,
+            .chain_ids = options.chain_ids,
             .ligand_carbon = options.ligand_carbon,
             .by_atom = by_atom,
         };
@@ -531,7 +535,7 @@ pub const Scheme = struct {
     /// The colour chosen for this chain by itself, if one was.
     fn given(self: Scheme, c: structure.Chain) ?Rgb {
         for (self.chain_colors) |one| {
-            if (std.mem.eql(u8, one.asym, c.asym)) return one.rgb;
+            if (std.mem.eql(u8, one.asym, c.id(self.chain_ids))) return one.rgb;
         }
         return null;
     }

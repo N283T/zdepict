@@ -444,7 +444,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
         for (s.atoms) |atom| {
             if (some_hidden and !atom.hetero) {
                 if (cursor.chainOf(s, atom)) |index| {
-                    if (options.chainStyle(s.chains[index].asym, chosen) == null) continue;
+                    if (options.chainStyle(s.chains[index].id(options.chain_ids), chosen) == null) continue;
                 }
             }
             grow(&min, &max, view.apply(atom.pos), if (chosen == .surface) 2.6 else 1.9);
@@ -452,7 +452,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
     } else {
         const pad: f32 = if (chosen == .residues) 3.6 else 2.0;
         for (s.chains) |chain| {
-            if (some_hidden and options.chainStyle(chain.asym, chosen) == null) continue;
+            if (some_hidden and options.chainStyle(chain.id(options.chain_ids), chosen) == null) continue;
             for (chain.residues) |residue| {
                 grow(&min, &max, view.apply(residue.trace), pad);
                 if (residue.base_tip) |tip| grow(&min, &max, view.apply(tip), 0.6);

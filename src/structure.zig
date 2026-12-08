@@ -88,14 +88,26 @@ pub const Residue = struct {
     comp_key: u32 = 0,
 };
 
+/// Which of a chain's two ids is meant: the one the file's own bookkeeping
+/// uses (`label_asym_id`), or the one the authors gave (`auth_asym_id`),
+/// which is what papers and PDB files call the chain. One author id may
+/// stand for several label ids: a protein, its ligands and its sugars.
+pub const ChainIds = enum { label, auth };
+
 pub const Chain = struct {
     /// `label_asym_id`.
     asym: []const u8,
+    /// `auth_asym_id`; the same as `asym` where the file has only one id.
+    auth: []const u8 = "",
     /// Ordinal of `label_entity_id` in order of first appearance.
     entity: u32,
     /// Ordinal of `label_asym_id` among all asym ids, hetero ones included.
     ordinal: u32,
     residues: []Residue,
+
+    pub fn id(self: Chain, which: ChainIds) []const u8 {
+        return if (which == .auth and self.auth.len > 0) self.auth else self.asym;
+    }
 };
 
 pub const Atom = struct {
@@ -186,6 +198,8 @@ pub const Structure = struct {
     /// `label_asym_id` by ordinal. An assembly's copies continue the
     /// ordinals, so take an atom's `chain` modulo the length.
     asym_names: [][]const u8 = &.{},
+    /// `auth_asym_id` by the same ordinal.
+    auth_names: [][]const u8 = &.{},
 
     /// The id of the component with this `comp_key`, or "".
     pub fn componentId(self: *const Structure, comp: u32) []const u8 {
@@ -198,6 +212,12 @@ pub const Structure = struct {
     pub fn asymName(self: *const Structure, ordinal: u32) []const u8 {
         if (self.asym_names.len == 0) return "";
         return self.asym_names[ordinal % self.asym_names.len];
+    }
+
+    /// The id of the chain with this ordinal, hetero ones included.
+    pub fn chainId(self: *const Structure, ordinal: u32, which: ChainIds) []const u8 {
+        if (which == .auth and self.auth_names.len > 0) return self.auth_names[ordinal % self.auth_names.len];
+        return self.asymName(ordinal);
     }
 
     pub fn deinit(self: *Structure) void {
@@ -282,6 +302,7 @@ const AtomField = enum {
     label_atom_id,
     label_comp_id,
     label_asym_id,
+    auth_asym_id,
     label_seq_id,
     Cartn_x,
     Cartn_y,
@@ -396,6 +417,8 @@ pub const AtomRow = struct {
     pos: Vec3,
     /// Chain identity: `label_asym_id`, or the chain ID of a PDB file.
     asym: []const u8,
+    /// `auth_asym_id`, when the format has one apart from `asym`.
+    auth: ?[]const u8 = null,
     name: []const u8 = "",
     comp: []const u8 = "",
     element: [2]u8,
@@ -471,6 +494,8 @@ pub const Builder = struct {
     /// Set to keep the positions of every model (`ensemble`).
     collected: ?*Collected = null,
     asyms: std.StringHashMapUnmanaged(u32) = .empty,
+    /// The author's chain id of each asym, by ordinal: that of its first atom.
+    auths: std.ArrayList([]const u8) = .empty,
     entities: std.StringHashMapUnmanaged(u32) = .empty,
     group: u32 = 0,
     // Identity of the residue the previous atom belonged to.
@@ -647,6 +672,7 @@ pub const Builder = struct {
                 std.fmt.parseFloat(f32, get(values, AtomField.Cartn_z) orelse return) catch return,
             },
             .asym = get(values, AtomField.label_asym_id) orelse return,
+            .auth = get(values, AtomField.auth_asym_id),
             .name = name,
             .comp = get(values, AtomField.label_comp_id) orelse "",
             .element = elementOf(get(values, AtomField.type_symbol), name),
@@ -714,6 +740,7 @@ pub const Builder = struct {
             } else self.kept_alt = alt;
         }
         const chain_ordinal = try self.ordinal(&self.asyms, asym);
+        if (chain_ordinal == self.auths.items.len) try self.auths.append(self.scratch, a.auth orelse asym);
         const entity = try self.ordinal(&self.entities, a.entity orelse asym);
 
         const s = a.seq orelse {
@@ -964,6 +991,7 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
                 }
                 try chains.append(scratch, .{
                     .asym = chain.asym,
+                    .auth = chain.auth,
                     .entity = chain.entity,
                     .ordinal = ordinal_base + chain.ordinal,
                     .residues = residues,
@@ -1149,6 +1177,7 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     for (builder.spans.items, chains) |span, *chain| {
         chain.* = .{
             .asym = try arena.dupe(u8, span.asym),
+            .auth = try arena.dupe(u8, builder.auths.items[span.ordinal]),
             .entity = span.entity,
             .ordinal = span.ordinal,
             .residues = residues[span.start..][0..span.len],
@@ -1194,6 +1223,9 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     var asym_it = builder.asyms.iterator();
     while (asym_it.next()) |entry| asym_names[entry.value_ptr.*] = try arena.dupe(u8, entry.key_ptr.*);
     result.asym_names = asym_names;
+    const auth_names = try arena.alloc([]const u8, builder.auths.items.len);
+    for (auth_names, builder.auths.items) |*to, from| to.* = try arena.dupe(u8, from);
+    result.auth_names = auth_names;
     var links: std.ArrayList(Link) = .empty;
     for (builder.links.items) |link| {
         const a = builder.sites.get(link.a) orelse continue;
@@ -1271,6 +1303,42 @@ test "read keeps traces, hetero atoms and helix ranges of the first model" {
     try std.testing.expect(s.recorded_ss);
     try std.testing.expectEqual(@as(u32, 0), s.atoms[0].chain);
     try std.testing.expectEqual(@as(u32, 2), zinc.chain);
+}
+
+test "a chain has the authors' id beside the file's own" {
+    const text =
+        \\data_AUTH
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.auth_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ALA A H 1 0.0 0.0 0.0
+        \\C CA GLY A H 2 3.8 0.0 0.0
+        \\C CA ALA B L 1 0.0 5.0 0.0
+        \\ZN ZN ZN C H . 3.0 3.0 3.0
+        \\#
+        \\
+    ;
+    var s = try read(std.testing.allocator, text, .{});
+    defer s.deinit();
+    try std.testing.expectEqualStrings("A", s.chains[0].id(.label));
+    try std.testing.expectEqualStrings("H", s.chains[0].id(.auth));
+    try std.testing.expectEqualStrings("L", s.chains[1].id(.auth));
+    // The zinc has an asym of its own and the id of the chain it is with.
+    const zinc = s.atoms[s.atoms.len - 1];
+    try std.testing.expectEqualStrings("C", s.chainId(zinc.chain, .label));
+    try std.testing.expectEqualStrings("H", s.chainId(zinc.chain, .auth));
+
+    // A file with one id has it under both names.
+    var plain = try read(std.testing.allocator, demo, .{});
+    defer plain.deinit();
+    try std.testing.expectEqualStrings("B", plain.chains[1].id(.auth));
 }
 
 test "read rejects text without coordinates" {

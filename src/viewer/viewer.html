@@ -102,6 +102,7 @@
 <div id="swatches">
   <div class="head"><b>Chains</b><button id="swatchesClose" title="Close">×</button></div>
   <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a"><span>Ligand carbon</span><button data-clear="ligand" title="Back to grey">reset</button></div>
+  <div class="row"><span title="Which id names a chain: the file's own (label_asym_id) or the authors' (auth_asym_id), the one papers use">Ids</span><select id="chain_ids"></select></div>
   <div class="row all"><input id="allChains" type="color" value="#4c8ec9"><span>All chains</span><button data-clear="chains" title="Back to the palette and one style">reset</button></div>
   <div id="chainRows"></div>
 </div>
@@ -280,7 +281,7 @@ const canvas = document.getElementById("view");
 const context = canvas.getContext("2d");
 const draftCanvas = document.createElement("canvas");
 const statusLine = document.getElementById("status");
-const controls = ["style", "look", "color", "palette", "ligands", "links", "helix", "nucleic"];
+const controls = ["style", "look", "color", "palette", "ligands", "links", "helix", "nucleic", "chain_ids"];
 // Colours chosen by hand: of single chains, by id (0xRRGGBB), and of the
 // ligands' carbon atoms ("" for the usual grey).
 const tints = new Map();
@@ -574,7 +575,8 @@ function refresh() { clearTimeout(settleTimer); askChains(); request("settled");
 // and the colouring: each chain shows the colour it has.
 function askChains() {
   if (!hasModel || !document.getElementById("swatches").classList.contains("open")) return;
-  const key = [loadSerial, document.getElementById("palette").value, document.getElementById("color").value].join();
+  const key = [loadSerial, document.getElementById("palette").value, document.getElementById("color").value,
+    document.getElementById("chain_ids").value].join();
   if (key === chainsFor) return;
   chainsFor = key;
   const m = describe("settled");
@@ -1733,6 +1735,8 @@ function wire() {
     select.addEventListener("change", refresh);
   }
   document.getElementById("assembly").addEventListener("change", load);
+  // The other ids name other chains: what was chosen by id goes.
+  document.getElementById("chain_ids").addEventListener("change", () => { tints.clear(); shows.clear(); askChains(); });
   // The settings the page opens with, and goes back to.
   const defaults = () => {
     for (const name of controls) {
