@@ -45,6 +45,8 @@ const Slot = enum(usize) {
     outline,
     fog,
     zoom,
+    pan_x,
+    pan_y,
     /// Nine slots, row by row.
     turn,
 };
@@ -413,6 +415,7 @@ fn options(width: u32, height: u32) zmolsnap.Options {
         },
         .turn = turn,
         .zoom = float(.zoom, 0),
+        .pan = .{ float(.pan_x, 0), float(.pan_y, 0) },
         .steady = true,
         .width = width,
         .height = height,

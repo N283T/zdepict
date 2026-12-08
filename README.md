@@ -227,7 +227,7 @@ zmolsnap -o 4hhb.html 4hhb.cif.gz
 
 An `.html` output is one self-contained file: the page, a WebAssembly build
 of the same renderer, and the structure. Drag turns it, shift-drag rolls it,
-the wheel zooms, and the controls change style, look, colouring, palette,
+right-drag (or Control-drag, or two fingers) moves it, the wheel zooms, and the controls change style, look, colouring, palette,
 links, assembly, background, outline, fog and shadow, spin it, open another
 file (also by dropping it on the page) and save a PNG. It needs no server
 and no network.

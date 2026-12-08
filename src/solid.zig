@@ -325,11 +325,15 @@ pub fn draw(
         if (!spheres) {
             const all = try bonds.find(scratch, s, options.links);
             const found = all.bonds;
+            const anchors: scene.Anchors = if (chosen == .cartoon)
+                try .find(scratch, s, view, scheme, .{ .loop_smoothing = options.loop_smoothing }, all.shown)
+            else
+                .{};
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
-                const pa = view.apply(a.pos);
-                const pc = view.apply(c.pos);
+                const pa = anchors.place(s, view, bond.a);
+                const pc = anchors.place(s, view, bond.b);
                 const neighbour: ?Vec3 = if (bond.order > 1)
                     (if (bonds.neighbourOf(found, bond_index)) |n| view.apply(s.atoms[n].pos) else null)
                 else
@@ -351,7 +355,7 @@ pub fn draw(
                     if (atom.name_key == structure.nameKey(name)) break true;
                 } else false;
                 target.sphere(
-                    view.apply(atom.pos),
+                    anchors.place(s, view, index),
                     if (on_trace) 0.24 else 0.45,
                     scheme.ligand(atom),
                     hetero_id_base + atom.group,
