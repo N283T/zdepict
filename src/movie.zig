@@ -344,7 +344,8 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
     for (rows) |row| try w.writeInt(u32, row, .little);
     try w.writeAll(body.written());
 
-    var zipped: std.Io.Writer.Allocating = .init(gpa);
+    // The compressor needs a buffer to write into from the start.
+    var zipped: std.Io.Writer.Allocating = try .initCapacity(gpa, 1 << 16);
     defer zipped.deinit();
     const window = try gpa.alloc(u8, std.compress.flate.max_window_len);
     defer gpa.free(window);
@@ -794,4 +795,30 @@ test "smoothing averages a frame with its neighbours" {
     }
     // The ends have a neighbour on one side only.
     try std.testing.expectEqualSlices(f32, &.{ 1.5, 3, 13, 18 }, seen[0..count]);
+}
+
+test "pack gives the viewer every model of an ensemble, gzipped" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    for (0..3) |model| {
+        try text.writer.print("MODEL     {d:>4}\n", .{model + 1});
+        for (0..5) |residue| {
+            const x = 3.8 * @as(f32, @floatFromInt(residue));
+            const y = 0.5 * @as(f32, @floatFromInt(model * (residue % 2)));
+            try text.writer.print("ATOM  {d:>5}  CA  GLY A{d:>4}    {d:>8.3}{d:>8.3}{d:>8.3}  1.00  0.00           C\n", .{ residue + 1, residue + 1, x, y, 0.0 });
+        }
+        try text.writer.writeAll("ENDMDL\n");
+    }
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(io, .{ .sub_path = "models.pdb", .data = text.written() });
+    var path_buf: [128]u8 = undefined;
+    const path = try std.fmt.bufPrint(&path_buf, ".zig-cache/tmp/{s}/models.pdb", .{tmp.sub_path});
+
+    var result = try pack(io, gpa, &.{ .input = path, .models = true, .kind = .gif, .options = .{} });
+    defer result.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 3), result.count);
+    try std.testing.expectEqualSlices(u8, &.{ 0x1f, 0x8b }, result.frames[0..2]);
 }
