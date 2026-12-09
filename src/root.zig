@@ -145,6 +145,10 @@ pub const Options = struct {
     dot_cell: ?f32 = null,
     /// See `paint.Options.dot_scale`.
     dots: f32 = 1,
+    /// See `paint.Options.dot_color`.
+    dots_color: ?style.Rgb = null,
+    /// See `paint.Options.dot_angle`.
+    dots_angle: f32 = 45,
     /// See `paint.Options.hatch_gap`.
     hatch_gap: ?f32 = null,
     /// See `paint.Options.hatch_scale`.
@@ -1524,6 +1528,8 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .saturation = std.math.clamp(options.saturation, 0, 5),
         .dot_cell = dotCellFor(options),
         .dot_scale = options.dots,
+        .dot_color = options.dots_color,
+        .dot_angle = options.dots_angle,
         .hatch_scale = options.hatch_lines,
         .hatch_gap = hatchGapFor(options),
         .hatch_color = options.hatch_color,
@@ -2360,6 +2366,25 @@ test "the hatch look's lines take the colour asked for, and --contrast" {
     while (i < flat.rgba.len) : (i += 4) {
         try std.testing.expect(!(flat.rgba[i] > 150 and flat.rgba[i + 1] < 120 and flat.rgba[i + 2] < 120));
     }
+}
+
+test "the comic look's dots take the colour asked for" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var comic: Options = .{ .width = 400, .height = 300, .supersample = 1, .outline = 0, .draw = .{ .look = .comic, .style = .surface } };
+    var counts: [2]usize = .{ 0, 0 };
+    for ([_]?style.Rgb{ null, .{ 0xff, 0x00, 0xff } }, &counts) |given, *count| {
+        comic.dots_color = given;
+        var picture = try rasterize(gpa, &loaded, comic);
+        defer picture.deinit(gpa);
+        var i: usize = 0;
+        while (i < picture.rgba.len) : (i += 4) {
+            if (picture.rgba[i] > 200 and picture.rgba[i + 1] < 60 and picture.rgba[i + 2] > 200) count.* += 1;
+        }
+    }
+    try std.testing.expectEqual(@as(usize, 0), counts[0]);
+    try std.testing.expect(counts[1] > 20);
 }
 
 test "the comic look's dots are scaled as a cell that much larger would make them" {

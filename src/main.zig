@@ -267,6 +267,11 @@ const usage =
     \\                          (default: 1); 2 is clearly brighter
     \\      --dots <0.2-5>      Multiply the size of the dots of the comic
     \\                          look, apart from --contrast (default: 1)
+    \\      --dots-color <hex>  Colour of the dots of the comic look
+    \\                          (default: a darker shade of what they lie
+    \\                          on)
+    \\      --dots-angle <deg>  Angle of the rows of the comic look's dots
+    \\                          (default: 45)
     \\      --hatch-lines <0.2-5>
     \\                          Multiply the spacing of the lines of the
     \\                          hatch look; 0.5 is twice as fine (default: 1)
@@ -385,7 +390,7 @@ const valued = [_][]const u8{
     "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
     "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
     "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
-    "--hatch-color",
+    "--hatch-color",  "--dots-color",     "--dots-angle",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -731,6 +736,12 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
         o.fill = v;
+    } else if (eql(u8, name, "--dots-color")) {
+        o.dots_color = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--dots-angle")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= -360 and v <= 360)) return false;
+        o.dots_angle = v;
     } else if (eql(u8, name, "--hatch-color")) {
         o.hatch_color = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--hatch-lines")) {

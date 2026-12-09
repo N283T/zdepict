@@ -763,8 +763,15 @@ to flat. Their size is `--dots`: `--dots 2.5` makes the screen's cell, and
 each dot in it, two and a half times as large, from 0.2 to 5, whatever the
 contrast; 1 (the default) is the screen described above. The screen is a
 Ben-Day halftone: faces turned to the light are clear, and the dots grow
-as the surface turns away from it until they nearly fill their cells in
-the deepest shade.
+as the surface turns away from it until they meet, and in the deepest
+shade cover their cells. The shade is read once for each cell, at its
+centre, so that each dot is round however fast the shade changes across
+it, and a dark cell's dot reaches past its cell into its neighbours', as
+printed ink spreads; a dot whose centre falls off the shape, or on
+another, follows the shade under it. `--dots-color '#d0306f'` prints the dots in a colour of
+their own over the flat colours instead of a darker shade of each, and
+`--dots-angle 15` turns the screen's rows from the usual 45 degrees, as
+printers turned each colour's screen.
 
 `--background` replaces it, and `--background none` leaves it out, for
 laying the picture on a backdrop of your own. The glow of `neon` is then
