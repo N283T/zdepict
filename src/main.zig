@@ -197,7 +197,8 @@ const usage =
     \\                          colour as it rises (default: 1)
     \\      --scale-lines       Take --outline as the width in a picture 800
     \\                          pixels wide, and widen it with the picture;
-    \\                          the dots of the comic look grow with it
+    \\                          the dots of comic and the lines of hatch
+    \\                          grow with it
     \\      --fill <0-8>        How heavily the chalk and neon looks fill
     \\                          their shapes, as a multiple of their own
     \\                          (default: 1); 2 is clearly brighter

@@ -101,10 +101,13 @@ pub const Options = struct {
     /// the width and height are then the most it may be (see `sized`).
     trim: bool = false,
     /// Take the outline's width as that of a picture 800 pixels wide and
-    /// widen it with the picture, and the dot screen of `comic` with it.
+    /// widen it with the picture, and the dot screen of `comic` and the
+    /// lines of `hatch` with it.
     scale_lines: bool = false,
     /// See `paint.Options.dot_cell`.
     dot_cell: ?f32 = null,
+    /// See `paint.Options.hatch_gap`.
+    hatch_gap: ?f32 = null,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
     /// `null` leaves the background transparent, or gives the look's own
@@ -460,6 +463,13 @@ fn dotCellFor(options: Options) ?f32 {
     return if (options.scale_lines) paint.dot_cell_share * @as(f32, @floatFromInt(options.width)) else null;
 }
 
+/// The spacing of the lines of `hatch` in pixels, as `dotCellFor` finds
+/// the cell of the dots of `comic`.
+fn hatchGapFor(options: Options) ?f32 {
+    if (options.hatch_gap) |given| return given;
+    return if (options.scale_lines) paint.hatch_gap_share * @as(f32, @floatFromInt(options.width)) else null;
+}
+
 /// Room left around what is drawn, in pixels of the picture, as two parts:
 /// one that does not depend on the picture's width and the share of the
 /// width that does.
@@ -491,6 +501,7 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
     if (options.scale_lines) {
         out.outline = outlineFor(options, look);
         out.dot_cell = dotCellFor(options);
+        out.hatch_gap = hatchGapFor(options);
         out.scale_lines = false;
     }
     out.trim = false;
@@ -980,6 +991,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .fill = std.math.clamp(options.fill, 0, 8),
         .saturation = std.math.clamp(options.saturation, 0, 5),
         .dot_cell = dotCellFor(options),
+        .hatch_gap = hatchGapFor(options),
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
     if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale };
@@ -1448,6 +1460,33 @@ test "scaled lines bring the comic look's dots along, in a trimmed picture too" 
     var fine = try rasterize(gpa, &loaded, own);
     defer fine.deinit(gpa);
     try std.testing.expect(!std.mem.eql(u8, large.rgba, fine.rgba));
+}
+
+test "scaled lines bring the hatch look's spacing along, in a trimmed picture too" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const hatch: Options = .{ .width = 800, .height = 600, .supersample = 1, .draw = .{ .look = .hatch, .style = .surface } };
+    var plain = try rasterize(gpa, &loaded, hatch);
+    defer plain.deinit(gpa);
+    var scaled = hatch;
+    scaled.scale_lines = true;
+    var same = try rasterize(gpa, &loaded, scaled);
+    defer same.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, plain.rgba, same.rgba);
+    scaled.width = 1600;
+    scaled.scale = 12;
+    scaled.trim = true;
+    const fitted = sized(&loaded, scaled);
+    try std.testing.expect(fitted.width < 1600);
+    try std.testing.expectApproxEqAbs(@as(f32, 9.92), fitted.hatch_gap.?, 1e-3);
+    var wide = try rasterize(gpa, &loaded, fitted);
+    defer wide.deinit(gpa);
+    var own = fitted;
+    own.hatch_gap = null;
+    var narrow = try rasterize(gpa, &loaded, own);
+    defer narrow.deinit(gpa);
+    try std.testing.expect(!std.mem.eql(u8, wide.rgba, narrow.rgba));
 }
 
 test "an assembly is looked at along its symmetry axis when asked to" {

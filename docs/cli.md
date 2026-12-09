@@ -500,7 +500,9 @@ cell in a picture 800 pixels wide and grows by the same factor. Without
 written (and is never finer than 4 pixels), so the two differ only where
 that is not the `--width` asked for: with `--trim`, where the lines grow
 with `--width` and the dots would otherwise stay those of the smaller
-picture, and below 364 pixels.
+picture, and below 364 pixels. The lines of `hatch` go with them the same
+way: 4.96 pixels apart in a picture 800 pixels wide, never closer than 3.5
+without `--scale-lines`.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's

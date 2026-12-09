@@ -68,6 +68,9 @@ pub const Options = struct {
     /// Side of a cell of the dot screen of `comic`, in output pixels;
     /// `null` is the look's own, which follows the picture's width.
     dot_cell: ?f32 = null,
+    /// Spacing of the lines of `hatch`, in output pixels; `null` is the
+    /// look's own, which follows the picture's width.
+    hatch_gap: ?f32 = null,
     /// A farthest and a nearest depth the depth cue spans besides what is
     /// drawn: pictures laid over one another then fade alike.
     depth: ?[2]f32 = null,
@@ -76,6 +79,10 @@ pub const Options = struct {
 /// Side of a cell of the dot screen of `comic` in a picture this many
 /// pixels wide, in pixels, before the floor a small picture has.
 pub const dot_cell_share = 0.011;
+
+/// Spacing of the lines of `hatch` in a picture this many pixels wide, in
+/// pixels, before the floor a small picture has.
+pub const hatch_gap_share = 0.0062;
 
 /// The outline width, in pixels, a look is drawn with unless another is
 /// asked for.
@@ -515,7 +522,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     // Screen patterns are sized in output pixels so that they look the same
     // at any supersampling.
     const dot_cell = (options.dot_cell orelse @max(4.0, dot_cell_share * out_w_f)) * ss_f;
-    const hatch_gap = @max(3.5, 0.0062 * out_w_f) * ss_f;
+    const hatch_gap = (options.hatch_gap orelse @max(3.5, hatch_gap_share * out_w_f)) * ss_f;
     const grid_minor = @max(8.0, @round(0.02 * out_w_f)) * ss_f;
     const use_shadow = options.shadow and !dark and look != .hatch;
 
