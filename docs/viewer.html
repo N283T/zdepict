@@ -5,26 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>zmolsnap</title>
 <style>
-  :root { color-scheme: light dark; --panel: rgba(250, 250, 252, 0.94); --line: #c9ccd3; --text: #1d1f24; --dim: #666b75;
-    --accent: #3c78dc; --solid: #f7f7f9; --side: 0px;
-    --fill: rgba(60, 66, 80, 0.08); --fill-strong: rgba(60, 66, 80, 0.15); --raised: #ffffff; --tint: rgba(60, 120, 220, 0.14);
-    --page: #fff; --accent-fill: var(--accent); --on-accent: #fff; }
-  @media (prefers-color-scheme: dark) {
-    :root { --panel: rgba(32, 34, 40, 0.94); --line: #474b55; --text: #e9eaee; --dim: #9a9fab; --accent: #6ea0f0; --solid: #202228;
-      --fill: rgba(255, 255, 255, 0.07); --fill-strong: rgba(255, 255, 255, 0.13); --raised: #3a3d47; --tint: rgba(110, 160, 240, 0.2);
-      --page: #17181c; }
-  }
-  /* The ZBioKit theme: the brand's paper, black and orange. Orange is too
-     light to read on paper, so there what is written in the accent takes
-     the brand's brown and orange only fills. */
-  :root[data-theme=zbiokit] { --panel: rgba(245, 245, 242, 0.94); --line: #c9c9c2; --text: #0e0e0e; --dim: #62625c;
-    --accent: #8a5000; --accent-fill: #f7a41d; --on-accent: #0a0a0a; --solid: #f5f5f2; --page: #f5f5f2;
+  /* The colours of the page, not of the picture: ZBioKit's paper, black and
+     orange, light or dark as the system has it or as chosen in Settings.
+     Orange is too light to read on paper, so there what is written in the
+     accent takes the brand's brown and orange only fills. What is behind
+     the picture is the same in every theme. */
+  :root { color-scheme: light; --side: 0px; --page: #fff;
+    --panel: rgba(245, 245, 242, 0.94); --line: #c9c9c2; --text: #0e0e0e; --dim: #62625c;
+    --accent: #8a5000; --accent-fill: #f7a41d; --on-accent: #0a0a0a; --solid: #f5f5f2;
     --fill: rgba(14, 14, 14, 0.07); --fill-strong: rgba(14, 14, 14, 0.14); --raised: #ffffff; --tint: rgba(247, 164, 29, 0.26); }
-  @media (prefers-color-scheme: dark) {
-    :root[data-theme=zbiokit] { --panel: rgba(16, 16, 16, 0.94); --line: #3b3b38; --text: #f1f1f1; --dim: #9c9c96;
-      --accent: #f7a41d; --solid: #101010; --page: #060606;
-      --fill: rgba(255, 255, 255, 0.07); --fill-strong: rgba(255, 255, 255, 0.13); --raised: #2c2c2a; --tint: rgba(247, 164, 29, 0.18); }
-  }
+  :root[data-mode=dark] { color-scheme: dark; --page: #17181c;
+    --panel: rgba(16, 16, 16, 0.94); --line: #3b3b38; --text: #f1f1f1; --dim: #9c9c96;
+    --accent: #f7a41d; --solid: #101010;
+    --fill: rgba(255, 255, 255, 0.07); --fill-strong: rgba(255, 255, 255, 0.13); --raised: #2c2c2a; --tint: rgba(247, 164, 29, 0.18); }
+  /* The simple theme: greys and a blue. */
+  :root[data-theme=simple] { --panel: rgba(250, 250, 252, 0.94); --line: #c9ccd3; --text: #1d1f24; --dim: #666b75;
+    --accent: #3c78dc; --accent-fill: #3c78dc; --on-accent: #fff; --solid: #f7f7f9;
+    --fill: rgba(60, 66, 80, 0.08); --fill-strong: rgba(60, 66, 80, 0.15); --raised: #ffffff; --tint: rgba(60, 120, 220, 0.14); }
+  :root[data-theme=simple][data-mode=dark] { --panel: rgba(32, 34, 40, 0.94); --line: #474b55; --text: #e9eaee; --dim: #9a9fab;
+    --accent: #6ea0f0; --accent-fill: #6ea0f0; --solid: #202228;
+    --fill: rgba(255, 255, 255, 0.07); --fill-strong: rgba(255, 255, 255, 0.13); --raised: #3a3d47; --tint: rgba(110, 160, 240, 0.2); }
   html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.4 system-ui, sans-serif; color: var(--text); }
   body { background: var(--page); }
   /* The picture has the window but for the settings beside it. */
@@ -236,7 +236,7 @@
   <button id="fold" title="Put the menu and the rest away (H)" aria-label="Put the menu away" aria-expanded="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
   <button id="open" class="tool" title="Open a structure file, and a trajectory with it or after it"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
   <button class="tool" data-menu="save" aria-pressed="false" title="Save a picture or an animation: choose the format, the size and the background"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg><span>Save</span></button>
-  <button id="snap" class="tool" title="Snapshot: a PNG of the picture as it is now"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Snapshot</span></button>
+  <button id="snap" class="tool" title="Snapshot: the picture as it is now, saved as Settings has it (a PNG to begin with)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Snapshot</span></button>
   <span class="rule"></span>
   <button class="tool" data-menu="style" aria-pressed="false" title="Style: how the structure is drawn, and the look of the picture"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="4"/><circle cx="17" cy="17" r="3"/><path d="M11 11l3.8 3.8"/></svg><span>Style</span></button>
   <button class="tool" data-menu="colour" aria-pressed="false" title="Colour: the colouring, the background and the chains"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.2 6 10.5a6 6 0 0 1-12 0C6 9.2 12 3 12 3z"/></svg><span>Colour</span></button>
@@ -336,10 +336,23 @@
     <div class="acts"><button id="filmGo" class="go">Save</button></div>
   </div></details>
   </div>
-  <div class="menu" data-menu="settings"><div class="body">
-    <label class="field" title="The colours of the page: the viewer's own, or ZBioKit's paper, black and orange. Light or dark follows the system."><span>Theme</span><select id="theme">
-      <option value="">default</option><option value="zbiokit">ZBioKit</option></select></label>
-  </div></div>
+  <div class="menu" data-menu="settings">
+  <details open><summary>Appearance</summary><div class="body">
+    <label class="field" title="The colours of the menus and panels: ZBioKit's paper, black and orange, or plain greys and a blue. What is behind the picture stays the same."><span>Theme</span><select id="theme">
+      <option value="">ZBioKit</option><option value="simple">simple</option></select></label>
+    <label class="field" title="Light or dark: as the system has it, or one of the two always"><span>Mode</span><select id="mode">
+      <option value="">auto</option><option value="light">light</option><option value="dark">dark</option></select></label>
+  </div></details>
+  <details open><summary>Snapshot</summary><div class="body">
+    <label class="field" title="The format the Snapshot button saves"><span>Format</span><select id="snapFormat">
+      <option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option></select></label>
+    <label class="field" title="How many pixels to each point of the picture on the page; screen is what this screen shows"><span>Size</span><select id="snapSize">
+      <option value="screen">screen</option><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select></label>
+    <label class="field" title="What is behind the molecule in a snapshot: nothing, the colour the page shows, or white. A background chosen under Colour, or a look's own paper, stays."><span>Background</span><select id="snapBack">
+      <option value="clear">clear</option><option value="shown">page</option><option value="white">white</option></select></label>
+    <p class="note">These are kept in this browser.</p>
+  </div></details>
+  </div>
   <div class="foot"><button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button></div>
 </aside>
 <div id="sideGrip" title="Drag to resize the panel (double-click for the usual width)"></div>
@@ -1110,6 +1123,35 @@ function savePng(copy) {
   m.as = copy ? "png" : document.getElementById("saveFormat").value;
   const opaque = m.as === "jpeg";
   if (m.trim && !m.ints.has_background) m.under = saveColour() ?? (opaque ? pageColour() : null); else saveBack(m, opaque);
+  making = true;
+  setStatus(`making a ${pictureNames[m.as]} of ${m.width} × ${m.height}…`);
+  worker.postMessage(m);
+}
+// The Snapshot button: the picture as it is, in the format, at the size and
+// on the background set under Settings.
+function snapshot() {
+  if (!hasModel || making) return;
+  const [w, h] = viewSize(), chosen = document.getElementById("snapSize").value;
+  const scale = chosen === "screen" ? devicePixelRatio : Number(chosen);
+  const m = describe("settled");
+  m.kind = "shot";
+  m.width = Math.max(16, Math.round(w * scale));
+  m.height = Math.max(16, Math.round(h * scale));
+  let samples = 3;
+  while (samples > 1 && m.width * m.height * samples * samples > 3.2e7) samples--;
+  m.ints.supersample = samples;
+  m.floats.outline = slider("outline") * scale;
+  fitArea(m, { x: 0, y: 0, w, h });
+  m.trim = false;
+  m.copy = false;
+  m.as = document.getElementById("snapFormat").value;
+  const back = document.getElementById("snapBack").value;
+  const colour = back === "shown" ? pageColour() : back === "white" ? 0xffffff : null;
+  // A JPEG has no clear background: the page's colour is under it then.
+  if (!m.ints.has_background && (colour != null || m.as === "jpeg")) {
+    m.ints.has_background = 1;
+    m.ints.background = colour ?? pageColour();
+  }
   making = true;
   setStatus(`making a ${pictureNames[m.as]} of ${m.width} × ${m.height}…`);
   worker.postMessage(m);
@@ -2722,7 +2764,9 @@ function wire() {
   // An MP4 is on offer where the browser can encode one.
   if (typeof VideoEncoder !== "function" || typeof VideoFrame !== "function") document.querySelector("#filmFormat [value=mp4]").remove();
   // A WebP where the browser can write one: asked for one, some write a PNG.
-  if (!document.createElement("canvas").toDataURL("image/webp").startsWith("data:image/webp")) document.querySelector("#saveFormat [value=webp]").remove();
+  if (!document.createElement("canvas").toDataURL("image/webp").startsWith("data:image/webp")) {
+    for (const option of document.querySelectorAll("#saveFormat [value=webp], #snapFormat [value=webp]")) option.remove();
+  }
   for (const name of ["saveFormat", "filmFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing"]) segment(document.getElementById(name));
   for (const name of ["saveFormat", "filmFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing", "saveFps",
     "saveBack", "saveBackColor", "saveTrim", "saveWidth", "saveFirst", "saveLast", "saveStride", "saveShape", "saveWide", "saveHigh"]) {
@@ -2847,8 +2891,7 @@ function wire() {
   document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
   document.getElementById("snap").addEventListener("click", () => {
     saveBase = "";
-    clearTimeout(settleTimer);
-    request("best", () => canvas.toBlob(blob => download(blob, "png")));
+    snapshot();
   });
   document.getElementById("clear").addEventListener("click", () => {
     paints = [];
@@ -2892,19 +2935,29 @@ function wire() {
   for (const button of document.querySelectorAll("button[data-menu]")) {
     button.addEventListener("click", () => showMenu(menu === button.dataset.menu ? "" : button.dataset.menu));
   }
-  // The theme is the page's, not the picture's, and stays so on this machine.
-  const themeBox = document.getElementById("theme");
-  const setTheme = (name, keep) => {
-    if (name) document.documentElement.dataset.theme = name; else delete document.documentElement.dataset.theme;
-    themeBox.value = name;
-    if (themeBox.value !== name) { delete document.documentElement.dataset.theme; themeBox.value = ""; }
-    if (keep) { try { localStorage.setItem("zmolsnap.theme", themeBox.value); } catch { /* no storage here */ } }
-    syncChoices();
-    showSave();
+  // What is set under Settings is the page's, not the picture's, and stays
+  // so on this machine. Light or dark is the system's unless one is chosen.
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const dress = () => {
+    const root = document.documentElement, theme = document.getElementById("theme").value, mode = document.getElementById("mode").value;
+    if (theme) root.dataset.theme = theme; else delete root.dataset.theme;
+    root.dataset.mode = mode || (dark.matches ? "dark" : "light");
   };
-  segment(themeBox);
-  themeBox.addEventListener("change", () => setTheme(themeBox.value, true));
-  try { setTheme(localStorage.getItem("zmolsnap.theme") || "", false); } catch { /* no storage here */ }
+  dark.addEventListener("change", dress);
+  for (const name of ["theme", "mode", "snapFormat", "snapSize", "snapBack"]) {
+    const box = document.getElementById(name);
+    try {
+      const kept = localStorage.getItem("zmolsnap." + name);
+      if (kept !== null && [...box.options].some(option => option.value === kept)) box.value = kept;
+    } catch { /* no storage here */ }
+    segment(box);
+    box.addEventListener("change", () => {
+      try { localStorage.setItem("zmolsnap." + name, box.value); } catch { /* no storage here */ }
+      dress();
+    });
+  }
+  dress();
+  syncChoices();
   // The panel is as wide as it is dragged, and stays so on this machine.
   const grip = document.getElementById("sideGrip");
   const stored = () => { try { return Number(localStorage.getItem("zmolsnap.side")) || 0; } catch { return 0; } };
