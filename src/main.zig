@@ -252,8 +252,15 @@ const usage =
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
     \\      --pan <x,y>         Move the picture right and down by these parts
-    \\                          of its width and height, such as 0.1,-0.05
+    \\                          of its width and height, such as 0.1,-0.05,
+    \\                          after --zoom: in parts of the picture as it
+    \\                          is written, not of the unzoomed one
     \\                          (default: 0,0)
+    \\      --center-on <selection>
+    \\                          Put the centre of the atoms of a selection
+    \\                          at the middle of the picture, at any
+    \\                          --zoom, such as ':HEM' (--pan then moves
+    \\                          it from there; PNG)
     \\      --scale <px/A>      Draw at this many pixels per Angstrom instead
     \\                          of fitting the picture: pictures drawn with
     \\                          one scale can be laid side by side (to lay
@@ -482,6 +489,7 @@ const valued = [_][]const u8{
     "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",   "--backbone-scale", "--surface-smooth", "--dots",
     "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
     "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",    "--style-where",    "--outline-color",
+    "--center-on",
 };
 
 /// The options whose value is one colour.
@@ -732,6 +740,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--where-copies")) {
         if (!isSelection(value)) return false;
         args.where_copies = value;
+    } else if (eql(u8, name, "--center-on")) {
+        if (!isSelection(value)) return false;
+        o.center_on = value;
     } else if (eql(u8, name, "--over")) {
         if (!isSelection(value)) return false;
         o.over = value;
@@ -1120,6 +1131,7 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     for (options.draw.paints) |paint| Check.one(io, gpa, name, loaded, ids, "--paint", paint.selection);
     for (options.draw.style_where) |one| Check.one(io, gpa, name, loaded, ids, "--style-where", one.selection);
     Check.one(io, gpa, name, loaded, ids, "--over", options.over);
+    Check.one(io, gpa, name, loaded, ids, "--center-on", options.center_on);
     Check.one(io, gpa, name, loaded, ids, "--sticks", options.draw.sticks);
     for (wheres) |where_| {
         if (where_[1]) |text| Check.one(io, gpa, name, loaded, ids, where_[0], text);

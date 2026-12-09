@@ -1162,7 +1162,18 @@ extent across the picture and its thinnest toward the reader. `--rotate
 x,y,z` turns that view by degrees about the picture's axes `--zoom`
 enlarges it about the centre and `--pan x,y` moves it by parts of the
 picture's width and height. The viewer's Save panel writes all three for
-the view that is on show.
+the view that is on show. `--pan` is in parts of the picture as it is
+written, after the zoom: `--pan 0.1,0` moves what is drawn a tenth of the
+picture's width at any zoom, which at `--zoom 4` is a fortieth of the
+unzoomed molecule.
+
+`--center-on ':VIA'` puts the centre of the atoms a selection names, the
+mean of their positions, at the middle of the picture, at whatever
+`--zoom`, in place of the middle of the structure: a close-up of a ligand
+is `--zoom 3 --center-on ':VIA'` without working out a pan. `--pan` then
+moves it from there. A selection that selects nothing is warned of and
+leaves the picture as it was. It applies to PNG (and `--where`), not to
+SVG.
 
 The view is chosen from the structure alone, never from the picture's
 size: `--width` and `--height` set only the scale it is fitted at. So

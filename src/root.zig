@@ -91,6 +91,13 @@ pub const Options = struct {
     /// Moves the picture right and down, after the zoom, by these fractions
     /// of its width and height.
     pan: [2]f32 = .{ 0, 0 },
+    /// A selection (see `select.zig`) whose atoms' centre is put at the
+    /// picture's centre, before `pan`, at any zoom; "" for none. Of an
+    /// entry only.
+    center_on: []const u8 = "",
+    /// That centre, in the structure's coordinates, once found
+    /// (`centered`).
+    center: ?vec.Vec3 = null,
     /// Fit the picture to the sphere around the structure instead of to its
     /// outline, so that the scale does not change as the view turns, nor as
     /// the outline, the shadow or the look changes.
@@ -443,7 +450,8 @@ pub const WhereBy = enum { atom, residue, b_factor, chain };
 /// written, nor are those, or centres, that lie outside the picture. A
 /// chemical component is one residue of one hetero group, with `-` for its
 /// chain and 1 for its number (see `whereCompound`).
-pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, selection: []const u8, by: WhereBy, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options, selection: []const u8, by: WhereBy, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+    const options = try centered(gpa, loaded, given);
     const model = switch (loaded.subject) {
         .entry => |*model| model,
         .compound => |*c| return whereCompound(gpa, loaded, c, options, selection, by, w),
@@ -1178,8 +1186,37 @@ fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: sty
         out.origin_y = 0.5 * h + (out.origin_y - 0.5 * h) * zoom;
         out.scale *= zoom;
     }
+    if (options.center) |at| {
+        const p = view.apply(at);
+        out.origin_x = 0.5 * w - p[0] * out.scale;
+        out.origin_y = 0.5 * h + p[1] * out.scale;
+    }
     out.origin_x += options.pan[0] * w;
     out.origin_y += options.pan[1] * h;
+    return out;
+}
+
+/// `options` with `center` found from `center_on`: the mean of the
+/// positions of the atoms it selects, where it selects any.
+pub fn centered(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Options {
+    if (options.center_on.len == 0 or options.center != null) return options;
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return options,
+    };
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const chosen = try select.lenientAtoms(arena.allocator(), model, options.center_on, options.draw.chain_ids);
+    var sum: vec.Vec3 = .{ 0, 0, 0 };
+    var count: f32 = 0;
+    for (model.atoms, chosen) |atom, picked| {
+        if (!picked) continue;
+        sum = vec.add(sum, atom.pos);
+        count += 1;
+    }
+    if (count == 0) return options;
+    var out = options;
+    out.center = vec.scale(sum, 1 / count);
     return out;
 }
 
@@ -1845,7 +1882,8 @@ fn bodyUnion(a: ?[4]u32, b: ?[4]u32) ?[4]u32 {
 }
 
 /// Writes `loaded` as an image in `options.format`.
-pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, options: Options) (std.mem.Allocator.Error || std.Io.Writer.Error)!Summary {
+pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, given: Options) (std.mem.Allocator.Error || std.Io.Writer.Error)!Summary {
+    const options = try centered(gpa, loaded, given);
     var summary = loaded.summary();
     switch (options.format) {
         .svg => {
@@ -3103,6 +3141,22 @@ test "where an atom is said to be is the middle of its sphere in the picture" {
     const y = try std.fmt.parseFloat(f64, fields.next().?);
     try std.testing.expectApproxEqAbs(sum[0] / sum[2], x, 0.1);
     try std.testing.expectApproxEqAbs(sum[1] / sum[2], y, 0.1);
+}
+
+test "a selection centred on is at the middle of the picture at any zoom, and pan moves it from there" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    for ([_]f32{ 1, 3 }) |zoom| {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        const options: Options = .{ .width = 200, .height = 100, .zoom = zoom, .center_on = ":ZN", .pan = .{ 0.1, 0 } };
+        try where(gpa, &loaded, options, ":ZN", .atom, &out.writer);
+        var fields = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\t');
+        for (0..4) |_| _ = fields.next();
+        try std.testing.expectApproxEqAbs(@as(f32, 120), try std.fmt.parseFloat(f32, fields.next().?), 0.05);
+        try std.testing.expectApproxEqAbs(@as(f32, 50), try std.fmt.parseFloat(f32, fields.next().?), 0.05);
+    }
 }
 
 test "where leaves out hidden atoms and writes a residue's centre when asked to" {
