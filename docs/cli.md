@@ -791,19 +791,31 @@ copy with `--assembly`. `--where-centroid ':HEM'` gives one place for
 each haem, to put one label on each ligand.
 
 `--where-b <selection>` writes the lines of `--where-centroid` for the
-polymer residues of the selection, each with one more field after y and
-before the copy: the B-factor of the residue's trace atom, `CA` of an
-amino acid or `P` of a nucleotide, to two decimals. Its fields are chain,
-residue name, residue number, x, y, B-factor, and the copy with
-`--assembly`. In a predicted model (AlphaFold DB and others) the B-factor
-column holds the pLDDT, the same for every atom of a residue, so this is
-one line per residue with its pLDDT, for pieces drawn from the
-confidence:
+polymer residues of the selection, each with three more fields after y
+and before the copy. Its fields are, in order:
+
+1. chain;
+2. residue name;
+3. residue number;
+4. x and 5. y, in pixels as above;
+6. the B-factor of the residue's trace atom, `CA` of an amino acid or `P`
+   of a nucleotide, to two decimals;
+7. the residue's colour in the picture as `#rrggbb`, the one it is given
+   before light, shade and the look's ink (with `--color plddt`, the
+   pLDDT band's own colour; with `--paint`, the paint);
+8. its secondary structure: `H` for a helix, `E` for a strand, `-` for
+   the rest (loops, and nucleotides);
+9. with `--assembly`, the copy.
+
+In a predicted model (AlphaFold DB and others) the B-factor column holds
+the pLDDT, the same for every atom of a residue, so this is one line per
+residue with its pLDDT, for pieces drawn from the confidence, and the
+colour lets a chart match the picture's bands exactly:
 
 ```text
 $ zdepict AF-A0A024R1R8-F1-model_v6.cif.gz --where-b 'protein & @CA' -o af.png
-A	MET	1	49.8	245.5	57.69
-A	SER	2	73.2	247.1	55.72
+A	MET	1	49.8	245.5	57.69	#3f5fd8	-
+A	SER	2	73.2	247.1	55.72	#3e65d8	-
 ```
 
 Ligands, ions and residues that could not be traced have no line. The

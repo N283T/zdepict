@@ -287,9 +287,11 @@ pub const WhereBy = enum { atom, residue, b_factor };
 /// writes a line for each residue instead, without the atom name, at the
 /// centre of the residue's atoms that the selection names. With `by`
 /// `.b_factor` it writes those lines for the polymer residues only, each
-/// with a last field before the copy: the B-factor of the residue's trace
-/// atom (`CA`, or `P` of a nucleotide), which in a predicted model is its
-/// pLDDT. Of an assembly
+/// with three more fields before the copy: the B-factor of the residue's
+/// trace atom (`CA`, or `P` of a nucleotide), which in a predicted model is
+/// its pLDDT; the residue's colour as `#rrggbb`, the one the picture gives
+/// it before light and shade; and its secondary structure, `H` for a helix,
+/// `E` for a strand and `-` for the rest. Of an assembly
 /// a last field gives the copy the atom is in, counted from 1 in the
 /// order the assembly's operators make them. Atoms that are hidden (with
 /// their chain, as a ligand left out, or under `--ligands none`) are not
@@ -313,6 +315,8 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
     const width: f32 = @floatFromInt(drawn.width);
     const height: f32 = @floatFromInt(drawn.height);
     const copies = options.assembly != null and model.asym_names.len > 0;
+    var scheme = style.Scheme.init(drawn.draw, model, style_drawn);
+    scheme.painted = try scene.painted(arena, model, drawn.draw);
 
     // The residue whose atoms are being summed, with their sum and count.
     var group: ?usize = null;
@@ -321,7 +325,7 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
     var cursor: scene.ResidueCursor = .{};
     for (model.atoms, chosen, 0..) |*atom, picked, index| {
         if (by != .atom and group != null and model.atoms[group.?].group != atom.group) {
-            try whereResidue(w, model, options, &cursor, model.atoms[group.?], by, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+            try whereResidue(w, model, options, scheme, &cursor, model.atoms[group.?], by, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
             group = null;
         }
         if (!picked) continue;
@@ -342,28 +346,42 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
             },
         }
     }
-    if (group) |first| try whereResidue(w, model, options, &cursor, model.atoms[first], by, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+    if (group) |first| try whereResidue(w, model, options, scheme, &cursor, model.atoms[first], by, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
 }
 
 /// The line of `where` for the residue of `atom`, its first atom, at `at`;
 /// with `by` `.b_factor`, none for a residue that is not in a polymer
 /// chain.
-fn whereResidue(w: *std.Io.Writer, model: *const structure.Structure, options: Options, cursor: *scene.ResidueCursor, atom: structure.Atom, by: WhereBy, at: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
-    var b_factor: ?f32 = null;
+fn whereResidue(w: *std.Io.Writer, model: *const structure.Structure, options: Options, scheme: style.Scheme, cursor: *scene.ResidueCursor, atom: structure.Atom, by: WhereBy, at: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
+    var scored: ?Scored = null;
     if (by == .b_factor) {
         const residue = cursor.residueOf(model, atom) orelse return;
-        b_factor = model.chains[cursor.chain.?].residues[residue].b_factor;
+        const chain_index = cursor.chain.?;
+        const chain = model.chains[chain_index];
+        const r = chain.residues[residue];
+        scored = .{
+            .b_factor = r.b_factor,
+            .rgb = scheme.residue(chain, chain_index, residue),
+            .ss = switch (r.ss) {
+                .helix => 'H',
+                .strand => 'E',
+                .coil => '-',
+            },
+        };
     }
-    try wherePlace(w, model, options, atom, null, b_factor, at, size, copies);
+    try wherePlace(w, model, options, atom, null, scored, at, size, copies);
 }
 
+/// The fields `--where-b` adds to a residue's line.
+const Scored = struct { b_factor: f32, rgb: style.Rgb, ss: u8 };
+
 /// One line of `where`, unless `at` lies outside a picture of `size`.
-fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Options, atom: structure.Atom, name: ?[]const u8, b_factor: ?f32, at: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
+fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Options, atom: structure.Atom, name: ?[]const u8, scored: ?Scored, at: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
     if (!(at[0] >= 0 and at[0] <= size[0] and at[1] >= 0 and at[1] <= size[1])) return;
     try w.print("{s}\t{s}\t{d}\t", .{ model.chainId(atom.chain, options.draw.chain_ids), model.componentId(atom.comp_key), atom.number });
     if (name) |text| try w.print("{s}\t", .{text});
     try w.print("{d:.1}\t{d:.1}", .{ at[0], at[1] });
-    if (b_factor) |b| try w.print("\t{d:.2}", .{b});
+    if (scored) |b| try w.print("\t{d:.2}\t#{x:0>2}{x:0>2}{x:0>2}\t{c}", .{ b.b_factor, b.rgb[0], b.rgb[1], b.rgb[2], b.ss });
     if (copies) try w.print("\t{d}", .{atom.chain / model.asym_names.len + 1});
     try w.writeByte('\n');
 }
@@ -2399,10 +2417,27 @@ test "where writes each polymer residue's B-factor last when asked to" {
     var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\n');
     for ([_][]const u8{ "90.50", "71.25", "42.00" }) |b| {
         const line = lines.next().?;
-        try std.testing.expectEqual(@as(usize, 5), std.mem.count(u8, line, "\t"));
-        try std.testing.expect(std.mem.endsWith(u8, line, b));
+        var fields = std.mem.splitScalar(u8, line, '\t');
+        for (0..5) |_| _ = fields.next().?;
+        try std.testing.expectEqualStrings(b, fields.next().?);
+        const rgb = fields.next().?;
+        try std.testing.expectEqual(@as(usize, 7), rgb.len);
+        try std.testing.expectEqual('#', rgb[0]);
+        _ = try std.fmt.parseInt(u24, rgb[1..], 16);
+        const ss = fields.next().?;
+        try std.testing.expect(ss.len == 1 and std.mem.indexOfScalar(u8, "HE-", ss[0]) != null);
+        try std.testing.expectEqual(@as(?[]const u8, null), fields.next());
     }
     try std.testing.expectEqual(@as(?[]const u8, null), lines.next());
+
+    // The colour is the one the picture gives the residue: here, of pLDDT.
+    out.clearRetainingCapacity();
+    try where(gpa, &loaded, .{ .draw = .{ .color = .plddt } }, "all", .b_factor, &out.writer);
+    const first = std.mem.sliceTo(out.written(), '\n');
+    const rgb = style.plddt(90.5);
+    var expected: [7]u8 = undefined;
+    _ = try std.fmt.bufPrint(&expected, "#{x:0>2}{x:0>2}{x:0>2}", .{ rgb[0], rgb[1], rgb[2] });
+    try std.testing.expect(std.mem.indexOf(u8, first, &expected) != null);
 }
 
 test "render writes a deterministic SVG" {

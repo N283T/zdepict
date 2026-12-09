@@ -272,8 +272,9 @@ const usage =
     \\      --where-b <selection>
     \\                          As --where-centroid, for the polymer
     \\                          residues, with the B-factor of each one's
-    \\                          CA (or P) after y: the pLDDT of a predicted
-    \\                          model
+    \\                          CA (or P) after y (the pLDDT of a predicted
+    \\                          model), its colour as #rrggbb and its
+    \\                          secondary structure, H, E or -
     \\      --list              Write the entry's title, chains, ligands and
     \\                          assemblies, with the ids the options take,
     \\                          and no picture
