@@ -376,6 +376,13 @@ Copyright (c) Zig contributors, under the MIT License as above.
       <option value="5">5 Å</option><option value="6">6 Å</option><option value="8">8 Å</option></select></label>
     <label class="field" title="Biological assembly id; empty for the deposited coordinates"><span>Assembly</span><input id="assembly" type="text"></label>
   </div></details>
+  <details id="throughBox"><summary>See-through</summary><div class="body">
+    <label class="field slide" title="Opacity of the chains drawn as a surface, with the rest seen through them; opaque at the right"><span>Surface</span><input id="through" type="range" min="0" max="1" step="0.05" value="1"><output></output></label>
+    <label class="field" title="What is also drawn of the surface's own chains, inside the glass"><span>Within</span><select id="within"></select></label>
+    <div class="acts"><label class="check" title="Draw the ligands once more over the glass, in their own colours"><input id="over" type="checkbox"> Ligands over</label><span style="flex:1"></span>
+      <label class="check" title="One colour for the glass, whatever the chains under it have"><input id="glassOn" type="checkbox"> Glass</label>
+      <input id="glass" type="color" value="#ffffff" title="Colour of the glass"></div>
+  </div></details>
   <details open id="lookBox"><summary>Look</summary><div class="body">
     <select id="look" class="chosen" aria-label="Look"></select>
     <div id="lookGrid"></div>
@@ -384,6 +391,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field slide" title="How much an outline takes the colour of what it outlines"><span>Ink tint</span><input id="tint" type="range" min="0" max="1" step="0.05" value="0.45"><output></output></label>
     <label class="field slide" title="Depth of the shading by light, where the look shades that way; flat colour at the left"><span>Light</span><input id="contrast" type="range" min="0" max="4" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="Strength of the highlight; matt at the left"><span>Gloss</span><input id="gloss" type="range" min="0" max="5" step="0.05" value="1"><output></output></label>
+    <label class="field slide" title="How much colour fills the shapes of the chalk and neon looks; lines alone at the left"><span>Fill</span><input id="fill" type="range" min="0" max="8" step="0.1" value="1"><output></output></label>
     <label class="field slide" title="Contact shadows: the darkening of what lies behind its surroundings"><span>Shade</span><input id="shade" type="range" min="0" max="3" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="Fading with depth"><span>Fog</span><input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"><output></output></label>
     <div class="acts"><label class="check" title="The shadow the molecule casts on the background"><input id="shadow" type="checkbox" checked> Drop shadow</label><span style="flex:1"></span><button id="preset" title="The sliders back to what the look has by itself">Preset</button></div>
@@ -945,11 +953,11 @@ function fullSize() {
 // that it keeps up with the hand), "settled" once it rests, "best" for a
 // saved PNG.
 // A look is a preset: the values its sliders start from.
-const SLIDERS = ["outline", "fog", "detail", "tint", "shade", "contrast", "gloss"];
+const SLIDERS = ["outline", "fog", "detail", "tint", "shade", "contrast", "gloss", "fill"];
 function slider(name) { return Number(document.getElementById(name).value); }
 function presetOf(look) {
   const width = look === "pixel" ? 0.8 : 1.4 * (TUNING[look] || TUNING.toon).width;
-  return { outline: Math.round(width * 100) / 100, fog: 0.3, detail: 1, tint: 0.45, shade: 1, contrast: 1, gloss: 1 };
+  return { outline: Math.round(width * 100) / 100, fog: 0.3, detail: 1, tint: 0.45, shade: 1, contrast: 1, gloss: 1, fill: 1 };
 }
 function preset() {
   const values = presetOf(document.getElementById("look").value);
@@ -962,6 +970,7 @@ const NO_EFFECT = {
   gloss: ["flat", "sketch", "hatch", "blueprint", "chalk", "neon", "silhouette"],
   contrast: ["hatch", "blueprint", "chalk", "silhouette"],
   fog: ["hatch", "silhouette"],
+  fill: ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "sticker", "silhouette", "pixel"],
 };
 function idleSliders() {
   const chosen = document.getElementById("look").value;
@@ -969,6 +978,15 @@ function idleSliders() {
   for (const name in NO_EFFECT) document.getElementById(name).parentElement.classList.toggle("idle", NO_EFFECT[name].includes(look));
 }
 // The number beside each slider.
+// The surface as glass: opaque with the slider at the right, where the
+// rest of the box has nothing to act on.
+function seeThrough() { return hasThrough() ? Number(document.getElementById("through").value) : null; }
+function hasThrough() { return Number(document.getElementById("through").value) < 1; }
+function throughShow() {
+  const range = document.getElementById("through"), on = hasThrough();
+  range.parentElement.querySelector("output").textContent = on ? Number(range.value).toFixed(2).replace(/0$/, "") : "off";
+  for (const id of ["within", "over", "glassOn", "glass"]) document.getElementById(id).disabled = !on;
+}
 function readouts() {
   idleSliders();
   for (const name of SLIDERS) {
@@ -989,19 +1007,24 @@ function describe(quality) {
     supersample: samples, shadow: document.getElementById("shadow").checked ? 1 : 0,
     has_background: back ? 1 : 0, background: back ? parseInt(back, 16) : 0, smooth: 1,
     has_ligand_carbon: ligandCarbon ? 1 : 0, ligand_carbon: ligandCarbon ? parseInt(ligandCarbon, 16) : 0,
+    has_see_through: hasThrough() ? 1 : 0, within: names.style.indexOf(document.getElementById("within").value) + 1,
+    ligands_over: document.getElementById("over").checked ? 1 : 0,
+    has_glass: document.getElementById("glassOn").checked ? 1 : 0,
+    glass: parseInt(document.getElementById("glass").value.slice(1), 16),
   };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
   const m = {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
     ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks,
-    shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : names.style.indexOf(name)]),
+    shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
       fog: Number(document.getElementById("fog").value), zoom, pan_x: pan[0], pan_y: pan[1],
       pocket: Number(document.getElementById("pocket").value),
       occlusion: slider("shade"), ink_tint: slider("tint"), detail: slider("detail"),
-      contrast: slider("contrast"), gloss: slider("gloss"),
+      contrast: slider("contrast"), gloss: slider("gloss"), fill: slider("fill"),
+      see_through: Number(document.getElementById("through").value),
     },
   };
   return m;
@@ -1546,9 +1569,15 @@ function commandLine() {
     if (box.selectedIndex > 0) add("--" + name.replace("_", "-"), box.value);
   }
   const usual = presetOf(document.getElementById("look").value);
-  const flags = { outline: "--outline", fog: "--fog", detail: "--detail", tint: "--ink-tint", shade: "--occlusion", contrast: "--contrast", gloss: "--gloss" };
+  const flags = { outline: "--outline", fog: "--fog", detail: "--detail", tint: "--ink-tint", shade: "--occlusion", contrast: "--contrast", gloss: "--gloss", fill: "--fill" };
   for (const name of SLIDERS) if (Math.abs(slider(name) - usual[name]) > 1e-6) add(flags[name], short(slider(name)));
   if (!document.getElementById("shadow").checked) add("--no-shadow");
+  if (hasThrough()) {
+    add("--see-through", short(m.floats.see_through));
+    if (document.getElementById("within").value) add("--within", document.getElementById("within").value);
+    if (document.getElementById("over").checked) add("--ligands-over");
+    if (document.getElementById("glassOn").checked) add("--glass", document.getElementById("glass").value);
+  }
   if (m.floats.pocket > 0) add("--pocket", short(m.floats.pocket));
   if (backHex()) add("--background", "#" + backHex());
   if (ligandCarbon) add("--ligand-carbon", "#" + ligandCarbon);
@@ -1680,7 +1709,8 @@ sticks <selection>           side chains: sticks within 4 of ligand
 paint off · sticks off · clear
 style, look, color, palette, helix, nucleic, ligands, links, pocket
   and a value set that control: look sticker · pocket 5
-outline, fog, detail, tint, shade, light, gloss and a number; preset
+outline, fog, detail, tint, shade, light, gloss, fill and a number; preset
+through <0-1> the surface as glass; through off
 A selection is /chain, :number, :from-to or :NAME, @atom, joined as in
 /A:10-20@CA; all, protein, nucleic, polymer, ligand, ion or hetero;
 within <A> of <selection>; and ~ & | with parentheses.`;
@@ -1768,6 +1798,14 @@ async function run(line) {
     refresh();
     return say(`${verb}: ${range.value}`);
   }
+  if (control === "through") {
+    const value = rest.toLowerCase() === "off" ? 1 : Number(rest);
+    if (rest === "" || !(value >= 0 && value <= 1)) return say("through takes a number from 0 to 1, or off.", true);
+    document.getElementById("through").value = value;
+    throughShow();
+    refresh();
+    return say(value < 1 ? `through: ${value}` : "The surface is opaque.");
+  }
   if (control === "preset") { preset(); refresh(); return say("The look's own values."); }
   const select = (controls.includes(control) || control === "pocket") ? document.getElementById(control) : null;
   if (select) {
@@ -1818,6 +1856,7 @@ function showChains() {
     how.title = `How chain ${chain.id} is drawn`;
     how.add(new Option("as the rest", ""));
     for (const value of names.style) if (value !== "auto") how.add(new Option(value, value));
+    how.add(new Option("ligands only", "ligands-only"));
     how.add(new Option("hidden", "hidden"));
     how.value = shows.get(chain.id) || "";
     how.addEventListener("change", () => {
@@ -2816,6 +2855,9 @@ function paceShow() {
 function gpuReady() {
   gpuRepace();
   if (gpuOff || !hasModel) return false;
+  // Glass is several pictures laid over one another, and the fill of the
+  // chalk and neon looks is the renderer's own: both move as drafts.
+  if (hasThrough() || slider("fill") !== 1) return false;
   const base = meshBase(), wanted = frameCount > 0 ? frame : -1;
   if ((!mesh || mesh.base !== base || mesh.frame !== wanted) && !meshBusy) {
     meshBusy = true;
@@ -3098,6 +3140,9 @@ worker.onmessage = event => {
 };
 
 function wire() {
+  const within = document.getElementById("within");
+  within.add(new Option("nothing", ""));
+  for (const value of names.style) if (value !== "auto" && value !== "surface") within.add(new Option(value, value));
   for (const name of controls) {
     const select = document.getElementById(name);
     for (const value of names[name]) select.add(new Option(value, value));
@@ -3205,6 +3250,12 @@ function wire() {
       pocket.value = given;
     }
     document.getElementById("shadow").checked = true;
+    document.getElementById("through").value = INITIAL.see_through != null ? INITIAL.see_through : 1;
+    document.getElementById("within").value = INITIAL.within || "";
+    document.getElementById("over").checked = !!INITIAL.ligands_over;
+    document.getElementById("glassOn").checked = INITIAL.glass != null;
+    document.getElementById("glass").value = "#" + (INITIAL.glass != null ? hex6(INITIAL.glass) : "ffffff");
+    throughShow();
     document.getElementById("spin").checked = false;
     paints = (INITIAL.paints || []).map(given => [given.selection, given.rgb]);
     sticks = INITIAL.sticks || "";
@@ -3280,6 +3331,15 @@ function wire() {
     if (hasModel && picked && !info.component) pick(-1e4, -1e4); else refresh();
   });
   document.getElementById("shadow").addEventListener("change", refresh);
+  for (const id of ["through", "within", "over", "glassOn", "glass"]) {
+    document.getElementById(id).addEventListener(id === "through" || id === "glass" ? "input" : "change", () => {
+      throughShow();
+      // The moving view gives way to pictures of the glass at once.
+      if (hasThrough()) hideGl();
+      if (id === "glass") document.getElementById("glassOn").checked = true;
+      refresh();
+    });
+  }
   const back = document.getElementById("back"), backColor = document.getElementById("backColor");
   back.addEventListener("change", () => {
     backColor.hidden = back.value !== "custom";
