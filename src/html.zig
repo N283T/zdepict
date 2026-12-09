@@ -66,7 +66,16 @@ pub fn write(w: *std.Io.Writer, data: []const u8, frames: []const u8, initial: I
             0 => try base64(w, wasm),
             1 => try base64(w, data),
             2 => try base64(w, frames),
-            else => try std.json.Stringify.value(initial, .{}, w),
+            else => {
+                // Inside a script a `<` can open a comment or close the
+                // element, whatever JSON makes of it.
+                var buffer: [8192]u8 = undefined;
+                var json: std.Io.Writer = .fixed(&buffer);
+                try std.json.Stringify.value(initial, .{}, &json);
+                for (json.buffered()) |c| {
+                    if (c == '<') try w.writeAll("\\u003c") else try w.writeByte(c);
+                }
+            },
         }
         rest = rest[at + mark.len ..];
     }

@@ -31,13 +31,25 @@ fn decodeZstd(gpa: std.mem.Allocator, bytes: []const u8) ![]u8 {
 pub fn decode(gpa: std.mem.Allocator, bytes: []const u8) ![]u8 {
     if (isZstd(bytes)) return decodeZstd(gpa, bytes);
     if (!isGzip(bytes)) return gpa.dupe(u8, bytes);
-    var in: std.Io.Reader = .fixed(bytes);
-    var window: [flate.max_window_len]u8 = undefined;
-    var decompress: flate.Decompress = .init(&in, .gzip, &window);
-    return decompress.reader.allocRemaining(gpa, .limited(max_bytes)) catch |err| switch (err) {
-        error.ReadFailed => return decompress.err orelse error.ReadFailed,
-        else => |e| return e,
-    };
+    // A gzip file can be several members one after another, as `cat` of
+    // two files or bgzip makes them: all of them are the contents.
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    var rest = bytes;
+    while (true) {
+        var in: std.Io.Reader = .fixed(rest);
+        var window: [flate.max_window_len]u8 = undefined;
+        var decompress: flate.Decompress = .init(&in, .gzip, &window);
+        const part = decompress.reader.allocRemaining(gpa, .limited(max_bytes - out.items.len)) catch |err| switch (err) {
+            error.ReadFailed => return decompress.err orelse error.ReadFailed,
+            else => |e| return e,
+        };
+        defer gpa.free(part);
+        try out.appendSlice(gpa, part);
+        rest = rest[in.seek..];
+        if (!isGzip(rest)) break;
+    }
+    return out.toOwnedSlice(gpa);
 }
 
 pub fn readFile(gpa: std.mem.Allocator, io: std.Io, path: []const u8) ![]u8 {

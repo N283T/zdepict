@@ -35,7 +35,7 @@ pub const Target = struct {
     record: ?*Mesh = null,
 
     pub fn init(gpa: Allocator, width: usize, height: usize) Allocator.Error!Target {
-        const n = width * height;
+        const n = std.math.mul(usize, width, height) catch return error.OutOfMemory;
         const depth = try gpa.alloc(f32, n);
         errdefer gpa.free(depth);
         const normal = try gpa.alloc([3]f32, n);
