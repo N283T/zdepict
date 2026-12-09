@@ -44,6 +44,12 @@ pub const Mesh = struct {
     /// For each vertex, the atom (index into the atoms given) it belongs to:
     /// the one that adds most to the density there.
     owners: []u32,
+    /// For each vertex, how much more its owner's chain adds there than the
+    /// chain that adds most after it, as a difference of logarithms: zero
+    /// where two chains meet, growing into each. Where chains meet, the
+    /// border is drawn where this falls to zero between the vertices,
+    /// which is smoother than the grid the owners are sampled on.
+    margins: []f32,
     quads: [][4]u32,
 };
 
@@ -64,9 +70,9 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
             hi[k] = @max(hi[k], atom.pos[k]);
         }
     }
-    if (count == 0) return .{ .positions = &.{}, .normals = &.{}, .owners = &.{}, .quads = &.{} };
+    if (count == 0) return .{ .positions = &.{}, .normals = &.{}, .owners = &.{}, .margins = &.{}, .quads = &.{} };
     // No grid holds atoms that are nowhere or a million Angstroms apart.
-    for (0..3) |k| if (!(hi[k] - lo[k] <= 1e6)) return .{ .positions = &.{}, .normals = &.{}, .owners = &.{}, .quads = &.{} };
+    for (0..3) |k| if (!(hi[k] - lo[k] <= 1e6)) return .{ .positions = &.{}, .normals = &.{}, .owners = &.{}, .margins = &.{}, .quads = &.{} };
 
     // The spacing that keeps the grid within its budget, found by trying:
     // the padding around the atoms grows with the spacing.
@@ -97,6 +103,9 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
     @memset(most, 0);
     const owner = try arena.alloc(u32, points);
     @memset(owner, none);
+    // The largest contribution of a chain other than the owner's.
+    const rival = try arena.alloc(f32, points);
+    @memset(rival, 0);
 
     const inv = 1 / spacing;
     for (atoms, skip, 0..) |atom, skipped, index| {
@@ -126,9 +135,19 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
                     const value = @exp(-sharpness * (d2 * inv_r2 - 1));
                     const i = row + x;
                     density[i] += value;
-                    if (value > most[i]) {
+                    if (owner[i] == none or atoms[owner[i]].chain == atom.chain) {
+                        if (value > most[i]) {
+                            most[i] = value;
+                            owner[i] = @intCast(index);
+                        }
+                    } else if (value > most[i]) {
+                        // What led until now is of another chain, and
+                        // nothing of a third chain was larger than it.
+                        rival[i] = most[i];
                         most[i] = value;
                         owner[i] = @intCast(index);
+                    } else if (value > rival[i]) {
+                        rival[i] = value;
                     }
                 }
             }
@@ -144,6 +163,7 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
     var positions: std.ArrayList(Vec3) = .empty;
     var normals: std.ArrayList(Vec3) = .empty;
     var owners: std.ArrayList(u32) = .empty;
+    var margins: std.ArrayList(f32) = .empty;
 
     const corners = [8][3]usize{
         .{ 0, 0, 0 }, .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 1, 1, 0 },
@@ -199,7 +219,21 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
                     origin[2] + (@as(f32, @floatFromInt(z)) + local[2]) * spacing,
                 });
                 try normals.append(arena, vec.normalizeOr(vec.scale(gradient, -1), .{ 0, 0, 1 }));
-                try owners.append(arena, owner[((z + c[2]) * ny + (y + c[1])) * nx + (x + c[0])]);
+                const mine = owner[((z + c[2]) * ny + (y + c[1])) * nx + (x + c[0])];
+                try owners.append(arena, mine);
+                // The lead of the owner's chain at the vertex itself, from
+                // the cell's corners: a corner another chain leads counts
+                // against.
+                var lead: f32 = 0;
+                for (corners) |corner| {
+                    const i = ((z + corner[2]) * ny + (y + corner[1])) * nx + (x + corner[0]);
+                    var weight: f32 = 1;
+                    for (0..3) |k| weight *= if (corner[k] == 1) local[k] else 1 - local[k];
+                    if (owner[i] == none or mine == none) continue;
+                    const ahead = @min(@log(most[i] / @max(rival[i], 1e-12)), 8);
+                    lead += weight * (if (atoms[owner[i]].chain == atoms[mine].chain) ahead else -ahead);
+                }
+                try margins.append(arena, lead);
             }
         }
     }
@@ -241,6 +275,7 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
         .positions = positions.items,
         .normals = normals.items,
         .owners = owners.items,
+        .margins = margins.items,
         .quads = quads.items,
     };
 }

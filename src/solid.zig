@@ -566,9 +566,10 @@ pub fn draw(
                 }
                 for (made.quads) |quad| {
                     // Colours run smoothly from corner to corner within a
-                    // chain; where chains meet, each point is its nearest
-                    // corner's, so that the border runs straight through
-                    // the grid's cells instead of along their edges.
+                    // chain; where two chains meet, the border is where
+                    // the lead of one over the other falls to zero, which
+                    // is a smooth line through the grid's cells and not
+                    // one that follows them.
                     for ([2][3]usize{ .{ 0, 1, 2 }, .{ 0, 2, 3 } }) |half| {
                         const a = quad[half[0]];
                         const b = quad[half[1]];
@@ -578,6 +579,7 @@ pub fn draw(
                             .{ facing[a], facing[b], facing[c] },
                             .{ colors[made.owners[a]], colors[made.owners[b]], colors[made.owners[c]] },
                             .{ s.atoms[made.owners[a]].chain + 1, s.atoms[made.owners[b]].chain + 1, s.atoms[made.owners[c]].chain + 1 },
+                            .{ made.margins[a], made.margins[b], made.margins[c] },
                         );
                     }
                 }
