@@ -465,7 +465,10 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
                 own = options.chainStyle(s.chains[index].id(options.chain_ids), chosen) orelse continue;
             }
             if (!atom.hetero and !own.atomic()) continue;
-            grow(&min, &max, view.apply(atom.pos), if (own == .surface) 2.6 else 1.9);
+            const pad: f32 = if (own == .surface) 2.6 else 1.9;
+            // Large ligands reach farther: a lone ion as far as twice its
+            // radius, and a sphere of `atoms` nearly as far.
+            grow(&min, &max, view.apply(atom.pos), if (atom.hetero) @max(pad, 2.1 * options.ligand_scale) else pad);
         }
     }
     if (min[0] > max[0]) return .{ .min = .{ -1, -1 }, .max = .{ 1, 1 } };
@@ -609,7 +612,7 @@ pub fn draw(
                     target.sphere(
                         view.apply(atom.pos),
                         switch (chosen) {
-                            .atoms => style.vdwRadius(atom.element),
+                            .atoms => style.vdwRadius(atom.element) * (if (atom.hetero) options.ligand_scale else 1),
                             .sticks => stick_radius,
                             else => ball_radius,
                         },
@@ -664,7 +667,9 @@ pub fn draw(
                     (if (bonds.neighbourOf(found, bond_index)) |n| view.apply(s.atoms[n].pos) else null)
                 else
                     null;
-                const radius: f32 = if (bond.kind == .metal) 0.1 else if (bond.order == 1) 0.22 else 0.12;
+                // Side chains drawn with the ligands keep their sticks.
+                const scale = if (a.hetero and c.hetero) options.ligand_scale else 1;
+                const radius = scale * @as(f32, if (bond.kind == .metal) 0.1 else if (bond.order == 1) 0.22 else 0.12);
                 for (bonds.offsets(pa, pc, bond.order, neighbour, 0.46).slice()) |offset| {
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
@@ -692,7 +697,7 @@ pub fn draw(
         for (s.atoms, 0..) |atom, i| {
             if (!atom.hetero or passes.hides(s, atom)) continue;
             const lone = bonds.isLone(s.atoms, i);
-            const radius: f32 = if (spheres) style.vdwRadius(atom.element) else if (lone) 1.25 else 0.45;
+            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) else if (lone) @as(f32, 1.25) else 0.45;
             target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);
         }
     }

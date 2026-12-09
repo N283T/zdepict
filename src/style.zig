@@ -269,6 +269,8 @@ pub const Options = struct {
     /// Ligands drawn in one colour each, over `ligand_carbon` and the
     /// colours of their elements.
     ligand_colors: []const LigandColor = &.{},
+    /// Multiplies the radius of the ligands' sticks and spheres.
+    ligand_scale: f32 = 1,
     /// Colours that replace the built-in ones of the elements named.
     element_colors: []const ElementColor = &.{},
 

@@ -126,6 +126,10 @@ const usage =
     \\                          names every element not listed, so
     \\                          '*=#ff5fa2' draws a molecule in one colour
     \\      --ligands <name>    auto, sticks, spheres or none
+    \\      --ligand-scale <0.2-5>
+    \\                          Multiply the radius of the ligands' sticks
+    \\                          and spheres, so that ions are small stars or
+    \\                          bold dots (default: 1)
     \\      --hide-ligands <ids>
     \\                          Do not draw the ligands with these chemical
     \\                          component ids, such as 'OLA,PEG,SO4'
@@ -296,7 +300,7 @@ const valued = [_][]const u8{
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color",
+    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -457,6 +461,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.ligand_carbon = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--links")) {
         o.draw.links = std.meta.stringToEnum(zdepict.bonds.Links, value) orelse return false;
+    } else if (eql(u8, name, "--ligand-scale")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.draw.ligand_scale = v;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
     } else if (eql(u8, name, "--hide-ligands")) {

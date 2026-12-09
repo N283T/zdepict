@@ -434,6 +434,7 @@ fn framed(options: Options) style.Options {
     if (options.keep_frame) {
         draw.chain_styles = &.{};
         draw.hidden_ligands = &.{};
+        draw.ligand_scale = 1;
         if (draw.ligands == .none) draw.ligands = .auto;
     }
     return draw;
@@ -1219,6 +1220,26 @@ test "ligands hidden by component id are not drawn and not fitted to" {
     defer bare.deinit();
     _ = try render(gpa, tiny, &bare.writer, .{ .format = .svg, .draw = .{ .hidden_ligands = &ids } });
     try std.testing.expect(std.mem.count(u8, bare.written(), "<circle") < std.mem.count(u8, plain.written(), "<circle"));
+}
+
+test "ligands drawn larger cover more and are fitted to" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const box: solid.Box = .{ .min = .{ -8, -8 }, .max = .{ 8, 8 } };
+    var covered: [2]usize = undefined;
+    for ([_]f32{ 1, 2 }, &covered) |scale, *count| {
+        var image = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .box = box, .draw = .{ .ligand_scale = scale } });
+        defer image.deinit(gpa);
+        count.* = opaqueCount(&image);
+    }
+    try std.testing.expect(covered[1] > covered[0]);
+    const usual = extent(&loaded, .{});
+    const large = extent(&loaded, .{ .draw = .{ .ligand_scale = 3 } });
+    try std.testing.expect(large.max[1] - large.min[1] > usual.max[1] - usual.min[1]);
+    const kept = extent(&loaded, .{ .keep_frame = true });
+    const kept_large = extent(&loaded, .{ .keep_frame = true, .draw = .{ .ligand_scale = 3 } });
+    try std.testing.expectEqual(kept.max, kept_large.max);
 }
 
 fn opaqueCount(image: *const Image) usize {

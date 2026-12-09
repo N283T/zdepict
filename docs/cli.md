@@ -292,6 +292,14 @@ only for ligands deposited with no chain.
 stands for every chain that is not named: `--chain-style '*=ligands-only'`
 draws the ligands alone.
 
+`--ligand-scale 2.5` draws the ligands' sticks and spheres two and a half
+times as thick, and `--ligand-scale 0.4` thinner, from 0.2 to 5: a lone
+ion becomes a bold dot or a small star. Every style draws it, SVG too, and
+a picture is fitted to the larger spheres (`--keep-frame` aside, which
+keeps the frame of the usual ones). A double bond keeps its spacing, so its
+two sticks merge when they are made thick, and the side chains drawn with
+the ligands (`--pocket`, `--sticks`, links) keep their own sticks.
+
 `--hide-ligands OLA,PEG,SO4` leaves out every ligand with one of these
 chemical component ids, whatever chain it is in: the lipids and additives
 of a membrane protein in one option. Letter case does not matter, and the
