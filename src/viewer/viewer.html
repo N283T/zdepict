@@ -26,7 +26,7 @@
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0, 0, 0, 0.35); transform: translate(-50%, -50%); }
   #gl { pointer-events: none; opacity: 0; }
   button, select, input[type=text], input[type=number] { font: inherit; color: var(--text); background: var(--fill); border: 1px solid transparent;
-    border-radius: 6px; padding: 3px 8px; }
+    border-radius: 0; padding: 3px 8px; }
   button { cursor: pointer; }
   button:hover, select:hover { background: var(--fill-strong); }
   button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -34,12 +34,12 @@
   select { appearance: none; -webkit-appearance: none; padding-right: 22px; cursor: pointer;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%23888c96' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 6px center; background-size: 12px; }
-  input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 4px;
+  input[type=color] { width: 26px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 0;
     background: transparent; cursor: pointer; }
   input[type=checkbox] { accent-color: var(--accent); }
   input[type=range] { appearance: none; -webkit-appearance: none; height: 16px; background: transparent; cursor: pointer; }
-  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--fill-strong); }
-  input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--fill-strong); }
+  input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 0; background: var(--fill-strong); }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 0; background: var(--fill-strong); }
   input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
     background: var(--accent); border: 2px solid var(--solid); box-shadow: 0 0 0 1px var(--accent); }
   input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: var(--accent);
@@ -49,11 +49,11 @@
      once; Save, Style and Colour bring their settings up beside the picture. */
   #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 2px; align-items: stretch;
     max-width: calc(100% - var(--side) - 20px); box-sizing: border-box; padding: 4px; background: var(--panel);
-    border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(6px); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); }
+    border: 1px solid var(--line); border-radius: 0; backdrop-filter: blur(6px); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); }
   #panel button { background: transparent; }
   #panel button:hover { background: var(--fill-strong); }
   #panel .tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-    min-width: 50px; box-sizing: border-box; padding: 5px 6px 3px; border: 1px solid transparent; border-radius: 7px;
+    min-width: 50px; box-sizing: border-box; padding: 5px 6px 3px; border: 1px solid transparent; border-radius: 0;
     font-size: 11px; line-height: 1.2; color: var(--dim); cursor: pointer; white-space: nowrap; }
   #panel .tool .icon { width: 20px; height: 20px; stroke-width: 1.7; color: var(--text); }
   #panel .tool:hover { background: var(--fill-strong); color: var(--text); }
@@ -115,8 +115,8 @@
   #side .field.slide input { width: 100%; margin: 0; }
   #side .field.slide.idle { opacity: 0.4; }
   /* A choice among a few: all of them on show, one pressed. */
-  .seg { display: flex; gap: 2px; padding: 2px; background: var(--fill); border-radius: 7px; min-width: 0; }
-  .seg button { flex: 1 1 0; min-width: 0; padding: 2px 4px; background: transparent; color: var(--dim); border-radius: 5px;
+  .seg { display: flex; gap: 2px; padding: 2px; background: var(--fill); border-radius: 0; min-width: 0; }
+  .seg button { flex: 1 1 0; min-width: 0; padding: 2px 4px; background: transparent; color: var(--dim); border-radius: 0;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .seg button:hover { color: var(--text); background: transparent; }
   .seg button[aria-pressed=true] { background: var(--raised); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); }
@@ -124,10 +124,10 @@
   /* The looks, each as a small picture of what is open. */
   #lookGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; }
   #lookGrid button { display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 3px 3px 4px; background: transparent;
-    border-radius: 8px; color: var(--dim); font-size: 11px; }
+    border-radius: 0; color: var(--dim); font-size: 11px; }
   #lookGrid button:hover { background: var(--fill); color: var(--text); }
   #lookGrid button[aria-pressed=true] { background: var(--tint); color: var(--accent); font-weight: 600; }
-  #lookGrid canvas { position: static; width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 5px; cursor: pointer;
+  #lookGrid canvas { position: static; width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 0; cursor: pointer;
     background: var(--fill); display: block; }
   #lookGrid button[aria-pressed=true] canvas { box-shadow: 0 0 0 2px var(--accent); }
   #side .field output { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
@@ -153,29 +153,29 @@
     align-items: flex-end; pointer-events: none; }
   #bar > * { pointer-events: auto; }
   #status { position: fixed; top: 10px; right: calc(var(--side) + 10px); max-width: calc(100% - var(--side) - 560px);
-    padding: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--dim);
+    padding: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 0; color: var(--dim);
     box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status:empty { display: none; }
   #prompt { display: flex; flex-direction: column; align-items: stretch; gap: 4px; flex: 1 1 140px; min-width: 120px;
     max-width: 640px; margin: 0 auto; pointer-events: none; }
   #prompt .line { display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--panel);
-    border: 1px solid var(--line); border-radius: 6px; color: var(--dim); pointer-events: auto; }
+    border: 1px solid var(--line); border-radius: 0; color: var(--dim); pointer-events: auto; }
   #prompt .line:focus-within { border-color: var(--accent); }
   #prompt input { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: transparent; }
   #prompt input:focus { outline: none; }
-  #bar .round { width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--panel); color: var(--dim); font-weight: 600; }
+  #bar .round { width: 28px; height: 28px; padding: 0; border-radius: 0; background: var(--panel); color: var(--dim); font-weight: 600; }
   #bar .round[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
   #bar .round[hidden] { display: none; }
   #about span { max-width: 340px; overflow-wrap: anywhere; }
   #hints, #about { position: fixed; right: calc(var(--side) + 10px); bottom: 46px; display: none; grid-template-columns: auto auto;
-    gap: 3px 14px; padding: 10px 12px; background: var(--solid); border: 1px solid var(--line); border-radius: 8px;
+    gap: 3px 14px; padding: 10px 12px; background: var(--solid); border: 1px solid var(--line); border-radius: 0;
     color: var(--dim); }
   #hints.open, #about.open { display: grid; }
   #hints b, #about span { color: var(--text); font-weight: 600; }
   #about b { color: var(--dim); font-weight: 400; }
   /* Put away: the picture has the page, and one small button brings the
      rest back. */
-  #fold { align-self: stretch; padding: 0 3px; border: 0; border-radius: 6px; color: var(--dim); }
+  #fold { align-self: stretch; padding: 0 3px; border: 0; border-radius: 0; color: var(--dim); }
   #fold .icon { width: 14px; height: 14px; }
   body.bare #panel > :not(#fold) { display: none; }
   body.bare #panel { padding: 2px; opacity: 0.6; box-shadow: none; }
@@ -187,13 +187,13 @@
     stroke-linejoin: round; flex: none; }
   #player button { display: inline-flex; align-items: center; gap: 5px; }
   #panel button[hidden] { display: none; }
-  #said { padding: 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--dim);
+  #said { padding: 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 0; color: var(--dim);
     white-space: pre-line; text-align: left; max-width: 100%; box-sizing: border-box; }
   #said:empty { display: none; }
   #said.bad { color: #e06c5a; }
   #player { position: fixed; left: calc((100% - var(--side)) / 2); bottom: 52px; transform: translateX(-50%); display: none;
     gap: 8px; align-items: center; width: min(560px, calc(100% - var(--side) - 40px)); box-sizing: border-box;
-    padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--dim);
+    padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 0; color: var(--dim);
     backdrop-filter: blur(6px); }
   #player button { padding: 4px 8px; }
   #player input { flex: 1; min-width: 0; }
@@ -203,7 +203,7 @@
     #player { bottom: 80px; }
   }
   #tag { position: fixed; display: none; padding: 2px 8px; background: var(--panel); border: 1px solid var(--line);
-    border-radius: 6px; color: var(--text); font-weight: 600; pointer-events: none; transform: translate(12px, -130%);
+    border-radius: 0; color: var(--text); font-weight: 600; pointer-events: none; transform: translate(12px, -130%);
     white-space: nowrap; }
   #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font-size: 20px;
     background: rgba(60, 120, 220, 0.18); border: 3px dashed #3c78dc; pointer-events: none; }
