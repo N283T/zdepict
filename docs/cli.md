@@ -161,10 +161,11 @@ Drawing:
                           Draw the side chains of these residues, such
                           as '/A:57,102,195' or 'within 5 of :HEM'
       --paint <selection>=<hex>
-                          Colour these residues, over any colouring,
-                          such as '/A:10-20=#d04a4a'. May be given
-                          several times; a later one is over an
-                          earlier one.
+                          Colour these atoms, over any colouring,
+                          such as '/A:10-20=#d04a4a' (a ribbon or
+                          tube takes it for the whole residue). May
+                          be given several times; a later one is
+                          over an earlier one.
                           A selection is /chain, :number, :from-to or
                           :NAME, @atom, joined as in '/A:10-20@CA';
                           all, protein, nucleic, polymer, ligand, ion
@@ -715,9 +716,18 @@ cysteines, a glycosylated asparagine) are coloured the same way.
 
 `--sticks <selection>` draws the side chains of the residues it names, as
 `--pocket` does for those around the ligands, and `--paint
-<selection>=<hex>` colours residues over any colouring (in a cartoon the
+<selection>=<hex>` colours what it names over any colouring (in a cartoon the
 ribbon, on a surface the patch, of sticks the carbon atoms). `--paint` may
-be given several times; a later one is over an earlier one. The other
+be given several times; a later one is over an earlier one. Where a style
+draws atoms one by one (sticks, balls, the spheres of `atoms`, the ball
+and stick of the ligands, the side chains of `--sticks` and `--pocket`)
+the paint is on the atoms the selection names alone: `4hil --paint
+'@CBB|@CBC|@CAB|@CAC=#ff00ff'` colours the vinyl carbons of each haem and
+leaves the rest of it grey. A surface takes it the same way, patch by
+patch nearest those atoms. A ribbon, a tube, putty and the spheres of
+`residues` have one colour a residue, so there the paint colours the whole
+residue of any atom it names, as `/A:30-40@CA` colours the ribbon of
+residues 30 to 40. The other
 atoms of painted sticks keep the colours of their elements, but where
 `--element-color` names their element (or `*`) the paint is over it:
 `--element-color '*=#1d1d1d' --paint ':RWF=#d12a1f'` draws warfarin all
@@ -751,7 +761,8 @@ ligand has a `label_asym_id` of its own, so `/A:HEM` finds the haem of
 chain A only with `--chain-ids auth`. So `/A:30-280` is, by default, the
 chain whose `label_asym_id` is A, residues 30 to 280 as the authors number
 them: the chain id is the file's, the number the authors'. What is drawn
-or coloured is always whole residues, whatever atoms the selection names.
+is always whole residues, whatever atoms the selection names; `--paint`
+colours atoms where they are drawn one by one (above).
 
 A word and an address are two selections and are joined with `&`:
 `protein & @CA`, not `protein@CA`. A selection that runs them together is

@@ -3118,3 +3118,46 @@ test "the longest extent is the largest distance between two atoms drawn" {
     // Without the ligands it is the same: the zinc is at neither end.
     try std.testing.expectApproxEqAbs(@sqrt(7.0 * 7.0 + 2.0 * 2.0 + 0.5 * 0.5), try longestDrawn(gpa, &loaded, .{ .draw = .{ .ligands = .none } }), 1e-3);
 }
+
+test "paint naming some atoms of a residue colours those atoms alone" {
+    const gpa = std.testing.allocator;
+    const chain =
+        \\data_T
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\ATOM C CA ALA A 1 0.0 0.0 0.0
+        \\ATOM C CB ALA A 1 0.0 1.5 0.0
+        \\ATOM C CA ALA A 2 3.8 0.0 0.0
+        \\HETATM C C1 LIG B . 0.0 9.0 0.0
+        \\HETATM C C2 LIG B . 1.5 9.0 0.0
+        \\
+    ;
+    var loaded = try load(gpa, chain, .{});
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const red: style.Rgb = .{ 255, 0, 0 };
+    for ([_][]const u8{ "@CB | @C1", ":1 | :LIG" }, [_]bool{ true, false }) |selection, apart| {
+        const paints = [_]style.Paint{.{ .selection = selection, .rgb = red }};
+        const draw: style.Options = .{ .paints = &paints, .color = .chain };
+        var scheme = style.Scheme.init(draw, model, .sticks);
+        scheme.painted = try scene.painted(arena, model, draw);
+        const atoms = model.atoms;
+        try std.testing.expectEqual(red, scheme.atom(atoms[1], model, 0, 0));
+        try std.testing.expectEqual(red, scheme.ligand(atoms[3]));
+        try std.testing.expectEqual(!apart, std.mem.eql(u8, &red, &scheme.atom(atoms[0], model, 0, 0)));
+        try std.testing.expectEqual(!apart, std.mem.eql(u8, &red, &scheme.ligand(atoms[4])));
+        // A cartoon colours the whole residue either way.
+        try std.testing.expectEqual(red, scheme.residue(model.chains[0], 0, 0));
+    }
+}

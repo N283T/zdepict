@@ -155,10 +155,11 @@ const usage =
     \\                          Draw the side chains of these residues, such
     \\                          as '/A:57,102,195' or 'within 5 of :HEM'
     \\      --paint <selection>=<hex>
-    \\                          Colour these residues, over any colouring,
-    \\                          such as '/A:10-20=#d04a4a'. May be given
-    \\                          several times; a later one is over an
-    \\                          earlier one.
+    \\                          Colour these atoms, over any colouring,
+    \\                          such as '/A:10-20=#d04a4a' (a ribbon or
+    \\                          tube takes it for the whole residue). May
+    \\                          be given several times; a later one is
+    \\                          over an earlier one.
     \\                          A selection is /chain, :number, :from-to or
     \\                          :NAME, @atom, joined as in '/A:10-20@CA';
     \\                          all, protein, nucleic, polymer, ligand, ion
