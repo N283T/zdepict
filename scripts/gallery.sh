@@ -193,6 +193,26 @@ shot inside-blueprint.png 1hsg --chain-style A=surface --see-through 0.3 --look 
 shot inside-chalk.png 1hsg --look chalk --fill 2
 shot inside-neon.png 1hsg --style surface --look neon --fill 2
 
+# --where-centroid writes where the ligand is in the picture; its line goes
+# into the section's text.
+where=$("$bin" --width 480 --height 360 --where-centroid ':MK1' -o "$out/finer-where.png" "$(entry 1hsg)")
+section "Finer control" "One option at a time. \`--glass\` gives the glass one colour and \`--ligands-over\` draws the ligands over it; \`--glass-shade 0\` leaves the glass unshaded, an even veil over a dark background. \`--solid\` keeps a chain opaque under the glass of the others, and \`--over\` lifts any selection over the glass, here the chromophore of GFP in one colour (\`--over-color\`). \`--along 5\` looks down a five-fold axis, of a virus capsid or of a ring of five chains. \`--hide-ligands\` leaves out what crystallisation added, \`--ligand-color\` and \`--ligand-scale\` pick out one ligand, and \`--chain-color '*=...'\` colours every chain but those named. The AlphaFold model of calmodulin, coloured by its confidence, is from the [AlphaFold Protein Structure Database](https://alphafold.ebi.ac.uk) (CC BY 4.0), as RCSB carries it. \`--where-centroid ':MK1'\` writes where the inhibitor of the last picture is, in pixels from its top left corner:
+
+\`\`\`text
+$where
+\`\`\`"
+shot finer-glass-over.png 1hsg --style surface --see-through 0.4 --glass '#ffffff' --ligands-over
+shot finer-glass-shade.png 1hsg --style surface --see-through 0.5 --glass '#ffffff' --glass-shade 0 --ligands-over --background '#0a0a14'
+shot finer-solid.png 4hhb --style surface --see-through 0.3 --solid A
+shot finer-over.png 1ema --style surface --see-through 0.4 --glass '#ffffff' --over ':CRO' --over-color '#e0309a'
+shot finer-along-capsid.png 1stm --assembly 1 --along 5
+shot finer-along-ring.png 5a12 --along 5
+shot finer-hide-ligands.png 2rh1 --hide-ligands SO4,BU1,ACM,12P,GLC
+shot finer-ligand-color.png 1mbn --ligand-color 'HEM=#e03030' --ligand-scale 1.6
+shot finer-chain-color-all.png 4hhb --chain-color '*=#d8d8d8,A=#d04a4a'
+shot finer-plddt.png AF_AFP0DP23F1 --color plddt
+cell finer-where.png "1hsg --where-centroid :MK1"
+
 section "Assemblies and large structures" "\`--assembly\` builds a biological assembly from the entry's operations. A very large structure is drawn coarser by itself."
 shot assembly-1stm.png 1stm --assembly 1
 shot assembly-4rhv.png 4rhv --assembly 1 --color entity --palette pastel

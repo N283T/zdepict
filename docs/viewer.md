@@ -31,7 +31,8 @@ opens another file (dropping one on the page does too) or fetches an entry
 of the PDB by its ID, from RCSB, PDBe or PDBj as Settings has it, which is
 the one thing the page uses the network for (`fetch 4hhb` on the command line of the page does
 the same), or the AlphaFold model of a protein by its UniProt accession
-(`fetch P69905`; Colour by plddt shows its confidence), Snapshot saves
+(`fetch P69905`; it opens coloured by plddt, its confidence, unless Colour by
+was set to something other than auto), Snapshot saves
 the picture as it is (a PNG unless Settings says otherwise), Pick names what the pointer is on, Spin turns the
 view, Reset puts it back (as a double-click on the picture does), and Clear
 undoes what was done by hand: painted colours, side chains, the picked
@@ -86,8 +87,10 @@ Style has two parts:
   surface as glass over the rest, as `--see-through` does; at the right it
   is off. Within, Ligands over, Glass, Over and Solid chains are
   `--within`, `--ligands-over`, `--glass`, `--over` and `--solid`, and are
-  greyed while it is off. Glass is several pictures laid over one another, so while
-  it is on the moving view is a draft.
+  greyed while it is off. Glass shade, Over colour and Over size are
+  `--glass-shade`, `--over-color` and `--over-scale`. Glass is several
+  pictures laid over one another, so while it is on the moving view is a
+  draft.
 - **Look**: the looks as small pictures, each of the same small protein
   (crambin) in that look, and the sliders (Outline, Detail, Ink tint, Light,
   Gloss, Fill, Shade, Fog) with the drop shadow. Picking a look sets the sliders
@@ -111,7 +114,8 @@ colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
 control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `ligandcolor <id> <colour>` (`--ligand-color`; `ligandcolor HEM off`,
 `ligandcolor off`), `ligandsize`, `hide <ids>`, `over <selection>`,
-`solid <chains>`, `preset` and `help`; the up arrow recalls what was typed and `/` goes to
+`solid <chains>`, `glassshade 0`, `overcolor #ff20c0` (`overcolor off`),
+`oversize 2`, `preset` and `help`; the up arrow recalls what was typed and `/` goes to
 the line. The `?` at its end lists what the mouse and the keys do, and the
 `i` beside it says what is open: the file, its chains, residues and atoms,
 the residue picked and the trajectory. The corner of the picture says

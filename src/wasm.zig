@@ -54,6 +54,9 @@ const Slot = enum(usize) {
     has_glass,
     /// 0xRRGGBB.
     glass,
+    has_over_color,
+    /// 0xRRGGBB.
+    over_color,
     /// f32 from here on.
     outline,
     fog,
@@ -66,6 +69,8 @@ const Slot = enum(usize) {
     see_through,
     fill,
     ligand_scale,
+    glass_shade,
+    over_scale,
     zoom,
     pan_x,
     pan_y,
@@ -704,7 +709,11 @@ fn options(width: u32, height: u32) zdepict.Options {
         .within = if (int(.within) > 0) styles[@min(int(.within), styles.len) - 1] else null,
         .ligands_over = int(.ligands_over) != 0,
         .glass = if (int(.has_glass) != 0) rgbOf(int(.glass)) else null,
+        .glass_shade = std.math.clamp(float(.glass_shade, 0), 0, 1),
         .over = over,
+        .over_color = if (int(.has_over_color) != 0) rgbOf(int(.over_color)) else null,
+        // A block the page has not written yet holds 0.
+        .over_scale = if (float(.over_scale, 0) > 0) std.math.clamp(float(.over_scale, 0), 0.2, 5) else 1,
         .solid = solid_chains.ids.items,
         .supersample = std.math.clamp(int(.supersample), 1, 4),
     };
