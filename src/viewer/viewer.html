@@ -355,7 +355,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <button id="pick" class="tool" data-tool="pick" data-group="view" title="Pick: point at a residue to see which it is, click to pick it out (P)" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Pick</span></button>
   <label class="tool" data-tool="spin" data-group="view" title="Spin"><input id="spin" type="checkbox" class="sunk" aria-label="Spin"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg><span>Spin</span></label>
   <button id="reset" class="tool" data-tool="reset" data-group="view" title="Reset the view (double-click the picture)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg><span>Reset</span></button>
-  <button id="clear" class="tool" data-tool="clear" data-group="view" title="Clear what was done by hand: paints, side chains, the pick, chain colours and styles"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h11M5.6 13.4l7.8-7.8a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20H8.6l-3-3a2.5 2.5 0 0 1 0-3.6zM10 9l6 6"/></svg><span>Clear</span></button>
+  <button id="clear" class="tool" data-tool="clear" data-group="view" title="Clear what was done by hand: paints, side chains, the pick, chain colours and styles, residues' styles"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h11M5.6 13.4l7.8-7.8a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20H8.6l-3-3a2.5 2.5 0 0 1 0-3.6zM10 9l6 6"/></svg><span>Clear</span></button>
   <button id="more" title="More: what does not fit on the bar" aria-label="More" aria-expanded="false" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></svg></button>
   <span class="rule" id="paceRule"></span>
   <button id="pace" class="tool" title="Refresh: draw the moving view at full speed again"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 9M20 4v5h-5M20 13a8 8 0 0 1-14 4.5L4 15M4 20v-5h5"/></svg><span>Refresh</span></button>
@@ -626,12 +626,14 @@ function setSlots(m) {
   for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
-    m.ligandColors || [], m.hideLigands || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || []]);
+    m.ligandColors || [], m.hideLigands || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [],
+    m.styleWhere || []]);
   if (tints === tinted) return;
   tinted = tints;
   wasm.zs_chain_colors_clear();
   wasm.zs_chain_styles_clear();
   wasm.zs_paints_clear();
+  wasm.zs_style_where_clear();
   wasm.zs_ligand_colors_clear();
   wasm.zs_ring_colors_clear();
   for (const rgb of m.ringColors || []) wasm.zs_ring_color(rgb);
@@ -650,6 +652,8 @@ function setSlots(m) {
     }
   };
   each(m.paints, wasm.zs_paint);
+  // A style by its number, or -1 for hidden residues.
+  each(m.styleWhere, wasm.zs_style_where);
   each([[m.sticks || "", 0]], wasm.zs_sticks);
   each([[m.hideLigands || "", 0]], wasm.zs_hide_ligands);
   each([[m.over || "", 0]], wasm.zs_over);
@@ -848,6 +852,9 @@ let chains = [], chainsFor = "";
 // Colours given to selections ([selection, 0xRRGGBB], a later one over an
 // earlier one) and the selection whose side chains are drawn.
 let paints = [], sticks = "";
+// Styles given to selections of residues ([selection, style name or
+// "hidden"], a later one over an earlier one).
+let styleWheres = [];
 // The background as six hex digits, or "" for the look's own.
 function backHex() {
   const back = document.getElementById("back").value;
@@ -1109,6 +1116,7 @@ function describe(quality) {
     ligandColors: [...ligandColors], hideLigands: idList("hideLigands").toUpperCase(),
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
+    styleWhere: styleWheres.map(([selection, name]) => [selection, name === "hidden" ? -1 : names.style.indexOf(name)]),
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
       fog: Number(document.getElementById("fog").value), zoom, pan_x: pan[0], pan_y: pan[1],
@@ -1716,6 +1724,7 @@ function commandLine() {
   for (const [id, name] of shows) add("--chain-style", id + "=" + name);
   if (sticks) add("--sticks", sticks);
   for (const [selection, colour] of paints) add("--paint", selection + "=#" + hex6(colour));
+  for (const [selection, name] of styleWheres) add("--style-where", selection + "=" + name);
   // The turn as degrees about x, then y, then z, which is how it is asked for.
   const degrees = [Math.atan2(turn[7], turn[8]), Math.asin(Math.max(-1, Math.min(1, -turn[6]))), Math.atan2(turn[3], turn[0])]
     .map(angle => Math.round(angle * 18000 / Math.PI) / 100);
@@ -1838,7 +1847,9 @@ const HELP = `fetch <id>                   an entry of the PDB: fetch 4hhb
                              or an AlphaFold model: fetch P69905
 paint <selection> <colour>   colour residues: paint /A:10-20 orange
 sticks <selection>           side chains: sticks within 4 of ligand
-paint off · sticks off · clear
+stylewhere <selection> <style> residues in a style: stylewhere b>=70 surface
+                             or not at all: stylewhere :1-20 hidden
+paint off · sticks off · stylewhere off · clear
 style, look, color, palette, helix, nucleic, ligands, links, pocket
   and a value set that control: look sticker · pocket 5
 outline, fog, detail, tint, shade, light, gloss, fill and a number; preset
@@ -1912,8 +1923,29 @@ async function run(line) {
   if (verb === "clear") {
     paints = [];
     sticks = "";
+    styleWheres = [];
     refresh();
-    return say("Cleared the painted colours and the side chains.");
+    return say("Cleared the painted colours, the side chains and the residues' styles.");
+  }
+  if (verb === "stylewhere") {
+    if (rest.toLowerCase() === "off" || rest === "") {
+      styleWheres = [];
+      refresh();
+      return say("No residues in styles of their own.");
+    }
+    if (!hasModel || !names) return say("There is no structure yet.", true);
+    const cut = rest.search(/\s\S+$/);
+    const name = cut < 0 ? "" : rest.slice(cut).trim().toLowerCase();
+    if (name !== "hidden" && (name === "auto" || !names.style.includes(name))) {
+      return say(`stylewhere takes a selection and a style (${names.style.filter(one => one !== "auto").join(", ")} or hidden): stylewhere b>=70 surface`, true);
+    }
+    const selection = rest.slice(0, cut).trim();
+    const count = await countSelected(selection);
+    if (count < 0) return say(`Not a selection: ${selection}\nhelp shows how one is written.`, true);
+    if (count === 0) return say(`Nothing matches ${selection}.`, true);
+    styleWheres.push([selection, name]);
+    refresh();
+    return say(`${name === "hidden" ? "Hid" : "Drew as " + name} the residues of ${selection}: ${count} atoms.`);
   }
   if (verb === "paint" || verb === "sticks") {
     if (rest.toLowerCase() === "off" || rest === "") {
@@ -3326,7 +3358,7 @@ function gpuDraw(g) {
 function meshBase() {
   return [loadSerial, pickSerial, ...controls.map(name => document.getElementById(name).selectedIndex),
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
-    JSON.stringify(paints), sticks, ligandScale(), idList("hideLigands"), JSON.stringify([...ligandColors]),
+    JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), idList("hideLigands"), JSON.stringify([...ligandColors]),
     document.getElementById("backboneScale").value, document.getElementById("surfaceSmooth").value,
     waterScale(), ringColors().join("/"), copyColors().join("/")].join();
 }
@@ -3823,6 +3855,7 @@ function wire() {
     readouts();
     document.getElementById("spin").checked = false;
     paints = (INITIAL.paints || []).map(given => [given.selection, given.rgb]);
+    styleWheres = (INITIAL.style_where || []).map(given => [given.selection, given.style]);
     sticks = INITIAL.sticks || "";
     tints.clear();
     shows.clear();
@@ -3900,6 +3933,7 @@ function wire() {
   document.getElementById("clear").addEventListener("click", () => {
     paints = [];
     sticks = "";
+    styleWheres = [];
     tints.clear();
     shows.clear();
     showChains();

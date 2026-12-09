@@ -282,8 +282,8 @@ pub fn longestEnds(gpa: std.mem.Allocator, loaded: *const Loaded, options: Optio
         .entry => |*model| {
             const chosen = solid.resolveStyle(model, options.draw.style);
             const passes = try scene.Passes.init(arena, model, options.draw, chosen);
-            for (model.atoms) |atom| {
-                if (passes.hides(model, atom)) continue;
+            for (model.atoms, 0..) |atom, index| {
+                if (passes.hides(model, index)) continue;
                 if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
                 try points.append(arena, atom.pos);
             }
@@ -478,7 +478,7 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
             group = null;
         }
         if (!picked) continue;
-        if (passes.hides(model, atom.*)) continue;
+        if (passes.hides(model, index)) continue;
         if (atom.hetero and drawn.draw.ligands == .none and style_drawn != .atoms) continue;
         const p = view.apply(atom.pos);
         const at: [2]f32 = .{ (placed.origin_x + p[0] * placed.scale) * cell, (placed.origin_y - p[1] * placed.scale) * cell };
@@ -829,15 +829,17 @@ fn shapeOf(gpa: std.mem.Allocator, model: *const structure.Structure, drawn: ?st
     errdefer points.deinit(gpa);
     try points.ensureTotalCapacity(gpa, model.residueCount() + model.hetero_count);
     for (model.chains, 0..) |chain, index| {
-        if (passes) |p| {
-            if (p.per_chain[index] == null) continue;
+        for (chain.residues, 0..) |residue, i| {
+            if (passes) |p| {
+                if (p.residueStyle(index, i) == null) continue;
+            }
+            points.appendAssumeCapacity(residue.trace);
         }
-        for (chain.residues) |residue| points.appendAssumeCapacity(residue.trace);
     }
-    for (model.atoms) |atom| {
+    for (model.atoms, 0..) |atom, index| {
         if (!atom.hetero or structure.isWater(atom)) continue;
         if (passes) |p| {
-            if (p.hides(model, atom) or drawn.?.ligands == .none) continue;
+            if (p.hides(model, index) or drawn.?.ligands == .none) continue;
         }
         points.appendAssumeCapacity(atom.pos);
     }
@@ -974,6 +976,7 @@ fn framed(options: Options) style.Options {
     var draw = options.draw;
     if (options.keep_frame) {
         draw.chain_styles = &.{};
+        draw.style_where = &.{};
         draw.hidden_ligands = &.{};
         draw.ligand_scale = 1;
         if (draw.ligands == .none) draw.ligands = .auto;
@@ -1191,10 +1194,20 @@ pub fn pickOn(loaded: *const Loaded, options: Options, geometry: *const mesh.Mes
 
     var best: ?usize = null;
     var best_d: f32 = 6 * 6;
+    // Residues hidden in a style of their own are not picked; without the
+    // memory to find them, they are.
+    var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena_state.deinit();
+    const own: ?scene.Passes = if (options.draw.style_where.len > 0)
+        scene.Passes.init(arena_state.allocator(), model, options.draw, chosen) catch null
+    else
+        null;
     for (model.atoms, 0..) |atom, index| {
         if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
         if (atom.hetero and options.draw.hidesLigand(model.componentId(atom.comp_key))) continue;
-        if (!atom.hetero and options.draw.chain_styles.len > 0 and
+        if (own) |passes| {
+            if (!atom.hetero and passes.hides(model, index)) continue;
+        } else if (!atom.hetero and options.draw.chain_styles.len > 0 and
             options.draw.chainStyle(model.chainId(atom.chain, options.draw.chain_ids), model.copyOf(atom.chain), chosen) == null) continue;
         const d = vec.sub(view.apply(atom.pos), spot);
         const distance = vec.dot(d, d);
@@ -1344,6 +1357,8 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         lifted[i] = .{ .asym = id, .style = if (own == null) null else .sticks, .ligands = alone[i].ligands };
         tinted[i] = .{ .asym = id, .rgb = options.glass orelse .{ 0, 0, 0 } };
     }
+    // Residues drawn as a surface in a chain of another style.
+    for (options.draw.style_where) |one| any = any or (one.style != null and one.style.? == .surface);
     if (!any) return rasterizeOnce(gpa, loaded, options);
     @memcpy(under[model.chains.len..], given);
     @memcpy(alone[model.chains.len..], given);
@@ -1354,11 +1369,15 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     one.box = boxOf(loaded, options, turned(loaded.view, options.turn), chosen);
     one.see_through = null;
     one.draw.style = chosen;
+    one.draw.layer_within = options.within;
+    one.draw.layer_solid = options.solid;
     var below = one;
     below.draw.chain_styles = under;
+    below.draw.layer = .under;
     below.shadowless = true;
     var above = one;
     above.draw.chain_styles = over;
+    above.draw.layer = .over;
     above.draw.ligands = .none;
     above.transparent = true;
     above.background = null;
@@ -1467,11 +1486,13 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     if (options.ligands_over and options.draw.ligands != .none) {
         var last = one;
         last.draw.chain_styles = alone;
+        last.draw.layer = .bare;
         lifts[0] = last;
     }
     if (options.over.len > 0) {
         var last = one;
         last.draw.chain_styles = lifted;
+        last.draw.layer = .lifted;
         last.draw.only = options.over;
         last.draw.ligand_scale = options.over_scale;
         last.draw.stick_scale = options.over_scale;
@@ -2798,9 +2819,9 @@ test "each copy of a chain in an assembly can be named apart" {
     try std.testing.expectEqual(@as(?style.Style, null), passes.per_chain[1]);
     var ligands: [2]bool = undefined;
     var seen: usize = 0;
-    for (model.atoms) |atom| {
+    for (model.atoms, 0..) |atom, index| {
         if (!atom.hetero) continue;
-        ligands[seen] = passes.hides(model, atom);
+        ligands[seen] = passes.hides(model, index);
         seen += 1;
     }
     try std.testing.expectEqual(@as(usize, 2), seen);
@@ -3373,5 +3394,76 @@ test "paint naming some atoms of a residue colours those atoms alone" {
         try std.testing.expectEqual(!apart, std.mem.eql(u8, &red, &scheme.ligand(atoms[4])));
         // A cartoon colours the whole residue either way.
         try std.testing.expectEqual(red, scheme.residue(model.chains[0], 0, 0));
+    }
+}
+
+/// Eight residues of one chain, in a gentle zigzag, with pLDDT-like
+/// B-factors: low at the ends, high in the middle.
+const eight =
+    \\data_E
+    \\loop_
+    \\_atom_site.group_PDB
+    \\_atom_site.type_symbol
+    \\_atom_site.label_atom_id
+    \\_atom_site.label_comp_id
+    \\_atom_site.label_asym_id
+    \\_atom_site.label_seq_id
+    \\_atom_site.Cartn_x
+    \\_atom_site.Cartn_y
+    \\_atom_site.Cartn_z
+    \\_atom_site.B_iso_or_equiv
+    \\ATOM C CA ALA A 1 0.0 0.0 0.0 30
+    \\ATOM C CA ALA A 2 3.8 0.5 0.0 40
+    \\ATOM C CA ALA A 3 7.6 0.0 0.0 80
+    \\ATOM C CA ALA A 4 11.4 0.5 0.0 90
+    \\ATOM C CA ALA A 5 15.2 0.0 0.0 90
+    \\ATOM C CA ALA A 6 19.0 0.5 0.0 80
+    \\ATOM C CA ALA A 7 22.8 0.0 0.0 40
+    \\ATOM C CA ALA A 8 26.6 0.5 0.0 30
+    \\
+;
+
+test "residues a selection names take its style over their chain's, a later one over an earlier one" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, eight, .{});
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const given = [_]style.StyleWhere{
+        .{ .selection = "b>=70", .style = .surface },
+        .{ .selection = ":8", .style = null },
+        .{ .selection = ":5", .style = .sticks },
+    };
+    const passes = try scene.Passes.init(arena, model, .{ .style_where = &given }, .backbone);
+    const wanted = [_]?style.Style{ .backbone, .backbone, .surface, .surface, .sticks, .surface, .backbone, null };
+    try std.testing.expectEqualSlices(?style.Style, &wanted, passes.residue_styles[0]);
+    try std.testing.expect(passes.has(.surface) and passes.has(.sticks) and passes.has(.backbone));
+    try std.testing.expect(!passes.has(.cartoon));
+    try std.testing.expect(passes.hides(model, 7) and !passes.hides(model, 0));
+    try std.testing.expect(passes.covers(.sticks, model, 4, 0) and !passes.covers(.surface, model, 4, 0));
+
+    // Under the glass of `--see-through`, the residues of the surface are
+    // drawn as `--within` asks; in the glass, they alone.
+    const under = try scene.Passes.init(arena, model, .{ .style_where = &given, .layer = .under, .layer_within = .cartoon }, .backbone);
+    try std.testing.expectEqual(@as(?style.Style, .cartoon), under.residue_styles[0][2]);
+    try std.testing.expectEqual(@as(?style.Style, .sticks), under.residue_styles[0][4]);
+    const over = try scene.Passes.init(arena, model, .{ .style_where = &given, .layer = .over }, .backbone);
+    try std.testing.expectEqual(@as(?style.Style, .surface), over.residue_styles[0][2]);
+    try std.testing.expectEqual(@as(?style.Style, null), over.residue_styles[0][0]);
+
+    // A hidden stretch is drawn and fitted to no more.
+    const ends = [_]style.StyleWhere{.{ .selection = ":1-3 | :6-8", .style = null }};
+    const whole = extent(&loaded, .{ .draw = .{ .style = .backbone } });
+    const middle = extent(&loaded, .{ .draw = .{ .style = .backbone, .style_where = &ends } });
+    try std.testing.expect(middle.max[0] - middle.min[0] < 0.6 * (whole.max[0] - whole.min[0]));
+
+    // Both painters draw every style, and the glass, without a fault.
+    for ([_]Format{ .png, .svg }) |format| {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        _ = try render(gpa, eight, &out.writer, .{ .width = 160, .height = 120, .format = format, .see_through = 0.4, .draw = .{ .style = .backbone, .style_where = &given } });
+        try std.testing.expect(out.written().len > 0);
     }
 }

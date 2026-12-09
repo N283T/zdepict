@@ -116,6 +116,14 @@ const usage =
     \\                          'ligands-only' hides a chain but not its
     \\                          ligands, and the id '*' is every chain not
     \\                          named.
+    \\      --style-where <selection>=<name>
+    \\                          Draw the residues a selection names in a
+    \\                          style of their own, or not at all with
+    \\                          'hidden', over their chain's, such as
+    \\                          'b>=70=surface' or '/A:40-60=sticks'. A
+    \\                          chain's runs of one style meet where they
+    \\                          join. May be given several times; a later
+    \\                          one is over an earlier one.
     \\      --see-through <0..1>
     \\                          Draw the surface this opaque over the rest,
     \\                          so that what it hides shows through, such
@@ -410,6 +418,9 @@ const Args = struct {
     element_color_count: usize = 0,
     chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
     chain_style_count: usize = 0,
+    /// What `options.draw.style_where` points into.
+    style_where: [256]zdepict.style.StyleWhere = undefined,
+    style_where_count: usize = 0,
     paints: [max_chain_colors]zdepict.style.Paint = undefined,
     /// What `options.altloc_where` points into.
     altlocs: [64]zdepict.AltlocWhere = undefined,
@@ -452,7 +463,7 @@ const valued = [_][]const u8{
     "--trim-margin",  "--where",           "--where-centroid", "--where-copies", "--where-b",        "--glass-shade",    "--glass-rim",
     "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",   "--backbone-scale", "--surface-smooth", "--dots",
     "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
-    "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",
+    "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",    "--style-where",
 };
 
 /// The options whose value is one colour.
@@ -681,6 +692,12 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         };
         if (!forEachPair(value, Add{ .args = args })) return false;
         o.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
+    } else if (eql(u8, name, "--style-where")) {
+        const one = style.StyleWhere.parse(value) orelse return false;
+        if (args.style_where_count == args.style_where.len or !isSelection(one.selection)) return false;
+        args.style_where[args.style_where_count] = one;
+        args.style_where_count += 1;
+        o.draw.style_where = args.style_where[0..args.style_where_count];
     } else if (eql(u8, name, "--see-through")) {
         const opacity = std.fmt.parseFloat(f32, value) catch return false;
         if (!(opacity >= 0 and opacity <= 1)) return false;
@@ -1511,6 +1528,7 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .over_scale = options.over_scale,
         .solid = options.solid,
         .paints = options.draw.paints,
+        .style_where = options.draw.style_where,
         .assembly = options.assembly orelse "",
         .component = options.component orelse "",
         .chain_colors = options.draw.chain_colors,
@@ -1699,6 +1717,29 @@ test "several chains may share one style or colour" {
     // An id with nothing after it, and a value with no id, are refused.
     try std.testing.expect(!apply(&args, "--chain-style", "A=surface,B"));
     try std.testing.expect(!apply(&args, "--chain-color", "=#ff0000"));
+}
+
+test "a style is given to a selection after its last equals sign, and a later one is over an earlier one" {
+    var args: Args = .{};
+    try std.testing.expect(apply(&args, "--style-where", "b>=70=surface"));
+    try std.testing.expect(apply(&args, "--style-where", "/A:40-60=hidden"));
+    const arg = "--style-where=:10-20 & @CA=sticks";
+    try std.testing.expect(apply(&args, nameOf(arg), arg[nameOf(arg).len + 1 ..]));
+    const given = args.options.draw.style_where;
+    try std.testing.expectEqual(@as(usize, 3), given.len);
+    try std.testing.expectEqualStrings("b>=70", given[0].selection);
+    try std.testing.expectEqual(@as(?zdepict.style.Style, .surface), given[0].style);
+    try std.testing.expectEqualStrings("/A:40-60", given[1].selection);
+    try std.testing.expectEqual(@as(?zdepict.style.Style, null), given[1].style);
+    try std.testing.expectEqualStrings(":10-20 & @CA", given[2].selection);
+    try std.testing.expectEqual(@as(?zdepict.style.Style, .sticks), given[2].style);
+    // No style, a style that is none, and a text that is not a selection
+    // are refused.
+    try std.testing.expect(!apply(&args, "--style-where", "/A"));
+    try std.testing.expect(!apply(&args, "--style-where", "/A=ribbons"));
+    try std.testing.expect(!apply(&args, "--style-where", "/A:(=sticks"));
+    try std.testing.expect(!apply(&args, "--style-where", "=sticks"));
+    try std.testing.expectEqual(@as(usize, 3), args.options.draw.style_where.len);
 }
 
 test "an option's value may follow it after an equals sign" {

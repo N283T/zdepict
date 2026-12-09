@@ -541,6 +541,31 @@ export fn zs_chain_style(ptr: [*]const u8, len: usize, chosen: i32) u32 {
     return 1;
 }
 
+/// Styles the page gave to selections of residues. The texts are copies.
+var style_where: std.ArrayList(zdepict.style.StyleWhere) = .empty;
+
+/// Forgets every selection's own style.
+export fn zs_style_where_clear() void {
+    for (style_where.items) |one| gpa.free(one.selection);
+    style_where.clearRetainingCapacity();
+}
+
+/// Draws the residues of the selection in the style numbered `chosen` (as
+/// `zs_names` numbers them) in the pictures that follow, over the styles
+/// given before; -1 draws nothing of them. Returns 1 on success.
+export fn zs_style_where(ptr: [*]const u8, len: usize, chosen: i32) u32 {
+    const styles = std.enums.values(zdepict.style.Style);
+    const text = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    style_where.append(gpa, .{
+        .selection = text,
+        .style = if (chosen < 0) null else styles[@min(@as(usize, @intCast(chosen)), styles.len - 1)],
+    }) catch {
+        gpa.free(text);
+        return 0;
+    };
+    return 1;
+}
+
 /// Colours the page gave to selections, and the selection whose side
 /// chains are drawn. The texts are copies.
 var paints: std.ArrayList(zdepict.style.Paint) = .empty;
@@ -744,6 +769,7 @@ fn options(width: u32, height: u32) zdepict.Options {
             .mark = mark,
             .chain_colors = chain_colors.items,
             .chain_styles = chain_styles.items,
+            .style_where = style_where.items,
             .pocket = float(.pocket, 0),
             .sticks = sticks,
             .paints = paints.items,

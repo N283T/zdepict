@@ -324,6 +324,7 @@ const PieceDrawer = struct {
 
         if (p.kind == .nucleic) {
             for (residues, 0..) |residue, i| {
+                if (!p.owns(i)) continue;
                 self.base(p, residue, i, path.pos[@min(i * sub, path.pos.len - 1)], id);
             }
         }
@@ -389,7 +390,7 @@ const PieceDrawer = struct {
                     // ends. One at every joint would show through the skin
                     // on the outside of each bend.
                     const goes_on = previous != null and (previous.?.ss == .coil or (cylinders and previous.?.ss == .helix));
-                    if (!goes_on) t.sphere(r0.center, tube0, rgb, id);
+                    if (!goes_on and !(s == 0 and p.open_start)) t.sphere(r0.center, tube0, rgb, id);
                     if (next == null or (next.?.ss != .coil and !(cylinders and next.?.ss == .helix))) t.sphere(r1.center, tube1, rgb, id);
                 },
                 .helix => {
@@ -432,6 +433,14 @@ pub fn resolveStyle(s: *const structure.Structure, requested: style.Style) style
 
 /// View-space extent of what `draw` will draw for `chosen`.
 pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.Style, options: style.Options) Box {
+    // Residues in styles of their own are found as a picture finds them;
+    // without the memory for that, every residue counts by its atoms.
+    var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena_state.deinit();
+    const own: ?scene.Passes = if (options.style_where.len > 0)
+        scene.Passes.init(arena_state.allocator(), s, options, chosen) catch null
+    else
+        null;
     const ligands = options.ligands;
     const some_hidden = options.chain_styles.len > 0;
     var min: [2]f32 = @splat(std.math.inf(f32));
@@ -445,15 +454,18 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
         }
     }.f;
     // Each chain in its own style: by its atoms, or along its trace.
-    var any_atomic = chosen.atomic();
-    for (s.chains) |chain| {
-        const own = options.chainStyle(chain.id(options.chain_ids), s.copyOf(chain.ordinal), chosen) orelse continue;
-        if (own.atomic()) {
-            any_atomic = true;
-            continue;
-        }
-        const pad: f32 = if (own == .residues) 3.6 else 2.0;
-        for (chain.residues) |residue| {
+    var any_atomic = chosen.atomic() or (options.style_where.len > 0 and own == null);
+    for (s.chains, 0..) |chain, chain_index| {
+        const whole = options.chainStyle(chain.id(options.chain_ids), s.copyOf(chain.ordinal), chosen);
+        if (own == null and whole == null) continue;
+        for (chain.residues, 0..) |residue, i| {
+            const style_of = if (own) |passes| passes.residueStyle(chain_index, i) orelse continue else whole.?;
+            if (style_of.atomic()) {
+                any_atomic = true;
+                if (own == null) break;
+                continue;
+            }
+            const pad: f32 = if (style_of == .residues) 3.6 else 2.0;
             grow(&min, &max, view.apply(residue.trace), pad);
             if (residue.base_tip) |tip| grow(&min, &max, view.apply(tip), 0.6);
         }
@@ -461,20 +473,24 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
     if (any_atomic or ligands != .none) {
         // How far the surface reaches past its atoms: a smoother surface,
         // and the coarser grid of a large structure, swell it past them.
-        const surface_pad = surfacePad(s, chosen, options);
+        const surface_pad = surfacePad(s, chosen, options, own);
         var cursor: scene.ResidueCursor = .{};
-        for (s.atoms) |atom| {
-            var own: style.Style = chosen;
+        for (s.atoms, 0..) |atom, index| {
+            var style_of: style.Style = chosen;
             if (atom.hetero) {
                 if (options.unframed_waters and structure.isWater(atom)) continue;
                 if (!chosen.atomic() and ligands == .none) continue;
                 if (some_hidden and scene.heteroHiddenBy(s, options, chosen, atom.chain)) continue;
                 if (options.hidden_ligands.len > 0 and options.hidesLigand(s.componentId(atom.comp_key))) continue;
-            } else if (cursor.chainOf(s, atom)) |index| {
-                own = options.chainStyle(s.chains[index].id(options.chain_ids), s.copyOf(s.chains[index].ordinal), chosen) orelse continue;
+            } else if (own) |passes| {
+                style_of = passes.atom_styles[index] orelse continue;
+            } else if (options.style_where.len > 0) {
+                style_of = .atoms;
+            } else if (cursor.chainOf(s, atom)) |chain| {
+                style_of = options.chainStyle(s.chains[chain].id(options.chain_ids), s.copyOf(s.chains[chain].ordinal), chosen) orelse continue;
             }
-            if (!atom.hetero and !own.atomic()) continue;
-            const pad: f32 = if (own == .surface) surface_pad else 1.9;
+            if (!atom.hetero and !style_of.atomic()) continue;
+            const pad: f32 = if (style_of == .surface) surface_pad else 1.9;
             // Large ligands reach farther: a lone ion as far as twice its
             // radius, and a sphere of `atoms` nearly as far.
             grow(&min, &max, view.apply(atom.pos), if (atom.hetero) @max(pad, 2.1 * options.heteroScale(atom)) else pad);
@@ -487,16 +503,19 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
 /// How far past the centres of its atoms the surface of `s` reaches in the
 /// picture, in Angstroms: 2.6 A and half an Angstrom more for each step of
 /// `surface_smooth` past 1, or what `surface.reachPast` finds for the
-/// atoms drawn as a surface, where that is more.
-fn surfacePad(s: *const structure.Structure, chosen: style.Style, options: style.Options) f32 {
+/// atoms drawn as a surface, where that is more. `own` gives residues
+/// their own styles, where they have them.
+fn surfacePad(s: *const structure.Structure, chosen: style.Style, options: style.Options, own: ?scene.Passes) f32 {
     var lo: Vec3 = @splat(std.math.inf(f32));
     var hi: Vec3 = @splat(-std.math.inf(f32));
     var cursor: scene.ResidueCursor = .{};
-    for (s.atoms) |atom| {
+    for (s.atoms, 0..) |atom, i| {
         if (atom.hetero) continue;
-        const index = cursor.chainOf(s, atom) orelse continue;
-        const own = options.chainStyle(s.chains[index].id(options.chain_ids), s.copyOf(s.chains[index].ordinal), chosen) orelse continue;
-        if (own != .surface) continue;
+        const style_of = if (own) |passes| passes.atom_styles[i] orelse continue else blk: {
+            const index = cursor.chainOf(s, atom) orelse continue;
+            break :blk options.chainStyle(s.chains[index].id(options.chain_ids), s.copyOf(s.chains[index].ordinal), chosen) orelse continue;
+        };
+        if (style_of != .surface) continue;
         for (0..3) |k| {
             lo[k] = @min(lo[k], atom.pos[k]);
             hi[k] = @max(hi[k], atom.pos[k]);
@@ -565,8 +584,9 @@ pub fn draw(
                 try scene.forEachPiece(scratch, s, view, scheme, chosen != .cartoon, skip, drawer);
             },
             .residues => for (s.chains, 0..) |chain, chain_index| {
-                if (skip[chain_index]) continue;
+                if (skip.chain(chain_index)) continue;
                 for (chain.residues, 0..) |residue, i| {
+                    if (skip.residue(chain_index, i)) continue;
                     target.sphere(
                         view.apply(residue.trace),
                         if (residue.kind == .nucleic) 3.6 else 2.6,
@@ -580,9 +600,9 @@ pub fn draw(
                 const left_out = try scratch.alloc(bool, s.atoms.len);
                 var cursor: scene.ResidueCursor = .{};
                 const by_residue = scheme.perResidue();
-                for (s.atoms, colors, left_out) |atom, *color, *skipped| {
+                for (s.atoms, colors, left_out, 0..) |atom, *color, *skipped, index| {
                     const chain_index = cursor.chainOf(s, atom);
-                    skipped.* = atom.hetero or !passes.covers(chosen, atom, chain_index);
+                    skipped.* = atom.hetero or !passes.covers(chosen, s, index, chain_index);
                     if (skipped.*) continue;
                     const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
                     // One colour over a chain or a residue, without the
@@ -641,7 +661,7 @@ pub fn draw(
                 const by_residue = scheme.perResidue();
                 for (s.atoms, colors, mine, 0..) |atom, *color, *covered, index| {
                     const chain_index = cursor.chainOf(s, atom);
-                    covered.* = passes.covers(chosen, atom, chain_index) and !out(only, index);
+                    covered.* = passes.covers(chosen, s, index, chain_index) and !out(only, index);
                     if (!covered.*) continue;
                     const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
                     color.* = scheme.atom(atom, s, chain_index, residue_index);
@@ -701,7 +721,7 @@ pub fn draw(
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
-                if (passes.hides(s, a) or passes.hides(s, c) or out(only, bond.a) or out(only, bond.b)) continue;
+                if (passes.hides(s, bond.a) or passes.hides(s, bond.b) or out(only, bond.a) or out(only, bond.b)) continue;
                 const pa = anchors.place(s, view, bond.a);
                 const pc = anchors.place(s, view, bond.b);
                 const neighbour: ?Vec3 = if (bond.order > 1)
@@ -723,7 +743,7 @@ pub fn draw(
             // ribbon and only needs its stick closed off.
             for (all.shown, sides.colors) |index, color| {
                 const atom = s.atoms[index];
-                if (passes.hides(s, atom) or out(only, index)) continue;
+                if (passes.hides(s, index) or out(only, index)) continue;
                 const on_trace = for ([_][]const u8{ "CA", "P", "C4'" }) |name| {
                     if (atom.name_key == structure.nameKey(name)) break true;
                 } else false;
@@ -736,7 +756,7 @@ pub fn draw(
             }
         }
         for (s.atoms, 0..) |atom, i| {
-            if (!atom.hetero or passes.hides(s, atom) or out(only, i)) continue;
+            if (!atom.hetero or passes.hides(s, i) or out(only, i)) continue;
             const lone = bonds.isLone(s.atoms, i);
             // Ball and stick, or as sticks a joint as thick as a single
             // bond's stick, so that a thicker stick is not a chain of balls.

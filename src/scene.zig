@@ -169,6 +169,11 @@ pub fn heteroHiddenBy(s: *const structure.Structure, options: style.Options, def
 /// was deposited with. A chain may be hidden with its ligands left drawn
 /// (`style.ChainStyle.ligands`). A hetero atom is hidden too when its
 /// component is one of `style.Options.hidden_ligands`.
+///
+/// Residues may have styles of their own (`style.Options.style_where`):
+/// then a pass draws the runs of a chain's residues in its style, each as
+/// a chain of its own (see `forEachPiece`), and the chain keeps its
+/// colours, its secondary structure and its place in a rainbow.
 pub const Passes = struct {
     default: style.Style,
     /// Per chain; `null` for a hidden one.
@@ -179,6 +184,14 @@ pub const Passes = struct {
     hetero_hidden: []bool = &.{},
     /// `comp_key` of the components whose hetero atoms are hidden.
     hidden_comps: []const u32 = &.{},
+    /// Where residues have styles of their own: by atom, the style of each
+    /// polymer atom's residue (`null` for hidden; for a hetero atom,
+    /// unused). Empty where chains are drawn whole.
+    atom_styles: []const ?style.Style = &.{},
+    /// The same by chain, then by residue of that chain.
+    residue_styles: []const []const ?style.Style = &.{},
+    /// With `atom_styles`: the styles some residue is drawn in.
+    present: std.EnumSet(style.Style) = .{},
 
     pub fn init(scratch: Allocator, s: *const structure.Structure, options: style.Options, default: style.Style) Allocator.Error!Passes {
         const per_chain = try scratch.alloc(?style.Style, s.chains.len);
@@ -197,7 +210,50 @@ pub const Passes = struct {
                 if (options.hidesLigand(component.id)) try hidden_comps.append(scratch, component.key);
             }
         }
-        return .{ .default = default, .per_chain = per_chain, .hetero_hidden = hetero_hidden, .hidden_comps = hidden_comps.items };
+        var passes: Passes = .{ .default = default, .per_chain = per_chain, .hetero_hidden = hetero_hidden, .hidden_comps = hidden_comps.items };
+        if (options.style_where.len > 0) try passes.resolveResidues(scratch, s, options);
+        return passes;
+    }
+
+    /// Fills `atom_styles`, `residue_styles` and `present`.
+    fn resolveResidues(self: *Passes, scratch: Allocator, s: *const structure.Structure, options: style.Options) Allocator.Error!void {
+        const own = try scratch.alloc(?style.Style, s.atoms.len);
+        var cursor: ResidueCursor = .{};
+        for (s.atoms, own) |atom, *chosen| {
+            chosen.* = self.default;
+            if (atom.hetero) continue;
+            if (cursor.chainOf(s, atom)) |index| chosen.* = self.per_chain[index];
+        }
+        for (options.style_where) |one| {
+            const mask = try select.lenient(scratch, s, one.selection, options.chain_ids);
+            const given: ?style.Style = if (one.style) |named| (if (named == .auto) self.default else named) else null;
+            for (s.atoms, mask, own) |atom, chosen, *to| {
+                if (chosen and !atom.hetero) to.* = given;
+            }
+        }
+        for (s.atoms, own) |atom, *chosen| {
+            if (atom.hetero) continue;
+            const layered = options.layered(chosen.*, s.chainId(atom.chain, options.chain_ids), s.copyOf(atom.chain));
+            chosen.* = if (layered) |named| (if (named == .auto) self.default else named) else null;
+        }
+        const by_residue = try scratch.alloc([]?style.Style, s.chains.len);
+        for (s.chains, by_residue, self.per_chain) |chain, *styles, whole| {
+            styles.* = try scratch.alloc(?style.Style, chain.residues.len);
+            @memset(styles.*, options.layered(whole, chain.id(options.chain_ids), s.copyOf(chain.ordinal)));
+        }
+        cursor = .{};
+        for (s.atoms, own) |atom, chosen| {
+            if (atom.hetero) continue;
+            const chain = cursor.chainOf(s, atom) orelse continue;
+            const residue = cursor.residueOf(s, atom) orelse continue;
+            by_residue[chain][residue] = chosen;
+        }
+        self.present = .{};
+        for (s.atoms, own) |atom, chosen| {
+            if (!atom.hetero and chosen != null) self.present.insert(chosen.?);
+        }
+        self.atom_styles = own;
+        self.residue_styles = by_residue;
     }
 
     fn heteroHidden(self: Passes, atom: structure.Atom) bool {
@@ -209,44 +265,88 @@ pub const Passes = struct {
     pub fn has(self: Passes, chosen: style.Style) bool {
         if (chosen == .auto) return false;
         if (chosen == self.default) return true;
+        if (self.atom_styles.len > 0) return self.present.contains(chosen);
         for (self.per_chain) |one| {
             if (one != null and one.? == chosen) return true;
         }
         return false;
     }
 
-    /// Whether the pass for `chosen` draws this atom.
-    pub fn covers(self: Passes, chosen: style.Style, atom: structure.Atom, chain_index: ?usize) bool {
+    /// Whether the pass for `chosen` draws atom `index`.
+    pub fn covers(self: Passes, chosen: style.Style, s: *const structure.Structure, index: usize, chain_index: ?usize) bool {
+        const atom = s.atoms[index];
         if (atom.hetero) return chosen == self.default and !self.heteroHidden(atom);
-        const index = chain_index orelse return chosen == self.default;
-        const one = self.per_chain[index] orelse return false;
+        if (self.atom_styles.len > 0) {
+            const one = self.atom_styles[index] orelse return false;
+            return one == chosen;
+        }
+        const chain = chain_index orelse return chosen == self.default;
+        const one = self.per_chain[chain] orelse return false;
         return one == chosen;
+    }
+
+    /// The style residue `residue` of chain `chain` is drawn in; `null`
+    /// where it is hidden.
+    pub fn residueStyle(self: Passes, chain: usize, residue: usize) ?style.Style {
+        if (self.residue_styles.len > 0) return self.residue_styles[chain][residue];
+        return self.per_chain[chain];
     }
 
     /// By atom, whether `hides` it; empty where nothing is hidden.
     pub fn hiddenAtoms(self: Passes, scratch: Allocator, s: *const structure.Structure) Allocator.Error![]const bool {
-        const any = self.hetero_hidden.len > 0 or self.hidden_comps.len > 0 or
-            for (self.per_chain) |one| {
-                if (one == null) break true;
-            } else false;
-        if (!any) return &.{};
+        const chain_hidden = std.mem.indexOfScalar(?style.Style, self.per_chain, null) != null;
+        const residue_hidden = std.mem.indexOfScalar(?style.Style, self.atom_styles, null) != null;
+        if (!(self.hetero_hidden.len > 0 or self.hidden_comps.len > 0 or chain_hidden or residue_hidden)) return &.{};
         const out = try scratch.alloc(bool, s.atoms.len);
-        for (s.atoms, out) |atom, *hidden| hidden.* = self.hides(s, atom);
+        for (out, 0..) |*hidden, index| hidden.* = self.hides(s, index);
         return out;
     }
 
-    /// Whether this atom's chain is hidden.
-    pub fn hides(self: Passes, s: *const structure.Structure, atom: structure.Atom) bool {
+    /// Whether atom `index` is hidden: with its chain, its residue or as a
+    /// ligand left out.
+    pub fn hides(self: Passes, s: *const structure.Structure, index: usize) bool {
+        const atom = s.atoms[index];
         if (atom.hetero) return self.heteroHidden(atom);
-        const index = chainIndexOf(s, atom.chain) orelse return false;
-        return self.per_chain[index] == null;
+        if (self.atom_styles.len > 0) return self.atom_styles[index] == null;
+        const chain = chainIndexOf(s, atom.chain) orelse return false;
+        return self.per_chain[chain] == null;
     }
 
-    /// For each chain, whether the pass for `chosen` leaves it out.
-    pub fn skips(self: Passes, scratch: Allocator, chosen: style.Style) Allocator.Error![]bool {
+    /// What the pass for `chosen` leaves out.
+    pub fn skips(self: Passes, scratch: Allocator, chosen: style.Style) Allocator.Error!Skip {
+        if (self.residue_styles.len > 0) return .{ .styles = self.residue_styles, .chosen = chosen };
         const out = try scratch.alloc(bool, self.per_chain.len);
         for (self.per_chain, out) |one, *skip| skip.* = one == null or one.? != chosen;
-        return out;
+        return .{ .chains = out };
+    }
+};
+
+/// The chains, or the residues, a pass leaves out (see `Passes.skips`).
+pub const Skip = struct {
+    /// By chain index; empty for none.
+    chains: []const bool = &.{},
+    /// Where residues have styles of their own: by chain, by residue, the
+    /// style each is drawn in (`null` for hidden); the pass draws those
+    /// in `chosen`.
+    styles: []const []const ?style.Style = &.{},
+    chosen: style.Style = .auto,
+
+    pub fn chain(self: Skip, index: usize) bool {
+        return self.chains.len > 0 and self.chains[index];
+    }
+
+    pub fn residue(self: Skip, chain_index: usize, index: usize) bool {
+        if (self.styles.len == 0) return false;
+        const own = self.styles[chain_index][index] orelse return true;
+        return own != self.chosen;
+    }
+
+    /// The style of a residue the pass leaves out that is drawn in another
+    /// (`null` where it is hidden, or chains are drawn whole).
+    fn other(self: Skip, chain_index: usize, index: usize) ?style.Style {
+        if (self.styles.len == 0) return null;
+        const own = self.styles[chain_index][index] orelse return null;
+        return if (own == self.chosen) null else own;
     }
 };
 
@@ -260,6 +360,20 @@ pub const Piece = struct {
     /// Index of the chain, and of the piece's first residue in it.
     chain: usize,
     first: usize,
+    /// Whether the first residue, or the last, is not the piece's own but
+    /// its neighbour's, drawn in another style: the piece is carried on to
+    /// its trace atom so as to meet it.
+    lead: bool = false,
+    tail: bool = false,
+    /// Whether the piece goes on from one in another traced style, which
+    /// was carried on to its first trace atom and closes the joint: the
+    /// piece's own end there is left open.
+    open_start: bool = false,
+
+    /// Whether residue `i` of the piece is the piece's own.
+    pub fn owns(self: Piece, i: usize) bool {
+        return !(self.lead and i == 0) and !(self.tail and i + 1 == self.trace.len);
+    }
 };
 
 /// Radius of the tube of the `putty` style at a B-factor `level` of 0 to 1.
@@ -373,6 +487,48 @@ pub const Bases = struct {
     }
 };
 
+/// Whether residue `there` follows `here` in one connected piece.
+fn joined(here: structure.Residue, there: structure.Residue) bool {
+    const limit = if (here.kind == .protein and there.kind == .protein) protein_break else nucleic_break;
+    return here.kind == there.kind and vec.distance(here.trace, there.trace) <= limit;
+}
+
+/// One piece of a chain: residues `first` to `last`, inclusive, of which
+/// the first and the last may be borrowed (`Piece.lead`, `Piece.tail`).
+pub const Span = struct { first: usize, last: usize, lead: bool = false, tail: bool = false, open_start: bool = false };
+
+/// The pieces of chain `chain_index` a pass draws: its runs of connected
+/// residues that `skip` leaves in. Where residues have styles of their
+/// own, a run that meets a residue drawn in another style is carried on to
+/// that residue's trace atom, so that the two meet without a gap: at its
+/// end always, at its start where that residue is not drawn along the
+/// trace (two traced runs meet once, where the first ends).
+pub fn spans(scratch: Allocator, chain: structure.Chain, chain_index: usize, skip: Skip) Allocator.Error![]Span {
+    var out: std.ArrayList(Span) = .empty;
+    const residues = chain.residues;
+    var start: usize = 0;
+    while (start < residues.len) {
+        if (skip.residue(chain_index, start)) {
+            start += 1;
+            continue;
+        }
+        var end = start;
+        while (end + 1 < residues.len and joined(residues[end], residues[end + 1]) and !skip.residue(chain_index, end + 1)) end += 1;
+        defer start = end + 1;
+        var span: Span = .{ .first = start, .last = end };
+        if (start > 0 and joined(residues[start - 1], residues[start])) {
+            if (skip.other(chain_index, start - 1)) |before| {
+                if (before.traced()) span.open_start = true else span.lead = true;
+            }
+        }
+        if (end + 1 < residues.len and joined(residues[end], residues[end + 1]) and skip.other(chain_index, end + 1) != null) span.tail = true;
+        if (span.lead) span.first -= 1;
+        if (span.tail) span.last += 1;
+        try out.append(scratch, span);
+    }
+    return out.items;
+}
+
 /// Calls `context.piece(Piece, residues)` for every connected piece of every
 /// chain, with positions already in view space. Slices are scratch memory.
 pub fn forEachPiece(
@@ -382,22 +538,15 @@ pub fn forEachPiece(
     scheme: style.Scheme,
     /// Draw helices and strands as coil too: the `backbone` style.
     coil_only: bool,
-    /// Chains to leave out, by index; empty for none.
-    skip: []const bool,
+    /// Chains, or residues, to leave out.
+    skip: Skip,
     context: anytype,
 ) !void {
     for (s.chains, 0..) |chain, chain_index| {
-        if (skip.len > 0 and skip[chain_index]) continue;
-        var start: usize = 0;
-        while (start < chain.residues.len) {
-            var end = start;
-            while (end + 1 < chain.residues.len) : (end += 1) {
-                const here = chain.residues[end];
-                const there = chain.residues[end + 1];
-                const limit = if (here.kind == .protein and there.kind == .protein) protein_break else nucleic_break;
-                if (here.kind != there.kind or vec.distance(here.trace, there.trace) > limit) break;
-            }
-            const residues = chain.residues[start .. end + 1];
+        if (skip.chain(chain_index)) continue;
+        for (try spans(scratch, chain, chain_index, skip)) |span| {
+            const start = span.first;
+            const residues = chain.residues[start .. span.last + 1];
             const piece: Piece = .{
                 .trace = try scratch.alloc(Vec3, residues.len),
                 .guide = try scratch.alloc(?Vec3, residues.len),
@@ -406,15 +555,18 @@ pub fn forEachPiece(
                 .kind = residues[0].kind,
                 .chain = chain_index,
                 .first = start,
+                .lead = span.lead,
+                .tail = span.tail,
+                .open_start = span.open_start,
             };
             for (residues, 0..) |residue, i| {
                 piece.trace[i] = view.apply(residue.trace);
                 piece.guide[i] = if (residue.guide) |g| view.apply(g) else null;
-                piece.ss[i] = if (coil_only or residue.kind == .nucleic) .coil else residue.ss;
+                // A borrowed residue is the joint to the next style: coil.
+                piece.ss[i] = if (coil_only or residue.kind == .nucleic or !piece.owns(i)) .coil else residue.ss;
                 piece.color[i] = scheme.residue(chain, chain_index, start + i);
             }
             try context.piece(piece, residues);
-            start = end + 1;
         }
     }
 }
@@ -432,7 +584,7 @@ pub const Anchors = struct {
         view: orient.View,
         scheme: style.Scheme,
         coil_only: bool,
-        skip: []const bool,
+        skip: Skip,
         params: ribbon.Params,
         shown: []const u32,
     ) Allocator.Error!Anchors {
@@ -454,6 +606,7 @@ pub const Anchors = struct {
                 if (p.trace.len < 2) return;
                 var path: ?[]Vec3 = null;
                 for (residues, 0..) |residue, i| {
+                    if (!p.owns(i)) continue;
                     const index = self.wanted.get(@bitCast(residue.trace)) orelse continue;
                     if (path == null) path = try ribbon.curve(self.scratch, p.trace, p.ss, self.params);
                     try self.out.at.put(self.scratch, index, path.?[i]);
@@ -486,6 +639,7 @@ const PieceDrawer = struct {
         const b = self.b;
         if (p.kind == .nucleic) {
             for (residues, 0..) |residue, i| {
+                if (!p.owns(i)) continue;
                 const to = residue.base_tip orelse continue;
                 try b.stick(p.trace[i], self.view.apply(to), 0.7, p.color[i]);
             }
@@ -538,7 +692,7 @@ const PieceDrawer = struct {
             if (segment.ss == .coil or (segment.ss == .helix and self.helix == .cylinder)) {
                 // A coil that starts or ends the piece gets a rounded,
                 // outlined end; the tube is outlined along its sides only.
-                if (s == 0) try b.cap(a, 0.5 * width, base, z);
+                if (s == 0 and !p.open_start) try b.cap(a, 0.5 * width, base, z);
                 if (s + 1 == path.segments.len) try b.cap(c, 0.5 * width, base, z);
                 previous_run = null;
                 previous_arrow = false;
@@ -760,8 +914,9 @@ fn drawPass(
             try forEachPiece(scratch, s, view, scheme, chosen != .cartoon, skip, drawer);
         },
         .residues => for (s.chains, 0..) |chain, chain_index| {
-            if (skip[chain_index]) continue;
+            if (skip.chain(chain_index)) continue;
             for (chain.residues, 0..) |residue, i| {
+                if (skip.residue(chain_index, i)) continue;
                 try b.ball(view.apply(residue.trace), if (residue.kind == .nucleic) 3.4 else 2.3, scheme.residue(chain, chain_index, i));
             }
         },
@@ -770,9 +925,9 @@ fn drawPass(
             const left_out = try scratch.alloc(bool, s.atoms.len);
             var cursor: ResidueCursor = .{};
             const by_residue = scheme.perResidue();
-            for (s.atoms, colors, left_out) |atom, *color, *skipped| {
+            for (s.atoms, colors, left_out, 0..) |atom, *color, *skipped, index| {
                 const chain_index = cursor.chainOf(s, atom);
-                skipped.* = atom.hetero or !passes.covers(chosen, atom, chain_index);
+                skipped.* = atom.hetero or !passes.covers(chosen, s, index, chain_index);
                 if (skipped.*) continue;
                 const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
                 color.* = if (scheme.by == .element or chain_index == null)
@@ -843,9 +998,9 @@ fn drawPass(
             const mine = try scratch.alloc(bool, s.atoms.len);
             var cursor: ResidueCursor = .{};
             const by_residue = scheme.perResidue();
-            for (s.atoms, colors, mine) |atom, *color, *covered| {
+            for (s.atoms, colors, mine, 0..) |atom, *color, *covered, index| {
                 const chain_index = cursor.chainOf(s, atom);
-                covered.* = passes.covers(chosen, atom, chain_index);
+                covered.* = passes.covers(chosen, s, index, chain_index);
                 if (!covered.*) continue;
                 const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
                 color.* = scheme.atom(atom, s, chain_index, residue_index);
@@ -907,14 +1062,13 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
                 .{};
             const sides: SideColors = try .find(scratch, s, scheme, all.shown);
             for (all.shown, sides.colors) |index, color| {
-                const atom = s.atoms[index];
-                if (passes.hides(s, atom)) continue;
+                if (passes.hides(s, index)) continue;
                 try b.ball(anchors.place(s, view, index), 0.3, color);
             }
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
-                if (passes.hides(s, a) or passes.hides(s, c)) continue;
+                if (passes.hides(s, bond.a) or passes.hides(s, bond.b)) continue;
                 const pa = anchors.place(s, view, bond.a);
                 const pc = anchors.place(s, view, bond.b);
                 const neighbour: ?Vec3 = if (bond.order > 1)
@@ -933,7 +1087,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             }
         }
         for (s.atoms, 0..) |atom, i| {
-            if (!atom.hetero or passes.hides(s, atom)) continue;
+            if (!atom.hetero or passes.hides(s, i)) continue;
             const lone = bonds.isLone(s.atoms, i);
             // As sticks, a joint as wide as a single bond's stick.
             const ball: f32 = if (options.ligands == .sticks) 0.21 else 0.36;
@@ -1054,11 +1208,54 @@ test "a link's side chain ends on the ribbon, not on the trace atom" {
     s.chains = &chains;
     const view: orient.View = .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity };
     const scheme = style.Scheme.init(.{ .color = .chain }, &s, .cartoon);
-    const anchors = try Anchors.find(arena, &s, view, scheme, false, &.{}, .{}, &.{2});
+    const anchors = try Anchors.find(arena, &s, view, scheme, false, .{}, .{}, &.{2});
     // 1-2-1 with the neighbours at y = -1: (-1 + 2 - 1) / 4.
     const at = anchors.place(&s, view, 2);
     try std.testing.expectApproxEqAbs(@as(f32, 6.6), at[0], 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 0), at[1], 1e-5);
     // An atom the cartoon does not pass stays where it is.
     try std.testing.expectEqual(atoms[1].pos, anchors.place(&s, view, 1));
+}
+
+test "a chain is cut into runs of one style that meet their neighbours without a gap" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // Ten residues in a line, close enough to be one piece.
+    var residues: [10]structure.Residue = undefined;
+    for (&residues, 0..) |*residue, i| {
+        residue.* = .{ .seq = @intCast(i + 1), .kind = .protein, .trace = .{ 3.8 * @as(f32, @floatFromInt(i)), 0, 0 }, .guide = null };
+    }
+    const chain: structure.Chain = .{ .asym = "A", .entity = 0, .ordinal = 0, .residues = &residues };
+    const styles = [_]?style.Style{ .cartoon, .cartoon, .cartoon, .surface, .surface, .cartoon, .cartoon, .backbone, .backbone, null };
+    const by_chain = [_][]const ?style.Style{&styles};
+
+    // The cartoon: residues 0-2 carried on to the surface's first residue;
+    // 5-6 carried back to the surface's last and on to the backbone's
+    // first.
+    const cartoon = try spans(arena, chain, 0, .{ .styles = &by_chain, .chosen = .cartoon });
+    try std.testing.expectEqualSlices(Span, &.{
+        .{ .first = 0, .last = 3, .tail = true },
+        .{ .first = 4, .last = 7, .lead = true, .tail = true },
+    }, cartoon);
+    // The backbone goes on from where the cartoon ends, with its own end
+    // left open there, and stops short of the hidden residue.
+    const backbone = try spans(arena, chain, 0, .{ .styles = &by_chain, .chosen = .backbone });
+    try std.testing.expectEqualSlices(Span, &.{.{ .first = 7, .last = 8, .open_start = true }}, backbone);
+    // No style has pieces where it draws nothing.
+    try std.testing.expectEqual(@as(usize, 0), (try spans(arena, chain, 0, .{ .styles = &by_chain, .chosen = .putty })).len);
+
+    // Without styles of its own the chain is cut where it breaks alone.
+    residues[6].trace = .{ 100, 0, 0 };
+    try std.testing.expectEqualSlices(Span, &.{
+        .{ .first = 0, .last = 5 },
+        .{ .first = 6, .last = 6 },
+        .{ .first = 7, .last = 9 },
+    }, try spans(arena, chain, 0, .{}));
+    // Nor is a run carried across a break.
+    try std.testing.expectEqualSlices(Span, &.{
+        .{ .first = 0, .last = 3, .tail = true },
+        .{ .first = 4, .last = 5, .lead = true },
+        .{ .first = 6, .last = 6 },
+    }, try spans(arena, chain, 0, .{ .styles = &by_chain, .chosen = .cartoon }));
 }
