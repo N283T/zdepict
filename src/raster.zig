@@ -140,15 +140,30 @@ pub const Target = struct {
 
     /// A triangle with a colour at each corner, blended across it.
     pub fn blended(self: *Target, p: [3]Vec3, n: [3]Vec3, colors: [3]Rgb, id: u32) void {
-        self.owned(p, n, colors, .{ id, id, id });
+        self.owned(p, n, colors, .{ id, id, id }, .{ 0, 0, 0 });
     }
 
-    /// A triangle whose corners may belong to different objects: each
-    /// point then takes the colour and the id of the corner it is nearest
-    /// to. Corners of one object blend their colours.
-    pub fn owned(self: *Target, p: [3]Vec3, n: [3]Vec3, colors: [3]Rgb, ids: [3]u32) void {
+    /// A triangle whose corners may belong to different objects. Between
+    /// two objects, `leads` says how far inside its own object each corner
+    /// is (negative when it is over the border), and the border is where
+    /// that falls to zero across the triangle; with no leads, or three
+    /// objects, each point takes the corner it is nearest to. Corners of
+    /// one object blend their colours.
+    pub fn owned(self: *Target, p: [3]Vec3, n: [3]Vec3, colors: [3]Rgb, ids: [3]u32, leads: [3]f32) void {
         const id = ids[0];
         const shared = ids[1] != id or ids[2] != id;
+        // The corner that stands for the other object, when there is one
+        // other; and each corner's lead as seen from the first object.
+        var other: ?usize = null;
+        var signed: [3]f32 = undefined;
+        if (shared) {
+            const two = ids[1] == id or ids[2] == id or ids[1] == ids[2];
+            const led = leads[0] != 0 or leads[1] != 0 or leads[2] != 0;
+            if (two and led) {
+                other = if (ids[1] != id) 1 else 2;
+                for (0..3) |k| signed[k] = if (ids[k] == id) leads[k] else -leads[k];
+            }
+        }
         if (self.record) |mesh| return mesh.blended(p, n, colors, id);
         const plain = std.mem.eql(u8, &colors[0], &colors[1]) and std.mem.eql(u8, &colors[0], &colors[2]);
         var px: [3]f32 = undefined;
@@ -185,7 +200,9 @@ pub const Target = struct {
                 self.depth[i] = z;
                 self.normal[i] = normal;
                 if (shared) {
-                    const nearest: usize = if (w0 >= w1 and w0 >= w2) 0 else if (w1 >= w2) 1 else 2;
+                    const nearest: usize = if (other) |far|
+                        (if (w0 * signed[0] + w1 * signed[1] + w2 * signed[2] >= 0) 0 else far)
+                    else if (w0 >= w1 and w0 >= w2) 0 else if (w1 >= w2) 1 else 2;
                     self.albedo[i] = colors[nearest];
                     self.id[i] = ids[nearest];
                     continue;
@@ -217,7 +234,7 @@ test "a triangle shared by two objects is split between them" {
     target.origin_x = 0;
     target.origin_y = 20;
     const up: Vec3 = .{ 0, 0, 1 };
-    target.owned(.{ .{ 0, 0, 0 }, .{ 20, 0, 0 }, .{ 0, 20, 0 } }, .{ up, up, up }, .{ .{ 255, 0, 0 }, .{ 0, 0, 255 }, .{ 255, 0, 0 } }, .{ 1, 2, 1 });
+    target.owned(.{ .{ 0, 0, 0 }, .{ 20, 0, 0 }, .{ 0, 20, 0 } }, .{ up, up, up }, .{ .{ 255, 0, 0 }, .{ 0, 0, 255 }, .{ 255, 0, 0 } }, .{ 1, 2, 1 }, .{ 0, 0, 0 });
     // Near the second corner the pixels are its own, unmixed; elsewhere
     // the first object's.
     const near = 18 * 20 + 16;
@@ -226,6 +243,22 @@ test "a triangle shared by two objects is split between them" {
     const far = 18 * 20 + 2;
     try std.testing.expectEqual(@as(u32, 1), target.id[far]);
     try std.testing.expectEqual(Rgb{ 255, 0, 0 }, target.albedo[far]);
+}
+
+test "leads move the border between two objects off the middle" {
+    var target = try Target.init(std.testing.allocator, 40, 40);
+    defer target.deinit(std.testing.allocator);
+    target.scale = 1;
+    target.origin_x = 0;
+    target.origin_y = 40;
+    const up: Vec3 = .{ 0, 0, 1 };
+    const red: Rgb = .{ 255, 0, 0 };
+    const blue: Rgb = .{ 0, 0, 255 };
+    // The first object leads by 3 at its corners, the second by 1 at its
+    // own: the border lies a quarter of the way from the second's corner.
+    target.owned(.{ .{ 0, 0, 0 }, .{ 40, 0, 0 }, .{ 0, 40, 0 } }, .{ up, up, up }, .{ red, blue, red }, .{ 1, 2, 1 }, .{ 3, 1, 3 });
+    try std.testing.expectEqual(@as(u32, 1), target.id[39 * 40 + 24]);
+    try std.testing.expectEqual(@as(u32, 2), target.id[39 * 40 + 34]);
 }
 
 test "a sphere covers its disc and is nearest at the centre" {
