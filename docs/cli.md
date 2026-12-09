@@ -79,7 +79,16 @@ Drawing:
       --chain-style <id>=<name>
                           Draw a chain in a style of its own, or not at
                           all with 'hidden', such as 'A=surface' or
-                          'A=sticks,C=hidden'
+                          'A=sticks,C=hidden'. 'ligands-only' hides
+                          a chain but not its ligands, and the id '*'
+                          is every chain not named.
+      --see-through <0..1>
+                          Draw the surface this opaque over the rest,
+                          so that what it hides shows through, such
+                          as 0.35 (PNG)
+      --within <style>    With --see-through: also draw the chains of
+                          the surface in this style under it, such as
+                          cartoon
       --chain-ids <name>  label or auth: which id those two and a
                           selection name a chain by, the file's own
                           (label_asym_id, the default) or the authors'
@@ -125,6 +134,9 @@ Drawing:
       --scale <px/A>      Draw at this many pixels per Angstrom instead
                           of fitting the picture: pictures drawn with
                           one scale can be laid side by side
+      --keep-frame        Fit the picture to the whole entry, whatever
+                          is hidden, so that pictures of its parts
+                          lie over one another
       --trim              Make a PNG only as large as what is drawn and
                           its margin; --width and --height are then
                           the most it may be
@@ -174,6 +186,9 @@ PNG only:
                           colour as it rises (default: 1)
       --scale-lines       Take --outline as the width in a picture 800
                           pixels wide, and widen it with the picture
+      --fill <0-8>        How heavily the chalk and neon looks fill
+                          their shapes, as a multiple of their own
+                          (default: 1); 2 is clearly brighter
       --glow <0-8>        Reach of the glow of the neon look, as a
                           multiple of its own; 0 is none (default: 1)
       --no-shadow         No drop shadow
@@ -184,6 +199,8 @@ PNG only:
       --colors <n>        Palette size, 2-256, or 0 for full colour
                           (default: 256; a palette makes a smaller file)
 
+      --list              Write the entry's chains and ligands, with
+                          the ids the options take, and no picture
   -v, --verbose           Report what was drawn on standard error
   -h, --help              Show this help
   -V, --version           Show the version
@@ -261,6 +278,15 @@ chains whose style is `surface`, the picture's or a chain's own, and
 `--within cartoon` draws those chains in another style under their
 surface as well. The surface is laid over the rest as a sheet of glass:
 what stands in front of it is behind the glass too. PNG only.
+
+`--list` writes what the entry holds, one line for each chain and each
+ligand, with the ids these options take, and draws nothing:
+
+```text
+chain	A	auth A	protein	99 residues
+chain	B	auth B	protein	99 residues
+ligand	MK1	chain C	auth B	45 atoms
+```
 
 A picture is fitted to what it draws, so hiding a chain moves and enlarges
 the rest. `--keep-frame` fits it to the whole entry whatever is hidden:
@@ -401,6 +427,12 @@ saturation, with 0 for grey. `--outline` is a width in pixels; with
 `--scale-lines` it is the width in a picture 800 pixels wide and grows with
 the picture, so that a large picture shown small has the lines of a small
 one.
+
+`chalk` and `neon` leave much of their dark ground showing through the
+shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's
+faces twice as bright; `--fill 0.5` thins them. In `comic`, the dark of the
+dots is what `--contrast` sets: `--contrast 0.4` keeps the colours close
+to flat.
 
 `--background` replaces it, and `--background none` leaves it out, for
 laying the picture on a backdrop of your own. The glow of `neon` is then

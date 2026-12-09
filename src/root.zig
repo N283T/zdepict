@@ -111,6 +111,8 @@ pub const Options = struct {
     gloss: f32 = 1,
     /// Reach of the glow of `neon`, as a multiple of its own.
     glow: f32 = 1,
+    /// See `paint.Options.fill`.
+    fill: f32 = 1,
     /// Strength of the colours (see `paint.Options.saturation`).
     saturation: f32 = 1,
     /// The drop shadow on the background.
@@ -139,6 +141,52 @@ pub const Summary = struct {
     /// Id of the chemical component, when that is what was drawn.
     component: ?[]const u8 = null,
 };
+
+/// Writes what `loaded` holds that an option can name: a line for each
+/// chain and for each kind of ligand in each chain, with both of a
+/// chain's ids.
+pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
+    const s = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => |*c| {
+            try w.print("component\t{s}\t{d} atoms\n", .{ loaded.summary().component orelse "", c.atoms.len });
+            return;
+        },
+    };
+    for (s.chains) |chain| {
+        var protein: usize = 0;
+        for (chain.residues) |residue| {
+            if (residue.kind == .protein) protein += 1;
+        }
+        const kind = if (protein * 2 >= chain.residues.len) "protein" else "nucleic";
+        try w.print("chain\t{s}\tauth {s}\t{s}\t{d} residues\n", .{ chain.asym, chain.id(.auth), kind, chain.residues.len });
+    }
+    // Hetero atoms of one residue are consecutive, and so are the residues
+    // of one chain id.
+    var i: usize = 0;
+    while (i < s.atoms.len) {
+        const first = s.atoms[i];
+        if (!first.hetero) {
+            i += 1;
+            continue;
+        }
+        var atoms: usize = 0;
+        var copies: usize = 0;
+        var group: ?u32 = null;
+        while (i < s.atoms.len) : (i += 1) {
+            const atom = s.atoms[i];
+            if (!atom.hetero or atom.chain != first.chain or atom.comp_key != first.comp_key) break;
+            if (group == null or group.? != atom.group) copies += 1;
+            group = atom.group;
+            atoms += 1;
+        }
+        try w.print("ligand\t{s}\tchain {s}\tauth {s}\t{d} atoms", .{
+            s.componentId(first.comp_key), s.chainId(first.chain, .label), s.chainId(first.chain, .auth), atoms,
+        });
+        if (copies > 1) try w.print(" in {d} residues", .{copies});
+        try w.writeByte('\n');
+    }
+}
 
 pub const RenderError = structure.ReadError || compound.ReadError || std.Io.Writer.Error;
 
@@ -742,6 +790,7 @@ fn rasterizeOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         .contrast = std.math.clamp(options.contrast, 0, 2),
         .gloss = std.math.clamp(options.gloss, 0, 2),
         .glow = std.math.clamp(options.glow, 0, 8),
+        .fill = std.math.clamp(options.fill, 0, 8),
         .saturation = std.math.clamp(options.saturation, 0, 5),
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
@@ -978,6 +1027,31 @@ test "a see-through surface covers what the surface does, less than wholly" {
     var filled = try rasterize(gpa, &loaded, glass);
     defer filled.deinit(gpa);
     try std.testing.expect(opaqueCount(&filled) > opaqueCount(&through));
+}
+
+test "the listing names each chain and ligand by the ids the options take" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try list(&loaded, &out.writer);
+    try std.testing.expect(std.mem.startsWith(u8, out.written(), "chain\tA\tauth A\t"));
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "\nligand\t") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "\tchain B\t") != null);
+}
+
+test "chalk fills more heavily when asked to" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var sums = [2]u64{ 0, 0 };
+    for ([_]f32{ 1, 2 }, &sums) |fill, *sum| {
+        var image = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .fill = fill, .draw = .{ .look = .chalk, .style = .surface } });
+        defer image.deinit(gpa);
+        for (image.rgba) |byte| sum.* += byte;
+    }
+    try std.testing.expect(sums[1] > sums[0]);
 }
 
 test "render writes a deterministic SVG" {
