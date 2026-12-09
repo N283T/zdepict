@@ -93,4 +93,9 @@ zdepict is licensed under the [MIT License](LICENSE). The code it includes
 from other projects, and their licences, are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); a viewer page carries the
 same notices in a comment at its top, so a page can be passed on as it is.
-Pictures and movies made with zdepict are yours.
+
+zdepict puts no conditions of its own on the pictures and movies it makes.
+What you draw keeps its own: the rights in a structure and any agreement it
+came under stay as they were. A viewer page written from a structure holds
+that structure's file, and the trajectory frames if one was given, so
+passing the page on passes the data on, which a picture does not.
