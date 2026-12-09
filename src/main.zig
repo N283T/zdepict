@@ -89,6 +89,13 @@ const usage =
     \\      --glass-shade <0-1> With --see-through: how far the surface is
     \\                          shaded; 0 is its colour alone, an even veil
     \\                          with its outline (default: 1)
+    \\      --glass-rim <0-1>   With --see-through: make the surface clearer
+    \\                          face-on and opaque where it turns away, as
+    \\                          glass and water are; 1 leaves the middle
+    \\                          nearly clear (default: 0)
+    \\      --glass-ink <hex>   With --see-through: the colour of the
+    \\                          surface's outline, such as a light one on a
+    \\                          dark background
     \\      --ligands-over      With --see-through: draw the ligands over the
     \\                          surface, in their own colours undimmed
     \\      --over <selection>  With --see-through: draw these residues over
@@ -330,7 +337,7 @@ const valued = [_][]const u8{
     "--sticks",       "--paint",          "--ink-tint",      "--detail",       "--contrast",     "--gloss",         "--glow",
     "--saturation",   "--scale",          "--element-color", "--see-through",  "--within",       "--fill",          "--glass",
     "--hide-ligands", "--solid",          "--along",         "--ligand-color", "--ligand-scale", "--over",          "--trim-margin",
-    "--where",        "--where-centroid", "--glass-shade",   "--over-color",   "--over-scale",
+    "--where",        "--where-centroid", "--glass-shade",   "--glass-rim",    "--glass-ink",    "--over-color",    "--over-scale",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -494,6 +501,12 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const shade = std.fmt.parseFloat(f32, value) catch return false;
         if (!(shade >= 0 and shade <= 1)) return false;
         o.glass_shade = shade;
+    } else if (eql(u8, name, "--glass-rim")) {
+        const rim = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(rim >= 0 and rim <= 1)) return false;
+        o.glass_rim = rim;
+    } else if (eql(u8, name, "--glass-ink")) {
+        o.glass_ink = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--solid")) {
         var ids = std.mem.tokenizeScalar(u8, value, ',');
         while (ids.next()) |id| {

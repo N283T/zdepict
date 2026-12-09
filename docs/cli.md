@@ -386,6 +386,27 @@ alone, an even veil with its outline, so that white glass over
 `--glass-shade 0.5` keeps half the shading, and 1 (the default) all of
 it.
 
+Glass on a dark ground reads as glass where it is clear face-on and bright
+where it turns away from the viewer, as a drop of water or a bubble is.
+`--glass-rim 1` does that: the glass's opacity at each pixel runs from
+`--see-through` face-on (lowered as the rim grows, to 0.15 of it at 1, so
+that the middle clears) up to opaque where the surface is edge-on, at its
+silhouette and in its creases, following the cube of 1 - n.v. 0 (the
+default) is `--see-through` everywhere, and 0.5 keeps more of the veil.
+`--glass-ink '#ffffff'` draws the glass's outline in that colour, untinted,
+so that the rim's line is light on a dark ground. On `#06080e`,
+
+```sh
+zdepict 1flv.cif --style surface --see-through 0.25 --glass '#dfeaf4' \
+  --glass-shade 0 --glass-rim 1 --glass-ink '#ffffff' --within cartoon \
+  --ligands-over --background '#06080e' -o drop.png
+```
+
+is a clear drop with a white rim; amber glass (`--glass '#f0a030'
+--glass-ink '#ffe0a0'`) glows at its edges. On a light ground the same
+settings with `--glass '#9cc4e4'` and the default ink give frosted glass.
+With `--glass-shade 1` the rim keeps the light's shading as well.
+
 `--over <selection>` lifts residues over the glass in the same way, in the
 selection language of `--sticks` and `--paint`: `--over ':CRO'` draws the
 chromophore of a fluorescent protein, which is part of its chain, as

@@ -104,6 +104,14 @@ pub const Options = struct {
     /// solid surface is, by light, contact shadows and the depth cue; 0
     /// not at all, in its colour alone and its outline.
     glass_shade: f32 = 1,
+    /// With `see_through`: how far the glass is clearer face-on and more
+    /// opaque where it turns away from the viewer, 0 to 1, as glass and
+    /// water are. 0 is `see_through` everywhere; 1 leaves the middle of a
+    /// face nearly clear and the colour to the silhouette and the creases.
+    glass_rim: f32 = 0,
+    /// With `see_through`: the colour of the glass's outline, in place of
+    /// the look's own ink.
+    glass_ink: ?style.Rgb = null,
     /// With `see_through`: ids (see `style.Options.chain_ids`) of the
     /// chains whose surface stays opaque, under the glass of the others.
     solid: []const []const u8 = &.{},
@@ -136,7 +144,8 @@ pub const Options = struct {
     /// Outline width in pixels; 0 draws no ink, `null` is the look's own
     /// (`paint.outlineOf`).
     outline: ?f32 = null,
-    /// See `paint.Options` for these four.
+    /// See `paint.Options` for these five.
+    ink: ?style.Rgb = null,
     ink_tint: f32 = 0.45,
     detail: f32 = 1,
     contrast: f32 = 1,
@@ -927,6 +936,8 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     above.gloss *= shade;
     above.occlusion *= shade;
     above.fog *= shade;
+    if (options.glass_ink) |rgb| above.ink = rgb;
+    const rim = std.math.clamp(options.glass_rim, 0, 1);
     if (options.glass != null) {
         above.draw.chain_colors = tinted;
         above.draw.paints = &.{};
@@ -962,11 +973,15 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
 
     // The pictures fade with depth as one picture would: over the depth of
     // all of them.
+    // With a rim, how squarely the glass faces the viewer at each pixel.
+    var facing: ?Facing = null;
+    defer if (facing) |*f| f.deinit(gpa);
     var image, var glass, const depth = paint: {
         var drawn_below = try drawOnce(gpa, loaded, below);
         defer drawn_below.deinit(gpa);
         var drawn_above = try drawOnce(gpa, loaded, above);
         defer drawn_above.deinit(gpa);
+        if (rim > 0) facing = try Facing.of(gpa, &drawn_above.target, std.math.clamp(options.supersample, 1, 4), drawn_above.cell);
         const depth = unionOf(drawn_below.depthRange(), drawn_above.depthRange());
         var painted_below = try paintOnce(gpa, &drawn_below, below, depth);
         errdefer painted_below.deinit(gpa);
@@ -975,11 +990,18 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     errdefer image.deinit(gpa);
     defer glass.deinit(gpa);
     std.debug.assert(glass.rgba.len == image.rgba.len);
+    // The rim lowers the opacity face-on, so that the middle clears.
+    const face_on = opacity * (1 - glass_rim_clearing * rim);
     var i: usize = 0;
     while (i < image.rgba.len) : (i += 4) {
         const top = glass.rgba[i..][0..4];
         const base = image.rgba[i..][0..4];
         var through = opacity;
+        if (facing) |f| {
+            const p = i / 4;
+            const turned_away = glassRim(f.at(p % image.width, p / image.width));
+            through = face_on + (1 - face_on) * rim * turned_away;
+        }
         if (body) |drawn| {
             // Whole where the border has nothing under it; a gap in the
             // surface that the border fills is glass like the surface.
@@ -1060,6 +1082,64 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     }
     return image;
 }
+
+/// How much of the face-on opacity of glass a full rim takes away.
+const glass_rim_clearing = 0.85;
+
+/// How far glass is turned away from the viewer, 0 face-on to 1 edge-on,
+/// for its normal's component towards the viewer: a Fresnel-like falloff,
+/// the cube of (1 - n.v), that stays low over most of a face and rises
+/// steeply near its silhouette. It is full a little before edge-on, at
+/// n.v = 0.15, since a pixel at the silhouette averages normals that are
+/// not quite edge-on.
+fn glassRim(toward: f32) f32 {
+    const away = std.math.clamp((1 - toward) / 0.85, 0, 1);
+    return away * away * away;
+}
+
+/// The mean component towards the viewer of the normals drawn in each
+/// pixel of a picture, from its supersampled target; 0 where nothing is
+/// drawn, as the silhouette is edge-on.
+const Facing = struct {
+    values: []f32,
+    width: usize,
+    height: usize,
+    /// Side of a large pixel of the `pixel` look, else 1.
+    cell: usize,
+
+    fn of(gpa: std.mem.Allocator, target: *const raster.Target, ss: usize, cell: usize) std.mem.Allocator.Error!Facing {
+        const width = target.width / ss;
+        const height = target.height / ss;
+        const values = try gpa.alloc(f32, width * height);
+        for (0..height) |y| {
+            for (0..width) |x| {
+                var sum: f32 = 0;
+                var count: f32 = 0;
+                for (0..ss) |sy| {
+                    for (0..ss) |sx| {
+                        const j = (y * ss + sy) * target.width + x * ss + sx;
+                        if (target.id[j] == raster.background) continue;
+                        sum += @abs(target.normal[j][2]);
+                        count += 1;
+                    }
+                }
+                values[y * width + x] = if (count > 0) sum / count else 0;
+            }
+        }
+        return .{ .values = values, .width = width, .height = height, .cell = cell };
+    }
+
+    fn deinit(self: *Facing, gpa: std.mem.Allocator) void {
+        gpa.free(self.values);
+    }
+
+    /// At pixel (`x`, `y`) of the finished picture.
+    fn at(self: Facing, x: usize, y: usize) f32 {
+        const fx = @min(x / self.cell, self.width - 1);
+        const fy = @min(y / self.cell, self.height - 1);
+        return self.values[fy * self.width + fx];
+    }
+};
 
 fn rasterizeOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
     var drawn = try drawOnce(gpa, loaded, options);
@@ -1149,6 +1229,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .saturation = std.math.clamp(options.saturation, 0, 5),
         .dot_cell = dotCellFor(options),
         .hatch_gap = hatchGapFor(options),
+        .ink = options.ink,
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
     if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale };
@@ -1667,6 +1748,35 @@ test "unshaded glass is one even colour inside its outline" {
     // smoothed edge mixes.
     try std.testing.expect(tones[0] > 100);
     try std.testing.expect(tones[1] < 10);
+}
+
+test "glass with a rim is clearer face-on and opaque edge-on, in the ink asked for" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 160, .height = 120, .shadow = false, .see_through = 0.5, .glass = .{ 160, 200, 255 }, .glass_shade = 0, .draw = .{ .style = .surface, .ligands = .none } };
+    // The least and the most alpha of what is drawn, and the pixels of
+    // the ink asked for.
+    var least = [2]u8{ 255, 255 };
+    var most = [2]u8{ 0, 0 };
+    var red = [2]usize{ 0, 0 };
+    for ([_]f32{ 0, 1 }, 0..) |rim, k| {
+        options.glass_rim = rim;
+        options.glass_ink = if (rim > 0) .{ 255, 0, 0 } else null;
+        var image = try rasterize(gpa, &loaded, options);
+        defer image.deinit(gpa);
+        for (0..image.rgba.len / 4) |i| {
+            const p = image.rgba[i * 4 ..][0..4];
+            if (p[3] == 0) continue;
+            least[k] = @min(least[k], p[3]);
+            most[k] = @max(most[k], p[3]);
+            if (p[0] > 200 and p[1] < 60 and p[2] < 60) red[k] += 1;
+        }
+    }
+    try std.testing.expect(most[0] <= 128);
+    try std.testing.expect(most[1] > 240);
+    try std.testing.expect(least[1] < 40);
+    try std.testing.expect(red[0] == 0 and red[1] > 20);
 }
 
 test "the listing names each chain and ligand by the ids the options take" {
