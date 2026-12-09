@@ -158,7 +158,8 @@ pub fn heteroHiddenBy(s: *const structure.Structure, options: style.Options, def
 /// picture's own style. A hetero atom is hidden when its own chain id is,
 /// and with the hidden chain whose author id it shares: the chain a ligand
 /// was deposited with. A chain may be hidden with its ligands left drawn
-/// (`style.ChainStyle.ligands`).
+/// (`style.ChainStyle.ligands`). A hetero atom is hidden too when its
+/// component is one of `style.Options.hidden_ligands`.
 pub const Passes = struct {
     default: style.Style,
     /// Per chain; `null` for a hidden one.
@@ -166,6 +167,8 @@ pub const Passes = struct {
     /// By the ordinal of an atom's chain, modulo the length: whether the
     /// hetero atoms that carry it are hidden.
     hetero_hidden: []bool = &.{},
+    /// `comp_key` of the components whose hetero atoms are hidden.
+    hidden_comps: []const u32 = &.{},
 
     pub fn init(scratch: Allocator, s: *const structure.Structure, options: style.Options, default: style.Style) Allocator.Error!Passes {
         const per_chain = try scratch.alloc(?style.Style, s.chains.len);
@@ -177,10 +180,17 @@ pub const Passes = struct {
                 hidden.* = heteroHiddenBy(s, options, default, @intCast(ordinal));
             }
         }
-        return .{ .default = default, .per_chain = per_chain, .hetero_hidden = hetero_hidden };
+        var hidden_comps: std.ArrayList(u32) = .empty;
+        if (options.hidden_ligands.len > 0) {
+            for (s.components) |component| {
+                if (options.hidesLigand(component.id)) try hidden_comps.append(scratch, component.key);
+            }
+        }
+        return .{ .default = default, .per_chain = per_chain, .hetero_hidden = hetero_hidden, .hidden_comps = hidden_comps.items };
     }
 
     fn heteroHidden(self: Passes, atom: structure.Atom) bool {
+        if (std.mem.indexOfScalar(u32, self.hidden_comps, atom.comp_key) != null) return true;
         if (self.hetero_hidden.len == 0) return false;
         return self.hetero_hidden[atom.chain % self.hetero_hidden.len];
     }

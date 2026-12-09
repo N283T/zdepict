@@ -249,6 +249,9 @@ pub const Options = struct {
     /// Which id `chain_colors`, `chain_styles` and selections name chains
     /// by.
     chain_ids: structure.ChainIds = .label,
+    /// Chemical component ids, such as `OLA`, whose ligands are not drawn.
+    /// Letter case does not matter.
+    hidden_ligands: []const []const u8 = &.{},
 
     /// Colour of the carbon atoms of ligands; `null` for the usual grey.
     ligand_carbon: ?Rgb = null,
@@ -273,6 +276,14 @@ pub const Options = struct {
             if (std.mem.eql(u8, one.asym, "*")) return one;
         }
         return null;
+    }
+
+    /// Whether the ligands of the component with this id are left out.
+    pub fn hidesLigand(self: Options, comp: []const u8) bool {
+        for (self.hidden_ligands) |id| {
+            if (std.ascii.eqlIgnoreCase(id, comp)) return true;
+        }
+        return false;
     }
 
     /// Whether the chains with this id are hidden together with their

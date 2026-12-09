@@ -117,6 +117,9 @@ const usage =
     \\                          names every element not listed, so
     \\                          '*=#ff5fa2' draws a molecule in one colour
     \\      --ligands <name>    auto, sticks, spheres or none
+    \\      --hide-ligands <ids>
+    \\                          Do not draw the ligands with these chemical
+    \\                          component ids, such as 'OLA,PEG,SO4'
     \\      --links <name>      Bonds between residues, from struct_conn: all,
     \\                          covalent (no metal coordination) or none
     \\                          (default: all)
@@ -243,6 +246,8 @@ const Args = struct {
     chain_style_count: usize = 0,
     paints: [max_chain_colors]zdepict.style.Paint = undefined,
     paint_count: usize = 0,
+    hidden_ligands: [256][]const u8 = undefined,
+    hidden_ligand_count: usize = 0,
     movie: ?movie.Kind = null,
     trajectory: ?[]const u8 = null,
     models: bool = false,
@@ -270,7 +275,7 @@ const valued = [_][]const u8{
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",
+    "--glass",       "--hide-ligands",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -415,6 +420,14 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.links = std.meta.stringToEnum(zdepict.bonds.Links, value) orelse return false;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
+    } else if (eql(u8, name, "--hide-ligands")) {
+        var ids = std.mem.tokenizeScalar(u8, value, ',');
+        while (ids.next()) |id| {
+            if (args.hidden_ligand_count == args.hidden_ligands.len) return false;
+            args.hidden_ligands[args.hidden_ligand_count] = id;
+            args.hidden_ligand_count += 1;
+        }
+        o.draw.hidden_ligands = args.hidden_ligands[0..args.hidden_ligand_count];
     } else if (eql(u8, name, "--colors")) {
         const n = std.fmt.parseInt(u32, value, 10) catch return false;
         if (n == 1 or n > 256) return false;

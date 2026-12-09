@@ -280,6 +280,14 @@ only for ligands deposited with no chain.
 stands for every chain that is not named: `--chain-style '*=ligands-only'`
 draws the ligands alone.
 
+`--hide-ligands OLA,PEG,SO4` leaves out every ligand with one of these
+chemical component ids, whatever chain it is in: the lipids and additives
+of a membrane protein in one option. Letter case does not matter, and the
+picture is fitted to what is left (`--keep-frame` aside). It applies to
+every style, to `--see-through` and to SVG. A side chain drawn because it
+is near such a ligand (`--pocket`) or linked to it stays; the viewer does
+not have the option.
+
 `--see-through 0.35` draws the surface that opaque over the rest of the
 picture, so that a ligand it buries shows through it. It applies to the
 chains whose style is `surface`, the picture's or a chain's own, and

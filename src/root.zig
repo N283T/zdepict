@@ -384,6 +384,7 @@ fn framed(options: Options) style.Options {
     var draw = options.draw;
     if (options.keep_frame) {
         draw.chain_styles = &.{};
+        draw.hidden_ligands = &.{};
         if (draw.ligands == .none) draw.ligands = .auto;
     }
     return draw;
@@ -554,6 +555,7 @@ pub fn pickOn(loaded: *const Loaded, options: Options, geometry: *const mesh.Mes
     var best_d: f32 = 6 * 6;
     for (model.atoms, 0..) |atom, index| {
         if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
+        if (atom.hetero and options.draw.hidesLigand(model.componentId(atom.comp_key))) continue;
         if (!atom.hetero and options.draw.chain_styles.len > 0 and
             options.draw.chainStyle(model.chainId(atom.chain, options.draw.chain_ids), chosen) == null) continue;
         const d = vec.sub(view.apply(atom.pos), spot);
@@ -1015,6 +1017,35 @@ test "hiding a chain hides the hetero atoms that carry its id" {
         }
     }
     try std.testing.expect(covered[1] > 0 and covered[1] < covered[0]);
+}
+
+test "ligands hidden by component id are not drawn and not fitted to" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const box: solid.Box = .{ .min = .{ -8, -8 }, .max = .{ 8, 8 } };
+    // Letter case does not matter, and an id the entry lacks does nothing.
+    const ids = [_][]const u8{ "OLA", "zn" };
+    for ([_]style.Style{ .cartoon, .sticks, .atoms, .surface }) |chosen| {
+        var with = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .box = box, .draw = .{ .style = chosen } });
+        defer with.deinit(gpa);
+        var without = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .box = box, .draw = .{ .style = chosen, .hidden_ligands = &ids } });
+        defer without.deinit(gpa);
+        try std.testing.expect(opaqueCount(&without) > 0 and opaqueCount(&without) < opaqueCount(&with));
+    }
+    const whole = extent(&loaded, .{});
+    const fitted = extent(&loaded, .{ .draw = .{ .hidden_ligands = &ids } });
+    const kept = extent(&loaded, .{ .keep_frame = true, .draw = .{ .hidden_ligands = &ids } });
+    try std.testing.expect(fitted.max[1] - fitted.min[1] < whole.max[1] - whole.min[1]);
+    try std.testing.expectEqual(whole.max, kept.max);
+
+    var plain: std.Io.Writer.Allocating = .init(gpa);
+    defer plain.deinit();
+    _ = try render(gpa, tiny, &plain.writer, .{ .format = .svg });
+    var bare: std.Io.Writer.Allocating = .init(gpa);
+    defer bare.deinit();
+    _ = try render(gpa, tiny, &bare.writer, .{ .format = .svg, .draw = .{ .hidden_ligands = &ids } });
+    try std.testing.expect(std.mem.count(u8, bare.written(), "<circle") < std.mem.count(u8, plain.written(), "<circle"));
 }
 
 fn opaqueCount(image: *const Image) usize {
