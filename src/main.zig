@@ -1439,6 +1439,7 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .altloc = options.altloc orelse "",
         .ring_colors = .{ .list = options.draw.ring_colors },
         .copy_colors = .{ .list = options.draw.copy_colors },
+        .background = if (options.background) |rgb| zdepict.style.pack(rgb) else null,
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
         .over = options.over,
         .over_color = if (options.over_color) |rgb| zdepict.style.pack(rgb) else null,

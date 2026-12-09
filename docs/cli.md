@@ -1271,3 +1271,12 @@ PNG is the default because it is smaller and looks the same everywhere. For
 `4hhb` at 640x480 the PNG is about 70 kB and the SVG 437 kB. SVG scales
 without loss and can be edited, but its ribbons are flat and it has no
 shading, shadows or looks.
+
+## The viewer page
+
+`--format html` (or an `-o` ending in `.html`) writes the viewer with the
+structure in it, opening with the options given: the style, the look, the
+colours, the view, and `--background`, which the page's Background control
+then shows (one of its list, or a colour of its own). `--background none`
+gives the page no background of its own; the viewer has no transparent
+background in every look, so a look with its own paper keeps it there.

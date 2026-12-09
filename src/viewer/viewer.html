@@ -3675,8 +3675,13 @@ function wire() {
       select.selectedIndex = 0;
       if (INITIAL[name] && names[name].includes(INITIAL[name])) select.value = INITIAL[name];
     }
-    document.getElementById("back").value = "";
-    document.getElementById("backColor").hidden = true;
+    // The background the page was written with, one of the list's or a
+    // colour of its own.
+    const back = document.getElementById("back"), backColor = document.getElementById("backColor");
+    const given = INITIAL.background != null ? hex6(INITIAL.background) : "";
+    back.value = given === "" || [...back.options].some(option => option.value === given) ? given : "custom";
+    backColor.value = "#" + (given || "ffffff");
+    backColor.hidden = back.value !== "custom";
     preset();
     for (const name of SLIDERS) {
       if (INITIAL[name] != null) document.getElementById(name).value = INITIAL[name];

@@ -97,6 +97,9 @@ pub const Initial = struct {
     copy_colors: Colors = .{},
     /// 0xRRGGBB: the paper the hatch look prints on.
     hatch_paper: ?u32 = null,
+    /// 0xRRGGBB: the colour behind the molecule; the look's own, or none,
+    /// when `null`.
+    background: ?u32 = null,
 };
 
 /// A list of colours, written for the viewer as 0xRRGGBB numbers.
@@ -198,6 +201,8 @@ test "a page opens with the ligand and glass settings it was written with" {
         .altloc = "B",
         .ring_colors = .{ .list = &.{ .{ 0xd0, 0x4a, 0x4a }, .{ 0xc8, 0xc8, 0xc8 } } },
         .hatch_paper = 0xffffff,
+        .copy_colors = .{ .list = &.{.{ 0x4a, 0x7c, 0xd0 }} },
+        .background = 0x2a2d34,
     });
     const page = out.written();
     for ([_][]const u8{
@@ -225,6 +230,8 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"altloc\":\"B\"",
         "\"ring_colors\":[13650506,13158600]",
         "\"hatch_paper\":16777215",
+        "\"copy_colors\":[4881616]",
+        "\"background\":2764084",
     }) |wanted| {
         try std.testing.expect(std.mem.indexOf(u8, page, wanted) != null);
     }
