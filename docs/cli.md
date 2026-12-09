@@ -333,6 +333,15 @@ over the glass than beside it. The pale looks stay pale there too:
 `sketch` and `hatch` keep a fifth of the colour (`--saturation 3` keeps
 more), and `neon` draws every body as a glowing rim on a dark face.
 
+`--over <selection>` lifts residues over the glass in the same way, in the
+selection language of `--sticks` and `--paint`: `--over ':CRO'` draws the
+chromophore of a fluorescent protein, which is part of its chain, as
+sticks on top of the glass and of whatever else is drawn, by element with
+carbon in the colour of its residue. The residues are drawn as sticks
+whether or not they are drawn under the glass (as a side chain of
+`--sticks`, or not at all), and a ligand they name in the style of the
+ligands. With `--ligands-over` both are lifted.
+
 `--list` writes what the entry holds, one line for each chain and each
 ligand, with the ids these options take, and draws nothing:
 

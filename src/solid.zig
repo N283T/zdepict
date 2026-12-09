@@ -23,6 +23,7 @@ const scene = @import("scene.zig");
 const compound = @import("compound.zig");
 const raster = @import("raster.zig");
 const surface = @import("surface.zig");
+const select = @import("select.zig");
 
 const Allocator = std.mem.Allocator;
 const Vec3 = vec.Vec3;
@@ -495,11 +496,19 @@ pub fn draw(
         .subdivisions = if (s.residueCount() > fine_ribbon_residues) 6 else 10,
     };
     const passes: scene.Passes = try .init(scratch, s, options, default);
+    // The atoms `options.only` leaves out, where it is given.
+    const only: []const bool = if (options.only.len > 0) try select.lenient(scratch, s, options.only, options.chain_ids) else &.{};
+    const out = struct {
+        fn f(kept: []const bool, index: usize) bool {
+            return kept.len > 0 and !kept[index];
+        }
+    }.f;
     // Ids of a cartoon's pieces, kept apart from pass to pass.
     var next_id: u32 = 0;
 
     for (std.enums.values(style.Style)) |pass| {
         if (!passes.has(pass)) continue;
+        if (only.len > 0 and !pass.atomic()) continue;
         const chosen = pass;
         const skip = try passes.skips(scratch, chosen);
         var scheme = style.Scheme.init(options, s, chosen);
@@ -598,9 +607,9 @@ pub fn draw(
                 const mine = try scratch.alloc(bool, s.atoms.len);
                 var cursor: scene.ResidueCursor = .{};
                 const by_residue = scheme.perResidue();
-                for (s.atoms, colors, mine) |atom, *color, *covered| {
+                for (s.atoms, colors, mine, 0..) |atom, *color, *covered, index| {
                     const chain_index = cursor.chainOf(s, atom);
-                    covered.* = passes.covers(chosen, atom, chain_index);
+                    covered.* = passes.covers(chosen, atom, chain_index) and !out(only, index);
                     if (!covered.*) continue;
                     const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
                     color.* = scheme.atom(atom, s, chain_index, residue_index);
@@ -660,7 +669,7 @@ pub fn draw(
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
-                if (passes.hides(s, a) or passes.hides(s, c)) continue;
+                if (passes.hides(s, a) or passes.hides(s, c) or out(only, bond.a) or out(only, bond.b)) continue;
                 const pa = anchors.place(s, view, bond.a);
                 const pc = anchors.place(s, view, bond.b);
                 const neighbour: ?Vec3 = if (bond.order > 1)
@@ -682,7 +691,7 @@ pub fn draw(
             // ribbon and only needs its stick closed off.
             for (all.shown, sides.colors) |index, color| {
                 const atom = s.atoms[index];
-                if (passes.hides(s, atom)) continue;
+                if (passes.hides(s, atom) or out(only, index)) continue;
                 const on_trace = for ([_][]const u8{ "CA", "P", "C4'" }) |name| {
                     if (atom.name_key == structure.nameKey(name)) break true;
                 } else false;
@@ -695,7 +704,7 @@ pub fn draw(
             }
         }
         for (s.atoms, 0..) |atom, i| {
-            if (!atom.hetero or passes.hides(s, atom)) continue;
+            if (!atom.hetero or passes.hides(s, atom) or out(only, i)) continue;
             const lone = bonds.isLone(s.atoms, i);
             const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) else if (lone) @as(f32, 1.25) else 0.45;
             target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);

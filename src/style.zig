@@ -260,6 +260,10 @@ pub const Options = struct {
     /// Chemical component ids, such as `OLA`, whose ligands are not drawn.
     /// Letter case does not matter.
     hidden_ligands: []const []const u8 = &.{},
+    /// A selection (see `select.zig`): where given, only the residues it
+    /// names are drawn, of the atoms drawn one by one and of the ligands;
+    /// cartoons, surfaces and residue spheres are not drawn at all.
+    only: []const u8 = "",
     /// Draw the surface as one body, whatever chains it is made of, so
     /// that no ink falls where two chains meet: a glass of one colour.
     one_surface: bool = false,

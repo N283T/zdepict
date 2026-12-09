@@ -88,6 +88,9 @@ pub const Options = struct {
     within: ?style.Style = null,
     /// With `see_through`: draw the ligands over the glass, untinted.
     ligands_over: bool = false,
+    /// With `see_through`: a selection (see `select.zig`) whose residues
+    /// are drawn over the glass as well, as sticks.
+    over: []const u8 = "",
     /// With `see_through`: one colour for the glass, whatever the chains'.
     glass: ?style.Rgb = null,
     /// With `see_through`: ids (see `style.Options.chain_ids`) of the
@@ -769,6 +772,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const under = try arena.alloc(style.ChainStyle, model.chains.len + given.len);
     const over = try arena.alloc(style.ChainStyle, model.chains.len + 1);
     const alone = try arena.alloc(style.ChainStyle, model.chains.len + given.len);
+    const lifted = try arena.alloc(style.ChainStyle, model.chains.len + given.len);
     const tinted = try arena.alloc(style.ChainColor, model.chains.len);
     var any = false;
     for (model.chains, 0..) |chain, i| {
@@ -785,11 +789,13 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
             .{ .asym = id, .style = own, .ligands = !options.draw.hidesLigandsOf(id) };
         over[i] = .{ .asym = id, .style = if (is_surface) .surface else null };
         alone[i] = .{ .asym = id, .style = null, .ligands = !options.draw.hidesLigandsOf(id) };
+        lifted[i] = .{ .asym = id, .style = if (own == null) null else .sticks, .ligands = alone[i].ligands };
         tinted[i] = .{ .asym = id, .rgb = options.glass orelse .{ 0, 0, 0 } };
     }
     if (!any) return rasterizeOnce(gpa, loaded, options);
     @memcpy(under[model.chains.len..], given);
     @memcpy(alone[model.chains.len..], given);
+    @memcpy(lifted[model.chains.len..], given);
     over[model.chains.len] = .{ .asym = "*", .style = null };
 
     var one = options;
@@ -868,10 +874,16 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         }
         base[3] = @intFromFloat(@round(std.math.clamp(a * 255, 0, 255)));
     }
-    if (options.ligands_over and options.draw.ligands != .none) {
-        // The ligands once more, alone, over the glass.
+    const ligands_over = options.ligands_over and options.draw.ligands != .none;
+    if (ligands_over or options.over.len > 0) {
+        // The ligands once more, alone, over the glass, and the residues
+        // `over` names as sticks.
         var last = one;
         last.draw.chain_styles = alone;
+        if (options.over.len > 0) {
+            last.draw.chain_styles = lifted;
+            last.draw.only = if (ligands_over) try std.fmt.allocPrint(arena, "({s}) | hetero", .{options.over}) else options.over;
+        }
         last.transparent = true;
         last.background = null;
         last.shadowless = true;
@@ -1598,6 +1610,24 @@ test "ligands drawn over a see-through surface are not dimmed by it" {
     var over = try rasterize(gpa, &loaded, options);
     defer over.deinit(gpa);
     try std.testing.expect(opaqueCount(&over) > opaqueCount(&under));
+}
+
+test "residues named to be over a see-through surface are drawn on it" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 120, .height = 90, .shadow = false, .see_through = 0.5, .glass = .{ 255, 255, 255 }, .draw = .{ .style = .surface, .ligands = .none } };
+    var under = try rasterize(gpa, &loaded, options);
+    defer under.deinit(gpa);
+    options.over = ":1-2";
+    var over = try rasterize(gpa, &loaded, options);
+    defer over.deinit(gpa);
+    try std.testing.expect(opaqueCount(&over) > opaqueCount(&under));
+    // A selection that names nothing draws nothing more.
+    options.over = ":99";
+    var none = try rasterize(gpa, &loaded, options);
+    defer none.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, under.rgba, none.rgba);
 }
 
 test "render writes a deterministic SVG" {

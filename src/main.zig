@@ -88,6 +88,9 @@ const usage =
     \\                          colour, whatever the chains under it have
     \\      --ligands-over      With --see-through: draw the ligands over the
     \\                          surface, in their own colours undimmed
+    \\      --over <selection>  With --see-through: draw these residues over
+    \\                          the surface too, as sticks in their own
+    \\                          colours, such as ':CRO'
     \\      --within <style>    With --see-through: also draw the chains of
     \\                          the surface in this style under it, such as
     \\                          cartoon
@@ -300,7 +303,7 @@ const valued = [_][]const u8{
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale",
+    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -443,6 +446,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const opacity = std.fmt.parseFloat(f32, value) catch return false;
         if (!(opacity >= 0 and opacity <= 1)) return false;
         o.see_through = opacity;
+    } else if (eql(u8, name, "--over")) {
+        if (!isSelection(value)) return false;
+        o.over = value;
     } else if (eql(u8, name, "--glass")) {
         o.glass = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--solid")) {
