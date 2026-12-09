@@ -439,7 +439,9 @@ carbon colour, and `--style sticks` draws the bonds alone, without balls.
 - `pixel`: pixel art, large square pixels and 28 colours.
 - `sticker`: a die-cut sticker for slides and icons. Bright cel shading
   and bold ink inside a white border that follows the whole shape and
-  fills the gaps inside it. Without `--background` everything outside the
+  fills the gaps inside it. A hole wider than about three times the
+  border, such as the middle of a ring, is cut out instead, with the
+  border along its rim. Without `--background` everything outside the
   border is transparent, so the picture drops onto any slide; a small
   `--width` and `--height` make an icon.
 - `silhouette`: flat shapes. Every body (a chain of a surface, a stretch
