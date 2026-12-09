@@ -21,8 +21,8 @@ it.
 The bar at the top is a menu, each entry a picture over its name. It keeps
 to one row: what does not fit goes under the dots at its end. Open
 opens another file (dropping one on the page does too) or fetches an entry
-of the PDB by its ID from files.rcsb.org, which is the one thing the page
-uses the network for (`fetch 4hhb` on the command line of the page does
+of the PDB by its ID, from RCSB, PDBe or PDBj as Settings has it, which is
+the one thing the page uses the network for (`fetch 4hhb` on the command line of the page does
 the same), Snapshot saves
 the picture as it is (a PNG unless Settings says otherwise), Pick names what the pointer is on, Spin turns the
 view, Reset puts it back (as a double-click on the picture does), and Clear
@@ -114,6 +114,7 @@ The gear beside them opens Settings, which the browser remembers:
 - **Spin**: how fast and which way Spin turns the view.
 - **Mouse**: `zdepict` (drag turns, right-drag moves) or `3-button`, as in
   ChimeraX and PyMOL (drag turns, middle-drag moves, right-drag zooms).
+- **Fetch from**: the archive a PDB ID is fetched from: RCSB, PDBe or PDBj.
 - **Menu bar**: which entries are on the bar, and in which order: untick one
   to take it off, drag one by its dots to move it.
 - **Moving view**: `auto` gives up smoothness or frames where the graphics

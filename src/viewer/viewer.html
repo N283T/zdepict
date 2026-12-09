@@ -241,6 +241,9 @@ Copyright (c) Zig contributors, under the MIT License as above.
   #side .check { display: flex; gap: 6px; align-items: center; color: var(--dim); }
   #side .acts { display: flex; gap: 6px; justify-content: flex-end; }
   #side .foot { padding: 12px 14px; display: flex; justify-content: flex-end; }
+  #side .docs { margin-top: auto; padding: 10px 14px 12px; text-align: right; }
+  #side .docs a, #hints a { color: var(--dim); text-decoration: none; }
+  #side .docs a:hover, #hints a:hover { color: var(--accent); text-decoration: underline; }
   #side .row { display: flex; gap: 8px; align-items: center; }
   #side .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #side .row small { color: var(--dim); }
@@ -314,15 +317,16 @@ Copyright (c) Zig contributors, under the MIT License as above.
   /* What of the picture a save of another shape takes: the rest is dimmed. */
   #frame { position: fixed; display: none; box-sizing: border-box; border: 1px dashed var(--accent); pointer-events: none;
     box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.38); }
-  #empty { position: fixed; inset: 0 var(--side) 0 0; display: none; align-items: center; justify-content: center;
-    text-align: center; color: var(--dim); font-size: 16px; pointer-events: none; }
+  #empty { position: fixed; inset: 0 var(--side) 0 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; color: var(--dim); font-size: 16px; line-height: 1.7; pointer-events: none; }
+  #empty small { font-size: 13px; }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
 <canvas id="gl"></canvas>
 <div id="frame"></div>
-<div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or GRO, or a small molecule: a chemical component, SDF, MOL, MOL2 or XYZ<br>optionally .gz or .zst<br>then, or together with it, a trajectory: XTC, TRR or DCD<br>or, under Open, an entry of the PDB by its ID</div>
+<div id="empty">Drop a structure file here<small>or fetch a PDB entry under Open</small></div>
 <div id="panel" role="toolbar" aria-label="Menu">
   <button id="fold" title="Put the menu and the rest away (H)" aria-label="Put the menu away" aria-expanded="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
   <button id="open" class="tool" data-tool="open" data-group="file" data-menu="open" aria-pressed="false" title="Open a structure file, a trajectory with it or after it, or an entry of the PDB by its ID"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
@@ -333,7 +337,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <button id="pick" class="tool" data-tool="pick" data-group="view" title="Pick: point at a residue to see which it is, click to pick it out (P)" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Pick</span></button>
   <label class="tool" data-tool="spin" data-group="view" title="Spin"><input id="spin" type="checkbox" class="sunk" aria-label="Spin"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg><span>Spin</span></label>
   <button id="reset" class="tool" data-tool="reset" data-group="view" title="Reset the view (double-click the picture)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg><span>Reset</span></button>
-  <button id="clear" class="tool" data-tool="clear" data-group="view" title="Clear what was done by hand: painted colours, side chains, the picked residue, and the chains' own colours and styles"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h11M5.6 13.4l7.8-7.8a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20H8.6l-3-3a2.5 2.5 0 0 1 0-3.6zM10 9l6 6"/></svg><span>Clear</span></button>
+  <button id="clear" class="tool" data-tool="clear" data-group="view" title="Clear what was done by hand: paints, side chains, the pick, chain colours and styles"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h11M5.6 13.4l7.8-7.8a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20H8.6l-3-3a2.5 2.5 0 0 1 0-3.6zM10 9l6 6"/></svg><span>Clear</span></button>
   <button id="more" title="More: what does not fit on the bar" aria-label="More" aria-expanded="false" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></svg></button>
   <span class="rule" id="paceRule"></span>
   <button id="pace" class="tool" title="Refresh: draw the moving view at full speed again"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 9M20 4v5h-5M20 13a8 8 0 0 1-14 4.5L4 15M4 20v-5h5"/></svg><span>Refresh</span></button>
@@ -378,26 +382,26 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a" aria-label="Ligand carbon colour"><span>Ligand carbon</span><button data-clear="ligand" title="Back to grey">reset</button></div>
   </div></details>
   <details open id="chainsBox"><summary>Chains</summary><div class="body">
-    <label class="field" title="Which id names a chain: the file's own (label_asym_id) or the authors' (auth_asym_id), the one papers use"><span>Ids</span><select id="chain_ids"></select></label>
+    <label class="field" title="Chain ids: the file's (label_asym_id) or the authors' (auth_asym_id)"><span>Ids</span><select id="chain_ids"></select></label>
     <div class="row all"><input id="allChains" type="color" value="#4c8ec9" aria-label="Colour for all chains"><span>All chains</span><button data-clear="chains" title="Back to the palette and one style">reset</button></div>
     <div id="chainRows"></div>
   </div></details>
   </div>
   <div class="menu" data-menu="open"><div class="body">
     <div class="acts"><button id="openFile" class="go">Choose files…</button></div>
-    <p class="note">A structure, and a trajectory with it or after it. Dropping the files on the page does the same.</p>
+    <p class="note">Or drop files on the page.</p>
     <label class="field" title="The four characters of an entry of the Protein Data Bank, such as 4hhb"><span>PDB ID</span><input id="pdbId" type="text" placeholder="4hhb" maxlength="12" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
     <div class="acts"><button id="pdbGo" class="go">Fetch</button></div>
-    <p class="note">The entry comes from files.rcsb.org: that needs the network, and tells that server which entry is asked for. Nothing else leaves this page.</p>
+    <p id="pdbNote" class="note"></p>
   </div></div>
   <div class="menu" data-menu="save"><div class="body">
     <label class="field" title="What the file is called, without its ending; empty for the name of what is open"><span>Name</span><input id="saveName" type="text" spellcheck="false" autocomplete="off"></label>
-    <div class="field" title="The shape of the file's picture: the page's, a ratio of width to height, or a width and a height of your own. Of another shape than the page's it takes the middle of the picture, as the frame shows."><span>Shape</span><span class="pair"><select id="saveShape" aria-label="Shape">
+    <div class="field" title="The picture's shape: the page's, a ratio, or your own size. The frame shows what is taken."><span>Shape</span><span class="pair"><select id="saveShape" aria-label="Shape">
       <option value="view">as the page</option><option value="1:1">1 : 1 square</option><option value="4:3">4 : 3</option>
       <option value="3:2">3 : 2</option><option value="16:9">16 : 9</option><option value="3:4">3 : 4 upright</option>
       <option value="2:3">2 : 3 upright</option><option value="9:16">9 : 16 upright</option><option value="custom">width × height</option></select><button id="saveFit" type="button" title="Fit the whole structure to the frame: the zoom that fills it, in the middle">Fit</button></span></div>
     <div class="field" data-for="png jpeg webp svg gif mp4" data-shape="custom" title="The width and the height of the file's picture, in pixels"><span>Pixels</span><span class="pair"><input id="saveWide" type="number" min="16" max="8192" step="1" value="1920" aria-label="Width"><small>×</small><input id="saveHigh" type="number" min="16" max="8192" step="1" value="1080" aria-label="Height"></span></div>
-    <div class="field" title="What is behind the molecule in the file: nothing, the colour the page shows, white, or a colour of your own. A background chosen under Colour, or a look's own paper, stays."><span>Background</span><span class="pair"><select id="saveBack" aria-label="Background">
+    <div class="field" title="Background of the file. One chosen under Colour, or a look's paper, stays."><span>Background</span><span class="pair"><select id="saveBack" aria-label="Background">
       <option value="clear">clear</option><option value="shown">as the page</option><option value="white">white</option><option value="custom">custom</option></select>
       <input id="saveBackColor" type="color" value="#ffffff" title="Background colour of the file" hidden></span></div>
   </div>
@@ -434,7 +438,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div class="acts"><button id="filmGo" class="go">Save</button></div>
   </div></details>
   <details><summary>Command</summary><div class="body">
-    <p class="note">The picture as it is here, from the command line: to make it again, or of other files in the same way.</p>
+    <p class="note">This picture as a zdepict command.</p>
     <textarea id="saveCommand" readonly rows="6" spellcheck="false" aria-label="Command"></textarea>
     <p id="commandNote" class="note"></p>
     <div class="acts"><button id="commandCopy" title="Put the command on the clipboard">Copy</button></div>
@@ -442,7 +446,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   </div>
   <div class="menu" data-menu="settings">
   <details open><summary>Appearance</summary><div class="body">
-    <label class="field" title="The colours of the menus and panels: ZBioKit's paper, black and orange, or plain greys and a blue. What is behind the picture stays the same."><span>Theme</span><select id="theme">
+    <label class="field" title="Colours of the menus and panels"><span>Theme</span><select id="theme">
       <option value="">ZBioKit</option><option value="simple">simple</option></select></label>
     <label class="field" title="Light or dark: as the system has it, or one of the two always"><span>Mode</span><select id="mode">
       <option value="">auto</option><option value="light">light</option><option value="dark">dark</option></select></label>
@@ -452,29 +456,34 @@ Copyright (c) Zig contributors, under the MIT License as above.
       <option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option></select></label>
     <label class="field" title="How many pixels to each point of the picture on the page; screen is what this screen shows"><span>Size</span><select id="snapSize">
       <option value="screen">screen</option><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select></label>
-    <label class="field" title="What is behind the molecule in a snapshot: nothing, the colour the page shows, or white. A background chosen under Colour, or a look's own paper, stays."><span>Background</span><select id="snapBack">
+    <label class="field" title="Background of a snapshot. One chosen under Colour, or a look's paper, stays."><span>Background</span><select id="snapBack">
       <option value="clear">clear</option><option value="shown">page</option><option value="white">white</option></select></label>
   </div></details>
   <details open><summary>View</summary><div class="body">
-    <label class="field" title="The panel that is open when the page opens: Style where the window is wide enough, Style always, or none"><span>Opens with</span><select id="startMenu">
+    <label class="field" title="The panel open at the start"><span>Opens with</span><select id="startMenu">
       <option value="">auto</option><option value="style">Style</option><option value="none">none</option></select></label>
     <label class="field" title="How fast Spin turns the view"><span>Spin</span><select id="spinSpeed">
       <option value="0.4">slow</option><option value="1" selected>normal</option><option value="2.5">fast</option></select></label>
     <label class="field" title="Which way Spin turns the view"><span>Spin to</span><select id="spinTurn">
       <option value="1">the right</option><option value="-1">the left</option></select></label>
-    <label class="field" title="What the mouse buttons do. zdepict: drag turns, right-drag moves. 3-button, as in ChimeraX and PyMOL: drag turns, middle-drag moves, right-drag zooms (up is closer). The wheel zooms and Ctrl-drag moves in both."><span>Mouse</span><select id="mouse">
+    <label class="field" title="zdepict: right-drag moves. 3-button (ChimeraX, PyMOL): middle-drag moves, right-drag zooms."><span>Mouse</span><select id="mouse">
       <option value="">zdepict</option><option value="three">3-button</option></select></label>
-    <label class="field" title="The view while it moves: auto gives up smoothness or frames where the graphics processor cannot keep pace; full never does, however slow it gets"><span>Moving view</span><select id="pace2">
+    <label class="field" title="auto lowers quality to keep the moving view fast; full never does"><span>Moving view</span><select id="pace2">
       <option value="">auto</option><option value="full">full</option></select></label>
+  </div></details>
+  <details open><summary>Open</summary><div class="body">
+    <label class="field" title="The archive a PDB ID is fetched from"><span>Fetch from</span><select id="fetchFrom">
+      <option value="rcsb">RCSB</option><option value="pdbe">PDBe</option><option value="pdbj">PDBj</option></select></label>
   </div></details>
   <details open><summary>Menu bar</summary><div class="body">
     <div id="barList"></div>
-    <p class="note">Drag an entry by its dots to move it on the bar; untick one to take it off.</p>
+    <p class="note">Drag to reorder; untick to hide.</p>
   </div></details>
-  <div class="body"><p class="note">Settings, and what was last chosen under Save, are kept in this browser.</p>
+  <div class="body"><p class="note">Kept in this browser.</p>
     <div class="acts"><button id="settingsReset" title="Every setting here, and the choices under Save, back to what they are at first">Reset settings</button></div></div>
   </div>
   <div class="foot"><button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button></div>
+  <div class="docs"><a href="https://github.com/N283T/zdepict/blob/main/docs/viewer.md" target="_blank" rel="noopener">Docs ↗</a></div>
 </aside>
 <div id="sideGrip" title="Drag to resize the panel (double-click for the usual width)"></div>
 <div id="player">
@@ -501,11 +510,12 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <b id="hintMove">Right-drag</b><span id="hintMoveWhat">move (or Ctrl-drag, two fingers)</span>
   <b>Wheel</b><span>zoom</span>
   <b>Double-click</b><span>reset the view</span>
-  <b>Click</b><span>name and highlight a residue</span>
-  <b>P</b><span>Pick mode: name what the pointer is on</span>
-  <b>H</b><span>put the menu and the rest away, or bring them back</span>
-  <b>Space, ← →</b><span>play, step a trajectory</span>
-  <b>/</b><span>go to the command line; <b>help</b> lists commands</span>
+  <b>Click</b><span>pick a residue</span>
+  <b>P</b><span>Pick mode</span>
+  <b>H</b><span>hide or show the menu</span>
+  <b>Space, ← →</b><span>play, step</span>
+  <b>/</b><span>command line (<b>help</b>)</span>
+  <b></b><span><a href="https://github.com/N283T/zdepict/blob/main/docs/viewer.md" target="_blank" rel="noopener">Docs ↗</a></span>
 </div>
 <script>
 "use strict";
@@ -1884,6 +1894,13 @@ const trajectoryName = /\.(xtc|trr|dcd)$/i;
 // A structure, a trajectory of the structure that is up, or both at once.
 // An entry of the PDB by its ID, from the archive: the one thing the page
 // asks the network for, and only when it is told to.
+const ARCHIVES = {
+  rcsb: { host: "files.rcsb.org", url: id => `https://files.rcsb.org/download/${id}.cif.gz`, ending: ".cif.gz" },
+  pdbe: { host: "www.ebi.ac.uk", url: id => `https://www.ebi.ac.uk/pdbe/entry-files/download/${id}.cif`, ending: ".cif" },
+  pdbj: { host: "data.pdbj.org", url: id => `https://data.pdbj.org/pub/pdb/data/structures/divided/mmCIF/${id.slice(1, 3)}/${id}.cif.gz`, ending: ".cif.gz" },
+};
+function archive() { return ARCHIVES[document.getElementById("fetchFrom").value] || ARCHIVES.rcsb; }
+function showArchive() { document.getElementById("pdbNote").textContent = "From " + archive().host + ", over the network."; }
 let fetching = false;
 async function fetchEntry(given) {
   const id = String(given || "").trim().toLowerCase().replace(/^pdb_0000(?=[0-9][a-z0-9]{3}$)/, "");
@@ -1892,17 +1909,18 @@ async function fetchEntry(given) {
   fetching = true;
   setStatus(`fetching ${id}…`);
   let bytes = null;
+  const from = archive();
   try {
-    const answer = await fetch(`https://files.rcsb.org/download/${id}.cif.gz`);
+    const answer = await fetch(from.url(id));
     if (answer.ok) bytes = new Uint8Array(await answer.arrayBuffer());
     else notice = answer.status === 404 ? `there is no entry ${id} in the PDB` : `cannot fetch ${id}: the archive answered ${answer.status}`;
   } catch {
-    notice = `cannot fetch ${id}: no answer from files.rcsb.org (is the network there?)`;
+    notice = `cannot fetch ${id}: no answer from ${from.host}`;
   }
   fetching = false;
   if (!bytes) { setStatus(null); return false; }
   fileBytes = bytes;
-  fileName = id + ".cif.gz";
+  fileName = id + from.ending;
   component = "";
   tints.clear();
   shows.clear();
@@ -3209,6 +3227,7 @@ function wire() {
     else if (event.key === "/") { event.preventDefault(); setBare(false); document.getElementById("command").focus(); }
   });
   document.getElementById("openFile").addEventListener("click", () => document.getElementById("file").click());
+  document.getElementById("fetchFrom").addEventListener("change", showArchive);
   document.getElementById("pdbGo").addEventListener("click", () => fetchEntry(document.getElementById("pdbId").value));
   document.getElementById("pdbId").addEventListener("keydown", event => { if (event.key === "Enter") fetchEntry(event.target.value); });
   document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
@@ -3287,6 +3306,7 @@ function wire() {
   };
   const applySettings = () => {
     dress();
+    showArchive();
     spinRate = Number(document.getElementById("spinSpeed").value) * Number(document.getElementById("spinTurn").value);
     mouseThree = document.getElementById("mouse").value === "three";
     document.getElementById("hintMove").textContent = mouseThree ? "Middle-drag" : "Right-drag";
@@ -3296,7 +3316,7 @@ function wire() {
     // The rows of buttons show what is chosen now.
     syncChoices();
   };
-  for (const name of ["theme", "mode", "snapFormat", "snapSize", "snapBack", "startMenu", "spinSpeed", "spinTurn", "mouse", "pace2"]) {
+  for (const name of ["theme", "mode", "snapFormat", "snapSize", "snapBack", "startMenu", "spinSpeed", "spinTurn", "mouse", "pace2", "fetchFrom"]) {
     const box = remember(name);
     segment(box);
     box.addEventListener("change", applySettings);
