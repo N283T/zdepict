@@ -227,14 +227,16 @@ pub fn along(view: View, axis: Vec3) View {
     return .{ .center = view.center, .rotation = .{ x, vec.cross(z, x), z } };
 }
 
-/// `view` turned about the axis toward the reader so that what ran across
-/// the picture (the longest extent, in the automatic view) runs up it.
-/// The end where `points` trail off, the thinner one, goes up and the bulk
-/// down, as a tower stands on its base: the sign is that of the third
+/// `view` turned about the axis toward the reader so that the longer side
+/// of the smallest box around `points` in the picture runs up it: the
+/// picture is then at least as tall as it is wide, and an L- or a Y-shaped
+/// molecule stands along its arms rather than leaning along its diagonal.
+/// The end where the points trail off, the thinner one, goes up and the
+/// bulk down, as a tower stands on its base: the sign is that of the third
 /// moment of the points along the axis, and on a tie the first point goes
 /// down.
-pub fn upright(view: View, points: []const Vec3) View {
-    var up = view.rotation[0];
+pub fn upright(gpa: std.mem.Allocator, view: View, points: []const Vec3) View {
+    var up = longestSide(gpa, view, points);
     var moment: f64 = 0;
     var spread: f64 = 0;
     for (points) |p| {
@@ -252,6 +254,81 @@ pub fn upright(view: View, points: []const Vec3) View {
     return .{ .center = view.center, .rotation = .{ vec.cross(up, z), up, z } };
 }
 
+/// The direction, in the picture's plane of `view`, of the longer side of
+/// the smallest rectangle around `points` seen in it; the picture's x axis
+/// where there are too few points to tell, or no memory to tell with. The
+/// smallest rectangle has a side along an edge of the points' convex hull,
+/// so the hull's edges are the directions tried.
+fn longestSide(gpa: std.mem.Allocator, view: View, points: []const Vec3) Vec3 {
+    const across = view.rotation[0];
+    const upward = view.rotation[1];
+    const scratch = gpa.alloc([2]f32, 3 * points.len) catch return across;
+    defer gpa.free(scratch);
+    const flat = scratch[0..points.len];
+    for (points, flat) |p, *q| {
+        const d = vec.sub(p, view.center);
+        q.* = .{ vec.dot(d, across), vec.dot(d, upward) };
+    }
+    const hull = convexHull(flat, scratch[points.len..]);
+    if (hull.len < 3) return across;
+    var best_area = std.math.inf(f32);
+    var best: [2]f32 = .{ 1, 0 };
+    for (hull, 0..) |a, k| {
+        const b = hull[(k + 1) % hull.len];
+        const length = @sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
+        if (length < 1e-4) continue;
+        const u: [2]f32 = .{ (b[0] - a[0]) / length, (b[1] - a[1]) / length };
+        var lo: [2]f32 = .{ std.math.inf(f32), std.math.inf(f32) };
+        var hi: [2]f32 = .{ -std.math.inf(f32), -std.math.inf(f32) };
+        for (hull) |q| {
+            const s: [2]f32 = .{ q[0] * u[0] + q[1] * u[1], -q[0] * u[1] + q[1] * u[0] };
+            lo = .{ @min(lo[0], s[0]), @min(lo[1], s[1]) };
+            hi = .{ @max(hi[0], s[0]), @max(hi[1], s[1]) };
+        }
+        const along_edge = hi[0] - lo[0];
+        const across_edge = hi[1] - lo[1];
+        // Ties go to the earlier edge, for a result that does not wobble.
+        if (along_edge * across_edge < best_area * (1 - 1e-4)) {
+            best_area = along_edge * across_edge;
+            best = if (along_edge >= across_edge) u else .{ -u[1], u[0] };
+        }
+    }
+    return vec.normalizeOr(vec.add(vec.scale(across, best[0]), vec.scale(upward, best[1])), across);
+}
+
+/// The convex hull of `points`, counter-clockwise (Andrew's monotone
+/// chain), built in `hull`, twice as long as `points`, which are sorted.
+fn convexHull(points: [][2]f32, hull: [][2]f32) []const [2]f32 {
+    if (points.len < 3) return points;
+    std.mem.sort([2]f32, points, {}, struct {
+        fn less(_: void, a: [2]f32, b: [2]f32) bool {
+            return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]);
+        }
+    }.less);
+    const turn = struct {
+        fn f(o: [2]f32, a: [2]f32, b: [2]f32) f32 {
+            return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+        }
+    }.f;
+    // The lower chain, then the upper one.
+    var count: usize = 0;
+    for (points) |p| {
+        while (count >= 2 and turn(hull[count - 2], hull[count - 1], p) <= 0) count -= 1;
+        hull[count] = p;
+        count += 1;
+    }
+    const lower = count + 1;
+    var k = points.len - 1;
+    while (k > 0) {
+        k -= 1;
+        const p = points[k];
+        while (count >= lower and turn(hull[count - 2], hull[count - 1], p) <= 0) count -= 1;
+        hull[count] = p;
+        count += 1;
+    }
+    return hull[0 .. count - 1];
+}
+
 test "upright stands the longest extent up the picture with its bulk down" {
     // A cone along x: many points near x = -10, few out to x = +20.
     var points: [40]Vec3 = undefined;
@@ -261,13 +338,38 @@ test "upright stands the longest extent up the picture with its bulk down" {
         p.* = .{ x, @sin(t) * 0.5, @cos(t) * 0.3 };
     }
     const view = principalView(&points);
-    const stood = upright(view, &points);
+    const stood = upright(std.testing.allocator, view, &points);
     // The axis toward the reader is kept, and the result is a rotation.
     try std.testing.expectEqual(view.rotation[2], stood.rotation[2]);
     try std.testing.expectApproxEqAbs(@as(f32, 1), vec.dot(vec.cross(stood.rotation[0], stood.rotation[1]), stood.rotation[2]), 1e-5);
     // The thin tip, at x = +20, is at the top.
     try std.testing.expect(stood.apply(.{ 20, 0, 0 })[1] > 10);
     try std.testing.expect(@abs(stood.apply(.{ 20, 0, 0 })[0]) < 3);
+}
+
+test "upright makes a nearly round molecule at least as tall as it is wide" {
+    // Most of the points lie along x, so x has the largest variance, but
+    // two reach farther along y: the box is taller along y than along x.
+    var points: [42]Vec3 = undefined;
+    for (points[0..40], 0..) |*p, k| {
+        const t: f32 = @floatFromInt(k);
+        p.* = .{ -10 + t * 0.5, @sin(t) * 2, @cos(t) * 0.5 };
+    }
+    points[40] = .{ 1, 15, 0 };
+    points[41] = .{ -1, -14, 0.2 };
+    const view = principalView(&points);
+    const stood = upright(std.testing.allocator, view, &points);
+    var lo: [2]f32 = .{ std.math.inf(f32), std.math.inf(f32) };
+    var hi: [2]f32 = .{ -std.math.inf(f32), -std.math.inf(f32) };
+    for (points) |p| {
+        const q = stood.apply(p);
+        lo = .{ @min(lo[0], q[0]), @min(lo[1], q[1]) };
+        hi = .{ @max(hi[0], q[0]), @max(hi[1], q[1]) };
+    }
+    try std.testing.expect(hi[1] - lo[1] >= hi[0] - lo[0]);
+    // Standing x up would make it 19.5 A tall and 29 A wide.
+    try std.testing.expect(hi[1] - lo[1] > 22);
+    try std.testing.expectEqual(view.rotation[2], stood.rotation[2]);
 }
 
 test "the axis of a five-fold assembly is found, and no three-fold one" {

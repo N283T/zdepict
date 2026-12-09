@@ -372,9 +372,11 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field"><span>Ligands</span><select id="ligands"></select></label>
     <label class="field slide" title="Radius of the ligands' sticks and spheres, times this"><span>Ligand size</span><input id="ligandScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="Radius of the tube of the backbone style, times this; fine filaments at the left"><span>Tube size</span><input id="backboneScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
-    <label class="field slide" title="How smooth the surface is: one rounded bead at the right, close to the atoms at the left"><span>Smoothness</span><input id="surfaceSmooth" type="range" min="0.5" max="3" step="0.05" value="1"><output></output></label>
-    <div class="acts"><label class="check" title="Stand the longest extent up the picture, its thinner end up"><input id="upright" type="checkbox"> Upright</label><span style="flex:1"></span>
+    <label class="field slide" title="How smooth the surface is: fewer, rounder lobes to the right, close to the atoms at the left"><span>Smoothness</span><input id="surfaceSmooth" type="range" min="0.5" max="6" step="0.05" value="1"><output></output></label>
+    <div class="acts"><label class="check" title="Turn the picture so that what is drawn is taller than wide, its thinner end up"><input id="upright" type="checkbox"> Upright</label><span style="flex:1"></span>
       <label class="check" title="Draw the water of a crystal structure as small balls"><input id="waters" type="checkbox"> Waters</label></div>
+    <label class="field" title="Keep only the waters this near the polymer, in Angstroms, such as 3.5 for the first shell; empty for all. With Waters"><span>Waters within</span><input id="watersWithin" type="number" min="0" max="100" step="0.5" placeholder="all"></label>
+    <label class="field" title="Look down a symmetry axis of this order, such as 5 for a five-fold ring or 3 for a trimer; empty for the usual view"><span>Along axis</span><input id="along" type="number" min="2" max="360" step="1" placeholder="off"></label>
     <label class="field" title="Chemical component ids of ligands not to draw, such as SO4,PEG"><span>Hide ligands</span><input id="hideLigands" type="text" spellcheck="false" placeholder="SO4,PEG"></label>
     <label class="field" title="Bonds between residues: glycans, disulfides, metals"><span>Links</span><select id="links"></select></label>
     <label class="field" title="Side chains of the residues this near a ligand"><span>Pocket</span><select id="pocket">
@@ -415,6 +417,12 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field slide" title="Contact shadows: the darkening of what lies behind its surroundings"><span>Shade</span><input id="shade" type="range" min="0" max="3" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="Fading with depth"><span>Fog</span><input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"><output></output></label>
     <label class="field slide" title="Size of the dots of the comic look, times this"><span>Dots</span><input id="dots" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
+    <div class="acts"><span style="flex:1"></span>
+      <label class="check" title="One colour for the dots of the comic look, over flat colours"><input id="dotsColorOn" type="checkbox"> Dots colour</label>
+      <input id="dotsColor" type="color" value="#d0306f" title="Colour of the comic look's dots"></div>
+    <div class="acts"><span style="flex:1"></span>
+      <label class="check" title="One colour for the lines of the hatch look; otherwise the ink, tinted as Ink tint says"><input id="hatchColorOn" type="checkbox"> Hatch colour</label>
+      <input id="hatchColor" type="color" value="#2f4f8f" title="Colour of the hatch look's lines"></div>
     <div class="acts"><label class="check" title="The shadow the molecule casts on the background"><input id="shadow" type="checkbox" checked> Drop shadow</label><span style="flex:1"></span><button id="preset" title="The sliders back to what the look has by itself">Preset</button></div>
   </div></details>
   </div>
@@ -654,9 +662,13 @@ const handle = async event => {
     const read = new Uint32Array(wasm.memory.buffer, wasm.zs_slots(), wasm.zs_slot_count());
     read[slot.upright] = m.upright ? 1 : 0;
     read[slot.waters] = m.waters ? 1 : 0;
+    read[slot.along] = m.along | 0;
+    new Float32Array(wasm.memory.buffer, wasm.zs_slots(), wasm.zs_slot_count())[slot.waters_within] = m.watersWithin || 0;
     const ok = wasm.zs_load(data[0], data[1], assembly[0], assembly[1], component[0], component[1]);
     for (const [ptr, len] of [data, assembly, component]) if (ptr) wasm.zs_free(ptr, len);
     if (!ok) { postMessage({ kind: "loaded", ok: false, message: message() }); return; }
+    // The structure is up, in the usual view, when it has no such axis.
+    const axis = message() === "NoSymmetryAxis" ? m.along : 0;
     let frames = 0, note = "";
     shown = -1;
     if (m.frames && m.frames.length) {
@@ -670,7 +682,7 @@ const handle = async event => {
       frames = wasm.zs_models();
       if (frames) shown = 0;
     }
-    postMessage({ kind: "loaded", ok: true, frames, note, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
+    postMessage({ kind: "loaded", ok: true, frames, note, axis, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
   } else if (m.kind === "selected") {
     // How many atoms a selection names: -1 when it is not one.
     setSlots(m);
@@ -1004,7 +1016,7 @@ function preset() {
 // by light, has a highlight or fades with depth.
 const NO_EFFECT = {
   gloss: ["flat", "sketch", "hatch", "blueprint", "chalk", "neon", "silhouette"],
-  contrast: ["hatch", "blueprint", "chalk", "silhouette"],
+  contrast: ["blueprint", "chalk", "silhouette"],
   fog: ["hatch", "silhouette"],
   fill: ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "sticker", "silhouette", "pixel"],
 };
@@ -1060,6 +1072,10 @@ function describe(quality) {
     glass_ink: parseInt(document.getElementById("glassInk").value.slice(1), 16),
     has_glass_rim_color: document.getElementById("glassRimColorOn").checked ? 1 : 0,
     glass_rim_color: parseInt(document.getElementById("glassRimColor").value.slice(1), 16),
+    has_dots_color: document.getElementById("dotsColorOn").checked ? 1 : 0,
+    dots_color: parseInt(document.getElementById("dotsColor").value.slice(1), 16),
+    has_hatch_color: document.getElementById("hatchColorOn").checked ? 1 : 0,
+    hatch_color: parseInt(document.getElementById("hatchColor").value.slice(1), 16),
   };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
   const m = {
@@ -1622,7 +1638,10 @@ function commandLine() {
   const assembly = document.getElementById("assembly").value.trim();
   if (assembly) add("--assembly", assembly);
   if (document.getElementById("upright").checked) add("--upright");
-  if (document.getElementById("waters").checked) add("--waters");
+  if (document.getElementById("waters").checked) {
+    if (watersWithin() > 0) add("--waters-within", short(watersWithin())); else add("--waters");
+  }
+  if (alongAxis()) add("--along", alongAxis());
   if (component) add("--component", component);
   for (const name of controls) {
     const box = document.getElementById(name);
@@ -1651,6 +1670,8 @@ function commandLine() {
   if (Math.abs(m.floats.ligand_scale - 1) > 1e-6) add("--ligand-scale", short(m.floats.ligand_scale));
   if (Math.abs(m.floats.backbone_scale - 1) > 1e-6) add("--backbone-scale", short(m.floats.backbone_scale));
   if (Math.abs(m.floats.dots - 1) > 1e-6) add("--dots", short(m.floats.dots));
+  if (document.getElementById("dotsColorOn").checked) add("--dots-color", document.getElementById("dotsColor").value);
+  if (document.getElementById("hatchColorOn").checked) add("--hatch-color", document.getElementById("hatchColor").value);
   if (Math.abs(m.floats.surface_smooth - 1) > 1e-6) add("--surface-smooth", short(m.floats.surface_smooth));
   if (m.hideLigands) add("--hide-ligands", m.hideLigands);
   if (ligandColors.size) add("--ligand-color", [...ligandColors].map(([id, colour]) => id + "=#" + hex6(colour)).join(","));
@@ -1795,7 +1816,9 @@ glassrimcolor <colour> · glassrimcolor off: the glass at its edge
 overcolor <colour> · overcolor off · oversize <0.2-5>
 background <colour>: background black · background auto
 tubesize <0.2-5> the backbone's tube · dots <0.2-5> comic's dots
-smoothness <0.5-3> the surface · upright on/off · waters on/off
+smoothness <0.5-6> the surface · upright on/off · waters on/off
+waterswithin <Å> · waterswithin off · along <n> · along off
+dotscolor <colour> · hatchcolor <colour> (off): comic's dots, hatch's lines
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
 A selection is /chain, :number, :from-to or :NAME, @atom, joined as in
@@ -1904,8 +1927,8 @@ async function run(line) {
     tubesize: ["backboneScale", 0.2, 5, "tube size", false],
     backbonescale: ["backboneScale", 0.2, 5, "tube size", false],
     dots: ["dots", 0.2, 5, "dots", false],
-    smoothness: ["surfaceSmooth", 0.5, 3, "smoothness", false],
-    surfacesmooth: ["surfaceSmooth", 0.5, 3, "smoothness", false],
+    smoothness: ["surfaceSmooth", 0.5, 6, "smoothness", false],
+    surfacesmooth: ["surfaceSmooth", 0.5, 6, "smoothness", false],
   };
   if (numbers[control]) {
     const [id, low, high, name, glassy] = numbers[control];
@@ -1924,7 +1947,29 @@ async function run(line) {
     glassrimcolour: ["glassRimColorOn", "glassRimColor", "The glass keeps its colour at its edge.", "rim colour"],
     overcolor: ["overColorOn", "overColor", "Over in its own colours.", "over colour"],
     overcolour: ["overColorOn", "overColor", "Over in its own colours.", "over colour"],
+    dotscolor: ["dotsColorOn", "dotsColor", "The dots a darker shade of what they lie on.", "dots colour"],
+    dotscolour: ["dotsColorOn", "dotsColor", "The dots a darker shade of what they lie on.", "dots colour"],
+    hatchcolor: ["hatchColorOn", "hatchColor", "The lines in the ink, tinted as Ink tint says.", "hatch colour"],
+    hatchcolour: ["hatchColorOn", "hatchColor", "The lines in the ink, tinted as Ink tint says.", "hatch colour"],
   };
+  // Numbers the file is read again with: off empties them.
+  const reread = { waterswithin: ["watersWithin", 0.1, 100, "waters within"], along: ["along", 2, 360, "along"] };
+  if (reread[control]) {
+    const [id, low, high, name] = reread[control];
+    const wanted = rest.toLowerCase();
+    if (wanted === "off") {
+      document.getElementById(id).value = "";
+    } else {
+      const value = Number(wanted);
+      if (wanted === "" || !Number.isFinite(value) || value < low || value > high || (id === "along" && !Number.isInteger(value))) {
+        return say(`${verb} takes ${id === "along" ? "a whole number" : "a number"} from ${low} to ${high}, or off.`, true);
+      }
+      document.getElementById(id).value = String(value);
+      if (id === "watersWithin") document.getElementById("waters").checked = true;
+    }
+    load();
+    return say(`${name}: ${wanted}`);
+  }
   if (control === "upright" || control === "waters") {
     const wanted = rest.toLowerCase();
     if (wanted !== "on" && wanted !== "off") return say(`${verb} takes on or off.`, true);
@@ -2092,7 +2137,18 @@ function load() {
     // A trajectory moves the deposited atoms, not an assembly's copies.
     assembly: frameBytes ? "" : document.getElementById("assembly").value.trim(), component,
     upright: document.getElementById("upright").checked, waters: document.getElementById("waters").checked,
+    watersWithin: watersWithin(), along: alongAxis(),
   });
+}
+
+// The numbers the file is read with; 0 where they are empty or out of range.
+function watersWithin() {
+  const value = Number(document.getElementById("watersWithin").value);
+  return document.getElementById("watersWithin").value.trim() && value > 0 && value <= 100 ? value : 0;
+}
+function alongAxis() {
+  const value = Number(document.getElementById("along").value);
+  return Number.isInteger(value) && value >= 2 && value <= 360 ? value : 0;
 }
 
 function showFrame() {
@@ -2523,6 +2579,8 @@ uniform float uInkTint;
 uniform float uContrast;
 uniform float uGloss;
 uniform float uDots;         // the comic look's dots, times this
+uniform vec4 uDotsInk;       // the comic look's dots' colour; w is 1 when there is one
+uniform vec4 uHatchInk;      // the hatch look's lines' colour; w is 1 when there is one
 uniform float uFog;
 uniform float uShadow;
 uniform float uHasPaper;
@@ -2544,6 +2602,21 @@ float grain(uint x, uint y) {
   return float(h & 0xffffu) / 65535.0;
 }
 float phase(float x, float period) { return fract(x / period); }
+float comicDarkness(float lambert, float occlusion) {
+  return clamp((1.0 - smooth_(-0.05, 0.62, lambert)) + 1.4 * occlusion, 0.0, 1.0);
+}
+float comicReach(float darkness) {
+  return 0.66 * pow(darkness, 0.7) + 0.09 * smooth_(0.85, 1.0, darkness);
+}
+// The share of its spacing a line of the hatch look takes, in the
+// direction laid first (0) to last (2), where the surface is that dark.
+float hatchWidth(float shade, int layer) {
+  float from = layer == 0 ? 0.12 : layer == 1 ? 0.40 : 0.66;
+  float full = layer == 0 ? 0.62 : layer == 1 ? 0.85 : 1.0;
+  float widest = layer == 2 ? 0.40 : 0.42;
+  return widest * clamp((shade - from) / (full - from), 0.0, 1.0);
+}
+bool hatchLine(float at, float gap, float width) { return width > 0.0 && abs(phase(at, gap) - 0.5) < 0.5 * width; }
 
 vec3 inkColour(vec3 source, bool tinted) {
   if (uLook == NEON) return source + (1.0 - source) * 0.30;
@@ -2603,7 +2676,7 @@ void main() {
       }
     }
   }
-  bool tinted = uLook == TOON || uLook == FLAT || uLook == SOFT || uLook == STICKER || uLook == SILHOUETTE;
+  bool tinted = uLook == TOON || uLook == FLAT || uLook == SOFT || uLook == STICKER || uLook == SILHOUETTE || uLook == HATCH;
   vec3 inkHere = e > 0.0 ? inkColour(texelFetch(uAlbedo, source, 0).rgb, tinted) : uPlainInk;
   uint gx = uint(xf * 2.0 / uSamples), gy = uint(yf * 2.0 / uSamples);
   if (uLook == CHALK) e *= 0.60 + 0.40 * grain(gx, gy);
@@ -2624,7 +2697,7 @@ void main() {
       uOcclusion.x * max(smallDepth - depth, 0.0) / (smallReach / uScale) +
       uOcclusion.y * max(largeDepth - depth, 0.0) / (largeReach / uScale), uOcclusion.z);
     float fog = uFog * (1.0 - (depth - zMin) / zRange);
-    float lit = 1.0, highlight = 0.0;
+    float lit = 1.0, highlight = 0.0, lines = 0.0;
     if (uLook == TOON) {
       lit = 0.66 + 0.20 * smooth_(0.24, 0.30, lambert) + 0.14 * smooth_(0.66, 0.72, lambert);
       highlight = 0.22 * smooth_(0.972, 0.985, highlightCos);
@@ -2646,22 +2719,48 @@ void main() {
     } else if (uLook == COMIC) {
       float grey = dot(base, vec3(0.30, 0.59, 0.11));
       base = clamp(grey + (base - grey) * 1.30, 0.0, 1.0);
-      float darkness = clamp((1.0 - smooth_(-0.05, 0.62, lambert)) + 1.4 * occlusion, 0.0, 1.0);
+      float own = comicDarkness(lambert, occlusion);
       float cell = max(4.0, 0.011 * uSize.x / uSamples) * uDots * uSamples;
-      float du = phase((xf + yf) * 0.70710678, cell) - 0.5;
-      float dv = phase((xf - yf) * 0.70710678, cell) - 0.5;
-      if (darkness > 0.02 && length(vec2(du, dv)) < 0.66 * pow(darkness, 0.7)) lit = 0.60;
+      float u = (xf + yf) * 0.70710678, v = (xf - yf) * 0.70710678;
+      float du = phase(u, cell) - 0.5;
+      float dv = phase(v, cell) - 0.5;
+      // The shade is read once a cell, at its centre, and a dark cell's dot
+      // reaches into its neighbours: the pixel may lie in the dot of its
+      // own cell or of the three nearest it.
+      vec2 corner = vec2(du < 0.0 ? -1.0 : 1.0, dv < 0.0 ? -1.0 : 1.0);
+      bool dotted = false;
+      for (int k = 0; k < 4; k++) {
+        vec2 step_ = k == 0 ? vec2(0.0) : k == 1 ? vec2(corner.x, 0.0) : k == 2 ? vec2(0.0, corner.y) : corner;
+        vec2 off = vec2(du, dv) - step_;
+        float far_ = length(off);
+        if (far_ >= 0.75) continue;
+        vec2 centre = vec2(u, v) - off * cell;
+        // Back to the picture, rows counted from the top as yf is.
+        ivec2 q = ivec2(floor((centre.x + centre.y) * 0.70710678 + 0.5), floor(uSize.y - 1.0 - (centre.x - centre.y) * 0.70710678 + 0.5));
+        float darkness = own;
+        if (q.x >= 0 && q.y >= 0 && q.x < size.x && q.y < size.y) {
+          vec4 there = texelFetch(uEdge, q, 0);
+          if (there.a > 0.5 && there.b == here.b) {
+            vec2 quv = (vec2(q) + 0.5) / uSize;
+            float o = min(
+              uOcclusion.x * max(texture(uSmall, quv).r + zMin - there.g, 0.0) / (smallReach / uScale) +
+              uOcclusion.y * max(texture(uLarge, quv).r + zMin - there.g, 0.0) / (largeReach / uScale), uOcclusion.z);
+            darkness = comicDarkness(dot(texelFetch(uNormal, q, 0).xyz, light), o);
+          }
+        }
+        if (darkness > 0.02 && far_ < comicReach(darkness)) { dotted = true; break; }
+      }
+      if (dotted) { if (uDotsInk.w > 0.5) base = uDotsInk.rgb; else lit = 0.60; }
       highlight = 0.55 * smooth_(0.972, 0.978, highlightCos);
       fog *= 0.35;
     } else if (uLook == HATCH) {
       float tone = clamp((0.25 + 0.75 * max(lambert, 0.0)) * (1.0 - occlusion) + 0.5 * fog, 0.0, 1.0);
       base = paper + (base - paper) * 0.20;
       float gap = max(3.5, 0.0062 * uSize.x / uSamples) * uSamples;
-      float lines = 0.0;
-      if (tone < 0.74 && phase(xf + yf, gap * 1.4142) < 0.24) lines = 1.0;
-      if (tone < 0.46 && phase(xf - yf, gap * 1.4142) < 0.24) lines = 1.0;
-      if (tone < 0.22 && phase(yf, gap) < 0.26) lines = 1.0;
-      e = max(e, 0.85 * lines);
+      // Each direction of lines swells from nothing as the surface darkens.
+      float shadeOf = clamp((1.0 - tone) * uContrast, 0.0, 1.0);
+      if (hatchLine(xf + yf, gap * 1.4142, hatchWidth(shadeOf, 0)) || hatchLine(xf - yf, gap * 1.4142, hatchWidth(shadeOf, 1)) ||
+          hatchLine(yf, gap, hatchWidth(shadeOf, 2))) lines = 0.85;
       fog = 0.0;
     } else if (uLook == BLUEPRINT) {
       float step_ = 0.05 + 0.07 * smooth_(0.24, 0.30, lambert) + 0.06 * smooth_(0.66, 0.72, lambert);
@@ -2680,6 +2779,8 @@ void main() {
     vec3 c = base * lit * shaded;
     c += (1.0 - c) * highlight;
     c += (far - c) * fog;
+    // The lines of hatch take the colour of what they lie on.
+    if (lines > 0.0) c += ((uHatchInk.w > 0.5 ? uHatchInk.rgb : inkColour(texelFetch(uAlbedo, p, 0).rgb, tinted)) - c) * lines;
     vec3 faded = inkHere + (far - inkHere) * fog * 0.8;
     rgb = c + (faded - c) * e;
     alpha = 1.0;
@@ -3042,6 +3143,9 @@ function gpuDraw(g) {
   gl.uniform1f(u.uContrast, slider("contrast"));
   gl.uniform1f(u.uGloss, slider("gloss"));
   gl.uniform1f(u.uDots, Number(document.getElementById("dots").value));
+  const inkOf = (check, field) => [...[1, 3, 5].map(at => parseInt(document.getElementById(field).value.slice(at, at + 2), 16) / 255), document.getElementById(check).checked ? 1 : 0];
+  gl.uniform4f(u.uDotsInk, ...inkOf("dotsColorOn", "dotsColor"));
+  gl.uniform4f(u.uHatchInk, ...inkOf("hatchColorOn", "hatchColor"));
   gl.uniform1f(u.uFog, Number(document.getElementById("fog").value));
   gl.uniform1f(u.uShadow, shadow ? 1 : 0);
   gl.uniform1f(u.uHasPaper, paper ? 1 : 0);
@@ -3313,6 +3417,8 @@ worker.onmessage = event => {
     if (m.note) {
       frameBytes = null;
       notice = `cannot play ${frameName || "the trajectory"}: ${explain(m.note)}`;
+    } else if (m.axis) {
+      notice = `${fileName} has no ${m.axis}-fold axis: shown in the usual view`;
     } else notice = "";
     info = m.info;
     picked = null;
@@ -3531,6 +3637,10 @@ function wire() {
     document.getElementById("ligandScale").value = INITIAL.ligand_scale > 0 ? INITIAL.ligand_scale : 1;
     document.getElementById("backboneScale").value = INITIAL.backbone_scale > 0 ? INITIAL.backbone_scale : 1;
     document.getElementById("dots").value = INITIAL.dots > 0 ? INITIAL.dots : 1;
+    document.getElementById("dotsColorOn").checked = INITIAL.dots_color != null;
+    document.getElementById("dotsColor").value = "#" + (INITIAL.dots_color != null ? hex6(INITIAL.dots_color) : "d0306f");
+    document.getElementById("hatchColorOn").checked = INITIAL.hatch_color != null;
+    document.getElementById("hatchColor").value = "#" + (INITIAL.hatch_color != null ? hex6(INITIAL.hatch_color) : "2f4f8f");
     document.getElementById("surfaceSmooth").value = INITIAL.surface_smooth > 0 ? INITIAL.surface_smooth : 1;
     document.getElementById("hideLigands").value = (INITIAL.hidden_ligands || []).join(",");
     ligandColors.clear();
@@ -3550,9 +3660,14 @@ function wire() {
     // These are read with the file, as the assembly is.
     let read = was.trim() !== assembly.value.trim();
     for (const id of ["upright", "waters"]) {
-      const box = document.getElementById(id), wanted = !!INITIAL[id];
+      const box = document.getElementById(id), wanted = !!INITIAL[id] || (id === "waters" && INITIAL.waters_within > 0);
       if (box.checked !== wanted) read = true;
       box.checked = wanted;
+    }
+    for (const [id, given] of [["watersWithin", INITIAL.waters_within], ["along", INITIAL.along]]) {
+      const field = document.getElementById(id), wanted = given > 0 ? String(given) : "";
+      if (field.value !== wanted) read = true;
+      field.value = wanted;
     }
     return read;
   };
@@ -3624,6 +3739,15 @@ function wire() {
   document.getElementById("surfaceSmooth").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("upright").addEventListener("change", load);
   document.getElementById("waters").addEventListener("change", load);
+  document.getElementById("watersWithin").addEventListener("change", () => {
+    if (watersWithin() > 0) document.getElementById("waters").checked = true;
+    load();
+  });
+  document.getElementById("along").addEventListener("change", load);
+  for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"]]) {
+    document.getElementById(check).addEventListener("change", interact);
+    document.getElementById(field).addEventListener("input", () => { document.getElementById(check).checked = true; interact(); });
+  }
   document.getElementById("hideLigands").addEventListener("change", refresh);
   document.getElementById("solid").addEventListener("change", refresh);
   document.getElementById("overSel").addEventListener("change", async event => {

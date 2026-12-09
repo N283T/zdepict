@@ -51,7 +51,7 @@ pub const Initial = struct {
     upright: bool = false,
     /// Draw the water.
     waters: bool = false,
-    /// How smooth the surface is, 0.5 to 3.
+    /// How smooth the surface is, 0.5 to 6.
     surface_smooth: f32 = 1,
     /// With `see_through`: a selection drawn over the glass, or empty.
     over: []const u8 = "",
@@ -76,6 +76,15 @@ pub const Initial = struct {
     backbone_scale: f32 = 1,
     /// Multiplies the size of the comic look's dots.
     dots: f32 = 1,
+    /// 0xRRGGBB: the colour of the comic look's dots.
+    dots_color: ?u32 = null,
+    /// 0xRRGGBB: the colour of the hatch look's lines.
+    hatch_color: ?u32 = null,
+    /// Look down an axis of this order; 0 for the usual view.
+    along: u32 = 0,
+    /// With `waters`: keep only those this near the polymer, in
+    /// Angstroms; 0 keeps them all.
+    waters_within: f32 = 0,
     /// Component ids of the ligands not drawn.
     hidden_ligands: []const []const u8 = &.{},
 };
@@ -158,6 +167,10 @@ test "a page opens with the ligand and glass settings it was written with" {
         .surface_smooth = 2.5,
         .backbone_scale = 0.3,
         .dots = 2,
+        .dots_color = 0xd0306f,
+        .hatch_color = 0x2f4f8f,
+        .along = 5,
+        .waters_within = 3.5,
         .over_color = 0xff20c0,
         .over_scale = 2,
     });
@@ -177,6 +190,10 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"surface_smooth\":2.5",
         "\"backbone_scale\":0.3",
         "\"dots\":2",
+        "\"dots_color\":13643887",
+        "\"hatch_color\":3100559",
+        "\"along\":5",
+        "\"waters_within\":3.5",
         "\"over_color\":16720064",
         "\"over_scale\":2",
     }) |wanted| {

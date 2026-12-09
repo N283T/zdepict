@@ -212,6 +212,18 @@ pub const Passes = struct {
         return one == chosen;
     }
 
+    /// By atom, whether `hides` it; empty where nothing is hidden.
+    pub fn hiddenAtoms(self: Passes, scratch: Allocator, s: *const structure.Structure) Allocator.Error![]const bool {
+        const any = self.hetero_hidden.len > 0 or self.hidden_comps.len > 0 or
+            for (self.per_chain) |one| {
+                if (one == null) break true;
+            } else false;
+        if (!any) return &.{};
+        const out = try scratch.alloc(bool, s.atoms.len);
+        for (s.atoms, out) |atom, *hidden| hidden.* = self.hides(s, atom);
+        return out;
+    }
+
     /// Whether this atom's chain is hidden.
     pub fn hides(self: Passes, s: *const structure.Structure, atom: structure.Atom) bool {
         if (atom.hetero) return self.heteroHidden(atom);
@@ -852,7 +864,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
     if (chosen != .atoms and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket, try sticksOf(scratch, s, options));
+            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket, try sticksOf(scratch, s, options), try passes.hiddenAtoms(scratch, s));
             const found = all.bonds;
             const anchors: Anchors = if (chosen.traced())
                 try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)

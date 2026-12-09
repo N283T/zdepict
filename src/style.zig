@@ -291,7 +291,7 @@ pub const Options = struct {
     /// Multiplies the radius of the tube of the `backbone` style, of
     /// protein and nucleic acid alike.
     backbone_scale: f32 = 1,
-    /// How smooth the `surface` style is, 0.5 to 3: see `surface.build`.
+    /// How smooth the `surface` style is, 0.5 to 6: see `surface.build`.
     surface_smooth: f32 = 1,
     /// Every atom drawn by itself (sticks, balls, ligands) in this one
     /// colour, but where it is painted.
@@ -685,6 +685,14 @@ pub const Scheme = struct {
         return null;
     }
 
+    /// Whether `element_colors` give `element` a colour, by name or as `*`.
+    fn namesElement(self: Scheme, element: [2]u8) bool {
+        for (self.element_colors) |entry| {
+            if (entry.element[0] == '*' or std.mem.eql(u8, &entry.element, &element)) return true;
+        }
+        return false;
+    }
+
     /// The colour of an atom's element: the built-in one, or the one
     /// `element_colors` gives it, unless the atom's residue is painted,
     /// which is over `element_colors` where they name its element.
@@ -782,6 +790,9 @@ pub const Scheme = struct {
         if (a.hetero or chain_index == null) {
             if (by_element) return self.ligand(a);
             if (self.ligandColor(a)) |own| return own;
+            // A water is the colour of oxygen, and an element given a
+            // colour of its own has it, as they have in every style.
+            if (structure.isWater(a) or self.namesElement(a.element)) return self.elementOf(a);
             const base: Rgb = self.painted.group(a.group) orelse .{ 0xe8, 0x4a, 0x4a };
             if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.25);
             if (isMetalOrHeavy(a.element)) return self.elementOf(a);
@@ -896,6 +907,22 @@ test "a painted ligand takes the paint over the element colours asked for" {
     oxygen.group = 1;
     scheme.element_colors = &.{};
     try std.testing.expectEqual(elementColor("O ".*), scheme.ligand(oxygen));
+}
+
+test "in a space-filling picture a water and an element asked for take their element's colour" {
+    const green: Rgb = .{ 0, 0xff, 0 };
+    const named = [_]ElementColor{ElementColor.parse("O", green).?};
+    var water = std.mem.zeroes(structure.Atom);
+    water.element = "O ".*;
+    water.hetero = true;
+    water.comp_key = structure.nameKey("HOH");
+    var scheme: Scheme = .{ .by = .chain, .palette = .default };
+    try std.testing.expectEqual(elementColor("O ".*), scheme.atom(water, undefined, null, null));
+    scheme.element_colors = &named;
+    try std.testing.expectEqual(green, scheme.atom(water, undefined, null, null));
+    var sulfate = water;
+    sulfate.comp_key = structure.nameKey("SO4");
+    try std.testing.expectEqual(green, scheme.atom(sulfate, undefined, null, null));
 }
 
 /// Radius of an atom's ball in a ball-and-stick drawing.

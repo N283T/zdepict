@@ -69,7 +69,7 @@ pub const Links = enum {
 /// Returns bonds as index pairs into `s.atoms`: those inside hetero groups,
 /// then the links between residues with what they need of polymer residues.
 pub fn find(gpa: std.mem.Allocator, s: *const structure.Structure, links: Links) std.mem.Allocator.Error!Found {
-    return findWith(gpa, s, links, true, 0, &.{});
+    return findWith(gpa, s, links, true, 0, &.{}, &.{});
 }
 
 /// As `find`; without `side_chains` a link to a polymer residue brings
@@ -77,7 +77,10 @@ pub fn find(gpa: std.mem.Allocator, s: *const structure.Structure, links: Links)
 /// atoms anyway (see `polymer`), and `shown` is empty. `pocket` is the
 /// distance in A within which a hetero atom brings a residue's side chain,
 /// or 0 for none; `wanted` marks, by atom, residues that show theirs
-/// wherever they are (empty for none).
+/// wherever they are (empty for none). `hidden` marks, by atom, what is not
+/// drawn (empty for nothing): a link to a hidden atom is left out with the
+/// side chain it would bring, and a hidden hetero atom brings no side chain
+/// within `pocket`. Nor does a water.
 pub fn findWith(
     gpa: std.mem.Allocator,
     s: *const structure.Structure,
@@ -85,6 +88,7 @@ pub fn findWith(
     side_chains: bool,
     pocket: f32,
     wanted: []const bool,
+    hidden: []const bool,
 ) std.mem.Allocator.Error!Found {
     const atoms = s.atoms;
     var out: std.ArrayList(Bond) = .empty;
@@ -133,6 +137,7 @@ pub fn findWith(
         for (s.links) |link| {
             if (link.kind == .metal and links == .covalent) continue;
             if (link.a >= atoms.len or link.b >= atoms.len) continue;
+            if (hidden.len > 0 and (hidden[link.a] or hidden[link.b])) continue;
             // A link along the chain (a modified residue's peptide bond) is
             // already what the cartoon shows.
             if (isBackboneLink(atoms[link.a], atoms[link.b])) continue;
@@ -150,7 +155,7 @@ pub fn findWith(
             }
         }
     }
-    if (side_chains and (pocket > 0 or wanted.len > 0)) try lining(gpa, s, pocket, wanted, &out, &seen, &marked);
+    if (side_chains and (pocket > 0 or wanted.len > 0)) try lining(gpa, s, pocket, wanted, hidden, &out, &seen, &marked);
     try shown.ensureTotalCapacity(gpa, marked.count());
     var it = marked.keyIterator();
     while (it.next()) |index| shown.appendAssumeCapacity(index.*);
@@ -257,6 +262,7 @@ fn lining(
     s: *const structure.Structure,
     within: f32,
     wanted: []const bool,
+    hidden: []const bool,
     out: *std.ArrayList(Bond),
     seen: *std.AutoHashMapUnmanaged(u64, void),
     marked: *std.AutoHashMapUnmanaged(u32, void),
@@ -277,7 +283,7 @@ fn lining(
     }
     if (within > 0) {
         for (atoms, 0..) |atom, i| {
-            if (!atom.hetero) continue;
+            if (!atom.hetero or structure.isWater(atom) or (hidden.len > 0 and hidden[i])) continue;
             const entry = try cells.getOrPut(gpa, cellOf(atom.pos, within));
             if (!entry.found_existing) entry.value_ptr.* = .empty;
             try entry.value_ptr.append(gpa, @intCast(i));
@@ -578,20 +584,27 @@ test "a residue near a ligand shows its side chain" {
     var s: structure.Structure = .{ .arena = std.heap.ArenaAllocator.init(std.testing.allocator) };
     defer s.deinit();
     s.atoms = @constCast(&atoms);
-    var found = try findWith(std.testing.allocator, &s, .all, true, 4, &.{});
+    var found = try findWith(std.testing.allocator, &s, .all, true, 4, &.{}, &.{});
     defer found.deinit(std.testing.allocator);
     // OG-CB and CB-CA of the first residue.
     try std.testing.expectEqual(@as(usize, 2), found.bonds.len);
     try std.testing.expectEqualSlices(u32, &.{ 1, 2, 3 }, found.shown);
 
-    var off = try findWith(std.testing.allocator, &s, .all, true, 0, &.{});
+    var off = try findWith(std.testing.allocator, &s, .all, true, 0, &.{}, &.{});
     defer off.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 0), off.shown.len);
 
     // The far residue, asked for by itself.
     var wanted: [atoms.len]bool = @splat(false);
     wanted[5] = true;
-    var asked = try findWith(std.testing.allocator, &s, .all, true, 0, &wanted);
+    var asked = try findWith(std.testing.allocator, &s, .all, true, 0, &wanted, &.{});
     defer asked.deinit(std.testing.allocator);
     try std.testing.expectEqualSlices(u32, &.{ 5, 6 }, asked.shown);
+
+    // A ligand that is not drawn brings no side chain.
+    var hidden: [atoms.len]bool = @splat(false);
+    hidden[atoms.len - 1] = true;
+    var unseen = try findWith(std.testing.allocator, &s, .all, true, 4, &.{}, &hidden);
+    defer unseen.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(usize, 0), unseen.shown.len);
 }

@@ -66,6 +66,14 @@ const Slot = enum(usize) {
     /// Read when a file is loaded, as `hydrogens` is.
     upright,
     waters,
+    /// Read when a file is loaded: the order of the axis to look down, or 0.
+    along,
+    has_dots_color,
+    /// 0xRRGGBB.
+    dots_color,
+    has_hatch_color,
+    /// 0xRRGGBB.
+    hatch_color,
     /// f32 from here on.
     outline,
     fog,
@@ -84,6 +92,8 @@ const Slot = enum(usize) {
     dots,
     backbone_scale,
     surface_smooth,
+    /// Read when a file is loaded; 0 keeps every water.
+    waters_within,
     zoom,
     pan_x,
     pan_y,
@@ -702,7 +712,7 @@ fn options(width: u32, height: u32) zdepict.Options {
             .ligand_scale = if (float(.ligand_scale, 0) > 0) std.math.clamp(float(.ligand_scale, 0), 0.2, 5) else 1,
             .hidden_ligands = hidden_ligands.ids.items,
             .backbone_scale = if (float(.backbone_scale, 0) > 0) std.math.clamp(float(.backbone_scale, 0), 0.2, 5) else 1,
-            .surface_smooth = if (float(.surface_smooth, 0) > 0) std.math.clamp(float(.surface_smooth, 0), 0.5, 3) else 1,
+            .surface_smooth = if (float(.surface_smooth, 0) > 0) std.math.clamp(float(.surface_smooth, 0), 0.5, 6) else 1,
         },
         .turn = turn,
         .zoom = float(.zoom, 0),
@@ -729,6 +739,8 @@ fn options(width: u32, height: u32) zdepict.Options {
         .glass_ink = if (int(.has_glass_ink) != 0) rgbOf(int(.glass_ink)) else null,
         .glass_rim_color = if (int(.has_glass_rim_color) != 0) rgbOf(int(.glass_rim_color)) else null,
         .dots = if (float(.dots, 0) > 0) std.math.clamp(float(.dots, 0), 0.2, 5) else 1,
+        .dots_color = if (int(.has_dots_color) != 0) rgbOf(int(.dots_color)) else null,
+        .hatch_color = if (int(.has_hatch_color) != 0) rgbOf(int(.hatch_color)) else null,
         .over = over,
         .over_color = if (int(.has_over_color) != 0) rgbOf(int(.over_color)) else null,
         // A block the page has not written yet holds 0.
@@ -776,15 +788,30 @@ export fn zs_load(
         return 0;
     };
     source = text;
-    loaded = zdepict.load(gpa, text, .{
+    const within = float(.waters_within, 0);
+    var reading: zdepict.Options = .{
         .assembly = if (assembly_len > 0) assembly_ptr[0..assembly_len] else null,
         .component = if (component_len > 0) component_ptr[0..component_len] else null,
         .hydrogens = int(.hydrogens) != 0,
         .upright = int(.upright) != 0,
         .waters = int(.waters) != 0,
-    }) catch |err| {
-        message = @errorName(err);
-        return 0;
+        .waters_within = if (int(.waters) != 0 and within > 0) @min(within, 100) else null,
+        .along = if (int(.along) >= 2) @min(int(.along), 360) else null,
+    };
+    // A structure with no axis of the order asked for is still shown, in
+    // the usual view; `zs_message` says that there was none.
+    var axis_missing = false;
+    loaded = zdepict.load(gpa, text, reading) catch |err| retry: {
+        if (err != error.NoSymmetryAxis) {
+            message = @errorName(err);
+            return 0;
+        }
+        axis_missing = true;
+        reading.along = null;
+        break :retry zdepict.load(gpa, text, reading) catch |again| {
+            message = @errorName(again);
+            return 0;
+        };
     };
     // The text of an entry of millions of atoms is a gigabyte the drawing
     // has no use for. Without it there are no further models to play and
@@ -793,7 +820,7 @@ export fn zs_load(
         gpa.free(source);
         source = &.{};
     }
-    message = "";
+    message = if (axis_missing) "NoSymmetryAxis" else "";
     return 1;
 }
 

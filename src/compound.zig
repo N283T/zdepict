@@ -29,6 +29,9 @@ pub const Atom = struct {
     /// Element symbol, upper case, padded with a space.
     element: [2]u8,
     charge: i8 = 0,
+    /// The atom's name (`chem_comp_atom.atom_id`) padded with spaces, cut
+    /// at four letters; blank where the file names none.
+    name: [4]u8 = "    ".*,
 };
 
 pub const Bond = struct {
@@ -324,6 +327,7 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Comp
             .pos = if (all_ideal) atom.ideal.? else atom.model.?,
             .element = atom.element,
             .charge = atom.charge,
+            .name = structure.packName(atom.name),
         });
     }
     if (atoms.items.len == 0) return error.NoCoordinates;
