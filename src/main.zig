@@ -103,6 +103,9 @@ const usage =
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
+    \\      --pan <x,y>         Move the picture right and down by these parts
+    \\                          of its width and height, such as 0.1,-0.05
+    \\                          (default: 0,0)
     \\
     \\Movies:
     \\  -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -209,6 +212,7 @@ const valued = [_][]const u8{
     "-o",              "--output",      "--format",   "--width",       "--height",        "--background", "--style",
     "--color",         "--palette",     "--ligands",  "--links",       "--smooth",        "--look",       "--outline",
     "--fog",           "--supersample", "--assembly", "--colors",      "--rotate",        "--zoom",       "--component",
+    "--pan",
     "--out-dir",       "--inputs",      "-j",         "--jobs",        "-t",              "--trajectory", "--fps",
     "--first",         "--last",        "--stride",   "--frames",      "--smooth-frames", "--occlusion",  "--chain-color",
     "--ligand-carbon", "--helix",       "--nucleic",  "--chain-style", "--chain-ids",     "--pocket",     "--sticks",
@@ -348,6 +352,14 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         }
         if (parts.next() != null) return false;
         o.turn = zdepict.turnFromDegrees(degrees);
+    } else if (eql(u8, name, "--pan")) {
+        var parts = std.mem.splitScalar(u8, value, ',');
+        for (&o.pan) |*p| {
+            const part = parts.next() orelse return false;
+            p.* = std.fmt.parseFloat(f32, std.mem.trim(u8, part, " ")) catch return false;
+            if (!(p.* >= -10 and p.* <= 10)) return false;
+        }
+        if (parts.next() != null) return false;
     } else if (eql(u8, name, "--zoom")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.1 and v <= 20)) return false;
