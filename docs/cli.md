@@ -554,6 +554,17 @@ is a clear drop with a white rim; amber glass (`--glass '#f0a030'
 settings with `--glass '#9cc4e4'` and the default ink give frosted glass.
 With `--glass-shade 1` the rim keeps the light's shading as well.
 
+The glass is laid over the background as over anything else, in every
+look: where nothing is under it, its colour is mixed with the
+background's by `--see-through`. Blue glass (`--glass '#3aa0e0'`) at
+`--see-through 0.25` on a strong yellow `--background '#ffd84a'` is then
+three parts yellow and reads as a faint olive, and with `--glass-rim 1
+--glass-rim-color '#ffffff'` the face clears to a twenty-fifth of the
+blue and the edge turns white, so that no blue is left to see. For
+coloured glass on a coloured ground, raise `--see-through` (at 0.6 blue
+on yellow is a clear olive green), keep `--glass-rim` at 0.5 or less, or leave out
+`--glass-rim-color` so that the edge keeps the glass's colour.
+
 `--glass-rim-color '#ffffff'` is the colour the glass turns to at its
 edge, in place of its own: coloured glass with a white or lit rim, such as
 `--glass '#e01830' --glass-rim 1 --glass-shade 0 --glass-rim-color
