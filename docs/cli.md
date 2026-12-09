@@ -570,7 +570,11 @@ with `--width` and `--height` as the most it may be: `--scale 6 --trim
 needs at six pixels per Angstrom. Where `--width` or `--height` is too
 small for that, the picture is cut to them and a warning on standard error
 gives the size that would hold all of it, such as `--width 1225 --height
-758`. `-v` reports the size and the scale of the PNG it wrote.
+758`. `--trim-margin 0` leaves no margin of
+its own (20 pixels without it): the picture ends where the frame of what
+is drawn ends, about 2 A past the atoms, with room for the ink and, unless
+`--no-shadow`, the drop shadow.
+`-v` reports the size and the scale of the PNG it wrote.
 
 ## Chemical components
 

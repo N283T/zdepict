@@ -164,6 +164,9 @@ const usage =
     \\      --trim              Make a PNG only as large as what is drawn and
     \\                          its margin; --width and --height are then
     \\                          the most it may be
+    \\      --trim-margin <px>  The margin --trim leaves around what is drawn,
+    \\                          its ink and its shadow; 0 for none (default:
+    \\                          20)
     \\
     \\Movies:
     \\  -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -303,7 +306,7 @@ const valued = [_][]const u8{
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over",
+    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over", "--trim-margin",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -549,6 +552,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v > 0 and v <= 1000)) return false;
         o.scale = v;
+    } else if (eql(u8, name, "--trim-margin")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0 and v <= 1000)) return false;
+        o.trim_margin = v;
     } else if (eql(u8, name, "--fill")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;

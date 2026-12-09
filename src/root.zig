@@ -113,6 +113,8 @@ pub const Options = struct {
     hatch_gap: ?f32 = null,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
+    /// With `trim`: the margin instead, there and in fitting the picture.
+    trim_margin: ?f32 = null,
     /// `null` leaves the background transparent, or gives the look's own
     /// background for the looks that have one.
     background: ?style.Rgb = null,
@@ -497,6 +499,7 @@ fn roomOf(options: Options, look: style.Look, cell: u32) [2]f32 {
 pub fn sized(loaded: *const Loaded, options: Options) Options {
     const trimmed = trimmedOf(loaded, options) orelse return options;
     var out = options;
+    out.margin = options.trim_margin orelse options.margin;
     out.width = @min(options.width, trimmed.width);
     out.height = @min(options.height, trimmed.height);
     // Keep the scale found for the larger picture, and its lines.
@@ -516,8 +519,10 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
 /// width and height given cut it down; `null` without `trim`.
 pub const Trimmed = struct { width: u32, height: u32, scale: f32, look: style.Look };
 
-pub fn trimmedOf(loaded: *const Loaded, options: Options) ?Trimmed {
-    if (!options.trim) return null;
+pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
+    if (!given.trim) return null;
+    var options = given;
+    options.margin = given.trim_margin orelse given.margin;
     const view = turned(loaded.view, options.turn);
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
@@ -1185,6 +1190,18 @@ test "a trimmed picture too small for its scale says what size would hold it" {
     try std.testing.expectEqual(@as(u32, 100), narrow.width);
     try std.testing.expectEqual(roomy.width, needs[0]);
     try std.testing.expectEqual(roomy.height, needs[1]);
+}
+
+test "a trimmed picture leaves the margin asked for" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const usual = sized(&loaded, .{ .width = 400, .height = 400, .scale = 12, .trim = true, .shadow = false });
+    const none = sized(&loaded, .{ .width = 400, .height = 400, .scale = 12, .trim = true, .shadow = false, .trim_margin = 0 });
+    const wide = sized(&loaded, .{ .width = 400, .height = 400, .scale = 12, .trim = true, .shadow = false, .trim_margin = 50 });
+    try std.testing.expectEqual(usual.width - 40, none.width);
+    try std.testing.expectEqual(usual.height - 40, none.height);
+    try std.testing.expectEqual(usual.width + 60, wide.width);
 }
 
 test "hiding a chain hides the hetero atoms that carry its id" {
