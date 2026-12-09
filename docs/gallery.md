@@ -109,6 +109,23 @@ Ligands are drawn with the structure. Side chains come with `--pocket` or `--sti
 <tr><td><code>1hsg --style surface --see-through 0.4 --within cartoon --look sticker</code></td><td><code>1hsg --chain-style A=surface --see-through 0.3 --look blueprint</code></td><td><code>1hsg --look chalk --fill 2</code></td><td><code>1hsg --style surface --look neon --fill 2</code></td></tr>
 </table>
 
+## Finer control
+
+One option at a time. `--glass` gives the glass one colour and `--ligands-over` draws the ligands over it; `--glass-shade 0` leaves the glass unshaded, an even veil over a dark background. `--solid` keeps a chain opaque under the glass of the others, and `--over` lifts any selection over the glass, here the chromophore of GFP in one colour (`--over-color`). `--along 5` looks down a five-fold axis, of a virus capsid or of a ring of five chains. `--hide-ligands` leaves out what crystallisation added, `--ligand-color` and `--ligand-scale` pick out one ligand, and `--chain-color '*=...'` colours every chain but those named. The AlphaFold model of calmodulin, coloured by its confidence, is from the [AlphaFold Protein Structure Database](https://alphafold.ebi.ac.uk) (CC BY 4.0), as RCSB carries it. `--where-centroid ':MK1'` writes where the inhibitor of the last picture is, in pixels from its top left corner:
+
+```text
+C	MK1	902	241.1	224.0
+```
+
+<table>
+<tr><td width="25%"><img src="gallery/finer-glass-over.png" alt="1hsg --style surface --see-through 0.4 --glass #ffffff --ligands-over"></td><td width="25%"><img src="gallery/finer-glass-shade.png" alt="1hsg --style surface --see-through 0.5 --glass #ffffff --glass-shade 0 --ligands-over --background #0a0a14"></td><td width="25%"><img src="gallery/finer-solid.png" alt="4hhb --style surface --see-through 0.3 --solid A"></td><td width="25%"><img src="gallery/finer-over.png" alt="1ema --style surface --see-through 0.4 --glass #ffffff --over :CRO --over-color #e0309a"></td></tr>
+<tr><td><code>1hsg --style surface --see-through 0.4 --glass #ffffff --ligands-over</code></td><td><code>1hsg --style surface --see-through 0.5 --glass #ffffff --glass-shade 0 --ligands-over --background #0a0a14</code></td><td><code>4hhb --style surface --see-through 0.3 --solid A</code></td><td><code>1ema --style surface --see-through 0.4 --glass #ffffff --over :CRO --over-color #e0309a</code></td></tr>
+<tr><td width="25%"><img src="gallery/finer-along-capsid.png" alt="1stm --assembly 1 --along 5"></td><td width="25%"><img src="gallery/finer-along-ring.png" alt="5a12 --along 5"></td><td width="25%"><img src="gallery/finer-hide-ligands.png" alt="2rh1 --hide-ligands SO4,BU1,ACM,12P,GLC"></td><td width="25%"><img src="gallery/finer-ligand-color.png" alt="1mbn --ligand-color HEM=#e03030 --ligand-scale 1.6"></td></tr>
+<tr><td><code>1stm --assembly 1 --along 5</code></td><td><code>5a12 --along 5</code></td><td><code>2rh1 --hide-ligands SO4,BU1,ACM,12P,GLC</code></td><td><code>1mbn --ligand-color HEM=#e03030 --ligand-scale 1.6</code></td></tr>
+<tr><td width="25%"><img src="gallery/finer-chain-color-all.png" alt="4hhb --chain-color *=#d8d8d8,A=#d04a4a"></td><td width="25%"><img src="gallery/finer-plddt.png" alt="AF_AFP0DP23F1 --color plddt"></td><td width="25%"><img src="gallery/finer-where.png" alt="1hsg --where-centroid :MK1"></td><td width="25%"></td></tr>
+<tr><td><code>4hhb --chain-color *=#d8d8d8,A=#d04a4a</code></td><td><code>AF_AFP0DP23F1 --color plddt</code></td><td><code>1hsg --where-centroid :MK1</code></td><td></td></tr>
+</table>
+
 ## Assemblies and large structures
 
 `--assembly` builds a biological assembly from the entry's operations. A very large structure is drawn coarser by itself.
