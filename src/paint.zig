@@ -68,6 +68,9 @@ pub const Options = struct {
     /// Side of a cell of the dot screen of `comic`, in output pixels;
     /// `null` is the look's own, which follows the picture's width.
     dot_cell: ?f32 = null,
+    /// A farthest and a nearest depth the depth cue spans besides what is
+    /// drawn: pictures laid over one another then fade alike.
+    depth: ?[2]f32 = null,
 };
 
 /// Side of a cell of the dot screen of `comic` in a picture this many
@@ -302,6 +305,9 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     if (empty) {
         z_min = 0;
         z_max = 1;
+    } else if (options.depth) |given| {
+        z_min = @min(z_min, given[0]);
+        z_max = @max(z_max, given[1]);
     }
     const z_range = @max(z_max - z_min, 1e-3);
 
@@ -753,6 +759,20 @@ test "an empty target is fully transparent" {
     defer std.testing.allocator.free(pixels);
     try std.testing.expectEqual(@as(usize, 4 * 4 * 4), pixels.len);
     for (0..16) |i| try std.testing.expectEqual(@as(u8, 0), pixels[i * 4 + 3]);
+}
+
+test "a depth range given from outside fades what lies in it alike" {
+    var target = try Target.init(std.testing.allocator, 90, 90);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 12);
+    target.sphere(.{ 0, 0, 0 }, 1, .{ 200, 100, 50 }, 1);
+    const own = try finish(std.testing.allocator, &target, .{ .look = .soft, .shadow = false, .fog = 1 });
+    defer std.testing.allocator.free(own);
+    // The sphere's nearest point is far back in a picture 20 A deep.
+    const deep = try finish(std.testing.allocator, &target, .{ .look = .soft, .shadow = false, .fog = 1, .depth = .{ -10, 10 } });
+    defer std.testing.allocator.free(deep);
+    const centre = (15 * 30 + 15) * 4;
+    try std.testing.expect(deep[centre + 2] > own[centre + 2] + 50);
 }
 
 test "a sphere is opaque at its centre and inked at its rim" {

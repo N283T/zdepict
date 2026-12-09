@@ -790,9 +790,19 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         body = try rasterizeOnce(gpa, loaded, plain);
     }
 
-    var image = try rasterizeOnce(gpa, loaded, below);
+    // The pictures fade with depth as one picture would: over the depth of
+    // all of them.
+    var image, var glass, const depth = paint: {
+        var drawn_below = try drawOnce(gpa, loaded, below);
+        defer drawn_below.deinit(gpa);
+        var drawn_above = try drawOnce(gpa, loaded, above);
+        defer drawn_above.deinit(gpa);
+        const depth = unionOf(drawn_below.depthRange(), drawn_above.depthRange());
+        var painted_below = try paintOnce(gpa, &drawn_below, below, depth);
+        errdefer painted_below.deinit(gpa);
+        break :paint .{ painted_below, try paintOnce(gpa, &drawn_above, above, depth), depth };
+    };
     errdefer image.deinit(gpa);
-    var glass = try rasterizeOnce(gpa, loaded, above);
     defer glass.deinit(gpa);
     std.debug.assert(glass.rgba.len == image.rgba.len);
     var i: usize = 0;
@@ -830,7 +840,11 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
             last.draw.look = .toon;
             last.room_of = .sticker;
         }
-        var ligands = try rasterizeOnce(gpa, loaded, last);
+        var ligands = paint: {
+            var drawn = try drawOnce(gpa, loaded, last);
+            defer drawn.deinit(gpa);
+            break :paint try paintOnce(gpa, &drawn, last, depth);
+        };
         defer ligands.deinit(gpa);
         i = 0;
         while (i < image.rgba.len) : (i += 4) {
@@ -851,6 +865,42 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
 }
 
 fn rasterizeOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
+    var drawn = try drawOnce(gpa, loaded, options);
+    defer drawn.deinit(gpa);
+    return paintOnce(gpa, &drawn, options, null);
+}
+
+/// The geometry of one picture, drawn and not yet painted.
+const Drawn = struct {
+    target: raster.Target,
+    chosen: style.Style,
+    look: style.Look,
+    /// Side of a large pixel of the `pixel` look, else 1.
+    cell: u32,
+
+    fn deinit(self: *Drawn, gpa: std.mem.Allocator) void {
+        self.target.deinit(gpa);
+    }
+
+    /// The nearest and the farthest depth drawn, or `null` if nothing is.
+    fn depthRange(self: *const Drawn) ?[2]f32 {
+        var range: [2]f32 = .{ std.math.inf(f32), -std.math.inf(f32) };
+        for (self.target.depth, self.target.id) |d, id| {
+            if (id == raster.background) continue;
+            range = .{ @min(range[0], d), @max(range[1], d) };
+        }
+        return if (range[0] <= range[1]) range else null;
+    }
+};
+
+/// The smallest range that holds both, where either is given.
+fn unionOf(a: ?[2]f32, b: ?[2]f32) ?[2]f32 {
+    const x = a orelse return b;
+    const y = b orelse return a;
+    return .{ @min(x[0], y[0]), @max(x[1], y[1]) };
+}
+
+fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Drawn {
     const view = turned(loaded.view, options.turn);
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
@@ -863,15 +913,28 @@ fn rasterizeOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const cell: u32 = if (look == .pixel) pixelCell(options.width, options.height) else 1;
     const width = @max(options.width / cell, 1);
     const height = @max(options.height / cell, 1);
-    const outline = outlineFor(options, look);
-    const shadow = options.shadow and look != .pixel and !options.shadowless;
-
     const ss = std.math.clamp(options.supersample, 1, 4);
     var target = try raster.Target.init(gpa, width * ss, height * ss);
-    defer target.deinit(gpa);
+    errdefer target.deinit(gpa);
     _ = try drawSolid(gpa, loaded, &target, options, view, look, ss);
+    return .{ .target = target, .chosen = chosen, .look = look, .cell = cell };
+}
 
-    const pixels = try paint.finish(gpa, &target, .{
+/// Paints what `drawOnce` drew with the same options. `depth` is the range
+/// the depth fade spans, where it is not that of what was drawn.
+fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth: ?[2]f32) std.mem.Allocator.Error!Image {
+    const look = drawn.look;
+    const chosen = drawn.chosen;
+    const cell = drawn.cell;
+    const target = &drawn.target;
+    const width = @max(options.width / cell, 1);
+    const height = @max(options.height / cell, 1);
+    const outline = outlineFor(options, look);
+    const shadow = options.shadow and look != .pixel and !options.shadowless;
+    const ss = std.math.clamp(options.supersample, 1, 4);
+
+    const pixels = try paint.finish(gpa, target, .{
+        .depth = depth,
         .look = look,
         .supersample = ss,
         .outline = outline,

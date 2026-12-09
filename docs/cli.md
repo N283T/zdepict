@@ -317,7 +317,12 @@ follows the glass alone, not the solid chains.
 The glass takes the colours of its chains and dims what is under it.
 `--glass '#ffffff'` gives it one colour of its own, so that the chains
 under it (`--within`) keep theirs, and `--ligands-over` draws the ligands
-once more over the glass, in their own colours undimmed.
+once more over the glass, in their own colours undimmed. They are drawn
+as the look draws any ligand that nothing covers, with the depth fade
+(`--fog`) of the picture as a whole, so that one at the back is no paler
+over the glass than beside it. The pale looks stay pale there too:
+`sketch` and `hatch` keep a fifth of the colour (`--saturation 3` keeps
+more), and `neon` draws every body as a glowing rim on a dark face.
 
 `--list` writes what the entry holds, one line for each chain and each
 ligand, with the ids these options take, and draws nothing:
