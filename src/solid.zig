@@ -576,11 +576,15 @@ pub fn draw(
                         const a = quad[half[0]];
                         const b = quad[half[1]];
                         const c = quad[half[2]];
+                        const ids: [3]u32 = if (options.one_surface)
+                            .{ 1, 1, 1 }
+                        else
+                            .{ s.atoms[made.owners[a]].chain + 1, s.atoms[made.owners[b]].chain + 1, s.atoms[made.owners[c]].chain + 1 };
                         target.owned(
                             .{ places[a], places[b], places[c] },
                             .{ facing[a], facing[b], facing[c] },
                             .{ colors[made.owners[a]], colors[made.owners[b]], colors[made.owners[c]] },
-                            .{ s.atoms[made.owners[a]].chain + 1, s.atoms[made.owners[b]].chain + 1, s.atoms[made.owners[c]].chain + 1 },
+                            ids,
                             .{ made.margins[a], made.margins[b], made.margins[c] },
                         );
                     }

@@ -767,6 +767,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     if (options.glass != null) {
         above.draw.chain_colors = tinted;
         above.draw.paints = &.{};
+        above.draw.one_surface = true;
     }
 
     // A sticker has one border, around everything: the surface's. What
@@ -1256,6 +1257,47 @@ test "a chain kept solid is opaque under the glass of the others" {
     try std.testing.expect(opaqueCount(&half) > 0 and opaqueCount(&half) < opaqueCount(&both));
     // With every chain solid nothing is glass: the picture without it.
     try std.testing.expectEqualSlices(u8, plain.rgba, both.rgba);
+}
+
+test "a glass of one colour has no ink where two chains meet" {
+    const gpa = std.testing.allocator;
+    const touching =
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ALA A 1 0.0 0.0 0.0
+        \\C CA ALA A 2 3.8 0.0 0.0
+        \\C CA ALA A 3 7.0 2.0 0.5
+        \\C CA ALA B 1 10.0 0.0 0.0
+        \\C CA ALA B 2 13.8 0.0 0.0
+        \\C CA ALA B 3 17.0 2.0 0.5
+        \\
+    ;
+    var loaded = try load(gpa, touching, .{});
+    defer loaded.deinit();
+    const white = [_]style.ChainColor{ .{ .asym = "A", .rgb = .{ 255, 255, 255 } }, .{ .asym = "B", .rgb = .{ 255, 255, 255 } } };
+    var options: Options = .{ .width = 160, .height = 90, .shadow = false, .draw = .{ .style = .surface, .look = .silhouette, .chain_colors = &white } };
+    var plain = try rasterize(gpa, &loaded, options);
+    defer plain.deinit(gpa);
+    options.see_through = 1;
+    options.glass = .{ 255, 255, 255 };
+    var glass = try rasterize(gpa, &loaded, options);
+    defer glass.deinit(gpa);
+    var inked = [2]usize{ 0, 0 };
+    for ([_]*const Image{ &plain, &glass }, &inked) |image, *count| {
+        for (0..image.rgba.len / 4) |i| {
+            const p = image.rgba[i * 4 ..][0..4];
+            if (p[3] == 255 and @as(u32, p[0]) + p[1] + p[2] < 500) count.* += 1;
+        }
+    }
+    try std.testing.expect(inked[1] < inked[0]);
 }
 
 test "the listing names each chain and ligand by the ids the options take" {

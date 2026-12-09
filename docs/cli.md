@@ -316,7 +316,8 @@ follows the glass alone, not the solid chains.
 
 The glass takes the colours of its chains and dims what is under it.
 `--glass '#ffffff'` gives it one colour of its own, so that the chains
-under it (`--within`) keep theirs, and `--ligands-over` draws the ligands
+under it (`--within`) keep theirs; the glass is then one body, with no ink
+where two of its chains meet (in `silhouette`, one shape), and `--ligands-over` draws the ligands
 once more over the glass, in their own colours undimmed. They are drawn
 as the look draws any ligand that nothing covers, with the depth fade
 (`--fog`) of the picture as a whole, so that one at the back is no paler
