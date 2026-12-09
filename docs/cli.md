@@ -350,7 +350,10 @@ counted, rows with the same expression once; it is not a count of chains.)
 A picture is fitted to what it draws, so hiding a chain moves and enlarges
 the rest. `--keep-frame` fits it to the whole entry whatever is hidden:
 pictures of different parts then lie exactly over one another, which is
-what laying one over another in an image editor needs.
+what laying one over another in an image editor needs. The frame is that
+of the entry's surface, and leaves the same room in every look, with a
+shadow or without, so that two shots with the same view options put every
+atom at the same pixel whatever their styles and looks.
 
 Both options name a chain by its `label_asym_id`, the id the file keeps for
 itself. `--chain-ids auth` makes them take `auth_asym_id`, the id the

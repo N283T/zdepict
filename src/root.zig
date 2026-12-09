@@ -410,9 +410,15 @@ fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) st
 pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
     const view = turned(loaded.view, options.turn);
     return switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, solid.resolveStyle(model, options.draw.style), framed(options)),
+        .entry => |*model| solid.extent(model, view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style)),
     };
+}
+
+/// The style the picture is fitted to: the one drawn, or with
+/// `keep_frame` the surface, which reaches past every atom in any style.
+fn framedStyle(options: Options, chosen: style.Style) style.Style {
+    return if (options.keep_frame) .surface else chosen;
 }
 
 /// What the picture is fitted to: what is drawn, or with `keep_frame` all
@@ -456,11 +462,15 @@ fn dotCellFor(options: Options) ?f32 {
 /// width that does.
 fn roomOf(options: Options, look: style.Look, cell: u32) [2]f32 {
     const shadow = options.shadow and look != .pixel;
+    // A kept frame leaves the same room in every look, with a shadow or
+    // without, and its lines to the margin: pictures in it lie one over
+    // another.
+    const fixed = options.steady or options.keep_frame;
     var share: f32 = 0;
-    if (shadow or options.steady) share += 0.02;
+    if (shadow or fixed) share += 0.02;
     // The sticker's border is as wide as the shadow's blur and a quarter.
-    if ((options.room_of orelse look) == .sticker and !options.steady) share += 0.016;
-    const outline_room: f32 = if (options.steady) 0 else outlineFor(options, look);
+    if (((options.room_of orelse look) == .sticker or options.keep_frame) and !options.steady) share += 0.016;
+    const outline_room: f32 = if (fixed) 0 else outlineFor(options, look);
     return .{ options.margin / @as(f32, @floatFromInt(cell)) + outline_room, share };
 }
 
@@ -499,7 +509,7 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
 
 fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style) solid.Box {
     var box: solid.Box = switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, chosen, framed(options)),
+        .entry => |*model| solid.extent(model, view, framedStyle(options, chosen), framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, chosen),
     };
     if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
@@ -1152,7 +1162,7 @@ test "ligands hidden by component id are not drawn and not fitted to" {
     const fitted = extent(&loaded, .{ .draw = .{ .hidden_ligands = &ids } });
     const kept = extent(&loaded, .{ .keep_frame = true, .draw = .{ .hidden_ligands = &ids } });
     try std.testing.expect(fitted.max[1] - fitted.min[1] < whole.max[1] - whole.min[1]);
-    try std.testing.expectEqual(whole.max, kept.max);
+    try std.testing.expectEqual(extent(&loaded, .{ .keep_frame = true }).max, kept.max);
 
     var plain: std.Io.Writer.Allocating = .init(gpa);
     defer plain.deinit();
@@ -1187,9 +1197,32 @@ test "every chain can be hidden with the ligands left, in the frame of the whole
     const whole = extent(&loaded, .{});
     const kept = extent(&loaded, .{ .keep_frame = true, .draw = .{ .chain_styles = &left } });
     const fitted = extent(&loaded, .{ .draw = .{ .chain_styles = &left } });
-    try std.testing.expectEqual(whole.min, kept.min);
-    try std.testing.expectEqual(whole.max, kept.max);
+    const all_kept = extent(&loaded, .{ .keep_frame = true });
+    try std.testing.expectEqual(all_kept.min, kept.min);
+    try std.testing.expectEqual(all_kept.max, kept.max);
     try std.testing.expect(fitted.max[0] - fitted.min[0] < whole.max[0] - whole.min[0]);
+}
+
+test "a kept frame puts every atom at the same pixel whatever the style and look" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const ligands = [_]style.ChainStyle{.{ .asym = "*", .style = null, .ligands = true }};
+    const shots = [_]Options{
+        .{ .keep_frame = true, .draw = .{ .style = .surface } },
+        .{ .keep_frame = true, .draw = .{ .chain_styles = &ligands } },
+        .{ .keep_frame = true, .shadow = false, .draw = .{ .style = .sticks, .look = .sticker } },
+        .{ .keep_frame = true, .outline = 4, .draw = .{ .style = .atoms, .look = .comic } },
+    };
+    const view = turned(loaded.view, .{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } });
+    const first = place(&loaded, shots[0], view, .surface, .toon, 1);
+    for (shots[1..]) |shot| {
+        const chosen = solid.resolveStyle(&loaded.subject.entry, shot.draw.style);
+        const placed = place(&loaded, shot, view, chosen, resolveLook(shot.draw.look, chosen, false), 1);
+        try std.testing.expectEqual(first.scale, placed.scale);
+        try std.testing.expectEqual(first.origin_x, placed.origin_x);
+        try std.testing.expectEqual(first.origin_y, placed.origin_y);
+    }
 }
 
 test "a see-through surface covers what the surface does, less than wholly" {
