@@ -411,7 +411,10 @@ not have the option.
 
 `--waters` keeps the water of a crystal structure (`HOH`, `DOD`), which is
 otherwise not read, and draws each oxygen as a small ball (0.55 A, an ion
-is 1.25) in the colour of oxygen. A water is a ligand of one atom: it
+is 1.25) in the colour of oxygen, in every style, so that `--element-color
+'O=#40c0ff'` recolours the waters of a space-filling picture as well as of
+a cartoon (in `atoms` the other ligands are a colour of their own, but for
+an element `--element-color` names). A water is a ligand of one atom: it
 follows `--ligands` and `--ligand-scale`, `--hide-ligands HOH` leaves it
 out again, `--ligands-over` lifts it over a see-through surface with the
 other ligands, and a selection names it as `:HOH` (or `ion`), so that
