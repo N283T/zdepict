@@ -62,6 +62,10 @@ const usage =
     \\                          Multiply the radius of the tube of the
     \\                          backbone style (and of --within backbone),
     \\                          such as 0.3 for fine filaments (default: 1)
+    \\      --surface-smooth <0.5-3>
+    \\                          How smooth the surface is: 3 melts a small
+    \\                          protein into nearly one bead, 0.5 follows
+    \\                          the atoms closely (default: 1)
     \\      --helix <name>      ribbon or cylinder: how a cartoon draws
     \\                          helices (default: ribbon)
     \\      --nucleic <name>    rods, slabs or rings: how the bases of a
@@ -357,17 +361,17 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",             "--output",         "--format",         "--width",        "--height",       "--background",    "--style",
-    "--color",        "--palette",        "--ligands",        "--links",        "--smooth",       "--look",          "--outline",
-    "--fog",          "--supersample",    "--assembly",       "--colors",       "--rotate",       "--zoom",          "--component",
-    "--pan",          "--out-dir",        "--inputs",         "-j",             "--jobs",         "-t",              "--trajectory",
-    "--fps",          "--first",          "--last",           "--stride",       "--frames",       "--smooth-frames", "--occlusion",
-    "--chain-color",  "--ligand-carbon",  "--helix",          "--nucleic",      "--chain-style",  "--chain-ids",     "--pocket",
-    "--sticks",       "--paint",          "--ink-tint",       "--detail",       "--contrast",     "--gloss",         "--glow",
-    "--saturation",   "--scale",          "--element-color",  "--see-through",  "--within",       "--fill",          "--glass",
-    "--hide-ligands", "--solid",          "--along",          "--ligand-color", "--ligand-scale", "--over",          "--trim-margin",
-    "--where",        "--where-centroid", "--where-b",        "--glass-shade",  "--glass-rim",    "--glass-ink",     "--glass-rim-color",
-    "--over-color",   "--over-scale",     "--backbone-scale", "--dots",         "--hatch-lines",
+    "-o",             "--output",         "--format",         "--width",          "--height",       "--background",    "--style",
+    "--color",        "--palette",        "--ligands",        "--links",          "--smooth",       "--look",          "--outline",
+    "--fog",          "--supersample",    "--assembly",       "--colors",         "--rotate",       "--zoom",          "--component",
+    "--pan",          "--out-dir",        "--inputs",         "-j",               "--jobs",         "-t",              "--trajectory",
+    "--fps",          "--first",          "--last",           "--stride",         "--frames",       "--smooth-frames", "--occlusion",
+    "--chain-color",  "--ligand-carbon",  "--helix",          "--nucleic",        "--chain-style",  "--chain-ids",     "--pocket",
+    "--sticks",       "--paint",          "--ink-tint",       "--detail",         "--contrast",     "--gloss",         "--glow",
+    "--saturation",   "--scale",          "--element-color",  "--see-through",    "--within",       "--fill",          "--glass",
+    "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
+    "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
+    "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -562,6 +566,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.draw.ligand_scale = v;
+    } else if (eql(u8, name, "--surface-smooth")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.5 and v <= 3)) return false;
+        o.draw.surface_smooth = v;
     } else if (eql(u8, name, "--backbone-scale")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;

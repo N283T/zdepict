@@ -470,7 +470,8 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
                 own = options.chainStyle(s.chains[index].id(options.chain_ids), chosen) orelse continue;
             }
             if (!atom.hetero and !own.atomic()) continue;
-            const pad: f32 = if (own == .surface) 2.6 else 1.9;
+            // A smoother surface swells a little past its atoms.
+            const pad: f32 = if (own == .surface) 2.6 + 0.5 * @max(options.surface_smooth - 1, 0) else 1.9;
             // Large ligands reach farther: a lone ion as far as twice its
             // radius, and a sphere of `atoms` nearly as far.
             grow(&min, &max, view.apply(atom.pos), if (atom.hetero) @max(pad, 2.1 * options.ligand_scale) else pad);
@@ -576,7 +577,7 @@ pub fn draw(
                 const pixels: f32 = @floatFromInt(target.width * target.height);
                 const roomy = @import("builtin").cpu.arch != .wasm32 and target.record == null;
                 const budget = if (roomy) surface.max_points * std.math.clamp(pixels / (2400.0 * 1800.0), 1, 5) else surface.max_points;
-                const made = try surface.build(scratch, s.atoms, left_out, surface.fine, budget);
+                const made = try surface.build(scratch, s.atoms, left_out, surface.fine, budget, options.surface_smooth);
                 const places = try scratch.alloc(Vec3, made.positions.len);
                 const facing = try scratch.alloc(Vec3, made.positions.len);
                 for (made.positions, made.normals, places, facing) |p, n, *place, *normal| {

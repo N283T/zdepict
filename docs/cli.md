@@ -346,7 +346,13 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   atom. In an SVG the surface is its faces toward the reader in two
   tones, with ink along its outline and where two chains meet, on a
   coarser grid (1.2 A, more for large structures) to keep the file near
-  1 to 2 MB.
+  1 to 2 MB. `--surface-smooth 3` divides the Gaussians' sharpness by 3, so
+  that each atom reaches farther and they melt into fewer, rounder lobes:
+  a small protein becomes nearly one smooth bead, a glass drop with
+  `--see-through` and `--glass-rim`, and the surface swells a little
+  (the picture is fitted to it). `--surface-smooth 0.5` follows the atoms
+  more closely; from 0.5 to 3, and 1 (the default) is the surface above.
+  A lone atom stays a sphere of its radius at any setting.
 
 `--chain-style A=surface,C=hidden` draws single chains in a style of their
 own, or leaves them out; the rest keep `--style`. Ligands are drawn as

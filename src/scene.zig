@@ -738,7 +738,7 @@ fn drawPass(
             // Coarser than for pixels, and coarser the larger the structure:
             // every face is written into the file.
             const thousands = @as(f32, @floatFromInt(s.atoms.len)) / 1000;
-            const made = try surface.build(scratch, s.atoms, left_out, @max(1.2, 0.73 * std.math.cbrt(thousands)), surface.max_points);
+            const made = try surface.build(scratch, s.atoms, left_out, @max(1.2, 0.73 * std.math.cbrt(thousands)), surface.max_points, options.surface_smooth);
             const places = try scratch.alloc(Vec3, made.positions.len);
             for (made.positions, places) |p, *place| place.* = view.apply(p);
 
