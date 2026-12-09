@@ -724,12 +724,18 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         loaded.view = orient.principalView(shape);
         loaded.radius = radiusOf(loaded.view, shape, 4.0);
     }
+    // The axis the chains of a ring are ranked about, and whether it is
+    // the one looked down.
+    var ring_axis: ?vec.Vec3 = null;
+    var looked_down = false;
     if (options.along) |fold| {
         const entry = loaded.framing();
         if (fold > orient.max_fold) return error.NoSymmetryAxis;
         const axis = orient.symmetryAxis(entry.rotations, fold) orelse
             (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
         loaded.view = orient.along(loaded.view, axis);
+        ring_axis = axis;
+        looked_down = true;
     }
     if (options.upright) {
         const shape = try shapeOf(gpa, loaded.framing(), options.draw);
@@ -742,11 +748,44 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         const axis = orient.symmetryAxis(entry.rotations, fold) orelse
             (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
         loaded.view = orient.standAxis(loaded.view, axis);
+        if (ring_axis == null) ring_axis = axis;
     }
-    // The chains of a ring are ranked round it as the picture shows them,
-    // turned.
-    try loaded.subject.entry.rankRound(turned(loaded.view, options.turn));
+    // The chains of a ring are ranked round its axis, seen down it, as the
+    // finished picture turns it; without an axis, round the picture's
+    // middle as it shows them.
+    const finished = turned(loaded.view, options.turn);
+    try loaded.subject.entry.rankRound(if (ring_axis) |axis| ringView(finished, axis, looked_down) else finished);
     return loaded;
+}
+
+/// The view the chains of a ring about `axis` are ranked in
+/// (`structure.Structure.rankRound`): seen down the axis, from its end
+/// toward the reader where the picture looks down it (`looked_down`, as
+/// `--along` does) and else from its upper end, with twelve o'clock up the
+/// picture where the picture looks down it and else toward the reader. A
+/// side view of a ring then starts from the chain nearest the reader and
+/// goes on clockwise as seen from above. Where the axis lies nearly along
+/// the direction twelve o'clock would take, the other one stands in.
+pub fn ringView(view: orient.View, axis: vec.Vec3, looked_down: bool) orient.View {
+    const toward: vec.Vec3 = .{ 0, 0, 1 };
+    const up: vec.Vec3 = .{ 0, 1, 0 };
+    // The end the ring is seen from, and twelve o'clock, in the picture.
+    const first = if (looked_down) toward else up;
+    const second = if (looked_down) up else toward;
+    var a = vec.normalizeOr(vec.apply(view.rotation, axis), toward);
+    const lead = vec.dot(a, first);
+    if ((if (@abs(lead) >= 0.3) lead else vec.dot(a, second)) < 0) a = vec.scale(a, -1);
+    var noon = vec.sub(second, vec.scale(a, vec.dot(second, a)));
+    if (vec.length(noon) < 0.3) noon = vec.sub(first, vec.scale(a, vec.dot(first, a)));
+    noon = vec.normalizeOr(noon, up);
+    const three = vec.cross(noon, a);
+    // Back from the picture's axes to the model's.
+    const rows = [3]vec.Vec3{ three, noon, a };
+    var rotation: vec.Mat3 = undefined;
+    for (rows, &rotation) |row, *out| {
+        out.* = vec.add(vec.add(vec.scale(view.rotation[0], row[0]), vec.scale(view.rotation[1], row[1])), vec.scale(view.rotation[2], row[2]));
+    }
+    return .{ .center = view.center, .rotation = rotation };
 }
 
 /// Reads an entry, with only the waters near the polymer where `waters_within`
@@ -2882,6 +2921,31 @@ test "the chains of a ring take the ring's colours in turn, under a chain's own"
     try std.testing.expectEqual(blue, by_copy.chain(model.chains[1], 1));
     const both = style.Scheme.init(.{ .copy_colors = &ring, .chain_colors = &own }, model, .cartoon);
     try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, both.chain(model.chains[1], 1));
+}
+
+test "a ring stood up is ranked round its axis from the chain nearest the reader, clockwise from above" {
+    // Four chains round the picture's y axis: in front, to the right,
+    // behind and to the left.
+    var residues: [4][1]structure.Residue = undefined;
+    var chains: [4]structure.Chain = undefined;
+    const places = [_]vec.Vec3{ .{ 0, 0, 5 }, .{ 5, 0, 0 }, .{ 0, 0, -5 }, .{ -5, 0, 0 } };
+    for (&residues, &chains, places, 0..) |*one, *chain, at, i| {
+        one[0] = .{ .seq = 1, .kind = .protein, .trace = at, .guide = null };
+        chain.* = .{ .asym = "A", .entity = 0, .ordinal = @intCast(i), .residues = one };
+    }
+    var s: structure.Structure = .{ .arena = .init(std.testing.allocator), .chains = &chains };
+    defer s.deinit();
+    const view: orient.View = .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity };
+    // The picture alone cannot tell front from back.
+    try s.rankRound(ringView(view, .{ 0, 1, 0 }, false));
+    // Front, then left, behind, right: clockwise seen from above.
+    try std.testing.expectEqualSlices(u32, &.{ 0, 3, 2, 1 }, s.ring_rank[0..4]);
+    // Looked down, the axis toward the reader, the picture's rule.
+    try s.rankRound(ringView(view, .{ 0, 0, 1 }, true));
+    var plain: structure.Structure = .{ .arena = .init(std.testing.allocator), .chains = &chains };
+    defer plain.deinit();
+    try plain.rankRound(view);
+    try std.testing.expectEqualSlices(u32, plain.ring_rank[0..4], s.ring_rank[0..4]);
 }
 
 test "an assembly is looked at along its symmetry axis when asked to" {

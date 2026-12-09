@@ -97,11 +97,13 @@ const usage =
     \\                          them), in --chain-style and --solid too.
     \\      --ring-colors <hex,...>
     \\                          Colour the chains, of every copy, by their
-    \\                          order round the axis the picture looks
-    \\                          along (as --along gives it), clockwise from
-    \\                          the top, the list over again past its end,
-    \\                          such as '#d04a4a,#c8c8c8'; --chain-color is
-    \\                          over it
+    \\                          order round the axis of --along or
+    \\                          --upright-axis (else the one the picture
+    \\                          looks along), seen down it, clockwise from
+    \\                          the top (standing up: from the chain
+    \\                          nearest the viewer, clockwise from above),
+    \\                          the list over again past its end, such as
+    \\                          '#d04a4a,#c8c8c8'; --chain-color is over it
     \\      --copy-colors <hex,...>
     \\                          Colour the chains of an assembly by their
     \\                          copy, the first colour for copy 1 (--list

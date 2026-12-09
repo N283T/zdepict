@@ -763,8 +763,17 @@ centre of their trace round the middle of the picture, the list over
 again past its end. The order is that of the finished picture, after
 `--rotate`: the first colour goes to the chain nearest twelve o'clock,
 whether just left or just right of it, and the rest follow clockwise.
-The picture looks along the axis it was given, so give `--along` for a
-ring seen end on. A chain named in
+With `--along` or `--upright-axis` the chains are ranked round that axis
+in three dimensions instead, by the angle about it of the centre of their
+trace, which a side view cannot show: seen down the axis, clockwise from
+twelve o'clock. Down `--along` (the axis toward the reader) twelve o'clock
+is up the finished picture, as above. Along `--upright-axis` the ring is
+seen from its upper end, and twelve o'clock is toward the reader: the
+first colour goes to the chain nearest the reader, and the rest follow
+clockwise as seen from above, which in the picture is first to the left.
+Where `--rotate` turns the axis to lie nearly along the direction twelve
+o'clock would take, the other stands in. With both options the axis of
+`--along` is the one. A chain named in
 `--chain-color` keeps its own colour; its `*` is under the ring's. A ring whose subunit is two chains alternates within
 the subunit too; name those chains with `--chain-color` instead.
 
