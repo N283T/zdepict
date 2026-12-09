@@ -464,7 +464,11 @@ out again, `--ligands-over` lifts it over a see-through surface with the
 other ligands, and a selection names it as `:HOH` (or `ion`), so that
 `--over ':HOH & within 4 of /A'` lifts only the waters near chain A. The
 view is chosen without it, so that `--waters` does not turn the picture,
-but the picture is fitted to it. `3zoj --waters --style surface
+but the picture is fitted to it. With `--keep-frame` it is not: the kept
+frame is that of the entry without its waters, so that `--waters`,
+`--waters-within` at any distance and no waters at all put every atom at
+the same pixel (a water of the bulk far from the protein may then lie
+past the picture's edge). `3zoj --waters --style surface
 --see-through 0.3 --ligands-over` shows the line of waters in the pore of
 an aquaporin. Off by default.
 

@@ -466,6 +466,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
         for (s.atoms) |atom| {
             var own: style.Style = chosen;
             if (atom.hetero) {
+                if (options.unframed_waters and structure.isWater(atom)) continue;
                 if (!chosen.atomic() and ligands == .none) continue;
                 if (some_hidden and scene.heteroHiddenBy(s, options, chosen, atom.chain)) continue;
                 if (options.hidden_ligands.len > 0 and options.hidesLigand(s.componentId(atom.comp_key))) continue;

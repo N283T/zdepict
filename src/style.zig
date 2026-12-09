@@ -298,6 +298,9 @@ pub const Options = struct {
     one_color: ?Rgb = null,
     /// Colours that replace the built-in ones of the elements named.
     element_colors: []const ElementColor = &.{},
+    /// Leave the waters out of what the picture is fitted to, as a kept
+    /// frame does, whichever of them are read.
+    unframed_waters: bool = false,
 
     /// The style of the chains with this id, where `default` is the
     /// picture's; `null` when they are hidden.

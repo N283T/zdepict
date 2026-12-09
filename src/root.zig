@@ -814,6 +814,8 @@ fn framed(options: Options) style.Options {
         draw.hidden_ligands = &.{};
         draw.ligand_scale = 1;
         if (draw.ligands == .none) draw.ligands = .auto;
+        // Which waters are read is a choice of what to show, too.
+        draw.unframed_waters = true;
     }
     return draw;
 }
@@ -1973,6 +1975,29 @@ test "every chain can be hidden with the ligands left, in the frame of the whole
     try std.testing.expectEqual(all_kept.min, kept.min);
     try std.testing.expectEqual(all_kept.max, kept.max);
     try std.testing.expect(fitted.max[0] - fitted.min[0] < whole.max[0] - whole.min[0]);
+}
+
+test "a kept frame is the same whichever waters are shown" {
+    const gpa = std.testing.allocator;
+    // A water far out, and one near the chain.
+    const wet = tiny ++
+        \\O O HOH C . 40.0 0.0 0.0
+        \\O O HOH C . 3.0 2.0 0.0
+        \\
+    ;
+    var dry = try load(gpa, tiny, .{});
+    defer dry.deinit();
+    var all = try load(gpa, wet, .{ .waters = true });
+    defer all.deinit();
+    var near = try load(gpa, wet, .{ .waters_within = 3 });
+    defer near.deinit();
+    const kept = extent(&dry, .{ .keep_frame = true });
+    try std.testing.expectEqual(kept, extent(&all, .{ .keep_frame = true }));
+    try std.testing.expectEqual(kept, extent(&near, .{ .keep_frame = true }));
+    // Without it the picture is fitted to the waters.
+    const fitted = extent(&all, .{});
+    const bare = extent(&dry, .{});
+    try std.testing.expect(fitted.max[0] - fitted.min[0] + fitted.max[1] - fitted.min[1] > bare.max[0] - bare.min[0] + bare.max[1] - bare.min[1] + 10);
 }
 
 test "a kept frame puts every atom at the same pixel whatever the style and look" {
