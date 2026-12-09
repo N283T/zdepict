@@ -62,6 +62,74 @@ pub const Mesh = struct {
 
 const none = std.math.maxInt(u32);
 
+/// The grid `build` samples the density on, for atoms whose centres span
+/// `lo` to `hi`: its spacing, the padding around the atoms and the points
+/// along each axis.
+const Grid = struct { spacing: f32, pad: f32, n: [3]usize };
+
+/// The spacing that keeps the grid within its budget, found by trying:
+/// the padding around the atoms grows with the spacing.
+fn gridOf(lo: Vec3, hi: Vec3, finest: f32, budget: f32, far: f32) Grid {
+    var spacing = finest;
+    while (true) {
+        const pad = far * @max(2.0 + inflate, 1.5 * spacing) + spacing;
+        var n: [3]usize = undefined;
+        var total: f32 = 1;
+        for (0..3) |k| {
+            const cells = @ceil((hi[k] - lo[k] + 2 * pad) / spacing);
+            n[k] = @as(usize, @intFromFloat(cells)) + 1;
+            total *= cells + 1;
+        }
+        if (total <= budget) return .{ .spacing = spacing, .pad = pad, .n = n };
+        spacing *= 1.12;
+    }
+}
+
+/// Heavy atoms per cubic Angstrom in a folded protein (about 17 A^3 each).
+const packing: f32 = 0.059;
+
+/// How far, in Angstroms, the surface of atoms whose centres span `lo` to
+/// `hi` may reach past the outermost of those centres, on the grid of a
+/// picture in pixels with the usual budget (the coarsest it takes). A lone
+/// atom reaches its `R`; a wide face of packed atoms farther, as the
+/// Gaussians of the atoms behind it add up: the distance from a half-space
+/// of atoms at a protein's packing at which their summed density falls to
+/// the surface's level (its face half the atoms' spacing past the
+/// outermost centres), and, on a grid coarser than the fine one, half of
+/// what it is coarser by, for where the mesh lies between its points. It grows with `smooth` and with the spacing
+/// that a large structure's grid takes (an atom's `R` is then larger).
+pub fn reachPast(lo: Vec3, hi: Vec3, smooth: f32) f32 {
+    const sharp = sharpness / std.math.clamp(smooth, 0.5, 6);
+    const far = reach * @sqrt((1 + 5 / sharp) / (1 + 5 / sharpness));
+    const spacing = gridOf(lo, hi, fine, max_points, far).spacing;
+    // Sulfur's, the largest radius of a protein's atoms.
+    const radius = @max(style.vdwRadius(.{ 'S', ' ' }) + inflate, 1.5 * spacing);
+    // The density of a half-space of atoms, d past its face: each atom
+    // adds e^sharp e^(-a r^2), and the integral over the half-space is
+    // (pi / a) (sqrt(pi / a) / 2) erfc(d sqrt(a)).
+    const a = sharp / (radius * radius);
+    const whole = packing * @exp(sharp) * std.math.pi / a * 0.5 * @sqrt(std.math.pi / a);
+    var near: f32 = 0;
+    var past: f32 = far * radius;
+    if (whole * erfc(near) > 1) {
+        for (0..40) |_| {
+            const mid = 0.5 * (near + past);
+            if (whole * erfc(mid * @sqrt(a)) > 1) near = mid else past = mid;
+        }
+    }
+    // The half-space's face lies half the atoms' spacing past the centres
+    // of the outermost.
+    return @max(radius, near + 0.5 / std.math.cbrt(packing)) + 0.5 * (spacing - fine);
+}
+
+/// The complementary error function, to about 1e-7 (Abramowitz and Stegun
+/// 7.1.26), for x of 0 or more.
+fn erfc(x: f32) f32 {
+    const t = 1 / (1 + 0.3275911 * x);
+    const poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+    return poly * @exp(-x * x);
+}
+
 /// Meshes the surface of the atoms for which `skip` is false, on a grid of
 /// `finest` Angstroms, or coarser where that would take more than `budget`
 /// grid points. Everything returned is allocated from `arena`.
@@ -85,22 +153,10 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
     // No grid holds atoms that are nowhere or a million Angstroms apart.
     for (0..3) |k| if (!(hi[k] - lo[k] <= 1e6)) return .{ .positions = &.{}, .normals = &.{}, .owners = &.{}, .margins = &.{}, .quads = &.{} };
 
-    // The spacing that keeps the grid within its budget, found by trying:
-    // the padding around the atoms grows with the spacing.
-    var spacing = finest;
-    var pad: f32 = 0;
-    var n: [3]usize = undefined;
-    while (true) {
-        pad = far * @max(2.0 + inflate, 1.5 * spacing) + spacing;
-        var total: f32 = 1;
-        for (0..3) |k| {
-            const cells = @ceil((hi[k] - lo[k] + 2 * pad) / spacing);
-            n[k] = @as(usize, @intFromFloat(cells)) + 1;
-            total *= cells + 1;
-        }
-        if (total <= budget) break;
-        spacing *= 1.12;
-    }
+    const grid = gridOf(lo, hi, finest, budget, far);
+    const spacing = grid.spacing;
+    const pad = grid.pad;
+    const n = grid.n;
     const origin: Vec3 = .{ lo[0] - pad, lo[1] - pad, lo[2] - pad };
     const nx = n[0];
     const ny = n[1];
@@ -512,5 +568,39 @@ test "a vertex belongs to the chain that leads there, so that borders do not fol
         }
         // Some vertices lie on the border.
         try std.testing.expect(shared > 0);
+    }
+}
+
+test "the surface of a packed slab of atoms stays within the reach found for it" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    // Carbon atoms on a cubic lattice at a protein's packing, 12 by 12 by 5.
+    const step = 1 / std.math.cbrt(packing);
+    var atoms: [12 * 12 * 5]structure.Atom = undefined;
+    var lo: Vec3 = @splat(std.math.inf(f32));
+    var hi: Vec3 = @splat(-std.math.inf(f32));
+    for (&atoms, 0..) |*atom, k| {
+        const at: Vec3 = .{ @floatFromInt(k % 12), @floatFromInt(k / 12 % 12), @floatFromInt(k / 144) };
+        atom.* = .{ .pos = vec.scale(at, step), .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 };
+        for (0..3) |c| {
+            lo[c] = @min(lo[c], atom.pos[c]);
+            hi[c] = @max(hi[c], atom.pos[c]);
+        }
+    }
+    const skip: [atoms.len]bool = @splat(false);
+    var last: f32 = 0;
+    for ([_]f32{ 1, 3, 6 }) |smooth| {
+        const mesh = try build(arena_state.allocator(), &atoms, &skip, fine, max_points, smooth);
+        var farthest: f32 = 0;
+        for (mesh.positions) |p| {
+            for (0..3) |k| farthest = @max(farthest, @max(lo[k] - p[k], p[k] - hi[k]));
+        }
+        const allowed = reachPast(lo, hi, smooth);
+        try std.testing.expect(farthest <= allowed);
+        // Not by much more than it needs.
+        try std.testing.expect(farthest > allowed - 1.5);
+        // A smoother surface reaches farther.
+        try std.testing.expect(allowed > last);
+        last = allowed;
     }
 }

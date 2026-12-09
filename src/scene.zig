@@ -137,19 +137,28 @@ pub fn heteroHiddenBy(s: *const structure.Structure, options: style.Options, def
     // chain it was deposited with; `*` speaks for a ligand only when it
     // was deposited with no chain.
     const own = s.chainId(ordinal, options.chain_ids);
+    const copy = s.copyOf(ordinal);
+    var named: ?style.ChainStyle = null;
+    var closest: u2 = 0;
     for (options.chain_styles) |one| {
-        if (std.mem.eql(u8, one.asym, own)) return one.style == null and !one.ligands;
+        const how = style.chainMatch(one.asym, own, copy);
+        if (how > closest) {
+            named = one;
+            closest = how;
+        }
     }
+    if (named) |one| return one.style == null and !one.ligands;
+    // The chains of its own copy that it was deposited with.
     const auth = s.chainId(ordinal, .auth);
     var with_chain = false;
     if (auth.len > 0) {
         for (s.chains) |chain| {
-            if (!std.mem.eql(u8, chain.auth, auth)) continue;
+            if (!std.mem.eql(u8, chain.auth, auth) or s.copyOf(chain.ordinal) != copy) continue;
             with_chain = true;
-            if (options.hidesLigandsOf(chain.id(options.chain_ids))) return true;
+            if (options.hidesLigandsOf(chain.id(options.chain_ids), copy)) return true;
         }
     }
-    return if (with_chain) false else options.hidesLigandsOf(own);
+    return if (with_chain) false else options.hidesLigandsOf(own, copy);
 }
 
 /// The styles a picture is drawn in. Chains may each have their own, so a
@@ -164,18 +173,20 @@ pub const Passes = struct {
     default: style.Style,
     /// Per chain; `null` for a hidden one.
     per_chain: []?style.Style,
-    /// By the ordinal of an atom's chain, modulo the length: whether the
-    /// hetero atoms that carry it are hidden.
+    /// By the ordinal of an atom's chain (in an assembly, of its copy),
+    /// modulo the length: whether the hetero atoms that carry it are
+    /// hidden.
     hetero_hidden: []bool = &.{},
     /// `comp_key` of the components whose hetero atoms are hidden.
     hidden_comps: []const u32 = &.{},
 
     pub fn init(scratch: Allocator, s: *const structure.Structure, options: style.Options, default: style.Style) Allocator.Error!Passes {
         const per_chain = try scratch.alloc(?style.Style, s.chains.len);
-        for (s.chains, per_chain) |chain, *one| one.* = options.chainStyle(chain.id(options.chain_ids), default);
+        for (s.chains, per_chain) |chain, *one| one.* = options.chainStyle(chain.id(options.chain_ids), s.copyOf(chain.ordinal), default);
         var hetero_hidden: []bool = &.{};
         if (options.chain_styles.len > 0 and s.asym_names.len > 0) {
-            hetero_hidden = try scratch.alloc(bool, s.asym_names.len);
+            // One for each chain of each copy of an assembly.
+            hetero_hidden = try scratch.alloc(bool, s.asym_names.len * s.copyCount());
             for (hetero_hidden, 0..) |*hidden, ordinal| {
                 hidden.* = heteroHiddenBy(s, options, default, @intCast(ordinal));
             }
@@ -816,7 +827,7 @@ fn drawPass(
                 color.* = scheme.atom(atom, s, chain_index, residue_index);
                 if (chosen != .atoms and atom.hetero) continue;
                 const radius: f32 = switch (chosen) {
-                    .atoms => style.vdwRadius(atom.element) * 0.92 * (if (atom.hetero) options.ligand_scale else 1),
+                    .atoms => style.vdwRadius(atom.element) * 0.92 * (if (atom.hetero) options.heteroScale(atom) else 1),
                     .sticks => 0.5 * stick_width,
                     else => ball_radius,
                 };
@@ -902,7 +913,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             const lone = bonds.isLone(s.atoms, i);
             // As sticks, a joint as wide as a single bond's stick.
             const ball: f32 = if (options.ligands == .sticks) 0.21 else 0.36;
-            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) (if (structure.isWater(atom)) @as(f32, 0.5) else 1.15) else ball;
+            const radius = options.heteroScale(atom) * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) (if (structure.isWater(atom)) @as(f32, 0.5) else 1.15) else ball;
             try b.ball(view.apply(atom.pos), radius, scheme.ligand(atom));
         }
     }

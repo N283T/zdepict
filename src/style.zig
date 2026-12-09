@@ -253,6 +253,11 @@ pub const Options = struct {
     mark: ?u32 = null,
     /// Colours chosen for single chains.
     chain_colors: []const ChainColor = &.{},
+    /// Colours for the polymer chains, of every copy, in their order round
+    /// the axis the picture looks along (`structure.Structure.ring_rank`),
+    /// the list over again past its end; under `chain_colors` but over the
+    /// one for `*`.
+    ring_colors: []const Rgb = &.{},
     /// Chains drawn in a style of their own, or hidden.
     chain_styles: []const ChainStyle = &.{},
     /// Side chains are drawn for the residues this many A or nearer to a
@@ -285,6 +290,9 @@ pub const Options = struct {
     ligand_colors: []const LigandColor = &.{},
     /// Multiplies the radius of the ligands' sticks and spheres.
     ligand_scale: f32 = 1,
+    /// Multiplies the radius of the waters' balls in place of
+    /// `ligand_scale`; `null` for that.
+    water_scale: ?f32 = null,
     /// Multiplies the radius of the sticks and balls of the `sticks` and
     /// `balls` styles.
     stick_scale: f32 = 1,
@@ -298,21 +306,42 @@ pub const Options = struct {
     one_color: ?Rgb = null,
     /// Colours that replace the built-in ones of the elements named.
     element_colors: []const ElementColor = &.{},
+    /// Leave the waters out of what the picture is fitted to, as a kept
+    /// frame does, whichever of them are read.
+    unframed_waters: bool = false,
 
-    /// The style of the chains with this id, where `default` is the
-    /// picture's; `null` when they are hidden.
-    pub fn chainStyle(self: Options, id: []const u8, default: Style) ?Style {
-        const one = self.chainEntry(id) orelse return default;
+    /// What multiplies the radius of the ball of hetero atom `atom`:
+    /// `water_scale` for a water where it is given, else `ligand_scale`.
+    pub fn heteroScale(self: Options, atom: structure.Atom) f32 {
+        if (self.water_scale) |scale| {
+            if (structure.isWater(atom)) return scale;
+        }
+        return self.ligand_scale;
+    }
+
+    /// The style of the chains with this id in copy `copy` of an assembly
+    /// (1 for the deposited coordinates), where `default` is the picture's;
+    /// `null` when they are hidden.
+    pub fn chainStyle(self: Options, id: []const u8, copy: u32, default: Style) ?Style {
+        const one = self.chainEntry(id, copy) orelse return default;
         const chosen = one.style orelse return null;
         return if (chosen == .auto) default else chosen;
     }
 
-    /// What was asked for the chains with this id: their own entry, else
+    /// What was asked for the chains with this id in copy `copy`: the
+    /// entry for that copy alone (`A#2`), else for every copy (`A`), else
     /// the one for `*`.
-    pub fn chainEntry(self: Options, id: []const u8) ?ChainStyle {
+    pub fn chainEntry(self: Options, id: []const u8, copy: u32) ?ChainStyle {
+        var best: ?ChainStyle = null;
+        var closest: u2 = 0;
         for (self.chain_styles) |one| {
-            if (std.mem.eql(u8, one.asym, id)) return one;
+            const how = chainMatch(one.asym, id, copy);
+            if (how > closest) {
+                best = one;
+                closest = how;
+            }
         }
+        if (best) |one| return one;
         for (self.chain_styles) |one| {
             if (std.mem.eql(u8, one.asym, "*")) return one;
         }
@@ -327,13 +356,51 @@ pub const Options = struct {
         return false;
     }
 
-    /// Whether the chains with this id are hidden together with their
-    /// ligands.
-    pub fn hidesLigandsOf(self: Options, id: []const u8) bool {
-        const one = self.chainEntry(id) orelse return false;
+    /// Whether the chains with this id in copy `copy` are hidden together
+    /// with their ligands.
+    pub fn hidesLigandsOf(self: Options, id: []const u8, copy: u32) bool {
+        const one = self.chainEntry(id, copy) orelse return false;
         return one.style == null and !one.ligands;
     }
 };
+
+/// How closely `name`, a chain as an option names it, names the chain
+/// with id `id` in copy `copy` of an assembly: `A#2` names the second copy
+/// of chain A alone (2), `A` every copy of it (1), any other name none
+/// (0). A chain id holds no `#`, so the two cannot be confused.
+pub fn chainMatch(name: []const u8, id: []const u8, copy: u32) u2 {
+    if (std.mem.indexOfScalar(u8, name, '#')) |at| {
+        if (!std.mem.eql(u8, name[0..at], id)) return 0;
+        const asked = std.fmt.parseInt(u32, name[at + 1 ..], 10) catch return 0;
+        return if (asked == copy) 2 else 0;
+    }
+    return if (std.mem.eql(u8, name, id)) 1 else 0;
+}
+
+test "a water is scaled by its own scale where one is given, else as a ligand" {
+    var water: structure.Atom = .{ .pos = .{ 0, 0, 0 }, .element = "O ".*, .chain = 0, .entity = 0, .group = 0, .hetero = true, .comp_key = structure.nameKey("HOH") };
+    const ion: structure.Atom = .{ .pos = .{ 0, 0, 0 }, .element = "ZN".*, .chain = 0, .entity = 0, .group = 1, .hetero = true, .comp_key = structure.nameKey("ZN") };
+    try std.testing.expect(structure.isWater(water));
+    const options: Options = .{ .ligand_scale = 2 };
+    try std.testing.expectEqual(@as(f32, 2), options.heteroScale(water));
+    const own: Options = .{ .ligand_scale = 2, .water_scale = 0.5 };
+    try std.testing.expectEqual(@as(f32, 0.5), own.heteroScale(water));
+    try std.testing.expectEqual(@as(f32, 2), own.heteroScale(ion));
+    water.comp_key = structure.nameKey("DOD");
+    try std.testing.expectEqual(@as(f32, 0.5), own.heteroScale(water));
+}
+
+test "a chain is named for every copy or for one" {
+    try std.testing.expectEqual(@as(u2, 1), chainMatch("A", "A", 3));
+    try std.testing.expectEqual(@as(u2, 2), chainMatch("A#3", "A", 3));
+    try std.testing.expectEqual(@as(u2, 0), chainMatch("A#2", "A", 3));
+    try std.testing.expectEqual(@as(u2, 0), chainMatch("B#3", "A", 3));
+    const styles = [_]ChainStyle{ .{ .asym = "*", .style = null }, .{ .asym = "A", .style = .cartoon }, .{ .asym = "A#2", .style = .surface } };
+    const options: Options = .{ .chain_styles = &styles };
+    try std.testing.expectEqual(@as(?Style, .cartoon), options.chainStyle("A", 1, .atoms));
+    try std.testing.expectEqual(@as(?Style, .surface), options.chainStyle("A", 2, .atoms));
+    try std.testing.expectEqual(@as(?Style, null), options.chainStyle("B", 2, .atoms));
+}
 
 pub const highlight: Rgb = .{ 0xff, 0xd2, 0x1f };
 
@@ -622,6 +689,7 @@ pub const Scheme = struct {
     /// The atom whose residue or group is highlighted.
     mark: ?structure.Atom = null,
     chain_colors: []const ChainColor = &.{},
+    ring_colors: []const Rgb = &.{},
     chain_ids: structure.ChainIds = .label,
     /// Set by whoever draws, from `Options.paints`.
     painted: Painted = .{},
@@ -661,6 +729,10 @@ pub const Scheme = struct {
     pub fn ligand(self: Scheme, a: structure.Atom) Rgb {
         if (self.one_color) |one| return if (self.marks(a)) highlight else self.painted.group(a.group) orelse one;
         if (self.ligandColor(a)) |own| return if (self.marks(a)) mix(own, highlight, 0.7) else own;
+        // A water is its oxygen alone, so paint colours the whole of it.
+        if (structure.isWater(a)) {
+            if (self.painted.group(a.group)) |chosen| return if (self.marks(a)) mix(chosen, highlight, 0.7) else chosen;
+        }
         var base = self.elementOf(a);
         if (std.mem.eql(u8, &a.element, "C ")) {
             if (a.hetero) {
@@ -718,6 +790,7 @@ pub const Scheme = struct {
             .by = resolved,
             .palette = options.palette,
             .chain_colors = options.chain_colors,
+            .ring_colors = options.ring_colors,
             .chain_ids = options.chain_ids,
             .ligand_carbon = options.ligand_carbon,
             .ligand_colors = options.ligand_colors,
@@ -739,15 +812,30 @@ pub const Scheme = struct {
         return self.by.perResidue() or self.painted.chains.len > 0;
     }
 
-    /// The colour chosen for this chain by itself, if one was, else the
-    /// one chosen for `*`, every chain not named.
+    /// The colour chosen for this chain by itself, if one was (for its copy
+    /// of an assembly alone, `A#2`, before every copy, `A`), else its
+    /// colour by its place in a ring (`ring_colors`), else the one chosen
+    /// for `*`, every chain not named.
     fn given(self: Scheme, c: structure.Chain) ?Rgb {
+        const copy = if (self.model) |model| model.copyOf(c.ordinal) else 1;
         var rest: ?Rgb = null;
+        var best: ?Rgb = null;
+        var closest: u2 = 0;
         for (self.chain_colors) |one| {
-            if (std.mem.eql(u8, one.asym, c.id(self.chain_ids))) return one.rgb;
+            const how = chainMatch(one.asym, c.id(self.chain_ids), copy);
+            if (how > closest) {
+                best = one.rgb;
+                closest = how;
+            }
             if (std.mem.eql(u8, one.asym, "*")) rest = one.rgb;
         }
-        return rest;
+        if (best == null and self.ring_colors.len > 0) {
+            if (self.model) |model| {
+                if (c.ordinal < model.ring_rank.len and model.ring_rank[c.ordinal] != structure.no_rank)
+                    return self.ring_colors[model.ring_rank[c.ordinal] % self.ring_colors.len];
+            }
+        }
+        return best orelse rest;
     }
 
     pub fn chain(self: Scheme, c: structure.Chain, chain_index: usize) Rgb {
@@ -791,8 +879,10 @@ pub const Scheme = struct {
             if (by_element) return self.ligand(a);
             if (self.ligandColor(a)) |own| return own;
             // A water is the colour of oxygen, and an element given a
-            // colour of its own has it, as they have in every style.
-            if (structure.isWater(a) or self.namesElement(a.element)) return self.elementOf(a);
+            // colour of its own has it, as they have in every style; paint
+            // is over both on a water.
+            if (structure.isWater(a)) return self.painted.group(a.group) orelse self.elementOf(a);
+            if (self.namesElement(a.element)) return self.elementOf(a);
             const base: Rgb = self.painted.group(a.group) orelse .{ 0xe8, 0x4a, 0x4a };
             if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.25);
             if (isMetalOrHeavy(a.element)) return self.elementOf(a);
@@ -923,6 +1013,26 @@ test "in a space-filling picture a water and an element asked for take their ele
     var sulfate = water;
     sulfate.comp_key = structure.nameKey("SO4");
     try std.testing.expectEqual(green, scheme.atom(sulfate, undefined, null, null));
+}
+
+test "a painted water takes the paint, with or without an oxygen colour asked for" {
+    const green: Rgb = .{ 0, 0xff, 0 };
+    const blue: Rgb = .{ 0, 0, 0xff };
+    const named = [_]ElementColor{ElementColor.parse("O", blue).?};
+    const painted = [_]?Rgb{ null, green };
+    var water = std.mem.zeroes(structure.Atom);
+    water.element = "O ".*;
+    water.hetero = true;
+    water.group = 1;
+    water.comp_key = structure.nameKey("HOH");
+    for ([_]ColorBy{ .chain, .element }) |by| {
+        var scheme: Scheme = .{ .by = by, .palette = .default, .painted = .{ .groups = &painted } };
+        try std.testing.expectEqual(green, scheme.ligand(water));
+        try std.testing.expectEqual(green, scheme.atom(water, undefined, null, null));
+        scheme.element_colors = &named;
+        try std.testing.expectEqual(green, scheme.ligand(water));
+        try std.testing.expectEqual(green, scheme.atom(water, undefined, null, null));
+    }
 }
 
 /// Radius of an atom's ball in a ball-and-stick drawing.

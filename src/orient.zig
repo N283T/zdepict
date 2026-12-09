@@ -237,6 +237,22 @@ pub fn along(view: View, axis: Vec3) View {
 /// moment of the points along the axis, and on a tie the first point goes
 /// down.
 pub fn upright(gpa: std.mem.Allocator, view: View, points: []const Vec3) View {
+    return stand(gpa, view, points, .{});
+}
+
+/// How `stand` turns a view: which end of the longest extent goes up (or,
+/// laid along, to the right), and whether it stands or lies.
+pub const Stand = struct {
+    /// The thicker end, the bulk, up in place of the thinner.
+    thick_up: bool = false,
+    /// The longest extent across the picture in place of up it, the end
+    /// that would go up to the right.
+    lengthwise: bool = false,
+};
+
+/// `upright`, with the thicker end up or the extent laid across the
+/// picture as `how` asks.
+pub fn stand(gpa: std.mem.Allocator, view: View, points: []const Vec3, how: Stand) View {
     var up = longestSide(gpa, view, points);
     var moment: f64 = 0;
     var spread: f64 = 0;
@@ -250,8 +266,9 @@ pub fn upright(gpa: std.mem.Allocator, view: View, points: []const Vec3) View {
         points.len > 0 and vec.dot(vec.sub(points[0], view.center), up) > 0
     else
         moment < 0;
-    if (flip) up = vec.scale(up, -1);
+    if (flip != how.thick_up) up = vec.scale(up, -1);
     const z = view.rotation[2];
+    if (how.lengthwise) return .{ .center = view.center, .rotation = .{ up, vec.cross(z, up), z } };
     return .{ .center = view.center, .rotation = .{ vec.cross(up, z), up, z } };
 }
 
@@ -369,6 +386,14 @@ test "upright stands the longest extent up the picture with its bulk down" {
     // The thin tip, at x = +20, is at the top.
     try std.testing.expect(stood.apply(.{ 20, 0, 0 })[1] > 10);
     try std.testing.expect(@abs(stood.apply(.{ 20, 0, 0 })[0]) < 3);
+
+    // The bulk up when asked for, and laid along with the tip to the right.
+    const thick = stand(std.testing.allocator, view, &points, .{ .thick_up = true });
+    try std.testing.expect(thick.apply(.{ 20, 0, 0 })[1] < -10);
+    const laid = stand(std.testing.allocator, view, &points, .{ .lengthwise = true });
+    try std.testing.expect(laid.apply(.{ 20, 0, 0 })[0] > 10);
+    try std.testing.expect(@abs(laid.apply(.{ 20, 0, 0 })[1]) < 3);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), vec.dot(vec.cross(laid.rotation[0], laid.rotation[1]), laid.rotation[2]), 1e-5);
 }
 
 test "upright makes a nearly round molecule at least as tall as it is wide" {

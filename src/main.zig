@@ -52,6 +52,9 @@ const usage =
     \\                          file, or 'all' for every one (default: the
     \\                          first)
     \\      --hydrogens         Keep the hydrogens of a small molecule
+    \\      --altloc <id>       Of a residue or ligand with alternate
+    \\                          positions, draw this one where it has it
+    \\                          (default: the first in the file, as A)
     \\
     \\Drawing:
     \\      --style <name>      auto, cartoon, backbone, putty, sticks, balls,
@@ -86,7 +89,16 @@ const usage =
     \\                          'A=#d04a4a'. Several may be given, also as
     \\                          'A=#d04a4a,B=#4a7cd0' or 'A,B=#d04a4a' (also
     \\                          'A+B=#d04a4a'), and the id '*' is every
-    \\                          chain not named.
+    \\                          chain not named. Of an assembly, 'A#2' is
+    \\                          the second copy of A alone (--list names
+    \\                          them), in --chain-style and --solid too.
+    \\      --ring-colors <hex,...>
+    \\                          Colour the chains, of every copy, by their
+    \\                          order round the axis the picture looks
+    \\                          along (as --along gives it), clockwise from
+    \\                          the top, the list over again past its end,
+    \\                          such as '#d04a4a,#c8c8c8'; --chain-color is
+    \\                          over it
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or
@@ -172,6 +184,10 @@ const usage =
     \\                          Multiply the radius of the ligands' sticks
     \\                          and spheres, so that ions are small stars or
     \\                          bold dots (default: 1)
+    \\      --water-scale <0.2-5>
+    \\                          Multiply the radius of the waters' balls in
+    \\                          place of --ligand-scale, so that they are
+    \\                          fine beads beside bold ions (default: that)
     \\      --waters            Draw the water of a crystal structure (HOH),
     \\                          each oxygen a small ball, as a ligand
     \\      --waters-within <A> Draw only the waters this near a polymer atom,
@@ -196,6 +212,11 @@ const usage =
     \\      --upright           Stand the longest extent up the picture, its
     \\                          thinner end up, in place of across it; with
     \\                          --along, the longest extent across the axis
+    \\      --upright-end <end> thin or thick: the end that --upright puts
+    \\                          up (implies it; default: thin)
+    \\      --lengthwise        Lay the longest extent across the picture,
+    \\                          the end --upright-end names to the right
+    \\                          (implies --upright)
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
@@ -270,15 +291,19 @@ const usage =
     \\                          look, apart from --contrast (default: 1)
     \\      --dots-color <hex>  Colour of the dots of the comic look
     \\                          (default: a darker shade of what they lie
-    \\                          on)
+    \\                          on); with it --contrast sets how far the
+    \\                          dots spread
     \\      --dots-angle <deg>  Angle of the rows of the comic look's dots
     \\                          (default: 45)
     \\      --hatch-lines <0.2-5>
     \\                          Multiply the spacing of the lines of the
     \\                          hatch look; 0.5 is twice as fine (default: 1)
-    \\      --hatch-color <hex> Colour of the lines of the hatch look
-    \\                          (default: the ink's, tinted as --ink-tint
-    \\                          says)
+    \\      --hatch-color <hex> Colour of the lines of the hatch look, and of
+    \\                          its outline unless --ink is given (default:
+    \\                          the ink's, tinted as --ink-tint says)
+    \\      --hatch-paper <hex> The paper the hatch look's shapes are printed
+    \\                          on, which their colour tints (default: the
+    \\                          background)
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -348,6 +373,8 @@ const Args = struct {
     /// What `options.draw.chain_colors` points into.
     chain_colors: [max_chain_colors]zdepict.style.ChainColor = undefined,
     chain_color_count: usize = 0,
+    /// What `options.draw.ring_colors` points into.
+    ring_colors: [64]zdepict.style.Rgb = undefined,
     element_colors: [32]zdepict.style.ElementColor = undefined,
     element_color_count: usize = 0,
     chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
@@ -391,8 +418,46 @@ const valued = [_][]const u8{
     "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
     "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
     "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
-    "--hatch-color",  "--dots-color",     "--dots-angle",
+    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",         "--water-scale",  "--ring-colors",   "--upright-end",
+    "--hatch-paper",
 };
+
+/// The options whose value is one colour.
+const one_color = [_][]const u8{
+    "--background", "--ligand-carbon", "--glass",       "--glass-ink",   "--glass-rim-color",
+    "--over-color", "--dots-color",    "--hatch-color", "--hatch-paper",
+};
+
+/// The options whose value is a list of `id=colour` pairs, or of colours.
+const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors" };
+
+/// The first colour in the value of option `name` that is not one, for
+/// the message that refuses it; `null` where every colour is one or the
+/// option takes none.
+fn badColor(name: []const u8, value: []const u8) ?[]const u8 {
+    const eql = std.mem.eql;
+    for (one_color) |one| {
+        if (!eql(u8, one, name)) continue;
+        if (eql(u8, name, "--background") and eql(u8, value, "none")) return null;
+        return if (zdepict.style.parseColor(value) == null) value else null;
+    }
+    for (color_lists) |list| {
+        if (!eql(u8, list, name)) continue;
+        // A selection may hold commas: its colour is after the last '='.
+        if (eql(u8, name, "--paint")) {
+            const at = std.mem.lastIndexOfScalar(u8, value, '=') orelse return null;
+            const given = value[at + 1 ..];
+            return if (zdepict.style.parseColor(given) == null) given else null;
+        }
+        var parts = std.mem.splitScalar(u8, value, ',');
+        while (parts.next()) |part| {
+            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors")) part else continue;
+            if (zdepict.style.parseColor(given) == null) return given;
+        }
+        return null;
+    }
+    return null;
+}
 
 fn isValued(arg: []const u8) bool {
     for (valued) |name| {
@@ -639,6 +704,13 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.draw.ligand_scale = v;
+    } else if (eql(u8, name, "--upright-end")) {
+        if (eql(u8, value, "thick")) o.stand.thick_up = true else if (eql(u8, value, "thin")) o.stand.thick_up = false else return false;
+        o.upright = true;
+    } else if (eql(u8, name, "--water-scale")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.draw.water_scale = v;
     } else if (eql(u8, name, "--waters-within")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v > 0 and v <= 100)) return false;
@@ -667,6 +739,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.colors = n;
     } else if (eql(u8, name, "--assembly")) {
         o.assembly = value;
+    } else if (eql(u8, name, "--altloc")) {
+        if (value.len == 0 or value.len > 4) return false;
+        o.altloc = value;
     } else if (eql(u8, name, "--along")) {
         const n = std.fmt.parseInt(u32, value, 10) catch return false;
         if (n < 2 or n > 360) return false;
@@ -745,6 +820,17 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.dots_angle = v;
     } else if (eql(u8, name, "--hatch-color")) {
         o.hatch_color = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--hatch-paper")) {
+        o.hatch_paper = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--ring-colors")) {
+        var count: usize = 0;
+        var parts = std.mem.splitScalar(u8, value, ',');
+        while (parts.next()) |part| {
+            if (count == args.ring_colors.len) return false;
+            args.ring_colors[count] = style.parseColor(std.mem.trim(u8, part, " ")) orelse return false;
+            count += 1;
+        }
+        o.draw.ring_colors = args.ring_colors[0..count];
     } else if (eql(u8, name, "--hatch-lines")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -948,7 +1034,13 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
         name, summary.drawn[0], summary.drawn[1], summary.drawn[0] * summary.scale, summary.drawn[1] * summary.scale,
     });
     fail(io, "{s}: that frame lies {d:.0} pixels from the left and {d:.0} from the top", .{ name, summary.drawn_at[0], summary.drawn_at[1] });
-    if (summary.body) |b| fail(io, "{s}: its shapes cover {d} x {d} pixels, {d} from the left and {d} from the top (outline and shadow aside)", .{ name, b[2] - b[0], b[3] - b[1], b[0], b[1] });
+    if (summary.body) |b| {
+        fail(io, "{s}: its shapes cover {d} x {d} pixels, {d} from the left and {d} from the top (outline and shadow aside)", .{ name, b[2] - b[0], b[3] - b[1], b[0], b[1] });
+        // In the coordinates of --where: the picture's top left corner is
+        // 0,0, so that the middle of the first pixel is 0.5,0.5.
+        const middle = @as(f32, @floatFromInt(b[0] + b[2])) / 2;
+        fail(io, "{s}: they stand on the point {d:.1},{d} (the middle of their bottom edge, from the top left corner)", .{ name, middle, b[3] });
+    }
     if (summary.b_by) |by| switch (by) {
         .plddt => fail(io, "{s}: pLDDT coloured in bands at 50, 70 and 90; the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_seen[0], summary.b_seen[1] }),
         else => fail(io, "{s}: B-factors coloured from {d:.2} (blue) to {d:.2} (red); the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_scale[0], summary.b_scale[1], summary.b_seen[0], summary.b_seen[1] }),
@@ -979,6 +1071,9 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.waters = true;
         } else if (eql(u8, arg, "--upright")) {
             args.options.upright = true;
+        } else if (eql(u8, arg, "--lengthwise")) {
+            args.options.upright = true;
+            args.options.stand.lengthwise = true;
         } else if (eql(u8, arg, "--reassign-ss")) {
             args.options.reassign_ss = true;
         } else if (eql(u8, arg, "--list")) {
@@ -1008,7 +1103,9 @@ pub fn main(init: std.process.Init) !u8 {
             };
             if (!apply(&args, name, value)) {
                 var buffer: [512]u8 = undefined;
-                if (zdepict.select.suggest(&buffer, value)) |meant|
+                if (badColor(name, value)) |bad|
+                    fail(io, "invalid value for {s}: {s}; '{s}' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a", .{ name, value, bad })
+                else if (zdepict.select.suggest(&buffer, value)) |meant|
                     fail(io, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ name, value, meant })
                 else
                     fail(io, "invalid value for {s}: {s}", .{ name, value });
@@ -1318,6 +1415,10 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .hatch_color = if (options.hatch_color) |rgb| zdepict.style.pack(rgb) else null,
         .along = options.along orelse 0,
         .waters_within = options.waters_within orelse 0,
+        .water_scale = options.draw.water_scale orelse 0,
+        .altloc = options.altloc orelse "",
+        .ring_colors = .{ .list = options.draw.ring_colors },
+        .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
         .over = options.over,
         .over_color = if (options.over_color) |rgb| zdepict.style.pack(rgb) else null,
         .over_scale = options.over_scale,
@@ -1521,6 +1622,21 @@ test "an option's value may follow it after an equals sign" {
     const arg = "--paint=/A:10=#d04a4a";
     try std.testing.expect(apply(&args, nameOf(arg), arg[nameOf(arg).len + 1 ..]));
     try std.testing.expectEqualStrings("/A:10", args.paints[0].selection);
+}
+
+test "a colour that is not one is named, in every option that takes colours" {
+    var args: Args = .{};
+    try std.testing.expectEqualStrings("#1bc50000", badColor("--chain-color", "A=#ffffff,B=#1bc50000").?);
+    try std.testing.expect(!apply(&args, "--chain-color", "B=#1bc50000"));
+    try std.testing.expectEqualStrings("red", badColor("--paint", "/A:10,12=red").?);
+    try std.testing.expectEqualStrings("#12", badColor("--background", "#12").?);
+    try std.testing.expectEqualStrings("#ggg", badColor("--element-color", "C,N=#ggg").?);
+    try std.testing.expect(badColor("--background", "none") == null);
+    try std.testing.expect(badColor("--chain-color", "A,B=#fff") == null);
+    try std.testing.expect(badColor("--style", "red") == null);
+    // Every option that refuses a bad colour says which.
+    for (one_color) |name| try std.testing.expectEqualStrings("#12345", badColor(name, "#12345").?);
+    for (color_lists) |name| try std.testing.expectEqualStrings("#12345", badColor(name, "#fff,A=#12345").?);
 }
 
 test "a missing axis is told with the orders there are and what to ask for" {

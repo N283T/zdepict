@@ -49,6 +49,10 @@ pub const Options = struct {
     reassign_ss: bool = false,
     /// Biological assembly to draw, or `null` for the deposited coordinates.
     assembly: ?[]const u8 = null,
+    /// The alternate location drawn of a residue that has several, where
+    /// it has this one; `null` draws the first of each
+    /// (`structure.Options.altloc`).
+    altloc: ?[]const u8 = null,
     /// Look down an axis about which a turn of this part of a circle is a
     /// symmetry (5 for a five-fold axis), instead of taking the automatic
     /// view: one of the assembly's operators (`orient.symmetryAxis`), else
@@ -59,6 +63,9 @@ pub const Options = struct {
     /// up it, thinner end up (`orient.upright`); after `along`, before
     /// `turn`.
     upright: bool = false,
+    /// With `upright`: the thicker end up, or the extent laid across the
+    /// picture (`orient.Stand`).
+    stand: orient.Stand = .{},
     /// Keep the water of the entry and draw it with the ligands, each
     /// oxygen a small ball.
     waters: bool = false,
@@ -155,6 +162,8 @@ pub const Options = struct {
     hatch_lines: f32 = 1,
     /// See `paint.Options.hatch_color`.
     hatch_color: ?style.Rgb = null,
+    /// See `paint.Options.hatch_paper`.
+    hatch_paper: ?style.Rgb = null,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
     /// With `trim`: the margin instead, there and in fitting the picture.
@@ -329,13 +338,23 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
         try writeField(w, s.title);
         try w.writeByte('\n');
     }
+    // In an assembly of several copies each copy of a chain is named
+    // apart, as the options take it: A#2 for the second copy of A.
+    const Copy = struct {
+        number: u32,
+        pub fn format(self: @This(), out: *std.Io.Writer) std.Io.Writer.Error!void {
+            if (self.number > 0) try out.print("#{d}", .{self.number});
+        }
+    };
+    const copied = s.copyCount() > 1;
     for (s.chains) |chain| {
         var protein: usize = 0;
         for (chain.residues) |residue| {
             if (residue.kind == .protein) protein += 1;
         }
         const kind = if (protein * 2 >= chain.residues.len) "protein" else "nucleic";
-        try w.print("chain\t{s}\tauth {s}\t{s}\t{d} residues\n", .{ chain.asym, chain.id(.auth), kind, chain.residues.len });
+        const copy: Copy = .{ .number = if (copied) s.copyOf(chain.ordinal) else 0 };
+        try w.print("chain\t{s}{f}\tauth {s}{f}\t{s}\t{d} residues\n", .{ chain.asym, copy, chain.id(.auth), copy, kind, chain.residues.len });
     }
     // Hetero atoms of one residue are consecutive, and so are the residues
     // of one chain id.
@@ -358,8 +377,9 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
             group = atom.group;
             atoms += 1;
         }
-        try w.print("ligand\t{s}\tchain {s}\tauth {s}\t{d} atoms", .{
-            s.componentId(first.comp_key), s.chainId(first.chain, .label), s.chainId(first.chain, .auth), atoms,
+        const copy: Copy = .{ .number = if (copied) s.copyOf(first.chain) else 0 };
+        try w.print("ligand\t{s}\tchain {s}{f}\tauth {s}{f}\t{d} atoms", .{
+            s.componentId(first.comp_key), s.chainId(first.chain, .label), copy, s.chainId(first.chain, .auth), copy, atoms,
         });
         if (copies > 1) try w.print(" in {d} residues", .{copies});
         const name = s.componentName(first.comp_key);
@@ -597,11 +617,11 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         try points.ensureTotalCapacity(gpa, c.atoms.len);
         for (c.atoms) |atom| points.appendAssumeCapacity(atom.pos);
         var view = orient.principalView(points.items);
-        if (options.upright) view = orient.upright(gpa, view, points.items);
+        if (options.upright) view = orient.stand(gpa, view, points.items, options.stand);
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    var model = try structure.read(gpa, source, .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null });
+    var model = try structure.read(gpa, source, .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null, .altloc = options.altloc });
     if (options.waters_within) |reach| model.keepWatersNear(gpa, reach) catch |err| {
         model.deinit();
         return err;
@@ -618,8 +638,9 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     if (options.upright) {
         const shape = try shapeOf(gpa, &loaded.subject.entry);
         defer gpa.free(shape);
-        loaded.view = orient.upright(gpa, loaded.view, shape);
+        loaded.view = orient.stand(gpa, loaded.view, shape, options.stand);
     }
+    if (options.along != null or options.upright) try loaded.subject.entry.rankRound(loaded.view);
     return loaded;
 }
 
@@ -654,6 +675,8 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
             for (reference.subject.entry.chains, model.chains) |from, to| {
                 for (from.residues, to.residues) |a, *b| b.ss = a.ss;
             }
+            // The chains keep their colours by place in a ring as they move.
+            model.ring_rank = try model.arena.allocator().dupe(u32, reference.subject.entry.ring_rank);
             return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss, .strands_missing = reference.strands_missing };
         }
     }
@@ -672,6 +695,7 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
     const points = try shapeOf(gpa, &model);
     defer gpa.free(points);
     const view = orient.principalView(points);
+    try model.rankRound(view);
     return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points, 4.0), .assigned_ss = assigned, .strands_missing = strands_missing };
 }
 
@@ -814,6 +838,8 @@ fn framed(options: Options) style.Options {
         draw.hidden_ligands = &.{};
         draw.ligand_scale = 1;
         if (draw.ligands == .none) draw.ligands = .auto;
+        // Which waters are read is a choice of what to show, too.
+        draw.unframed_waters = true;
     }
     return draw;
 }
@@ -1030,7 +1056,7 @@ pub fn pickOn(loaded: *const Loaded, options: Options, geometry: *const mesh.Mes
         if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
         if (atom.hetero and options.draw.hidesLigand(model.componentId(atom.comp_key))) continue;
         if (!atom.hetero and options.draw.chain_styles.len > 0 and
-            options.draw.chainStyle(model.chainId(atom.chain, options.draw.chain_ids), chosen) == null) continue;
+            options.draw.chainStyle(model.chainId(atom.chain, options.draw.chain_ids), model.copyOf(atom.chain), chosen) == null) continue;
         const d = vec.sub(view.apply(atom.pos), spot);
         const distance = vec.dot(d, d);
         if (distance < best_d) {
@@ -1158,20 +1184,24 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const lifted = try arena.alloc(style.ChainStyle, model.chains.len + given.len);
     const tinted = try arena.alloc(style.ChainColor, model.chains.len);
     var any = false;
+    const copied = model.copyCount() > 1;
     for (model.chains, 0..) |chain, i| {
-        const id = chain.id(options.draw.chain_ids);
-        const own = options.draw.chainStyle(id, chosen);
+        const plain = chain.id(options.draw.chain_ids);
+        const copy = model.copyOf(chain.ordinal);
+        const own = options.draw.chainStyle(plain, copy, chosen);
         const kept_solid = for (options.solid) |one| {
-            if (std.mem.eql(u8, one, id)) break true;
+            if (style.chainMatch(one, plain, copy) > 0) break true;
         } else false;
+        // In an assembly each copy of a chain is named apart.
+        const id = if (copied) try std.fmt.allocPrint(arena, "{s}#{d}", .{ plain, copy }) else plain;
         const is_surface = own != null and own.? == .surface and !kept_solid;
         any = any or is_surface;
         under[i] = if (is_surface)
             .{ .asym = id, .style = options.within, .ligands = true }
         else
-            .{ .asym = id, .style = own, .ligands = !options.draw.hidesLigandsOf(id) };
+            .{ .asym = id, .style = own, .ligands = !options.draw.hidesLigandsOf(plain, copy) };
         over[i] = .{ .asym = id, .style = if (is_surface) .surface else null };
-        alone[i] = .{ .asym = id, .style = null, .ligands = !options.draw.hidesLigandsOf(id) };
+        alone[i] = .{ .asym = id, .style = null, .ligands = !options.draw.hidesLigandsOf(plain, copy) };
         lifted[i] = .{ .asym = id, .style = if (own == null) null else .sticks, .ligands = alone[i].ligands };
         tinted[i] = .{ .asym = id, .rgb = options.glass orelse .{ 0, 0, 0 } };
     }
@@ -1533,6 +1563,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .hatch_scale = options.hatch_lines,
         .hatch_gap = hatchGapFor(options),
         .hatch_color = options.hatch_color,
+        .hatch_paper = options.hatch_paper,
         .ink = options.ink,
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
@@ -1975,6 +2006,29 @@ test "every chain can be hidden with the ligands left, in the frame of the whole
     try std.testing.expect(fitted.max[0] - fitted.min[0] < whole.max[0] - whole.min[0]);
 }
 
+test "a kept frame is the same whichever waters are shown" {
+    const gpa = std.testing.allocator;
+    // A water far out, and one near the chain.
+    const wet = tiny ++
+        \\O O HOH C . 40.0 0.0 0.0
+        \\O O HOH C . 3.0 2.0 0.0
+        \\
+    ;
+    var dry = try load(gpa, tiny, .{});
+    defer dry.deinit();
+    var all = try load(gpa, wet, .{ .waters = true });
+    defer all.deinit();
+    var near = try load(gpa, wet, .{ .waters_within = 3 });
+    defer near.deinit();
+    const kept = extent(&dry, .{ .keep_frame = true });
+    try std.testing.expectEqual(kept, extent(&all, .{ .keep_frame = true }));
+    try std.testing.expectEqual(kept, extent(&near, .{ .keep_frame = true }));
+    // Without it the picture is fitted to the waters.
+    const fitted = extent(&all, .{});
+    const bare = extent(&dry, .{});
+    try std.testing.expect(fitted.max[0] - fitted.min[0] + fitted.max[1] - fitted.min[1] > bare.max[0] - bare.min[0] + bare.max[1] - bare.min[1] + 10);
+}
+
 test "a kept frame puts every atom at the same pixel whatever the style and look" {
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, tiny, .{});
@@ -2366,6 +2420,35 @@ test "the hatch look's lines take the colour asked for, and --contrast" {
     while (i < flat.rgba.len) : (i += 4) {
         try std.testing.expect(!(flat.rgba[i] > 150 and flat.rgba[i + 1] < 120 and flat.rgba[i + 2] < 120));
     }
+    // The outline takes the lines' colour too.
+    hatch.outline = 2;
+    var outlined = try rasterize(gpa, &loaded, hatch);
+    defer outlined.deinit(gpa);
+    reds = 0;
+    i = 0;
+    while (i < outlined.rgba.len) : (i += 4) {
+        if (outlined.rgba[i] > 150 and outlined.rgba[i + 1] < 120 and outlined.rgba[i + 2] < 120) reds += 1;
+    }
+    try std.testing.expect(reds > 20);
+}
+
+test "the hatch look's shapes are printed on the paper asked for" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var hatch: Options = .{ .width = 400, .height = 300, .supersample = 1, .outline = 0, .contrast = 0, .draw = .{ .look = .hatch, .style = .surface } };
+    hatch.background = .{ 0xff, 0xff, 0xff };
+    hatch.hatch_paper = .{ 0x00, 0x00, 0xff };
+    var blue = try rasterize(gpa, &loaded, hatch);
+    defer blue.deinit(gpa);
+    var blues: usize = 0;
+    var whites: usize = 0;
+    var i: usize = 0;
+    while (i < blue.rgba.len) : (i += 4) {
+        if (blue.rgba[i] < 120 and blue.rgba[i + 2] > 150) blues += 1;
+        if (blue.rgba[i] == 0xff and blue.rgba[i + 1] == 0xff and blue.rgba[i + 2] == 0xff) whites += 1;
+    }
+    try std.testing.expect(blues > 100 and whites > 100);
 }
 
 test "the comic look's dots take the colour asked for" {
@@ -2462,31 +2545,88 @@ test "scaled lines bring the hatch look's spacing along, in a trimmed picture to
     try std.testing.expect(!std.mem.eql(u8, wide.rgba, narrow.rgba));
 }
 
+// Two copies, the second a half turn about the x axis from the first.
+const dimer = tiny ++
+    \\loop_
+    \\_pdbx_struct_oper_list.id
+    \\_pdbx_struct_oper_list.matrix[1][1]
+    \\_pdbx_struct_oper_list.matrix[1][2]
+    \\_pdbx_struct_oper_list.matrix[1][3]
+    \\_pdbx_struct_oper_list.vector[1]
+    \\_pdbx_struct_oper_list.matrix[2][1]
+    \\_pdbx_struct_oper_list.matrix[2][2]
+    \\_pdbx_struct_oper_list.matrix[2][3]
+    \\_pdbx_struct_oper_list.vector[2]
+    \\_pdbx_struct_oper_list.matrix[3][1]
+    \\_pdbx_struct_oper_list.matrix[3][2]
+    \\_pdbx_struct_oper_list.matrix[3][3]
+    \\_pdbx_struct_oper_list.vector[3]
+    \\1 1 0 0 0 0 1 0 0 0 0 1 0
+    \\2 1 0 0 0 0 -1 0 12 0 0 -1 0
+    \\_pdbx_struct_assembly_gen.assembly_id 1
+    \\_pdbx_struct_assembly_gen.oper_expression 1,2
+    \\_pdbx_struct_assembly_gen.asym_id_list A,B
+    \\
+;
+
+test "each copy of a chain in an assembly can be named apart" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, dimer, .{ .assembly = "1" });
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try list(&loaded, &out.writer);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "chain\tA#1\tauth A#1\t") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "chain\tA#2\tauth A#2\t") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "chain B#2\t") != null);
+
+    const red: style.Rgb = .{ 255, 0, 0 };
+    const blue: style.Rgb = .{ 0, 0, 255 };
+    const colors = [_]style.ChainColor{ .{ .asym = "A", .rgb = blue }, .{ .asym = "A#2", .rgb = red } };
+    const scheme = style.Scheme.init(.{ .chain_colors = &colors }, model, .cartoon);
+    try std.testing.expectEqual(blue, scheme.chain(model.chains[0], 0));
+    try std.testing.expectEqual(red, scheme.chain(model.chains[1], 1));
+
+    // Hiding one copy hides that copy alone, of a chain or a ligand.
+    const hidden = [_]style.ChainStyle{ .{ .asym = "A#2", .style = null }, .{ .asym = "B#2", .style = null } };
+    const passes = try scene.Passes.init(gpa, model, .{ .chain_styles = &hidden }, .cartoon);
+    defer gpa.free(passes.per_chain);
+    defer gpa.free(passes.hetero_hidden);
+    try std.testing.expectEqual(@as(?style.Style, .cartoon), passes.per_chain[0]);
+    try std.testing.expectEqual(@as(?style.Style, null), passes.per_chain[1]);
+    var ligands: [2]bool = undefined;
+    var seen: usize = 0;
+    for (model.atoms) |atom| {
+        if (!atom.hetero) continue;
+        ligands[seen] = passes.hides(model, atom);
+        seen += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 2), seen);
+    try std.testing.expect(!ligands[0] and ligands[1]);
+}
+
+test "the chains of a ring take the ring's colours in turn, under a chain's own" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, dimer, .{ .assembly = "1", .along = 2 });
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    const red: style.Rgb = .{ 255, 0, 0 };
+    const blue: style.Rgb = .{ 0, 0, 255 };
+    const ring = [_]style.Rgb{ red, blue };
+    const scheme = style.Scheme.init(.{ .ring_colors = &ring }, model, .cartoon);
+    const first = scheme.chain(model.chains[0], 0);
+    const second = scheme.chain(model.chains[1], 1);
+    try std.testing.expect(!std.meta.eql(first, second));
+    try std.testing.expect(std.meta.eql(first, red) or std.meta.eql(first, blue));
+    const own = [_]style.ChainColor{.{ .asym = "A#2", .rgb = .{ 0, 0, 0 } }};
+    const over = style.Scheme.init(.{ .ring_colors = &ring, .chain_colors = &own }, model, .cartoon);
+    try std.testing.expectEqual(first, over.chain(model.chains[0], 0));
+    try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, over.chain(model.chains[1], 1));
+}
+
 test "an assembly is looked at along its symmetry axis when asked to" {
     const gpa = std.testing.allocator;
-    // Two copies, the second a half turn about the x axis from the first.
-    const dimer = tiny ++
-        \\loop_
-        \\_pdbx_struct_oper_list.id
-        \\_pdbx_struct_oper_list.matrix[1][1]
-        \\_pdbx_struct_oper_list.matrix[1][2]
-        \\_pdbx_struct_oper_list.matrix[1][3]
-        \\_pdbx_struct_oper_list.vector[1]
-        \\_pdbx_struct_oper_list.matrix[2][1]
-        \\_pdbx_struct_oper_list.matrix[2][2]
-        \\_pdbx_struct_oper_list.matrix[2][3]
-        \\_pdbx_struct_oper_list.vector[2]
-        \\_pdbx_struct_oper_list.matrix[3][1]
-        \\_pdbx_struct_oper_list.matrix[3][2]
-        \\_pdbx_struct_oper_list.matrix[3][3]
-        \\_pdbx_struct_oper_list.vector[3]
-        \\1 1 0 0 0 0 1 0 0 0 0 1 0
-        \\2 1 0 0 0 0 -1 0 12 0 0 -1 0
-        \\_pdbx_struct_assembly_gen.assembly_id 1
-        \\_pdbx_struct_assembly_gen.oper_expression 1,2
-        \\_pdbx_struct_assembly_gen.asym_id_list A,B
-        \\
-    ;
     var loaded = try load(gpa, dimer, .{ .assembly = "1", .along = 2 });
     defer loaded.deinit();
     try std.testing.expectApproxEqAbs(@as(f32, 1), @abs(loaded.view.rotation[2][0]), 1e-5);

@@ -80,9 +80,12 @@ pub const Options = struct {
     hatch_gap: ?f32 = null,
     /// Multiplies the spacing of the lines of `hatch`.
     hatch_scale: f32 = 1,
-    /// Colour of the lines of `hatch`; `null` is the ink's, tinted as
-    /// `ink_tint` says.
+    /// Colour of the lines of `hatch`, and of its outline where `ink`
+    /// is not given; `null` is the ink's, tinted as `ink_tint` says.
     hatch_color: ?Rgb = null,
+    /// The paper the shapes of `hatch` are printed on, which their own
+    /// colour tints; `null` is the background's.
+    hatch_paper: ?Rgb = null,
     /// A farthest and a nearest depth the depth cue spans besides what is
     /// drawn: pictures laid over one another then fade alike.
     depth: ?[2]f32 = null,
@@ -138,54 +141,30 @@ fn tuning(look: style.Look) Tuning {
     };
 }
 
-/// How much of the comic look's dot screen a point takes, 0 (clear) to 1
-/// (dots that nearly fill their cells): it grows as the surface turns from
-/// the light and with occlusion.
-fn comicDarkness(lambert: f32, occlusion: f32) f32 {
-    return std.math.clamp(1 - smoothstep(comic_shade_from, comic_clear_at, lambert) + 1.4 * occlusion, 0, 1);
-}
-/// How far a dot of the comic look reaches from its cell's centre, in
-/// cells, where the shade is `darkness`. Past half a cell dots meet their
-/// neighbours; past 0.71 they cover the cell's corners too, as they do in
-/// the deepest shade.
-fn comicReach(darkness: f32) f32 {
-    return 0.66 * std.math.pow(f32, darkness, 0.7) + 0.09 * smoothstep(0.85, 1, darkness);
+/// The tone of the comic look's screen at a point, 0 (clear) to 1 (ink
+/// that covers its cells): it rises evenly as the surface turns from the
+/// light, from clear where the light falls face-on to full where it
+/// grazes past the far side, and with the contact shade.
+fn comicTone(lambert: f32, occlusion: f32) f32 {
+    return std.math.clamp((comic_clear_at - lambert) / (comic_clear_at - comic_full_at) + 1.4 * occlusion, 0, 1);
 }
 
-/// What `comicCellDarkness` reads the shade from.
-const ShadeSource = struct {
-    target: *const raster.Target,
-    small: []const f32,
-    large: []const f32,
-    small_reach: f32,
-    large_reach: f32,
-    tune: Tuning,
-    occlusion: f32,
-};
-
-/// The shade of the comic look's cell centred at `centre` (in the screen's
-/// turned coordinates), read at the pixel there; `own`, the shade at pixel
-/// `i`, where that centre is off the picture or on another object.
-fn comicCellDarkness(from: ShadeSource, i: usize, own: f32, centre: [2]f32, cos: f32, sin: f32) f32 {
-    const t = from.target;
-    const x = @round(centre[0] * cos + centre[1] * sin);
-    const y = @round(centre[0] * sin - centre[1] * cos);
-    if (!(x >= 0 and y >= 0 and x < @as(f32, @floatFromInt(t.width)) and y < @as(f32, @floatFromInt(t.height)))) return own;
-    const j = @as(usize, @intFromFloat(y)) * t.width + @as(usize, @intFromFloat(x));
-    if (t.id[j] != t.id[i]) return own;
-    const depth = t.depth[j];
-    const occlusion = from.occlusion * @min(
-        from.tune.ao_small * @max(from.small[j] - depth, 0) / from.small_reach +
-            from.tune.ao_large * @max(from.large[j] - depth, 0) / from.large_reach,
-        from.tune.ao_limit,
-    );
-    return comicDarkness(dot(t.normal[j], light), occlusion);
+/// The tone at which a point of the comic look's screen is inked, where
+/// it lies `du`, `dv` (in cells, -0.5 to 0.5) from its cell's centre: the
+/// spot function of a round-dot halftone. A dot grows from the centre as
+/// the tone rises, the dots touch at a tone of one half, and above it the
+/// paper left between them shrinks to round holes; the share of a cell
+/// inked is close to the tone throughout.
+fn comicSpot(du: f32, dv: f32) f32 {
+    return 0.5 - 0.25 * (@cos(2 * std.math.pi * du) + @cos(2 * std.math.pi * dv));
 }
 
-/// The comic look's dots are full where the light grazes this much or less.
-const comic_shade_from: f32 = -0.05;
-/// The comic look's dots are gone where the light falls this square on.
-const comic_clear_at: f32 = 0.62;
+/// The comic look's screen is clear where the light falls this square on
+/// (face-on it falls at about 0.72).
+const comic_clear_at: f32 = 0.72;
+/// The comic look's screen is solid where the light grazes this far past
+/// the surface.
+const comic_full_at: f32 = -0.35;
 
 /// The share of its spacing a line of `hatch` takes, in the direction
 /// `layer` (0, 1, 2: laid first to last), where the surface is `dark`
@@ -598,6 +577,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     };
     const tinted = options.ink == null and (look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker or look == .silhouette or look == .hatch);
     const hatch_ink: ?[3]f32 = if (options.hatch_color) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else null;
+    const hatch_paper: [3]f32 = if (options.hatch_paper) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else paper;
     const samples: f32 = @floatFromInt(ss * ss);
     const ss_f: f32 = @floatFromInt(ss);
     const out_w_f: f32 = @floatFromInt(out_w);
@@ -611,6 +591,33 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const dot_sin = @sin(dot_turn);
     const dot_ink: ?[3]f32 = if (options.dot_color) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else null;
     const use_shadow = options.shadow and !dark and look != .hatch;
+
+    // The tone of the comic look's screen: the shade by light and contact,
+    // blurred over about a cell (a standard deviation of half a cell)
+    // within what is drawn, so that the empty ground does not lighten it.
+    var comic_tone: []f32 = &.{};
+    defer gpa.free(comic_tone);
+    if (look == .comic and !empty) {
+        const raw = try gpa.alloc(f32, n);
+        defer gpa.free(raw);
+        for (raw, 0..) |*value, i| {
+            if (target.id[i] == raster.background) {
+                value.* = 0;
+                continue;
+            }
+            const occlusion = options.occlusion * @min(
+                tune.ao_small * @max(small[i] - target.depth[i], 0) / small_reach +
+                    tune.ao_large * @max(large[i] - target.depth[i], 0) / large_reach,
+                tune.ao_limit,
+            );
+            value.* = comicTone(dot(target.normal[i], light), occlusion);
+        }
+        const radius = @max(1, @as(usize, @intFromFloat(0.5 * dot_cell)));
+        comic_tone = try blur(gpa, raw, w, h, radius);
+        const cover = try blur(gpa, mask, w, h, radius);
+        defer gpa.free(cover);
+        for (comic_tone, cover) |*value, share| value.* = if (share > 1e-3) @min(value.* / share, 1) else 0;
+    }
 
     // Colour of the ink at each pixel that has any.
     const InkColor = struct {
@@ -664,7 +671,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                     var alpha: f32 = 0;
                     var e = ink[i];
                     const ink_here: [3]f32 = if (e > 0 and options.ink == null)
-                        InkColor.of(look, plain_ink, target.albedo[ink_source[i]], options.ink_tint, tinted)
+                        (if (look == .hatch and hatch_ink != null) hatch_ink.? else InkColor.of(look, plain_ink, target.albedo[ink_source[i]], options.ink_tint, tinted))
                     else
                         plain_ink;
                     if (look == .chalk) e *= 0.60 + 0.40 * grain(x * 2 / ss, y * 2 / ss);
@@ -729,39 +736,22 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 const v = xf * dot_sin - yf * dot_cos;
                                 const du = phase(u, dot_cell) - 0.5;
                                 const dv = phase(v, dot_cell) - 0.5;
-                                // The tone is read once for each cell, at
-                                // its centre, so that each dot is round. A
-                                // dark cell's dot is wider than its cell
-                                // and reaches into its neighbours, as ink
-                                // does, so a pixel may lie in the dot of
-                                // its own cell or of the three nearest it.
-                                const own = comicDarkness(lambert, occlusion);
-                                const corner_u: f32 = if (du < 0) -1 else 1;
-                                const corner_v: f32 = if (dv < 0) -1 else 1;
-                                var covered = false;
-                                for ([4][2]f32{ .{ 0, 0 }, .{ corner_u, 0 }, .{ 0, corner_v }, .{ corner_u, corner_v } }) |step| {
-                                    const ou = du - step[0];
-                                    const ov = dv - step[1];
-                                    const far_off = @sqrt(ou * ou + ov * ov);
-                                    // No dot reaches past three quarters of
-                                    // a cell.
-                                    if (far_off >= 0.75) continue;
-                                    const darkness = comicCellDarkness(.{
-                                        .target = target,
-                                        .small = small,
-                                        .large = large,
-                                        .small_reach = small_reach,
-                                        .large_reach = large_reach,
-                                        .tune = tune,
-                                        .occlusion = options.occlusion,
-                                    }, i, own, .{ u - ou * dot_cell, v - ov * dot_cell }, dot_cos, dot_sin);
-                                    if (darkness > 0.02 and far_off < comicReach(darkness)) {
-                                        covered = true;
-                                        break;
-                                    }
-                                }
-                                if (covered) {
-                                    if (dot_ink) |given| base = given else lit = 0.60;
+                                // The tone is the shade blurred over about a
+                                // cell, so that it changes little across a
+                                // dot and bumps smaller than a cell make no
+                                // spots; the dot's area follows it.
+                                var tone_here = comic_tone[i];
+                                if (dot_ink != null) tone_here = std.math.clamp(tone_here * options.contrast, 0, 1);
+                                // Under the dots, faces turned from the
+                                // light are a shade darker, as a colourist
+                                // lays a flat second tone: the form of what
+                                // is smaller than a cell.
+                                lit = 0.88 + 0.12 * smoothstep(0.24, 0.30, lambert);
+                                if (tone_here > 0.02 and tone_here > comicSpot(du, dv)) {
+                                    if (dot_ink) |given| {
+                                        base = given;
+                                        lit = 1;
+                                    } else lit = 0.60;
                                 }
                                 highlight = 0.55 * smoothstep(0.972, 0.978, highlight_cos);
                                 fog *= 0.35;
@@ -774,7 +764,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 // smoothly at any spacing.
                                 const tone = std.math.clamp((0.25 + 0.75 * @max(lambert, 0)) * (1 - occlusion) + 0.5 * fog, 0, 1);
                                 const shade = std.math.clamp((1 - tone) * options.contrast, 0, 1);
-                                for (0..3) |k| base[k] = paper[k] + (base[k] - paper[k]) * @min(0.20 * strength, 1);
+                                for (0..3) |k| base[k] = hatch_paper[k] + (base[k] - hatch_paper[k]) * @min(0.20 * strength, 1);
                                 if (hatchLine(xf + yf, hatch_gap * 1.4142, hatchWidth(shade, 0)) or
                                     hatchLine(xf - yf, hatch_gap * 1.4142, hatchWidth(shade, 1)) or
                                     hatchLine(yf, hatch_gap, hatchWidth(shade, 2))) lines = 0.85;
@@ -797,7 +787,9 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         }
                         lit = @max(1 - (1 - lit) * options.contrast, 0);
                         highlight = @min(highlight * options.gloss, 1);
-                        const shaded: f32 = @max(if (look == .hatch) 1 else if (dark and look != .neon) 1 - 0.5 * occlusion else 1 - occlusion, 0);
+                        // The contact shade of `hatch` is in its lines,
+                        // and of `comic` mostly in its dots.
+                        const shaded: f32 = @max(if (look == .hatch) 1 else if (look == .comic) 1 - 0.5 * occlusion else if (dark and look != .neon) 1 - 0.5 * occlusion else 1 - occlusion, 0);
                         // The lines of `hatch` take the colour of what
                         // they lie on, as an outline does.
                         const line_ink: [3]f32 = if (lines == 0)
@@ -894,12 +886,13 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
 
 test "the comic look's dots are clear on lit faces and grow into the shadow" {
     // Face-on, the light falls at about 0.72.
-    try std.testing.expectEqual(@as(f32, 0), comicDarkness(0.72, 0));
-    try std.testing.expectEqual(@as(f32, 1), comicDarkness(-0.2, 0));
-    const half = comicDarkness(0.3, 0);
-    try std.testing.expect(half > 0.2 and half < 0.8);
-    try std.testing.expect(comicDarkness(0.1, 0) > half);
-    try std.testing.expect(comicDarkness(0.72, 0.3) > 0);
+    try std.testing.expectEqual(@as(f32, 0), comicTone(0.72, 0));
+    try std.testing.expectEqual(@as(f32, 1), comicTone(-0.4, 0));
+    // Evenly between: no jump from clear to solid.
+    const half = comicTone(0.3, 0);
+    try std.testing.expect(half > 0.3 and half < 0.5);
+    try std.testing.expect(@abs(comicTone(0.1, 0) - comicTone(0.2, 0) - (comicTone(0.5, 0) - comicTone(0.6, 0))) < 1e-5);
+    try std.testing.expect(comicTone(0.72, 0.3) > 0);
 }
 
 test "an empty target is fully transparent" {
@@ -1037,16 +1030,23 @@ test "the lines of hatch swell with the shade from nothing, one direction after 
     try std.testing.expect(hatchWidth(0.38, 0) > 0.15);
 }
 
-test "the comic look's dots grow with the shade until they cover their cells" {
-    try std.testing.expectEqual(@as(f32, 0), comicReach(0));
-    var last: f32 = 0;
-    var d: f32 = 0.05;
-    while (d <= 1.0001) : (d += 0.05) {
-        try std.testing.expect(comicReach(d) >= last);
-        last = comicReach(d);
+test "the comic look's dots cover as much of their cells as the tone says" {
+    // The share of a cell inked, sampled finely, against the tone.
+    const steps = 64;
+    var tone: f32 = 0.1;
+    while (tone < 0.95) : (tone += 0.1) {
+        var inked: usize = 0;
+        for (0..steps) |a| {
+            for (0..steps) |b| {
+                const du = (@as(f32, @floatFromInt(a)) + 0.5) / steps - 0.5;
+                const dv = (@as(f32, @floatFromInt(b)) + 0.5) / steps - 0.5;
+                if (tone > comicSpot(du, dv)) inked += 1;
+            }
+        }
+        const share = @as(f32, @floatFromInt(inked)) / (steps * steps);
+        try std.testing.expect(@abs(share - tone) < 0.1);
     }
-    // In the deepest shade a dot reaches its cell's corners.
-    try std.testing.expect(comicReach(1) > @sqrt(0.5));
-    // Short of it, it leaves them clear.
-    try std.testing.expect(comicReach(0.8) < @sqrt(0.5));
+    // A dot starts at its cell's centre, and the corners are inked last.
+    try std.testing.expectEqual(@as(f32, 0), comicSpot(0, 0));
+    try std.testing.expectEqual(@as(f32, 1), comicSpot(0.5, 0.5));
 }

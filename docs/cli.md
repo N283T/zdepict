@@ -58,6 +58,9 @@ What to draw:
                           file, or 'all' for every one (default: the
                           first)
       --hydrogens         Keep the hydrogens of a small molecule
+      --altloc <id>       Of a residue or ligand with alternate
+                          positions, draw this one where it has it
+                          (default: the first in the file, as A)
 
 Drawing:
       --style <name>      auto, cartoon, backbone, putty, sticks, balls,
@@ -92,7 +95,16 @@ Drawing:
                           'A=#d04a4a'. Several may be given, also as
                           'A=#d04a4a,B=#4a7cd0' or 'A,B=#d04a4a' (also
                           'A+B=#d04a4a'), and the id '*' is every
-                          chain not named.
+                          chain not named. Of an assembly, 'A#2' is
+                          the second copy of A alone (--list names
+                          them), in --chain-style and --solid too.
+      --ring-colors <hex,...>
+                          Colour the chains, of every copy, by their
+                          order round the axis the picture looks
+                          along (as --along gives it), clockwise from
+                          the top, the list over again past its end,
+                          such as '#d04a4a,#c8c8c8'; --chain-color is
+                          over it
       --chain-style <id>=<name>
                           Draw a chain in a style of its own, or not at
                           all with 'hidden', such as 'A=surface' or
@@ -178,6 +190,10 @@ Drawing:
                           Multiply the radius of the ligands' sticks
                           and spheres, so that ions are small stars or
                           bold dots (default: 1)
+      --water-scale <0.2-5>
+                          Multiply the radius of the waters' balls in
+                          place of --ligand-scale, so that they are
+                          fine beads beside bold ions (default: that)
       --waters            Draw the water of a crystal structure (HOH),
                           each oxygen a small ball, as a ligand
       --waters-within <A> Draw only the waters this near a polymer atom,
@@ -202,6 +218,11 @@ Drawing:
       --upright           Stand the longest extent up the picture, its
                           thinner end up, in place of across it; with
                           --along, the longest extent across the axis
+      --upright-end <end> thin or thick: the end that --upright puts
+                          up (implies it; default: thin)
+      --lengthwise        Lay the longest extent across the picture,
+                          the end --upright-end names to the right
+                          (implies --upright)
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
       --zoom <factor>     Enlarge about the centre (default: 1)
@@ -276,15 +297,19 @@ PNG only:
                           look, apart from --contrast (default: 1)
       --dots-color <hex>  Colour of the dots of the comic look
                           (default: a darker shade of what they lie
-                          on)
+                          on); with it --contrast sets how far the
+                          dots spread
       --dots-angle <deg>  Angle of the rows of the comic look's dots
                           (default: 45)
       --hatch-lines <0.2-5>
                           Multiply the spacing of the lines of the
                           hatch look; 0.5 is twice as fine (default: 1)
-      --hatch-color <hex> Colour of the lines of the hatch look
-                          (default: the ink's, tinted as --ink-tint
-                          says)
+      --hatch-color <hex> Colour of the lines of the hatch look, and of
+                          its outline unless --ink is given (default:
+                          the ink's, tinted as --ink-tint says)
+      --hatch-paper <hex> The paper the hatch look's shapes are printed
+                          on, which their colour tints (default: the
+                          background)
       --glow <0-8>        Reach of the glow of the neon look, as a
                           multiple of its own; 0 is none (default: 1)
       --no-shadow         No drop shadow
@@ -328,6 +353,15 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 - PDBx/mmCIF text, BinaryCIF and the legacy PDB format are told apart by
   their content, not by the file name. Any of them may be compressed with
   gzip or Zstandard.
+- Of a residue or ligand with alternate positions (`label_alt_id`, column
+  17 of a PDB file), one is drawn, the same for polymer residues, ligands
+  and waters: the first in the file, which is `A` in nearly every entry
+  and as a rule the one of highest occupancy. `--altloc B` draws `B`
+  instead wherever a residue has it, and the first elsewhere: saquinavir
+  in `3oxc` is bound both ways round, `A` at 0.51 and `B` at 0.49, and
+  `--altloc B` turns it over. Every picture and `--where` show the same
+  atoms. There is no way to draw all of them at once: the bonds and the
+  trace would join one position to the other.
 - PQR files are read as PDB format, whether their atom records are in
   PDB's columns or set apart by spaces (with a chain id or without).
 - A file with `chem_comp_atom` and no `atom_site` is a chemical component
@@ -399,6 +433,18 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   the surface above. At 6 the surface of pepsin (4pep, 326 residues) takes
   no longer or more memory than at 1 (0.3 s, 230 MB at 800 by 600).
   A lone atom stays a sphere of its radius at any setting.
+  The picture and `--trim` are fitted to the surface as it swells, so that
+  none of it is cut at any smoothness, glass (`--see-through`) included:
+  a wide face of packed atoms swells farther than the atoms at its edge,
+  as their Gaussians add up, and the coarser grid of a large assembly
+  (each atom's Gaussian then as wide as one and a half of its spacings)
+  farther still. The room left is how far a half-space of atoms at a
+  protein's packing (one heavy atom to 17 cubic Angstroms) reaches at that
+  smoothness and spacing, and never less than before (2.6 A, and half an
+  Angstrom more for each step past 1): the capsid `1sva --assembly 1` at
+  6 swells about 18 A past its atoms and is given 20, while a small
+  protein, which is round rather than flat, has a little more margin at 6
+  than it needs.
 
 `--chain-style A=surface,C=hidden` draws single chains in a style of their
 own, or leaves them out; the rest keep `--style`. Several chains share one
@@ -447,12 +493,19 @@ is 1.25) in the colour of oxygen, in every style, so that `--element-color
 'O=#40c0ff'` recolours the waters of a space-filling picture as well as of
 a cartoon (in `atoms` the other ligands are a colour of their own, but for
 an element `--element-color` names). A water is a ligand of one atom: it
-follows `--ligands` and `--ligand-scale`, `--hide-ligands HOH` leaves it
+follows `--ligands` and `--ligand-scale` (or `--water-scale`, from 0.2
+to 5, where it is given: `--ligand-scale 2 --water-scale 0.5` draws bold
+ions among fine beads of water, as `--style atoms --water-scale 0.5`
+shrinks the waters' spheres alone), `--hide-ligands HOH` leaves it
 out again, `--ligands-over` lifts it over a see-through surface with the
 other ligands, and a selection names it as `:HOH` (or `ion`), so that
 `--over ':HOH & within 4 of /A'` lifts only the waters near chain A. The
 view is chosen without it, so that `--waters` does not turn the picture,
-but the picture is fitted to it. `3zoj --waters --style surface
+but the picture is fitted to it. With `--keep-frame` it is not: the kept
+frame is that of the entry without its waters, so that `--waters`,
+`--waters-within` at any distance and no waters at all put every atom at
+the same pixel (a water of the bulk far from the protein may then lie
+past the picture's edge). `3zoj --waters --style surface
 --see-through 0.3 --ligands-over` shows the line of waters in the pore of
 an aquaporin. Off by default.
 
@@ -529,6 +582,17 @@ is a clear drop with a white rim; amber glass (`--glass '#f0a030'
 settings with `--glass '#9cc4e4'` and the default ink give frosted glass.
 With `--glass-shade 1` the rim keeps the light's shading as well.
 
+The glass is laid over the background as over anything else, in every
+look: where nothing is under it, its colour is mixed with the
+background's by `--see-through`. Blue glass (`--glass '#3aa0e0'`) at
+`--see-through 0.25` on a strong yellow `--background '#ffd84a'` is then
+three parts yellow and reads as a faint olive, and with `--glass-rim 1
+--glass-rim-color '#ffffff'` the face clears to a twenty-fifth of the
+blue and the edge turns white, so that no blue is left to see. For
+coloured glass on a coloured ground, raise `--see-through` (at 0.6 blue
+on yellow is a clear olive green), keep `--glass-rim` at 0.5 or less, or leave out
+`--glass-rim-color` so that the edge keeps the glass's colour.
+
 `--glass-rim-color '#ffffff'` is the colour the glass turns to at its
 edge, in place of its own: coloured glass with a white or lit rim, such as
 `--glass '#e01830' --glass-rim 1 --glass-shade 0 --glass-rim-color
@@ -581,6 +645,34 @@ capsid and 1 for the deposited coordinates or a part of them. (The
 operators of every `pdbx_struct_assembly_gen` row of the assembly are
 counted, rows with the same expression once; it is not a count of chains.)
 
+With `--assembly` the copies of a chain share its id, and `A` names every
+copy of A. `A#2` names the second copy alone, counted from 1 in the order
+the assembly's operators make the copies (the seventh field of `--where`),
+in `--chain-color`, `--chain-style` and `--solid`; a chain id holds no
+`#`, so the two cannot be confused, and `A#2` is over `A`, which is over
+`*`. `--list --assembly 1` names each copy so, chains and ligands:
+
+```text
+chain	A#1	auth A#1	protein	74 residues
+...
+chain	A#2	auth A#2	protein	74 residues
+ligand	EFO	chain K#2	auth B#2	56 atoms	Oligomycin A
+```
+
+So `5bps --assembly 1 --along 10 --chain-color
+'*=#c8c8c8,A#1,C#1,E#1,B#2,D#2=#d04a4a'` stripes the ring of ten whose
+deposited half is five chains. Without `--assembly`, or of an assembly of
+one copy, `A#1` is chain A.
+
+`--ring-colors '#d04a4a,#c8c8c8'` does that without naming the chains: the
+polymer chains, of every copy, take the colours of the list in turn by the
+centre of their trace round the middle of the picture, clockwise from
+twelve o'clock, the list over again past its end. The order is round the
+axis the picture looks along, so give `--along` for a ring seen end on;
+`--turn` turns the picture after the order is taken. A chain named in
+`--chain-color` keeps its own colour; its `*` is under the ring's. A ring whose subunit is two chains alternates within
+the subunit too; name those chains with `--chain-color` instead.
+
 A picture is fitted to what it draws, so hiding a chain moves and enlarges
 the rest. `--keep-frame` fits it to the whole entry whatever is hidden:
 pictures of different parts then lie exactly over one another, which is
@@ -616,7 +708,9 @@ be given several times; a later one is over an earlier one. The other
 atoms of painted sticks keep the colours of their elements, but where
 `--element-color` names their element (or `*`) the paint is over it:
 `--element-color '*=#1d1d1d' --paint ':RWF=#d12a1f'` draws warfarin all
-red among black ligands.
+red among black ligands. A water is its oxygen alone, so `--paint
+':HOH=#00ff00'` colours the whole of it, over the colour of oxygen and
+over `--element-color 'O=...'`, in every style.
 
 ```sh
 zdepict 4hhb.cif --chain-ids auth \
@@ -669,6 +763,14 @@ zdepict: invalid value for --where: protein@CA; a word and an address are joined
 - `hydrophobicity`: Kyte and Doolittle's hydropathy of each amino acid, blue
   (hydrophilic) through white to orange (hydrophobic).
 - `residue`: a colour for each kind of amino acid and nucleotide.
+
+A colour is written `#rgb` or `#rrggbb` (`#d04a4a`, `#fff`), in every
+option that takes one; anything else, such as `#1bc50000` or `red`, is a
+usage error (exit status 2) whose message names it:
+
+```text
+zdepict: invalid value for --chain-color: B=#1bc50000; '#1bc50000' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a
+```
 
 `--palette colorblind` is Okabe and Ito's set. `--chain-color A=#d04a4a`
 gives one chain a colour of its own, over any colouring, and the id `*`
@@ -776,7 +878,14 @@ than switch on, tone changes smoothly at any spacing, fine
 `--contrast 0` draws none. Their colour is that of the ink, which takes the
 colour of what it lies on as `--ink-tint` says (`--ink-tint 0` for plain
 dark ink); `--hatch-color` gives them one of their own, such as
-`--hatch-color '#2f4f8f'` for blue ink, while outlines stay the ink's.
+`--hatch-color '#2f4f8f'` for blue ink, and the outlines take it too, as
+one pen draws both (`--ink` still gives the outlines a colour of their
+own). The shapes are printed on the paper, the background, which their
+own colour tints a fifth of the way; `--hatch-paper '#ffffff'` prints
+them on white over a background of another colour, such as
+`--background '#e8dcc0'` or `none`. On a ribbon narrower than a few
+lines the crossing directions still meet as a lattice of diamonds; a
+coarser `--hatch-lines` or a lower `--contrast` thins it there.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's
@@ -784,15 +893,26 @@ faces twice as bright; `--fill 0.5` thins them. In `comic`, the dark of the
 dots is what `--contrast` sets: `--contrast 0.4` keeps the colours close
 to flat. Their size is `--dots`: `--dots 2.5` makes the screen's cell, and
 each dot in it, two and a half times as large, from 0.2 to 5, whatever the
-contrast; 1 (the default) is the screen described above. The screen is a
-Ben-Day halftone: faces turned to the light are clear, and the dots grow
-as the surface turns away from it until they meet, and in the deepest
-shade cover their cells. The shade is read once for each cell, at its
-centre, so that each dot is round however fast the shade changes across
-it, and a dark cell's dot reaches past its cell into its neighbours', as
-printed ink spreads; a dot whose centre falls off the shape, or on
-another, follows the shade under it. `--dots-color '#d0306f'` prints the dots in a colour of
-their own over the flat colours instead of a darker shade of each, and
+contrast; 1 (the default) is the screen described above.
+
+The screen is an amplitude-modulated halftone, as a printed one is: the
+cells are fixed and the share of each cell that is inked follows the
+tone. The tone is clear where the light falls face-on and rises evenly as
+the surface turns from it, to solid where the light grazes past the far
+side; a crease or contact shadow (`--occlusion`) adds to it rather than
+being inked apart. A dot starts small at its cell's centre, the dots meet
+at half tone, and above it the paper between them shrinks to round holes
+until the cell is covered. The tone is taken from the shade blurred over
+about a cell (a Gaussian of half a cell's standard deviation, within what
+is drawn), so that the dots grade smoothly across a face and a bump or a
+thin tube smaller than a cell makes no spot of its own. Under the dots,
+the faces turned from the light are a shade darker, a flat second tone
+that keeps the form of what is smaller than a cell, and contact shadows
+darken the colour half as much as in `toon`. `--dots-color '#d0306f'`
+prints the dots in a colour of their own over the flat colours instead of
+a darker shade of each, and `--contrast` then sets how far they spread:
+the tone is multiplied by it, so `--contrast 0.3` leaves small dots in the
+deepest shade and `--contrast 3` covers most of the picture.
 `--dots-angle 15` turns the screen's rows from the usual 45 degrees, as
 printers turned each colour's screen.
 
@@ -832,8 +952,13 @@ a little. Of the two ends the thinner goes up and the bulk down, as a
 tower stands on its base (the sign of the third moment of the backbone
 and ligands along that axis). No one rule suits every shape: a Y such as
 an antibody has its bulk in its arms and stands on them, and
-`--rotate 0,0,180` turns it over; `--rotate` applies after `--upright` in
-any case. With `--along` the view still looks down the axis and the
+`--upright-end thick` stands it on its stem, the bulk up (as
+`--rotate 0,0,180` would; `--upright-end` implies `--upright`).
+`--lengthwise` lays the same extent across the picture instead, for a
+wide page or a filament run along a line, with the end `--upright-end`
+names (the thinner by default) to the right; it implies `--upright`
+too, and suits a wide picture. `--rotate` applies after both in any
+case. With `--along` the view still looks down the axis and the
 picture is turned about it in the same way. A tall picture suits it:
 `--width 600 --height 900`.
 
@@ -914,6 +1039,10 @@ arithmetic. The lines after it measure what is drawn:
   (negative where it reaches past the edge).
 - `1ema: its shapes cover 660 x 482 pixels, 63 from the left and 61 from
   the top (outline and shadow aside)` is the box of the shapes in pixels.
+- `1ema: they stand on the point 393.0,543 (the middle of their bottom
+  edge, from the top left corner)` is the base point of that box, in the
+  coordinates of `--where` (the picture's top left corner is 0,0): the
+  point to stand the picture on a ground line, or to hang a label under.
 - With `--color bfactor` (or `putty`, which takes it by default) a last
   line gives the B-factors drawn blue and red, the ends of the scale, and
   the lowest and highest of the residues' own, such as `1qsu: B-factors
