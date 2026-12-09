@@ -627,9 +627,26 @@ C	CA	202	CA	574.3	508.5
 ```
 
 Unlike the other selections it names atoms one by one, so `/A:10@CA,CB`
-is two lines. An atom that is hidden or outside the picture is written all
-the same. It takes one PNG; with an SVG, a movie, the viewer or `--out-dir`
-it is a usage error.
+is two lines. Only atoms the picture shows are written: one of a hidden
+chain (`--chain-style B=hidden`), a ligand left out (`--hide-ligands`,
+`--ligands none`) or one outside the picture is not. With `--assembly` a
+seventh field gives the copy the atom is in, counted from 1 in the order
+the assembly's operators make the copies, since the copies of a chain
+share its id:
+
+```text
+$ zdepict 1a8r.cif.gz --assembly 1 --where ':GTP@PG' -o 1a8r.png
+P	GTP	401	PG	414.0	145.1	1
+P	GTP	401	PG	414.0	454.9	2
+```
+
+`--where-centroid <selection>` writes one line for each residue of the
+selection instead, at the centre of its atoms that the selection names,
+with no atom name: chain, residue name, residue number, x and y, and the
+copy with `--assembly`. `--where-centroid ':HEM'` gives one place for
+each haem, to put one label on each ligand. Both may be given; the lines
+of `--where` come first. They take one PNG; with an SVG, a movie, the
+viewer or `--out-dir` they are a usage error.
 
 ## Chemical components
 

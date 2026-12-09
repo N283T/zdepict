@@ -234,38 +234,78 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
     }
 }
 
+/// What `where` writes a line for: each atom, or each residue.
+pub const WhereBy = enum { atom, residue };
+
 /// Writes where in the PNG `options` make of `loaded` each atom of
 /// `selection` is drawn, one line an atom: its chain (by the ids
 /// `options.draw.chain_ids` asks for), residue name, residue number and
 /// atom name, and x and y in pixels from the picture's top left corner, so
-/// that the middle of the first pixel is at 0.5. Atoms that are hidden or
-/// lie outside the picture are written all the same. A chemical component
-/// has no residues and writes nothing.
-pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, selection: []const u8, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+/// that the middle of the first pixel is at 0.5. With `by` `.residue` it
+/// writes a line for each residue instead, without the atom name, at the
+/// centre of the residue's atoms that the selection names. Of an assembly
+/// a last field gives the copy the atom is in, counted from 1 in the
+/// order the assembly's operators make them. Atoms that are hidden (with
+/// their chain, as a ligand left out, or under `--ligands none`) are not
+/// written, nor are those, or centres, that lie outside the picture. A
+/// chemical component has no residues and writes nothing.
+pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, selection: []const u8, by: WhereBy, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     const model = switch (loaded.subject) {
         .entry => |*model| model,
         .compound => return,
     };
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
-    const chosen = try select.lenientAtoms(arena_state.allocator(), model, selection, options.draw.chain_ids);
+    const arena = arena_state.allocator();
+    const chosen = try select.lenientAtoms(arena, model, selection, options.draw.chain_ids);
     const drawn = sized(loaded, options);
     const view = turned(loaded.view, drawn.turn);
     const style_drawn = solid.resolveStyle(model, drawn.draw.style);
     const placed = place(loaded, drawn, view, style_drawn, resolveLook(drawn.draw.look, style_drawn, false), 1);
+    const passes = try scene.Passes.init(arena, model, drawn.draw, style_drawn);
     const cell: f32 = @floatFromInt(placed.cell);
-    for (model.atoms, chosen) |*atom, picked| {
+    const width: f32 = @floatFromInt(drawn.width);
+    const height: f32 = @floatFromInt(drawn.height);
+    const copies = options.assembly != null and model.asym_names.len > 0;
+
+    // The residue whose atoms are being summed, with their sum and count.
+    var group: ?usize = null;
+    var sum: [2]f32 = .{ 0, 0 };
+    var count: f32 = 0;
+    for (model.atoms, chosen, 0..) |*atom, picked, index| {
+        if (by == .residue and group != null and model.atoms[group.?].group != atom.group) {
+            try wherePlace(w, model, options, model.atoms[group.?], null, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+            group = null;
+        }
         if (!picked) continue;
+        if (passes.hides(model, atom.*)) continue;
+        if (atom.hetero and drawn.draw.ligands == .none and style_drawn != .atoms) continue;
         const p = view.apply(atom.pos);
-        try w.print("{s}\t{s}\t{d}\t{s}\t{d:.1}\t{d:.1}\n", .{
-            model.chainId(atom.chain, options.draw.chain_ids),
-            model.componentId(atom.comp_key),
-            atom.number,
-            atom.nameText(),
-            (placed.origin_x + p[0] * placed.scale) * cell,
-            (placed.origin_y - p[1] * placed.scale) * cell,
-        });
+        const at: [2]f32 = .{ (placed.origin_x + p[0] * placed.scale) * cell, (placed.origin_y - p[1] * placed.scale) * cell };
+        switch (by) {
+            .atom => try wherePlace(w, model, options, atom.*, atom.nameText(), at, .{ width, height }, copies),
+            .residue => {
+                if (group == null) {
+                    group = index;
+                    sum = .{ 0, 0 };
+                    count = 0;
+                }
+                sum = .{ sum[0] + at[0], sum[1] + at[1] };
+                count += 1;
+            },
+        }
     }
+    if (group) |first| try wherePlace(w, model, options, model.atoms[first], null, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+}
+
+/// One line of `where`, unless `at` lies outside a picture of `size`.
+fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Options, atom: structure.Atom, name: ?[]const u8, at: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
+    if (!(at[0] >= 0 and at[0] <= size[0] and at[1] >= 0 and at[1] <= size[1])) return;
+    try w.print("{s}\t{s}\t{d}\t", .{ model.chainId(atom.chain, options.draw.chain_ids), model.componentId(atom.comp_key), atom.number });
+    if (name) |text| try w.print("{s}\t", .{text});
+    try w.print("{d:.1}\t{d:.1}", .{ at[0], at[1] });
+    if (copies) try w.print("\t{d}", .{atom.chain / model.asym_names.len + 1});
+    try w.writeByte('\n');
 }
 
 pub const LoadError = structure.ReadError || compound.ReadError || error{NoSymmetryAxis};
@@ -1751,7 +1791,7 @@ test "where an atom is said to be is the middle of its sphere in the picture" {
     }
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try where(gpa, &loaded, options, ":ZN", &out.writer);
+    try where(gpa, &loaded, options, ":ZN", .atom, &out.writer);
     var fields = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\t');
     try std.testing.expectEqualStrings("B", fields.next().?);
     try std.testing.expectEqualStrings("ZN", fields.next().?);
@@ -1761,6 +1801,25 @@ test "where an atom is said to be is the middle of its sphere in the picture" {
     const y = try std.fmt.parseFloat(f64, fields.next().?);
     try std.testing.expectApproxEqAbs(sum[0] / sum[2], x, 0.1);
     try std.testing.expectApproxEqAbs(sum[1] / sum[2], y, 0.1);
+}
+
+test "where leaves out hidden atoms and writes a residue's centre when asked to" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const hidden = [_]style.ChainStyle{.{ .asym = "A", .style = null }};
+    try where(gpa, &loaded, .{ .draw = .{ .chain_styles = &hidden } }, "/A", .atom, &out.writer);
+    try std.testing.expectEqualStrings("", out.written());
+    // Three residues of one atom each: their centres are the atoms.
+    try where(gpa, &loaded, .{}, "/A", .residue, &out.writer);
+    var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\n');
+    var count: usize = 0;
+    while (lines.next()) |line| : (count += 1) {
+        try std.testing.expectEqual(@as(usize, 4), std.mem.count(u8, line, "\t"));
+    }
+    try std.testing.expectEqual(@as(usize, 3), count);
 }
 
 test "render writes a deterministic SVG" {

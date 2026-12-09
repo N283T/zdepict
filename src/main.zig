@@ -232,7 +232,13 @@ const usage =
     \\                          for each atom of the selection on standard
     \\                          output: chain, residue name, residue number,
     \\                          atom name and x and y in pixels of the
-    \\                          picture, apart by tabs
+    \\                          picture, apart by tabs, and of an assembly
+    \\                          the copy; hidden atoms and those outside
+    \\                          the picture are left out
+    \\      --where-centroid <selection>
+    \\                          The same, a line for each residue of the
+    \\                          selection at the centre of its atoms there,
+    \\                          without the atom name: one label a ligand
     \\      --list              Write the entry's title, chains, ligands and
     \\                          assemblies, with the ids the options take,
     \\                          and no picture
@@ -268,6 +274,7 @@ const Args = struct {
     list: bool = false,
     /// A selection whose atoms' places in the picture are written.
     where: ?[]const u8 = null,
+    where_centroid: ?[]const u8 = null,
     all_components: bool = false,
     options: zdepict.Options = .{},
     /// What `options.draw.chain_colors` points into.
@@ -314,6 +321,7 @@ const valued = [_][]const u8{
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
     "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over", "--trim-margin", "--where",
+    "--where-centroid",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -459,6 +467,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--where")) {
         if (!isSelection(value)) return false;
         args.where = value;
+    } else if (eql(u8, name, "--where-centroid")) {
+        if (!isSelection(value)) return false;
+        args.where_centroid = value;
     } else if (eql(u8, name, "--over")) {
         if (!isSelection(value)) return false;
         o.over = value;
@@ -817,10 +828,10 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
             }
         }
     }
-    if (args.where != null and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
+    if ((args.where != null or args.where_centroid != null) and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
         (args.format orelse .png) != .png or std.ascii.endsWithIgnoreCase(args.output.?, ".svg")))
     {
-        fail(io, "--where writes where atoms are in one PNG written with --output", .{});
+        fail(io, "--where and --where-centroid write where atoms are in one PNG written with --output", .{});
         return Exit.usage_error;
     }
     if (args.models and args.trajectory != null) {
@@ -1125,6 +1136,12 @@ fn emit(io: std.Io, args: *const Args, bytes: []const u8) !u8 {
     return Exit.success;
 }
 
+/// What `--where` and `--where-centroid` ask for, in that order.
+fn writePlaces(gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *const Args, w: *std.Io.Writer) !void {
+    if (args.where) |selection| try zdepict.where(gpa, loaded, args.options, selection, .atom, w);
+    if (args.where_centroid) |selection| try zdepict.where(gpa, loaded, args.options, selection, .residue, w);
+}
+
 /// One input to one output file or to standard output.
 fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     const path = args.inputs.items[0];
@@ -1156,7 +1173,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         };
         defer loaded.deinit();
         summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
-        if (args.where) |selection| try zdepict.where(gpa, &loaded, args.options, selection, &places.writer);
+        try writePlaces(gpa, &loaded, args, &places.writer);
     } else {
         const source = zdepict.input.readFile(gpa, io, path) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
@@ -1170,7 +1187,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         defer loaded.deinit();
         summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
         summary.component = null;
-        if (args.where) |selection| try zdepict.where(gpa, &loaded, args.options, selection, &places.writer);
+        try writePlaces(gpa, &loaded, args, &places.writer);
     }
 
     if (args.output) |output| {
@@ -1183,7 +1200,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     }
     warnCut(io, stem(path), summary);
     if (args.verbose) report(io, stem(path), summary, out.written().len);
-    if (args.where != null) try std.Io.File.stdout().writeStreamingAll(io, places.written());
+    if (places.written().len > 0) try std.Io.File.stdout().writeStreamingAll(io, places.written());
     return Exit.success;
 }
 
