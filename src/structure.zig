@@ -228,6 +228,10 @@ pub const Structure = struct {
     title: []const u8 = "",
     /// Every assembly of the file, in its order, whichever was read.
     assemblies: []Assembly = &.{},
+    /// Of an assembly: the rotations of the operators that made its
+    /// copies, those of the `pdbx_struct_assembly_gen` row with the most.
+    /// Two of them differ by a symmetry of the assembly.
+    rotations: []vec.Mat3 = &.{},
 
     /// The id of the component with this `comp_key`, or "".
     pub fn componentId(self: *const Structure, comp: u32) []const u8 {
@@ -1052,6 +1056,7 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
     var next_group: u32 = 0;
     var hetero_count: usize = 0;
     var links: std.ArrayList(Link) = .empty;
+    var rotations: []vec.Mat3 = &.{};
     // Where each deposited atom went in the copy being made.
     const moved = try scratch.alloc(u32, s.atoms.len);
 
@@ -1064,6 +1069,10 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
         if (!std.mem.eql(u8, gen.assembly, assembly)) continue;
         found = true;
         const transforms = try expandExpression(scratch, builder.opers.items, gen.expression);
+        if (transforms.len > rotations.len) {
+            rotations = try arena.alloc(vec.Mat3, transforms.len);
+            for (rotations, transforms) |*rotation, transform| rotation.* = transform.m;
+        }
         // Which asym ordinals this row covers.
         const selected = try scratch.alloc(bool, asym_names.len);
         for (asym_names, selected) |name, *flag| flag.* = inList(gen.asyms, name);
@@ -1116,6 +1125,7 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
     s.atoms = try arena.dupe(Atom, atoms.items);
     s.hetero_count = hetero_count;
     s.links = try arena.dupe(Link, links.items);
+    s.rotations = rotations;
 }
 
 /// The assemblies a builder was told of, in the order of their first rows.
@@ -1518,6 +1528,7 @@ test "an assembly copies its chains once per operator" {
     ;
     var s = try read(std.testing.allocator, source, .{ .assembly = "1" });
     defer s.deinit();
+    try std.testing.expectEqual(@as(usize, 2), s.rotations.len);
     // Chain A twice; chain B is not part of the assembly.
     try std.testing.expectEqual(@as(usize, 2), s.chains.len);
     try std.testing.expectEqual(@as(f32, 1.0), s.chains[0].residues[0].trace[0]);

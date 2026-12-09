@@ -59,6 +59,93 @@ pub fn principalView(points: []const Vec3) View {
     return .{ .center = center, .rotation = .{ x, y, z } };
 }
 
+/// The axis of a rotation by a `fold`-th of a turn among the symmetries
+/// of an assembly, as a unit vector, or `null` when it has none.
+/// `rotations` are those of the operators that make the assembly's copies
+/// (`structure.Structure.rotations`). Each is compared with the first:
+/// the two differ by a symmetry, whose angle is read from its trace and
+/// whose axis from its antisymmetric part, and of a point group that
+/// finds every one. The first that fits, in the operators' order, is
+/// taken.
+pub fn symmetryAxis(rotations: []const Mat3, fold: u32) ?Vec3 {
+    if (fold < 2 or rotations.len < 2) return null;
+    const wanted = 2 * std.math.pi / @as(f32, @floatFromInt(fold));
+    const first = rotations[0];
+    for (rotations[1..]) |rotation| {
+        // The rotation times the transpose of the first.
+        var m: Mat3 = undefined;
+        for (0..3) |i| {
+            for (0..3) |j| m[i][j] = vec.dot(rotation[i], first[j]);
+        }
+        const cosine = std.math.clamp((m[0][0] + m[1][1] + m[2][2] - 1) / 2, -1, 1);
+        if (@abs(std.math.acos(cosine) - wanted) > std.math.degreesToRadians(1.0)) continue;
+        var axis: Vec3 = .{ m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1] };
+        if (fold == 2) {
+            // A half turn has no antisymmetric part; with the identity
+            // added it is twice the axis times itself.
+            var k: usize = 0;
+            for (1..3) |other| {
+                if (m[other][other] > m[k][k]) k = other;
+            }
+            axis = m[k];
+            axis[k] += 1;
+        }
+        const len = vec.length(axis);
+        if (len > 1e-4) return vec.scale(axis, 1 / len);
+    }
+    return null;
+}
+
+/// `view` turned to look along `axis`, a unit vector, from the end of it
+/// that the view is nearer to: the axis points at the reader, and what
+/// ran across the picture still does as far as it can.
+pub fn along(view: View, axis: Vec3) View {
+    const z = if (vec.dot(axis, view.rotation[2]) < 0) vec.scale(axis, -1) else axis;
+    var x = vec.sub(view.rotation[0], vec.scale(z, vec.dot(view.rotation[0], z)));
+    if (vec.length(x) < 1e-3) x = vec.sub(view.rotation[1], vec.scale(z, vec.dot(view.rotation[1], z)));
+    x = vec.normalizeOr(x, .{ 1, 0, 0 });
+    return .{ .center = view.center, .rotation = .{ x, vec.cross(z, x), z } };
+}
+
+test "the axis of a five-fold assembly is found, and no three-fold one" {
+    // A turn about `axis` (Rodrigues), after a rotation all copies share.
+    const axis: Vec3 = .{ 1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0 };
+    const shared: Mat3 = .{ .{ 0, 1, 0 }, .{ 0, 0, 1 }, .{ 1, 0, 0 } };
+    var copies: [5]Mat3 = undefined;
+    for (&copies, 0..) |*copy, step| {
+        const angle = 2 * std.math.pi * @as(f32, @floatFromInt(step)) / 5;
+        const c = @cos(angle);
+        const s = @sin(angle);
+        var turn: Mat3 = undefined;
+        for (0..3) |i| {
+            for (0..3) |j| turn[i][j] = (1 - c) * axis[i] * axis[j] + (if (i == j) c else 0);
+        }
+        turn[0][1] -= s * axis[2];
+        turn[1][0] += s * axis[2];
+        turn[0][2] += s * axis[1];
+        turn[2][0] -= s * axis[1];
+        turn[1][2] -= s * axis[0];
+        turn[2][1] += s * axis[0];
+        for (0..3) |i| {
+            for (0..3) |j| copy[i][j] = turn[i][0] * shared[0][j] + turn[i][1] * shared[1][j] + turn[i][2] * shared[2][j];
+        }
+    }
+    const found = symmetryAxis(&copies, 5).?;
+    for (0..3) |k| try std.testing.expectApproxEqAbs(axis[k], found[k], 1e-4);
+    try std.testing.expect(symmetryAxis(&copies, 3) == null);
+    try std.testing.expect(symmetryAxis(&copies, 2) == null);
+
+    const half = [_]Mat3{ vec.identity, .{ .{ -1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, -1 } } };
+    try std.testing.expectEqual(Vec3{ 0, 1, 0 }, symmetryAxis(&half, 2).?);
+
+    // The axis points at the reader, from the side the view was on.
+    const view: View = .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity };
+    const turned = along(view, .{ 0, 0.6, -0.8 });
+    try std.testing.expectEqual(Vec3{ 0, -0.6, 0.8 }, turned.rotation[2]);
+    try std.testing.expectEqual(Vec3{ 1, 0, 0 }, turned.rotation[0]);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), vec.dot(vec.cross(turned.rotation[0], turned.rotation[1]), turned.rotation[2]), 1e-5);
+}
+
 fn column(m: [3][3]f64, j: usize) Vec3 {
     return vec.normalizeOr(.{ @floatCast(m[0][j]), @floatCast(m[1][j]), @floatCast(m[2][j]) }, .{ 1, 0, 0 });
 }

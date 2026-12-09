@@ -494,6 +494,20 @@ enlarges it about the centre and `--pan x,y` moves it by parts of the
 picture's width and height. The viewer's Save panel writes all three for
 the view that is on show.
 
+`--along 5` looks straight down a five-fold symmetry axis of the assembly
+`--assembly` names, in place of the automatic view: `--assembly 1 --along
+5` puts the pentamer of a virus capsid at the centre of the picture,
+`--along 3` and `--along 2` its three-fold and two-fold axes. The axis is
+found from the assembly's operators: two copies that differ by a turn of
+360/n degrees give it, and the first such pair in the file's order is
+taken where there are several (a capsid has six five-fold axes, all
+alike). Of the two ends of the axis the view takes the one nearer the
+automatic view, and `--rotate`, `--zoom` and `--pan` apply after it; so
+`--rotate 0,0,36` turns the picture about the axis. An assembly with no
+such axis is an error (exit status 1), and so is a PDB file's or any
+other's without operators. It applies to PNG, SVG and movies that turn
+the structure; the viewer does not take it.
+
 `--scale` sets the picture's scale in pixels per Angstrom instead of
 fitting it, so that pictures of different structures can be laid side by
 side at one scale; what does not fit in `--width` and `--height` is cut

@@ -48,6 +48,10 @@ pub const Options = struct {
     reassign_ss: bool = false,
     /// Biological assembly to draw, or `null` for the deposited coordinates.
     assembly: ?[]const u8 = null,
+    /// Look down an axis of the assembly about which a turn of this part
+    /// of a circle is a symmetry (5 for a five-fold axis), instead of
+    /// taking the automatic view. See `orient.symmetryAxis`.
+    along: ?u32 = null,
     /// Which chemical component of a dictionary file to draw, or `null` for
     /// the first.
     component: ?[]const u8 = null,
@@ -218,7 +222,8 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
     }
 }
 
-pub const RenderError = structure.ReadError || compound.ReadError || std.Io.Writer.Error;
+pub const LoadError = structure.ReadError || compound.ReadError || error{NoSymmetryAxis};
+pub const RenderError = LoadError || std.Io.Writer.Error;
 
 pub const Subject = union(enum) {
     entry: structure.Structure,
@@ -255,7 +260,7 @@ pub const Loaded = struct {
 };
 
 /// Reads an entry (mmCIF or PDB format) or a chemical component.
-pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) (structure.ReadError || compound.ReadError)!Loaded {
+pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadError!Loaded {
     var points: std.ArrayList(vec.Vec3) = .empty;
     defer points.deinit(gpa);
 
@@ -276,7 +281,13 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) (struc
     }
 
     const model = try structure.read(gpa, source, .{ .assembly = options.assembly });
-    return adopt(gpa, model, options, null);
+    var loaded = try adopt(gpa, model, options, null);
+    errdefer loaded.deinit();
+    if (options.along) |fold| {
+        const axis = orient.symmetryAxis(loaded.subject.entry.rotations, fold) orelse return error.NoSymmetryAxis;
+        loaded.view = orient.along(loaded.view, axis);
+    }
+    return loaded;
 }
 
 /// Makes a structure ready to be drawn; it is freed if that fails. With
@@ -1263,6 +1274,38 @@ test "scaled lines bring the comic look's dots along, in a trimmed picture too" 
     var fine = try rasterize(gpa, &loaded, own);
     defer fine.deinit(gpa);
     try std.testing.expect(!std.mem.eql(u8, large.rgba, fine.rgba));
+}
+
+test "an assembly is looked at along its symmetry axis when asked to" {
+    const gpa = std.testing.allocator;
+    // Two copies, the second a half turn about the x axis from the first.
+    const dimer = tiny ++
+        \\loop_
+        \\_pdbx_struct_oper_list.id
+        \\_pdbx_struct_oper_list.matrix[1][1]
+        \\_pdbx_struct_oper_list.matrix[1][2]
+        \\_pdbx_struct_oper_list.matrix[1][3]
+        \\_pdbx_struct_oper_list.vector[1]
+        \\_pdbx_struct_oper_list.matrix[2][1]
+        \\_pdbx_struct_oper_list.matrix[2][2]
+        \\_pdbx_struct_oper_list.matrix[2][3]
+        \\_pdbx_struct_oper_list.vector[2]
+        \\_pdbx_struct_oper_list.matrix[3][1]
+        \\_pdbx_struct_oper_list.matrix[3][2]
+        \\_pdbx_struct_oper_list.matrix[3][3]
+        \\_pdbx_struct_oper_list.vector[3]
+        \\1 1 0 0 0 0 1 0 0 0 0 1 0
+        \\2 1 0 0 0 0 -1 0 12 0 0 -1 0
+        \\_pdbx_struct_assembly_gen.assembly_id 1
+        \\_pdbx_struct_assembly_gen.oper_expression 1,2
+        \\_pdbx_struct_assembly_gen.asym_id_list A,B
+        \\
+    ;
+    var loaded = try load(gpa, dimer, .{ .assembly = "1", .along = 2 });
+    defer loaded.deinit();
+    try std.testing.expectApproxEqAbs(@as(f32, 1), @abs(loaded.view.rotation[2][0]), 1e-5);
+    try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .assembly = "1", .along = 3 }));
+    try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .along = 2 }));
 }
 
 test "chalk fills more heavily when asked to" {

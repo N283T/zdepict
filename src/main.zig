@@ -132,6 +132,10 @@ const usage =
     \\      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
     \\      --reassign-ss       Assign helices and strands from geometry even
     \\                          when the entry records them
+    \\      --along <n>         With --assembly: look down an n-fold symmetry
+    \\                          axis of the assembly, such as 5 for the
+    \\                          five-fold axis of a virus, in place of the
+    \\                          automatic view
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
@@ -283,7 +287,7 @@ const valued = [_][]const u8{
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",       "--hide-ligands",  "--solid",
+    "--glass",       "--hide-ligands",  "--solid",   "--along",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -450,6 +454,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.colors = n;
     } else if (eql(u8, name, "--assembly")) {
         o.assembly = value;
+    } else if (eql(u8, name, "--along")) {
+        const n = std.fmt.parseInt(u32, value, 10) catch return false;
+        if (n < 2 or n > 360) return false;
+        o.along = n;
     } else if (eql(u8, name, "--component")) {
         if (eql(u8, value, "all")) args.all_components = true else o.component = value;
     } else if (eql(u8, name, "--rotate")) {
@@ -572,7 +580,7 @@ const Batch = struct {
             if (index >= self.jobs.len) return;
             self.one(self.jobs[index]) catch |err| {
                 _ = self.failed.fetchAdd(1, .monotonic);
-                fail(self.io, "{s}: {s}", .{ self.jobs[index].name, @errorName(err) });
+                fail(self.io, "{s}: {s}", .{ self.jobs[index].name, reason(err) });
             };
         }
     }
@@ -604,6 +612,15 @@ const Batch = struct {
         if (self.verbose) report(self.io, job.name, summary, out.written().len);
     }
 };
+
+/// Why an input could not be read or drawn, in words where the error's
+/// name does not say it.
+fn reason(err: anyerror) []const u8 {
+    return switch (err) {
+        error.NoSymmetryAxis => "the assembly has no symmetry axis of the order --along asks for",
+        else => @errorName(err),
+    };
+}
 
 fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) void {
     if (summary.chains == 0 and summary.residues == 0 and summary.hetero_atoms == 0) {
@@ -739,6 +756,10 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
                 if (std.ascii.endsWithIgnoreCase(output, "." ++ extension)) args.movie = @field(movie.Kind, extension);
             }
         }
+    }
+    if (args.options.along != null and args.options.assembly == null) {
+        fail(io, "--along needs --assembly", .{});
+        return Exit.usage_error;
     }
     if (args.models and args.trajectory != null) {
         fail(io, "--models and --trajectory cannot be combined", .{});
@@ -1067,7 +1088,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         };
         defer gpa.free(source);
         summary = zdepict.render(gpa, source, &out.writer, args.options) catch |err| {
-            fail(io, "cannot draw {s}: {s}", .{ path, @errorName(err) });
+            fail(io, "cannot draw {s}: {s}", .{ path, reason(err) });
             return Exit.failure;
         };
     }
