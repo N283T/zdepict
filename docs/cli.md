@@ -628,6 +628,17 @@ hydrogen bond's reach; 2.5 keeps fewer, 5 the second shell too. The other
 ligands do not count, so a water bound only to a haem is left out. A
 water's link to what is left out is left out with it.
 
+`--waters-where <selection>` keeps only the waters a selection selects,
+in the language of Selections, and implies `--waters`:
+`--waters-where 'within 6 of :HEM'` keeps the waters around the haems,
+which `--waters-within` cannot, and `--waters-where '/A:2001-2010'` ten
+waters by number. The selection is made among all the atoms, the waters
+included, so `within` reaches from the waters as from anything else; it
+leaves the other atoms as they are. With `--waters-within` too, a water
+is kept only where both keep it. A selection that selects no water is
+warned of where it selects nothing at all. It applies to the PNG and SVG
+pictures, not yet to the viewer.
+
 In a selection the waters are `:HOH`, and ions are their own word:
 `ligand` names the hetero groups of several atoms, `ion` those of one, and
 a water is one of those. So `--where-centroid ligand` leaves out the ions

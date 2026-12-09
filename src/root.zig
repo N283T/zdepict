@@ -78,6 +78,9 @@ pub const Options = struct {
     /// Keep only the waters this many Angstroms or nearer to a polymer
     /// atom (`structure.Structure.keepWatersNear`); implies `waters`.
     waters_within: ?f32 = null,
+    /// Of the waters, keep only those a selection selects, such as
+    /// `within 5 of :HEM`; "" for every one. Implies `waters`.
+    waters_where: []const u8 = "",
     /// Which chemical component of a dictionary file to draw, or `null` for
     /// the first.
     component: ?[]const u8 = null,
@@ -767,7 +770,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null, .altloc = options.altloc };
+    var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null or options.waters_where.len > 0, .altloc = options.altloc };
     // The view and the kept frame are those of the first alternate
     // location, whichever is drawn; it also says which residues a
     // selection of `altloc_where` names.
@@ -777,7 +780,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     if (alternates) {
         var first = reading;
         first.altloc = null;
-        frame = try readEntry(gpa, source, first, options.waters_within);
+        frame = try readEntry(gpa, source, first, options);
     }
     var by_residue: structure.AltlocByResidue = .empty;
     defer by_residue.deinit(gpa);
@@ -785,7 +788,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         by_residue = try alternatesByResidue(gpa, &frame.?, options.altloc_where, options.draw.chain_ids);
         reading.altloc_by_residue = &by_residue;
     }
-    var loaded = try adopt(gpa, try readEntry(gpa, source, reading, options.waters_within), options, null);
+    var loaded = try adopt(gpa, try readEntry(gpa, source, reading, options), options, null);
     errdefer loaded.deinit();
     if (alternates) {
         loaded.frame = frame;
@@ -861,12 +864,15 @@ pub fn ringView(view: orient.View, axis: vec.Vec3, looked_down: bool) orient.Vie
 
 /// Reads an entry, with only the waters near the polymer where `waters_within`
 /// asks for that.
-fn readEntry(gpa: std.mem.Allocator, source: []const u8, reading: structure.Options, waters_within: ?f32) LoadError!structure.Structure {
+fn readEntry(gpa: std.mem.Allocator, source: []const u8, reading: structure.Options, options: Options) LoadError!structure.Structure {
     var model = try structure.read(gpa, source, reading);
-    if (waters_within) |reach| model.keepWatersNear(gpa, reach) catch |err| {
-        model.deinit();
-        return err;
-    };
+    errdefer model.deinit();
+    if (options.waters_within) |reach| try model.keepWatersNear(gpa, reach);
+    if (options.waters_where.len > 0) {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        try model.keepWaters(gpa, try select.lenientAtoms(arena.allocator(), &model, options.waters_where, options.draw.chain_ids));
+    }
     return model;
 }
 
@@ -2347,6 +2353,34 @@ test "a kept frame is the same whichever waters are shown" {
     const fitted = extent(&all, .{});
     const bare = extent(&dry, .{});
     try std.testing.expect(fitted.max[0] - fitted.min[0] + fitted.max[1] - fitted.min[1] > bare.max[0] - bare.min[0] + bare.max[1] - bare.min[1] + 10);
+}
+
+test "waters where a selection selects them are kept, the rest left out" {
+    const gpa = std.testing.allocator;
+    // Each water a residue of its own, as in a file, here by chain.
+    const wet = tiny ++
+        \\O O HOH D . 40.0 0.0 0.0
+        \\O O HOH C . 3.0 2.0 0.0
+        \\
+    ;
+    for ([_]struct { selection: []const u8, waters: usize }{
+        .{ .selection = "within 3 of :ZN", .waters = 1 },
+        .{ .selection = "/C,D", .waters = 2 },
+        .{ .selection = "protein", .waters = 0 },
+    }) |one| {
+        var loaded = try load(gpa, wet, .{ .waters_where = one.selection });
+        defer loaded.deinit();
+        var waters: usize = 0;
+        for (loaded.subject.entry.atoms) |atom| {
+            if (structure.isWater(atom)) {
+                waters += 1;
+                try std.testing.expect(one.waters == 2 or atom.pos[0] < 20);
+            }
+        }
+        try std.testing.expectEqual(one.waters, waters);
+        // The rest stay.
+        try std.testing.expectEqual(@as(usize, 4 + one.waters), loaded.subject.entry.atoms.len);
+    }
 }
 
 test "the view and a kept frame are the same at every alternate location" {

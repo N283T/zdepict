@@ -224,6 +224,11 @@ const usage =
     \\      --waters-within <A> Draw only the waters this near a polymer atom,
     \\                          such as 3.5 for those buried and in the first
     \\                          shell, without the bulk (implies --waters)
+    \\      --waters-where <selection>
+    \\                          Draw only the waters a selection selects,
+    \\                          such as 'within 5 of :HEM' or
+    \\                          ':2001-2010' (implies --waters; not in the
+    \\                          viewer)
     \\      --hide-ligands <ids>
     \\                          Do not draw the ligands with these chemical
     \\                          component ids, such as 'OLA,PEG,SO4'
@@ -502,7 +507,7 @@ const valued = [_][]const u8{
     "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",   "--backbone-scale", "--surface-smooth", "--dots",
     "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
     "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",    "--style-where",    "--outline-color",
-    "--center-on",
+    "--center-on",    "--waters-where",
 };
 
 /// The options whose value is one colour.
@@ -811,6 +816,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v > 0 and v <= 100)) return false;
         o.waters_within = v;
+    } else if (eql(u8, name, "--waters-where")) {
+        if (!isSelection(value)) return false;
+        o.waters_where = value;
     } else if (eql(u8, name, "--surface-smooth")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.5 and v <= 6)) return false;
@@ -1146,6 +1154,7 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     for (options.draw.style_where) |one| Check.one(io, gpa, name, loaded, ids, "--style-where", one.selection);
     Check.one(io, gpa, name, loaded, ids, "--over", options.over);
     Check.one(io, gpa, name, loaded, ids, "--center-on", options.center_on);
+    Check.one(io, gpa, name, loaded, ids, "--waters-where", options.waters_where);
     Check.one(io, gpa, name, loaded, ids, "--sticks", options.draw.sticks);
     for (wheres) |where_| {
         if (where_[1]) |text| Check.one(io, gpa, name, loaded, ids, where_[0], text);

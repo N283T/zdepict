@@ -405,12 +405,10 @@ pub const Structure = struct {
             if (!entry.found_existing) entry.value_ptr.* = .empty;
             try entry.value_ptr.append(scratch, atom.pos);
         }
-        // Where each atom goes, or `null` if it is left out.
-        const moved = try scratch.alloc(?u32, self.atoms.len);
-        defer scratch.free(moved);
-        var kept: usize = 0;
-        for (self.atoms, moved) |atom, *to| {
-            const keep = !isWater(atom) or near: {
+        const keeps = try scratch.alloc(bool, self.atoms.len);
+        defer scratch.free(keeps);
+        for (self.atoms, keeps) |atom, *keep| {
+            keep.* = !isWater(atom) or near: {
                 const at = cellOf(atom.pos, size);
                 for (0..27) |k| {
                     const offset: Cell = .{ @as(i32, @intCast(k % 3)) - 1, @as(i32, @intCast(k / 3 % 3)) - 1, @as(i32, @intCast(k / 9)) - 1 };
@@ -421,8 +419,23 @@ pub const Structure = struct {
                 }
                 break :near false;
             };
-            to.* = if (keep) @intCast(kept) else null;
-            if (keep) kept += 1;
+        }
+        try self.keepWaters(scratch, keeps);
+    }
+
+    /// Leaves out the waters (`isWater`) that `keep`, true or false for
+    /// each atom, does not keep; the links of the rest are kept, between
+    /// the same atoms.
+    pub fn keepWaters(self: *Structure, scratch: Allocator, keep: []const bool) Allocator.Error!void {
+        std.debug.assert(keep.len == self.atoms.len);
+        // Where each atom goes, or `null` if it is left out.
+        const moved = try scratch.alloc(?u32, self.atoms.len);
+        defer scratch.free(moved);
+        var kept: usize = 0;
+        for (self.atoms, keep, moved) |atom, kept_here, *to| {
+            const stays = kept_here or !isWater(atom);
+            to.* = if (stays) @intCast(kept) else null;
+            if (stays) kept += 1;
         }
         if (kept == self.atoms.len) return;
         const owner = self.heap orelse self.arena.allocator();
