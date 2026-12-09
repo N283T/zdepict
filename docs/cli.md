@@ -376,6 +376,13 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   entry at its first alternate location whatever `--altloc` says, so that
   `--keep-frame` shots at `A` and at `B` lie exactly over one another:
   every atom without alternates is at the same pixel in both.
+- In a PDB file a chain's `TER` ends its polymer: a `HETATM` after it is a
+  ligand. An `ATOM` after it takes the chain up again, so that a chain
+  written in stretches with `TER` between them (as when the chain ids of a
+  model are rewritten to draw its parts apart, `A`, `B`, `A`, `B`) is one
+  chain of polymer in each id, its stretches joined in the file's order,
+  and every stretch is drawn and coloured as polymer: `--color plddt`
+  colours the second stretch of `A` by its own pLDDT.
 - PQR files are read as PDB format, whether their atom records are in
   PDB's columns or set apart by spaces (with a chain id or without).
 - A file with `chem_comp_atom` and no `atom_site` is a chemical component

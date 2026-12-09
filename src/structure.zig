@@ -1546,6 +1546,36 @@ fn parse(builder: *Builder, source: []const u8) ReadError!void {
 }
 
 /// Turns what a builder collected into a structure.
+/// The chains of `spans`, one a chain: a chain that the file breaks off and
+/// takes up again later (a PDB file whose `TER` ends a stretch of chain A
+/// and whose later stretch is A again) is one chain, its stretches put
+/// together in the file's order, the residues of `residues` moved to match.
+fn joinSpans(scratch: Allocator, spans: []const ChainSpan, residues: []Residue) Allocator.Error![]const ChainSpan {
+    var seen: std.AutoHashMapUnmanaged(u32, void) = .empty;
+    const again = for (spans) |span| {
+        if ((try seen.getOrPut(scratch, span.ordinal)).found_existing) break true;
+    } else false;
+    if (!again) return spans;
+    const copy = try scratch.dupe(Residue, residues);
+    var joined: std.ArrayList(ChainSpan) = .empty;
+    var placed: std.AutoHashMapUnmanaged(u32, void) = .empty;
+    var at: usize = 0;
+    for (spans, 0..) |span, k| {
+        if ((try placed.getOrPut(scratch, span.ordinal)).found_existing) continue;
+        var one = span;
+        one.start = at;
+        one.len = 0;
+        for (spans[k..]) |part| {
+            if (part.ordinal != span.ordinal) continue;
+            @memcpy(residues[at..][0..part.len], copy[part.start..][0..part.len]);
+            at += part.len;
+            one.len += part.len;
+        }
+        try joined.append(scratch, one);
+    }
+    return joined.items;
+}
+
 pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Structure {
     const scratch = builder.scratch;
     try builder.settleAlternates();
@@ -1571,8 +1601,9 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
         result.trace_rows = try builder.trace_rows.toOwnedSlice(heap);
         break :blk result.residue_store;
     } else try arena.dupe(Residue, builder.residues.items);
-    const chains = try arena.alloc(Chain, builder.spans.items.len);
-    for (builder.spans.items, chains) |span, *chain| {
+    const spans = try joinSpans(builder.scratch, builder.spans.items, residues);
+    const chains = try arena.alloc(Chain, spans.len);
+    for (spans, chains) |span, *chain| {
         chain.* = .{
             .asym = try arena.dupe(u8, span.asym),
             .auth = try arena.dupe(u8, builder.auths.items[span.ordinal]),
