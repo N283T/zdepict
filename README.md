@@ -436,8 +436,8 @@ two fingers) moves it, the wheel zooms, and a click names the residue under
 it.
 
 The bar at the top is a menu, each entry a picture over its name. Open
-opens another file (dropping one on the page does too), Snapshot saves a PNG
-of the picture as it is, Pick names what the pointer is on, Spin turns the
+opens another file (dropping one on the page does too), Snapshot saves
+the picture as it is (a PNG unless Settings says otherwise), Pick names what the pointer is on, Spin turns the
 view, Reset puts it back (as a double-click on the picture does), and Clear
 undoes what was done by hand: painted colours, side chains, the picked
 residue, and the chains' own colours and styles. The small picture set apart
@@ -509,9 +509,15 @@ the line. The `?` at its end lists what the mouse and the keys do, and the
 the residue picked and the trajectory. The corner above the picture says
 only what is going on: a file being read, a picture being made.
 
-The gear beside them opens Settings, which has the theme: the viewer's own
-colours, or ZBioKit's paper, black and orange. Light or dark follows the
-system either way, and the browser remembers the choice.
+The gear beside them opens Settings, which the browser remembers:
+
+- **Theme**: ZBioKit's paper, black and orange for the menus and panels,
+  or `simple`, plain greys and a blue. What is behind the picture is the
+  same in both.
+- **Mode**: light or dark as the system has it, or one of the two always.
+- **Snapshot**: what the Snapshot button saves: a PNG, a JPEG or a WebP; at
+  the screen's own density or at one, two or three pixels to a point; on a
+  clear background, the page's colour or white.
 
 The arrow at the start of the menu bar, or `H`, puts the menu, the panel
 and the line away so that the picture has the page, and brings them back.
