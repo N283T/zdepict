@@ -74,17 +74,18 @@ Copyright (c) Zig contributors, under the MIT License as above.
   :root { color-scheme: light; --side: 0px; --page: #fff;
     --panel: rgba(245, 245, 242, 0.94); --line: #c9c9c2; --text: #0e0e0e; --dim: #62625c;
     --accent: #8a5000; --accent-fill: #f7a41d; --on-accent: #0a0a0a; --solid: #f5f5f2;
-    --fill: rgba(14, 14, 14, 0.07); --fill-strong: rgba(14, 14, 14, 0.14); --raised: #ffffff; --tint: rgba(247, 164, 29, 0.26); }
+    --fill: rgba(14, 14, 14, 0.07); --fill-strong: rgba(14, 14, 14, 0.14); --raised: #ffffff; --tint: rgba(247, 164, 29, 0.26);
+    --warn: #8a5000; --bad: #b3261e; }
   :root[data-mode=dark] { color-scheme: dark; --page: #17181c;
     --panel: rgba(16, 16, 16, 0.94); --line: #3b3b38; --text: #f1f1f1; --dim: #9c9c96;
-    --accent: #f7a41d; --solid: #101010;
+    --accent: #f7a41d; --solid: #101010; --warn: #c9820a; --bad: #e06c5a;
     --fill: rgba(255, 255, 255, 0.07); --fill-strong: rgba(255, 255, 255, 0.13); --raised: #2c2c2a; --tint: rgba(247, 164, 29, 0.18); }
   /* The simple theme: greys and a blue. */
   :root[data-theme=simple] { --panel: rgba(250, 250, 252, 0.94); --line: #c9ccd3; --text: #1d1f24; --dim: #666b75;
-    --accent: #3c78dc; --accent-fill: #3c78dc; --on-accent: #fff; --solid: #f7f7f9;
-    --fill: rgba(60, 66, 80, 0.08); --fill-strong: rgba(60, 66, 80, 0.15); --raised: #ffffff; --tint: rgba(60, 120, 220, 0.14); }
+    --accent: #2f62bd; --accent-fill: #2f62bd; --on-accent: #fff; --solid: #f7f7f9;
+    --fill: rgba(60, 66, 80, 0.08); --fill-strong: rgba(60, 66, 80, 0.15); --raised: #ffffff; --tint: rgba(47, 98, 189, 0.14); }
   :root[data-theme=simple][data-mode=dark] { --panel: rgba(32, 34, 40, 0.94); --line: #474b55; --text: #e9eaee; --dim: #9a9fab;
-    --accent: #6ea0f0; --accent-fill: #6ea0f0; --solid: #202228;
+    --accent: #6ea0f0; --accent-fill: #6ea0f0; --on-accent: #0a0a0a; --solid: #202228;
     --fill: rgba(255, 255, 255, 0.07); --fill-strong: rgba(255, 255, 255, 0.13); --raised: #3a3d47; --tint: rgba(110, 160, 240, 0.2); }
   html, body { margin: 0; height: 100%; overflow: hidden; font: 13px/1.4 system-ui, sans-serif; color: var(--text); }
   body { background: var(--page); }
@@ -137,7 +138,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   /* Refresh stands apart from the rest: it is about how the picture is
      drawn, not what is in it. A quiet picture with no name, until the view
      is slowed: then it turns amber and says how. */
-  #panel .tool.slowed, #panel .tool.slowed .icon { color: #c9820a; }
+  #panel .tool.slowed, #panel .tool.slowed .icon { color: var(--warn); }
   #pace:not(.slowed) { min-width: 0; padding: 5px 8px; }
   #pace:not(.slowed) span { display: none; }
   #pace:not(.slowed) .icon { color: var(--dim); }
@@ -147,6 +148,9 @@ Copyright (c) Zig contributors, under the MIT License as above.
   #panel .tool[hidden], #more[hidden], #panel .rule[hidden] { display: none; }
   #more { align-self: stretch; padding: 0 6px; border: 0; color: var(--dim); }
   #more[aria-expanded=true] { background: var(--tint); color: var(--accent); }
+  /* Out of sight, and still within reach of the keyboard. */
+  .sunk { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+  .tool:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
   #moreMenu { position: fixed; display: none; flex-direction: column; gap: 2px; padding: 4px; background: var(--solid);
     border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); z-index: 5; }
   #moreMenu.open { display: flex; }
@@ -182,7 +186,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   #sideGrip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; }
   #sideGrip:hover::after, #sideGrip.dragging::after { background: var(--accent); }
   body.side-open #sideGrip { display: block; }
-  @media (max-width: 700px) { body.side-open #sideGrip { display: none; } }
+  @media (max-width: 700px) { body.side-open #sideGrip { display: none; } #side { padding-bottom: 52px; } }
   #side .menu { display: none; }
   body[data-menu=style] #side .menu[data-menu=style], body[data-menu=colour] #side .menu[data-menu=colour],
   body[data-menu=save] #side .menu[data-menu=save], body[data-menu=settings] #side .menu[data-menu=settings] { display: block; }
@@ -277,7 +281,8 @@ Copyright (c) Zig contributors, under the MIT License as above.
   #fold .icon { width: 14px; height: 14px; }
   body.bare #panel > :not(#fold) { display: none; }
   body.bare #fold .icon { transform: scaleX(-1); }
-  body.bare #bar, body.bare #hints, body.bare #about, body.bare #player, body.bare #moreMenu { display: none; }
+  body.bare #bar, body.bare #hints, body.bare #about, body.bare #moreMenu { display: none; }
+  body.bare #player { display: none !important; }
   .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
     stroke-linejoin: round; flex: none; }
   #player button { display: inline-flex; align-items: center; gap: 5px; }
@@ -285,7 +290,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   #said { padding: 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 0; color: var(--dim);
     white-space: pre-line; text-align: left; max-width: 100%; box-sizing: border-box; }
   #said:empty { display: none; }
-  #said.bad { color: #e06c5a; }
+  #said.bad { color: var(--bad); }
   #player { position: fixed; left: calc((100% - var(--side)) / 2); bottom: 52px; transform: translateX(-50%); display: none;
     gap: 8px; align-items: center; width: min(560px, calc(100% - var(--side) - 40px)); box-sizing: border-box;
     padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 0; color: var(--dim);
@@ -301,7 +306,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
     border-radius: 0; color: var(--text); font-weight: 600; pointer-events: none; transform: translate(12px, -130%);
     white-space: nowrap; }
   #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font-size: 20px;
-    background: rgba(60, 120, 220, 0.18); border: 3px dashed #3c78dc; pointer-events: none; }
+    background: var(--tint); border: 3px dashed var(--accent-fill); pointer-events: none; }
   /* What of the picture a save of another shape takes: the rest is dimmed. */
   #frame { position: fixed; display: none; box-sizing: border-box; border: 1px dashed var(--accent); pointer-events: none;
     box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.38); }
@@ -322,7 +327,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <button class="tool" data-tool="style" data-group="look" data-menu="style" aria-pressed="false" title="Style: how the structure is drawn, and the look of the picture"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="4"/><circle cx="17" cy="17" r="3"/><path d="M11 11l3.8 3.8"/></svg><span>Style</span></button>
   <button class="tool" data-tool="colour" data-group="look" data-menu="colour" aria-pressed="false" title="Colour: the colouring, the background and the chains"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.2 6 10.5a6 6 0 0 1-12 0C6 9.2 12 3 12 3z"/></svg><span>Colour</span></button>
   <button id="pick" class="tool" data-tool="pick" data-group="view" title="Pick: point at a residue to see which it is, click to pick it out (P)" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Pick</span></button>
-  <label class="tool" data-tool="spin" data-group="view" title="Spin"><input id="spin" type="checkbox" hidden aria-label="Spin"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg><span>Spin</span></label>
+  <label class="tool" data-tool="spin" data-group="view" title="Spin"><input id="spin" type="checkbox" class="sunk" aria-label="Spin"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg><span>Spin</span></label>
   <button id="reset" class="tool" data-tool="reset" data-group="view" title="Reset the view (double-click the picture)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg><span>Reset</span></button>
   <button id="clear" class="tool" data-tool="clear" data-group="view" title="Clear what was done by hand: painted colours, side chains, the picked residue, and the chains' own colours and styles"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h11M5.6 13.4l7.8-7.8a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20H8.6l-3-3a2.5 2.5 0 0 1 0-3.6zM10 9l6 6"/></svg><span>Clear</span></button>
   <button id="more" title="More: what does not fit on the bar" aria-label="More" aria-expanded="false" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></svg></button>
@@ -330,9 +335,9 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <button id="pace" class="tool" title="Refresh: draw the moving view at full speed again"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 9M20 4v5h-5M20 13a8 8 0 0 1-14 4.5L4 15M4 20v-5h5"/></svg><span>Refresh</span></button>
   <input id="file" type="file" multiple hidden>
 </div>
-<div id="moreMenu" role="menu" aria-label="More"></div>
+<div id="moreMenu" role="group" aria-label="More"></div>
 <aside id="side">
-  <div class="top"><span id="sideTitle">Style</span><button id="sideClose" title="Hide this panel">×</button></div>
+  <div class="top"><span id="sideTitle">Style</span><button id="sideClose" title="Hide this panel" aria-label="Hide this panel">×</button></div>
   <div class="menu" data-menu="style">
   <details open><summary>Structure</summary><div class="body">
     <label class="field"><span>Style</span><select id="style"></select></label>
@@ -362,26 +367,26 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <details open><summary>Colour</summary><div class="body">
     <label class="field"><span>Colour by</span><select id="color"></select></label>
     <label class="field"><span>Palette</span><select id="palette"></select></label>
-    <div class="field" title="Colour behind the molecule"><span>Background</span><span class="pair"><select id="back">
+    <div class="field" title="Colour behind the molecule"><span>Background</span><span class="pair"><select id="back" aria-label="Background">
       <option value="">auto</option><option value="ffffff">white</option><option value="e8eaee">light</option>
       <option value="2a2d34">dark</option><option value="000000">black</option><option value="custom">custom</option></select>
       <input id="backColor" type="color" value="#ffffff" title="Background colour" hidden></span></div>
-    <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a"><span>Ligand carbon</span><button data-clear="ligand" title="Back to grey">reset</button></div>
+    <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a" aria-label="Ligand carbon colour"><span>Ligand carbon</span><button data-clear="ligand" title="Back to grey">reset</button></div>
   </div></details>
   <details open id="chainsBox"><summary>Chains</summary><div class="body">
     <label class="field" title="Which id names a chain: the file's own (label_asym_id) or the authors' (auth_asym_id), the one papers use"><span>Ids</span><select id="chain_ids"></select></label>
-    <div class="row all"><input id="allChains" type="color" value="#4c8ec9"><span>All chains</span><button data-clear="chains" title="Back to the palette and one style">reset</button></div>
+    <div class="row all"><input id="allChains" type="color" value="#4c8ec9" aria-label="Colour for all chains"><span>All chains</span><button data-clear="chains" title="Back to the palette and one style">reset</button></div>
     <div id="chainRows"></div>
   </div></details>
   </div>
   <div class="menu" data-menu="save"><div class="body">
     <label class="field" title="What the file is called, without its ending; empty for the name of what is open"><span>Name</span><input id="saveName" type="text" spellcheck="false" autocomplete="off"></label>
-    <div class="field" title="The shape of the file's picture: the page's, a ratio of width to height, or a width and a height of your own. Of another shape than the page's it takes the middle of the picture, as the frame shows."><span>Shape</span><span class="pair"><select id="saveShape">
+    <div class="field" title="The shape of the file's picture: the page's, a ratio of width to height, or a width and a height of your own. Of another shape than the page's it takes the middle of the picture, as the frame shows."><span>Shape</span><span class="pair"><select id="saveShape" aria-label="Shape">
       <option value="view">as the page</option><option value="1:1">1 : 1 square</option><option value="4:3">4 : 3</option>
       <option value="3:2">3 : 2</option><option value="16:9">16 : 9</option><option value="3:4">3 : 4 upright</option>
       <option value="2:3">2 : 3 upright</option><option value="9:16">9 : 16 upright</option><option value="custom">width × height</option></select><button id="saveFit" type="button" title="Fit the whole structure to the frame: the zoom that fills it, in the middle">Fit</button></span></div>
     <div class="field" data-for="png jpeg webp svg gif mp4" data-shape="custom" title="The width and the height of the file's picture, in pixels"><span>Pixels</span><span class="pair"><input id="saveWide" type="number" min="16" max="8192" step="1" value="1920" aria-label="Width"><small>×</small><input id="saveHigh" type="number" min="16" max="8192" step="1" value="1080" aria-label="Height"></span></div>
-    <div class="field" title="What is behind the molecule in the file: nothing, the colour the page shows, white, or a colour of your own. A background chosen under Colour, or a look's own paper, stays."><span>Background</span><span class="pair"><select id="saveBack">
+    <div class="field" title="What is behind the molecule in the file: nothing, the colour the page shows, white, or a colour of your own. A background chosen under Colour, or a look's own paper, stays."><span>Background</span><span class="pair"><select id="saveBack" aria-label="Background">
       <option value="clear">clear</option><option value="shown">as the page</option><option value="white">white</option><option value="custom">custom</option></select>
       <input id="saveBackColor" type="color" value="#ffffff" title="Background colour of the file" hidden></span></div>
   </div>
@@ -548,7 +553,7 @@ function setSlots(m) {
   each(m.shows, wasm.zs_chain_style);
 }
 
-onmessage = async event => {
+const handle = async event => {
   const m = event.data;
   if (m.kind === "start") {
     const module = await WebAssembly.instantiate(m.wasm, {});
@@ -615,14 +620,14 @@ onmessage = async event => {
     }
     const length = failed ? 0 : wasm.zs_gif_end();
     if (!length) { postMessage({ kind: "gif", failed: failed || "OutOfMemory" }); return; }
-    const bytes = new Uint8Array(new Uint8Array(wasm.memory.buffer, wasm.zs_gif_bytes(), length));
+    const bytes = new Uint8Array(new Uint8Array(wasm.memory.buffer, wasm.zs_gif_bytes() >>> 0, length));
     postMessage({ kind: "gif", bytes }, [bytes.buffer]);
   } else if (m.kind === "svg") {
     if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
     setSlots(m);
     const length = wasm.zs_svg(m.width, m.height);
     if (!length) { postMessage({ kind: "svg", failed: message() }); return; }
-    const bytes = new Uint8Array(new Uint8Array(wasm.memory.buffer, wasm.zs_svg_bytes(), length));
+    const bytes = new Uint8Array(new Uint8Array(wasm.memory.buffer, wasm.zs_svg_bytes() >>> 0, length));
     postMessage({ kind: "svg", bytes }, [bytes.buffer]);
   } else if (m.kind === "mesh") {
     // The geometry, for the page to draw with the graphics processor.
@@ -679,7 +684,7 @@ onmessage = async event => {
     if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
     setSlots(m);
     const image = wasm.zs_render(m.width, m.height) >>> 0;
-    if (!image) { postMessage({ kind: "shot", failed: message() || "OutOfMemory", copy: m.copy }); return; }
+    if (!image) { postMessage({ kind: "shot", failed: message() || "OutOfMemory", copy: m.copy, as: m.as }); return; }
     const pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
     postMessage({ kind: "shot", pixels, width: m.width, height: m.height, trim: m.trim, under: m.under, copy: m.copy, as: m.as }, [pixels.buffer]);
   } else if (m.kind === "draw") {
@@ -694,6 +699,21 @@ onmessage = async event => {
     if (!image) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
     const pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
     postMessage({ kind: "drawn", id: m.id, pixels, width: m.width, height: m.height, elapsed, draft: m.draft, motion: m.motion }, [pixels.buffer]);
+  }
+};
+// What goes wrong in the renderer is answered like any other failure: the
+// page would otherwise wait for a reply that never comes.
+onmessage = async event => {
+  try { await handle(event); } catch (error) {
+    const m = event.data, failed = String(error && error.message || error);
+    const reply = {
+      draw: { kind: "drawn", id: m.id }, shot: { kind: "shot", copy: m.copy, as: m.as }, gif: { kind: "gif" },
+      film: { kind: "film" }, svg: { kind: "svg" }, mesh: { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn },
+      thumb: { kind: "thumb", serial: m.serial, index: m.index }, selected: { kind: "selected", serial: m.serial, count: -1 },
+      pick: { kind: "picked", found: null, at: m.at, hover: m.hover, motion: m.motion, lost: true },
+      load: { kind: "loaded", ok: false, message: failed },
+    }[m.kind];
+    if (reply) postMessage({ failed, ...reply });
   }
 };
 return event => onmessage(event);
@@ -803,6 +823,11 @@ let setBare = () => {};
 const barFirst = ["open", "save", "snap", "style", "colour", "pick", "spin", "reset", "clear"];
 let barOrder = barFirst.map(id => ({ id, on: true }));
 function fitBar() {
+  const held = document.activeElement;
+  fitBarNow();
+  if (held && held !== document.activeElement && held.isConnected && held.closest("#panel, #moreMenu")) held.focus({ preventScroll: true });
+}
+function fitBarNow() {
   const bar = document.getElementById("panel"), more = document.getElementById("more"), box = document.getElementById("moreMenu");
   // Put away, it stays as it was.
   if (document.body.classList.contains("bare")) return;
@@ -974,6 +999,8 @@ function segment(select) {
   const box = document.createElement("div");
   box.className = "seg";
   box.setAttribute("role", "group");
+  const field = select.closest(".field"), name = field && field.querySelector("span");
+  if (name) box.setAttribute("aria-label", name.textContent);
   select.after(box);
   offer(select, box, (button, option) => { button.textContent = option.text; });
 }
@@ -1033,8 +1060,8 @@ function takeThumb(m) {
 }
 
 function request(quality, then) {
-  if (!hasModel) return;
   syncChoices();
+  if (!hasModel) return;
   const m = describe(quality);
   if (then) afterDraw.set(m.id, then);
   if (busy) { if (waiting) afterDraw.delete(waiting.id); waiting = m; return; }
@@ -1117,7 +1144,7 @@ function label(found) {
 // What is under a point of the page is picked out: named, and highlighted
 // in the pictures that follow. A click on nothing clears it.
 function pick(clientX, clientY, hover) {
-  if (!hasModel || info.component) return;
+  if (!hasModel || info.component) return false;
   const m = describe("settled");
   m.kind = "pick";
   m.x = clientX * devicePixelRatio;
@@ -1126,6 +1153,7 @@ function pick(clientX, clientY, hover) {
   m.base = meshBase();
   m.hover = !!hover;
   worker.postMessage(m);
+  return true;
 }
 
 // In Pick mode what the pointer is on is named and circled before any
@@ -1133,9 +1161,8 @@ function pick(clientX, clientY, hover) {
 let picking = false, hoverBusy = false, hoverNext = null;
 function hover(clientX, clientY) {
   if (hoverBusy) { hoverNext = [clientX, clientY]; return; }
-  hoverBusy = true;
   hoverNext = null;
-  pick(clientX, clientY, true);
+  hoverBusy = pick(clientX, clientY, true);
 }
 function hideRing() { document.getElementById("ring").style.display = "none"; }
 function setPicking(on) {
@@ -1160,9 +1187,11 @@ function saveColour() {
   if (wanted === "white") return 0xffffff;
   return wanted === "custom" ? parseInt(document.getElementById("saveBackColor").value.slice(1), 16) : pageColour();
 }
+// A look with a paper of its own is drawn on it whatever is asked.
+function ownPaper() { return !!PAPER[document.getElementById("look").value]; }
 // `opaque` is for a film, which has no clear pixels: the page's colour then.
 function saveBack(m, opaque) {
-  if (m.ints.has_background) return;
+  if (m.ints.has_background || ownPaper()) return;
   const colour = saveColour();
   if (colour == null && !opaque) return;
   m.ints.has_background = 1;
@@ -1192,10 +1221,12 @@ function saveArea() {
 // A picture of the size given shows that part as the page does: the
 // renderer fits what it draws to the smaller side, less a margin of 20
 // pixels and a fiftieth of the width, and moves it by parts of the sides.
+// The 20 pixels are the picture's own, so they count for more in a small
+// file than on a dense screen: the page's share is what is kept.
 function fitArea(m, area) {
-  const [w, h] = viewSize(), by = m.width / area.w;
+  const [w, h] = viewSize(), by = m.width / area.w, dense = devicePixelRatio;
   const inner = (wide, high) => Math.max(1, Math.min(wide, high) - 2 * (20 + 0.02 * wide));
-  m.floats.zoom *= inner(w * by, h * by) / inner(m.width, m.height);
+  m.floats.zoom *= inner(w * dense, h * dense) * by / dense / inner(m.width, m.height);
   m.floats.pan_x *= w / area.w;
   m.floats.pan_y *= h / area.h;
 }
@@ -1247,7 +1278,7 @@ function filmShots() {
 // The name asked for, without an ending; the page's own when there is none.
 let saveBase = "", copying = null;
 function saveStart() {
-  saveBase = document.getElementById("saveName").value.trim().replace(/\.(png|svg|gif|mp4)$/i, "");
+  saveBase = document.getElementById("saveName").value.trim().replace(/\.(png|jpe?g|webp|svg|gif|mp4)$/i, "");
 }
 function savePng(copy) {
   if (!hasModel || making) return;
@@ -1291,7 +1322,7 @@ function snapshot() {
   const back = document.getElementById("snapBack").value;
   const colour = back === "shown" ? pageColour() : back === "white" ? 0xffffff : null;
   // A JPEG has no clear background: the page's colour is under it then.
-  if (!m.ints.has_background && (colour != null || m.as === "jpeg")) {
+  if (!m.ints.has_background && !ownPaper() && (colour != null || m.as === "jpeg")) {
     m.ints.has_background = 1;
     m.ints.background = colour ?? pageColour();
   }
@@ -1335,7 +1366,7 @@ function shotBlob(m) {
   return new Promise(resolve => sheet.toBlob(resolve, "image/" + (m.as || "png"), 0.92));
 }
 function saveSvg() {
-  if (!hasModel) return;
+  if (!hasModel || making) return;
   const m = describe("settled");
   m.kind = "svg";
   const area = saveArea(), own = document.getElementById("saveShape").value === "custom";
@@ -1387,6 +1418,7 @@ async function saveMp4() {
   sheet.width = size.width;
   sheet.height = size.height;
   const made = { samples: [], description: null, failed: "", fps: plan.fps, width: size.width, height: size.height, sheet };
+  try {
   made.encoder = new VideoEncoder({
     output: (chunk, meta) => {
       const given = meta && meta.decoderConfig && meta.decoderConfig.description;
@@ -1398,6 +1430,12 @@ async function saveMp4() {
     error: error => { made.failed = String(error.message || error); },
   });
   made.encoder.configure(config);
+  } catch (error) {
+    making = false;
+    notice = "cannot make the MP4: " + String(error && error.message || error);
+    setStatus(null);
+    return;
+  }
   film = made;
   m.kind = "film";
   m.width = size.width;
@@ -1695,6 +1733,7 @@ function showChains() {
     row.className = own ? "row own" : "row";
     const input = document.createElement("input");
     input.type = "color";
+    input.setAttribute("aria-label", "Colour of chain " + chain.id);
     input.value = "#" + (own ? hex6(tints.get(chain.id)) : chain.color);
     input.addEventListener("input", () => {
       tints.set(chain.id, parseInt(input.value.slice(1), 16));
@@ -2799,11 +2838,13 @@ worker.onmessage = event => {
       document.getElementById("saveLast").value = Math.max(frameCount, 1);
       document.getElementById("saveStride").value = stride;
       for (const name of ["saveFirst", "saveLast", "saveStride"]) document.getElementById(name).max = Math.max(frameCount, 1);
-      document.getElementById("saveMotion").value = frameCount > 1 ? "play" : "turn";
+      const before = name => { try { return localStorage.getItem("zmolsnap." + name) || ""; } catch { return ""; } };
+      const motionWas = before("saveMotion"), fpsWas = before("saveFps");
+      document.getElementById("saveMotion").value = frameCount > 1 ? "play" : motionWas === "rock" ? "rock" : "turn";
       if (frameCount > 1) {
         if (![...fps.options].some(option => option.value === rate)) fps.add(new Option(rate + " a second", rate));
         fps.value = rate;
-      } else fps.value = "24";
+      } else fps.value = [...fps.options].some(option => option.value === fpsWas) ? fpsWas : "24";
     }
     if (menu === "save") showSave();
     if (!m.ok) {
@@ -2838,6 +2879,8 @@ worker.onmessage = event => {
     ring.style.top = m.found.at[1] / devicePixelRatio + "px";
     ring.style.width = ring.style.height = 2 * m.found.reach / devicePixelRatio + "px";
     ring.style.display = "block";
+  } else if (m.kind === "picked" && m.lost) {
+    setStatus("cannot pick: " + m.failed);
   } else if (m.kind === "picked") {
     picked = m.found;
     pickSerial++;
@@ -2854,11 +2897,18 @@ worker.onmessage = event => {
     making = false;
     const wanted = copying;
     copying = null;
-    if (m.failed) {
-      notice = "cannot make the PNG: " + explain(m.failed);
-      if (wanted) wanted.reject(new Error(m.failed));
-    } else if (wanted) shotBlob(m).then(wanted.resolve);
-    else shotBlob(m).then(blob => download(blob, m.as === "jpeg" ? "jpg" : m.as || "png"));
+    const lost = why => {
+      notice = `cannot make the ${pictureNames[m.as] || "PNG"}: ` + why;
+      if (wanted) wanted.reject(new Error(why));
+      setStatus(null);
+    };
+    if (m.failed) { lost(explain(m.failed)); return; }
+    // A sheet too large for the browser gives no picture, or throws.
+    Promise.resolve().then(() => shotBlob(m)).then(blob => {
+      if (!blob) lost("it is too large for this browser");
+      else if (wanted) wanted.resolve(blob);
+      else download(blob, m.as === "jpeg" ? "jpg" : m.as || "png");
+    }, error => lost(String(error && error.message || error)));
     setStatus(null);
   } else if (m.kind === "filmFrame") {
     filmFrame(m);
@@ -3010,7 +3060,9 @@ function wire() {
     if (reload) load(); else { showChains(); refresh(); }
   });
   document.getElementById("reset").addEventListener("click", () => { turn = identity.slice(); zoom = 1; pan = [0, 0]; refresh(); });
+  document.getElementById("spin").addEventListener("keydown", event => { if (event.key === "Enter") event.target.click(); });
   document.getElementById("spin").addEventListener("change", () => {
+    glSpunAt = performance.now();
     if (!spinning()) { if (!playing) refresh(); }
     else if (gpuReady()) scheduleGl();
     else { rotate(0, 0.03 * spinRate, 0); request("draft"); }
@@ -3023,8 +3075,14 @@ function wire() {
     interact();
   });
   addEventListener("keydown", event => {
-    if (event.target.tagName === "INPUT" && (event.target.type === "text" || event.target.type === "number") || event.target.tagName === "SELECT") return;
-    if (event.key === " ") { event.preventDefault(); setPlaying(!playing); }
+    const at = event.target, tag = at.tagName;
+    if (tag === "INPUT" && (at.type === "text" || at.type === "number") || tag === "SELECT") return;
+    // A control reached with the keyboard keeps Space for itself, a slider
+    // its arrows, and the browser the arrows that go with Alt or Command.
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+    const own = (tag === "BUTTON" || tag === "INPUT" || tag === "SUMMARY" || tag === "A") && at.matches(":focus-visible");
+    if (event.key === " ") { if (own) return; event.preventDefault(); setPlaying(!playing); }
+    else if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && (!plain || tag === "INPUT" && at.type === "range")) return;
     else if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
     else if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
     else if ((event.key === "p" || event.key === "P") && !event.ctrlKey && !event.metaKey && !event.altKey) setPicking(!picking);
@@ -3162,6 +3220,7 @@ function wire() {
       // The entry is moved in the page as it is dragged, which would end
       // a capture of the pointer: the window is listened to instead.
       grip.addEventListener("pointerdown", event => {
+        if (event.button !== 0) return;
         event.preventDefault();
         item.classList.add("moving");
         const place = moved => {
@@ -3265,7 +3324,9 @@ function wire() {
   // The dots at the end of the bar, and what is under them.
   const more = document.getElementById("more"), moreMenu = document.getElementById("moreMenu");
   more.addEventListener("click", event => { event.stopPropagation(); showMore(!moreMenu.classList.contains("open")); });
-  moreMenu.addEventListener("click", () => showMore(false));
+  const shutMore = () => { const within = moreMenu.contains(document.activeElement); showMore(false); if (within) more.focus(); };
+  moreMenu.addEventListener("click", shutMore);
+  moreMenu.addEventListener("keydown", event => { if (event.key === "Escape") { event.stopPropagation(); shutMore(); } });
   addEventListener("pointerdown", event => { if (!moreMenu.contains(event.target) && !more.contains(event.target)) showMore(false); });
   // Put away, the picture has the page; the panel that was open comes back
   // with the rest.
@@ -3342,7 +3403,7 @@ function wire() {
       if (pinchAt) move(middle[0] - pinchAt[0], middle[1] - pinchAt[1]);
       pinch = distance;
       pinchAt = middle;
-    } else if (mouseThree && event.buttons & 2) {
+    } else if (mouseThree && event.buttons & 2 && !event.ctrlKey) {
       // With three buttons the right one zooms: up is closer.
       zoomTo(zoom * Math.exp(-dy * 0.006));
     } else if (event.buttons & 6 || event.ctrlKey || event.metaKey) {
@@ -3356,7 +3417,7 @@ function wire() {
   });
   const release = event => { pointers.delete(event.pointerId); pinch = 0; pinchAt = null; if (pointers.size === 0) canvas.classList.remove("dragging"); };
   canvas.addEventListener("pointerup", event => {
-    if (pressedAt && pointers.size === 1) pick(event.clientX, event.clientY);
+    if (pressedAt && pointers.size === 1 && event.button === 0) pick(event.clientX, event.clientY);
     pressedAt = null;
     release(event);
   });
@@ -3369,7 +3430,8 @@ function wire() {
     interact();
   }, { passive: false });
   canvas.addEventListener("dblclick", () => document.getElementById("reset").click());
-  addEventListener("resize", () => { fitBar(); interact(); if (menu === "save") showSave(); });
+  // The panel is as wide as was chosen, where the window has room for it.
+  addEventListener("resize", () => sideWidth(stored() || 300, false));
 
   const drop = document.getElementById("drop");
   addEventListener("dragover", event => { event.preventDefault(); drop.style.display = "flex"; });
@@ -3381,7 +3443,11 @@ function wire() {
   });
 }
 
-worker.onerror = event => { statusLine.textContent = "viewer error: " + (event.message || "the renderer stopped"); };
+worker.onerror = event => {
+  making = false; busy = false; hoverBusy = false; film = null;
+  if (copying) { copying.reject(new Error("the renderer stopped")); copying = null; }
+  statusLine.textContent = "viewer error: " + (event.message || "the renderer stopped");
+};
 worker.postMessage({ kind: "start", wasm: fromBase64(WASM_BASE64) });
 </script>
 </body>

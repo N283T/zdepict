@@ -507,7 +507,7 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `preset` and `help`; the up arrow recalls what was typed and `/` goes to
 the line. The `?` at its end lists what the mouse and the keys do, and the
 `i` beside it says what is open: the file, its chains, residues and atoms,
-the residue picked and the trajectory. The corner above the picture says
+the residue picked and the trajectory. The corner of the picture says
 only what is going on: a file being read, a picture being made.
 
 The gear beside them opens Settings, which the browser remembers:
@@ -540,7 +540,7 @@ and the line away so that the picture has the page, and brings them back.
   is drawn by the graphics processor with WebGL 2, at full size and in the
   same look; when it comes to rest the renderer's own picture replaces it.
   The two agree but for the glow of the neon look, which is close. The
-  Shadow box turns off the drop shadow and the contact shadows alike. The
+  Drop shadow box turns off the drop shadow and the contact shadows alike. The
   pixel look, and a browser without WebGL 2, get a small stretched draft
   from the renderer instead.
 - A click on a residue or a ligand names it (`LYS 139 · chain C`) and
@@ -559,8 +559,8 @@ and the line away so that the picture has the page, and brings them back.
   command line. A file that is cut off or damaged plays up to its last
   whole frame.
 - A file with several models, such as an NMR ensemble, plays its models.
-- Save GIF writes the trajectory that is up, or one full turn of a
-  structure that stands still.
+- A movie from Save is the trajectory that is up, or one full turn of a
+  structure that stands still, unless Motion says otherwise.
 
 `zmolsnap --format html -o viewer.html` without an input writes an empty
 viewer; [docs/viewer.html](docs/viewer.html) is one.
