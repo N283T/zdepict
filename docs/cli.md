@@ -454,7 +454,13 @@ that way: `toon`, `flat`, `soft`, `sketch`, `comic`, `neon`, `pixel`,
 saturation, with 0 for grey. `--outline` is a width in pixels; with
 `--scale-lines` it is the width in a picture 800 pixels wide and grows with
 the picture, so that a large picture shown small has the lines of a small
-one.
+one. The dots of `comic` go with the lines: their screen is 8.8 pixels a
+cell in a picture 800 pixels wide and grows by the same factor. Without
+`--scale-lines` the screen follows the width of the picture as it is
+written (and is never finer than 4 pixels), so the two differ only where
+that is not the `--width` asked for: with `--trim`, where the lines grow
+with `--width` and the dots would otherwise stay those of the smaller
+picture, and below 364 pixels.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's

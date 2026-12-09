@@ -97,8 +97,10 @@ pub const Options = struct {
     /// the width and height are then the most it may be (see `sized`).
     trim: bool = false,
     /// Take the outline's width as that of a picture 800 pixels wide and
-    /// widen it with the picture.
+    /// widen it with the picture, and the dot screen of `comic` with it.
     scale_lines: bool = false,
+    /// See `paint.Options.dot_cell`.
+    dot_cell: ?f32 = null,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
     /// `null` leaves the background transparent, or gives the look's own
@@ -408,6 +410,15 @@ fn outlineFor(options: Options, look: style.Look) f32 {
     return (options.outline orelse own) * grow;
 }
 
+/// The cell of the dot screen of `comic` in pixels: the one asked for, with
+/// `scale_lines` that of a picture 800 pixels wide widened as the outline
+/// is, else (`null`) the look's own. The three differ where the picture is
+/// not as wide as was asked for (`trim`), or too small for the look's own.
+fn dotCellFor(options: Options) ?f32 {
+    if (options.dot_cell) |given| return given;
+    return if (options.scale_lines) paint.dot_cell_share * @as(f32, @floatFromInt(options.width)) else null;
+}
+
 /// Room left around what is drawn, in pixels of the picture, as two parts:
 /// one that does not depend on the picture's width and the share of the
 /// width that does.
@@ -447,6 +458,7 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
     out.scale = placed.scale;
     if (options.scale_lines) {
         out.outline = outlineFor(options, look);
+        out.dot_cell = dotCellFor(options);
         out.scale_lines = false;
     }
     out.trim = false;
@@ -843,6 +855,7 @@ fn rasterizeOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         .glow = std.math.clamp(options.glow, 0, 8),
         .fill = std.math.clamp(options.fill, 0, 8),
         .saturation = std.math.clamp(options.saturation, 0, 5),
+        .dot_cell = dotCellFor(options),
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
     if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale };
@@ -1160,6 +1173,35 @@ test "the listing names each chain and ligand by the ids the options take" {
     try std.testing.expect(std.mem.startsWith(u8, out.written(), "chain\tA\tauth A\t"));
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "\nligand\t") != null);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "\tchain B\t") != null);
+}
+
+test "scaled lines bring the comic look's dots along, in a trimmed picture too" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const comic: Options = .{ .width = 800, .height = 600, .supersample = 1, .draw = .{ .look = .comic, .style = .surface } };
+    var plain = try rasterize(gpa, &loaded, comic);
+    defer plain.deinit(gpa);
+    // At 800 pixels the scaled lines and dots are the look's own.
+    var scaled = comic;
+    scaled.scale_lines = true;
+    var same = try rasterize(gpa, &loaded, scaled);
+    defer same.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, plain.rgba, same.rgba);
+    // A trimmed picture keeps the dots of the width that was asked for.
+    scaled.width = 1600;
+    scaled.scale = 12;
+    scaled.trim = true;
+    const fitted = sized(&loaded, scaled);
+    try std.testing.expect(fitted.width < 1600);
+    try std.testing.expectApproxEqAbs(@as(f32, 17.6), fitted.dot_cell.?, 1e-3);
+    var large = try rasterize(gpa, &loaded, fitted);
+    defer large.deinit(gpa);
+    var own = fitted;
+    own.dot_cell = null;
+    var fine = try rasterize(gpa, &loaded, own);
+    defer fine.deinit(gpa);
+    try std.testing.expect(!std.mem.eql(u8, large.rgba, fine.rgba));
 }
 
 test "chalk fills more heavily when asked to" {

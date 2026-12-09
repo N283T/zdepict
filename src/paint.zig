@@ -65,7 +65,14 @@ pub const Options = struct {
     /// looks (`sketch`, `hatch`, `chalk`) keep more of the colour as it
     /// rises; the others grow more or less saturated.
     saturation: f32 = 1,
+    /// Side of a cell of the dot screen of `comic`, in output pixels;
+    /// `null` is the look's own, which follows the picture's width.
+    dot_cell: ?f32 = null,
 };
+
+/// Side of a cell of the dot screen of `comic` in a picture this many
+/// pixels wide, in pixels, before the floor a small picture has.
+pub const dot_cell_share = 0.011;
 
 /// The outline width, in pixels, a look is drawn with unless another is
 /// asked for.
@@ -475,7 +482,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const out_w_f: f32 = @floatFromInt(out_w);
     // Screen patterns are sized in output pixels so that they look the same
     // at any supersampling.
-    const dot_cell = @max(4.0, 0.011 * out_w_f) * ss_f;
+    const dot_cell = (options.dot_cell orelse @max(4.0, dot_cell_share * out_w_f)) * ss_f;
     const hatch_gap = @max(3.5, 0.0062 * out_w_f) * ss_f;
     const grid_minor = @max(8.0, @round(0.02 * out_w_f)) * ss_f;
     const use_shadow = options.shadow and !dark and look != .hatch;
