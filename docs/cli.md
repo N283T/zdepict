@@ -75,7 +75,8 @@ Drawing:
       --chain-color <id>=<hex>
                           Give a chain a colour of its own, such as
                           'A=#d04a4a'. Several may be given, also as
-                          'A=#d04a4a,B=#4a7cd0'.
+                          'A=#d04a4a,B=#4a7cd0', and the id '*' is
+                          every chain not named.
       --chain-style <id>=<name>
                           Draw a chain in a style of its own, or not at
                           all with 'hidden', such as 'A=surface' or
@@ -90,6 +91,9 @@ Drawing:
                           colour, whatever the chains under it have
       --ligands-over      With --see-through: draw the ligands over the
                           surface, in their own colours undimmed
+      --over <selection>  With --see-through: draw these residues over
+                          the surface too, as sticks in their own
+                          colours, such as ':CRO'
       --within <style>    With --see-through: also draw the chains of
                           the surface in this style under it, such as
                           cartoon
@@ -117,12 +121,21 @@ Drawing:
       --ligand-carbon <hex>
                           Colour of the ligands' carbon atoms
                           (default: grey)
+      --ligand-color <id>=<hex>,...
+                          One colour for each whole ligand with this
+                          chemical component id, such as
+                          'HEM=#ff3030,BCL=#30ff80', over
+                          --ligand-carbon and the element colours
       --element-color <E=hex,...>
                           Colours of elements where atoms are coloured
                           by element, e.g. 'C=#f4c9a8,O=#ff7a90'; '*'
                           names every element not listed, so
                           '*=#ff5fa2' draws a molecule in one colour
       --ligands <name>    auto, sticks, spheres or none
+      --ligand-scale <0.2-5>
+                          Multiply the radius of the ligands' sticks
+                          and spheres, so that ions are small stars or
+                          bold dots (default: 1)
       --hide-ligands <ids>
                           Do not draw the ligands with these chemical
                           component ids, such as 'OLA,PEG,SO4'
@@ -154,6 +167,9 @@ Drawing:
       --trim              Make a PNG only as large as what is drawn and
                           its margin; --width and --height are then
                           the most it may be
+      --trim-margin <px>  The margin --trim leaves around what is drawn,
+                          its ink and its shadow; 0 for none (default:
+                          20)
 
 Movies:
   -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -200,7 +216,8 @@ PNG only:
                           colour as it rises (default: 1)
       --scale-lines       Take --outline as the width in a picture 800
                           pixels wide, and widen it with the picture;
-                          the dots of the comic look grow with it
+                          the dots of comic and the lines of hatch
+                          grow with it
       --fill <0-8>        How heavily the chalk and neon looks fill
                           their shapes, as a multiple of their own
                           (default: 1); 2 is clearly brighter
@@ -214,6 +231,11 @@ PNG only:
       --colors <n>        Palette size, 2-256, or 0 for full colour
                           (default: 256; a palette makes a smaller file)
 
+      --where <selection> After drawing a PNG with --output, write a line
+                          for each atom of the selection on standard
+                          output: chain, residue name, residue number,
+                          atom name and x and y in pixels of the
+                          picture, apart by tabs
       --list              Write the entry's title, chains, ligands and
                           assemblies, with the ids the options take,
                           and no picture
