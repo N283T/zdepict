@@ -57,6 +57,9 @@ const Slot = enum(usize) {
     has_over_color,
     /// 0xRRGGBB.
     over_color,
+    has_glass_ink,
+    /// 0xRRGGBB.
+    glass_ink,
     /// f32 from here on.
     outline,
     fog,
@@ -71,6 +74,9 @@ const Slot = enum(usize) {
     ligand_scale,
     glass_shade,
     over_scale,
+    glass_rim,
+    dots,
+    backbone_scale,
     zoom,
     pan_x,
     pan_y,
@@ -688,6 +694,7 @@ fn options(width: u32, height: u32) zdepict.Options {
             // A block the page has not written yet holds 0.
             .ligand_scale = if (float(.ligand_scale, 0) > 0) std.math.clamp(float(.ligand_scale, 0), 0.2, 5) else 1,
             .hidden_ligands = hidden_ligands.ids.items,
+            .backbone_scale = if (float(.backbone_scale, 0) > 0) std.math.clamp(float(.backbone_scale, 0), 0.2, 5) else 1,
         },
         .turn = turn,
         .zoom = float(.zoom, 0),
@@ -710,6 +717,9 @@ fn options(width: u32, height: u32) zdepict.Options {
         .ligands_over = int(.ligands_over) != 0,
         .glass = if (int(.has_glass) != 0) rgbOf(int(.glass)) else null,
         .glass_shade = std.math.clamp(float(.glass_shade, 0), 0, 1),
+        .glass_rim = std.math.clamp(float(.glass_rim, 0), 0, 1),
+        .glass_ink = if (int(.has_glass_ink) != 0) rgbOf(int(.glass_ink)) else null,
+        .dots = if (float(.dots, 0) > 0) std.math.clamp(float(.dots, 0), 0.2, 5) else 1,
         .over = over,
         .over_color = if (int(.has_over_color) != 0) rgbOf(int(.over_color)) else null,
         // A block the page has not written yet holds 0.
