@@ -62,6 +62,8 @@ pub const Initial = struct {
     /// With `see_through`: chains whose surface stays opaque.
     solid: []const []const u8 = &.{},
     paints: []const style.Paint = &.{},
+    /// Residues drawn in a style of their own (`--style-where`).
+    style_where: []const style.StyleWhere = &.{},
     /// Frames per second of an embedded trajectory.
     fps: f32 = 20,
     assembly: []const u8 = "",

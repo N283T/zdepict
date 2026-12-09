@@ -36,7 +36,7 @@ was set to something other than auto), Snapshot saves
 the picture as it is (a PNG unless Settings says otherwise), Pick names what the pointer is on, Spin turns the
 view, Reset puts it back (as a double-click on the picture does), and Clear
 undoes what was done by hand: painted colours, side chains, the picked
-residue, and the chains' own colours and styles. The small picture set apart
+residue, the chains' own colours and styles, and the residues' own styles. The small picture set apart
 at the end is Refresh: it has the moving view find its pace afresh, and
 when the view has slowed itself to keep up it turns amber and says how.
 
@@ -125,7 +125,10 @@ Defaults, under either, puts every setting back to how the page opened and
 leaves the view.
 
 The line at the bottom takes commands: `paint <selection> <colour>` (any CSS
-colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
+colour), `sticks <selection>`, `stylewhere <selection> <style>`
+(`--style-where`: `stylewhere b>=70 surface`, `stylewhere :1-20 hidden`;
+a later one is over an earlier one), `paint off`, `sticks off`,
+`stylewhere off`, `clear`, a
 control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `ligandcolor <id> <colour>` (`--ligand-color`; `ligandcolor HEM off`,
 `ligandcolor off`), `ligandsize`, `hide <ids>`, `over <selection>`,

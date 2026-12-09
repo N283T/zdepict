@@ -173,7 +173,7 @@ shot nucleic-protein.png 1tgh
 shot nucleosome.png 1aoi
 shot smooth.png 1mbn --smooth 6
 
-section "Ligands and side chains" "Ligands are drawn with the structure. Side chains come with \`--pocket\` or \`--sticks\`, and a chain may have a style of its own."
+section "Ligands and side chains" "Ligands are drawn with the structure. Side chains come with \`--pocket\` or \`--sticks\`, a chain may have a style of its own, and so may any selection of residues: here the confident core of the AlphaFold model of p53 as a surface and its disordered tails as thread."
 shot ligand-auto.png 1atp
 shot ligand-spheres.png 1atp --ligands spheres
 shot ligand-none.png 1atp --ligands none
@@ -181,6 +181,7 @@ shot pocket.png 1atp --pocket 4 --zoom 2.2
 shot sticks-selection.png 1mbn --sticks "within 5 of :HEM" --zoom 1.3
 shot chain-style.png 2btf --chain-style A=surface
 shot chain-hidden.png 4hhb --chain-style B=hidden,D=hidden
+shot style-where.png AF_AFP04637F1 --style backbone --backbone-scale 0.35 --style-where "b>=70=surface"
 shot glycans.png 6vxx --color entity --palette pastel
 
 section "Seeing inside" "\`--see-through\` draws the surface as glass over the rest, \`--within\` the chains under it. \`ligands-only\` and \`--keep-frame\` give the parts of one picture in one frame."

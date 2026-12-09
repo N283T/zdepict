@@ -233,6 +233,56 @@ pub const ChainStyle = struct {
     }
 };
 
+/// The residues a selection names drawn in a style of their own, or
+/// (`null`) not at all, whatever their chain is drawn in.
+pub const StyleWhere = struct {
+    selection: []const u8,
+    style: ?Style,
+
+    /// Reads `<selection>=<style>`: the style is after the last `=`, as a
+    /// selection may hold one (`b>=70`); `hidden` for none. `null` where
+    /// the text is not one; whether the selection is one is for the
+    /// caller to check.
+    pub fn parse(text: []const u8) ?StyleWhere {
+        const at = std.mem.lastIndexOfScalar(u8, text, '=') orelse return null;
+        const selection = std.mem.trim(u8, text[0..at], " ");
+        if (selection.len == 0) return null;
+        const name = std.mem.trim(u8, text[at + 1 ..], " ");
+        if (std.mem.eql(u8, name, "hidden")) return .{ .selection = selection, .style = null };
+        const chosen = std.meta.stringToEnum(Style, name) orelse return null;
+        return .{ .selection = selection, .style = chosen };
+    }
+
+    /// As the HTML viewer takes it: the selection and the style's name,
+    /// or "hidden".
+    pub fn jsonStringify(self: StyleWhere, json: anytype) !void {
+        try json.beginObject();
+        try json.objectField("selection");
+        try json.write(self.selection);
+        try json.objectField("style");
+        try json.write(if (self.style) |chosen| @tagName(chosen) else "hidden");
+        try json.endObject();
+    }
+};
+
+/// Which of the pictures that `--see-through` lays over each other the
+/// residues' own styles (`Options.style_where`) are drawn for, as the
+/// chains' own are rewritten for each.
+pub const Layer = enum {
+    /// One picture: as they are.
+    whole,
+    /// Under the glass: a residue of the surface in `Options.layer_within`
+    /// (`null` for none), but on a chain kept solid.
+    under,
+    /// The glass: the residues of the surface alone, but on a chain kept
+    /// solid.
+    over,
+    /// No residue: the ligands alone, laid over the glass.
+    bare,
+    /// Every residue drawn as sticks, for `--over`.
+    lifted,
+};
+
 /// 0xRRGGBB.
 pub fn pack(rgb: Rgb) u32 {
     return (@as(u32, rgb[0]) << 16) | (@as(u32, rgb[1]) << 8) | rgb[2];
@@ -289,6 +339,17 @@ pub const Options = struct {
     copy_colors: []const Rgb = &.{},
     /// Chains drawn in a style of their own, or hidden.
     chain_styles: []const ChainStyle = &.{},
+    /// Polymer residues drawn in a style of their own, or hidden, over
+    /// their chain's; a later one is over an earlier one. A chain is drawn
+    /// in pieces, one for each run of its residues in one style.
+    style_where: []const StyleWhere = &.{},
+    /// Which picture of `--see-through` `style_where` is drawn for.
+    layer: Layer = .whole,
+    /// With `layer` `under`: the style of the residues of the surface.
+    layer_within: ?Style = null,
+    /// With `layer` `under` or `over`: the chains whose surface is kept
+    /// solid (`--solid`).
+    layer_solid: []const []const u8 = &.{},
     /// Side chains are drawn for the residues this many A or nearer to a
     /// ligand; 0 for none. See `bonds.zig`.
     pocket: f32 = 0,
@@ -375,6 +436,21 @@ pub const Options = struct {
             if (std.mem.eql(u8, one.asym, "*")) return one;
         }
         return null;
+    }
+
+    /// `own`, the style of a residue of the chains with this id in copy
+    /// `copy`, as `layer` draws it.
+    pub fn layered(self: Options, own: ?Style, id: []const u8, copy: u32) ?Style {
+        const glass = own != null and own.? == .surface and for (self.layer_solid) |one| {
+            if (chainMatch(one, id, copy) > 0) break false;
+        } else true;
+        return switch (self.layer) {
+            .whole => own,
+            .under => if (glass) self.layer_within else own,
+            .over => if (glass) .surface else null,
+            .bare => null,
+            .lifted => if (own == null) null else .sticks,
+        };
     }
 
     /// Whether the ligands of the component with this id are left out.

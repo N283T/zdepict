@@ -122,6 +122,14 @@ Drawing:
                           'ligands-only' hides a chain but not its
                           ligands, and the id '*' is every chain not
                           named.
+      --style-where <selection>=<name>
+                          Draw the residues a selection names in a
+                          style of their own, or not at all with
+                          'hidden', over their chain's, such as
+                          'b>=70=surface' or '/A:40-60=sticks'. A
+                          chain's runs of one style meet where they
+                          join. May be given several times; a later
+                          one is over an earlier one.
       --see-through <0..1>
                           Draw the surface this opaque over the rest,
                           so that what it hides shows through, such
@@ -518,6 +526,35 @@ only for ligands deposited with no chain.
 `A=ligands-only` hides the chain and leaves those ligands, and the id `*`
 stands for every chain that is not named: `--chain-style '*=ligands-only'`
 draws the ligands alone.
+
+`--style-where '<selection>=<style>'` draws the residues a selection names
+(see Selections) in a style of their own, or not at all with `hidden`,
+whatever their chain is drawn in. The style is after the last `=`, so
+`b>=70=surface` is the selection `b>=70`. It may be given several times, a
+later one over an earlier one, and it is over `--chain-style`. With the
+AlphaFold model of a protein,
+`--style backbone --backbone-scale 0.35 --style-where 'b>=70=surface'` draws
+the confident core as a surface and the disordered tails as thread;
+`--style cartoon --style-where '/A:40-60=sticks'` draws one stretch atom by
+atom, and `--style surface --style-where ':100-140=hidden'` cuts one out of
+the surface. A selection names whole residues: a residue with any atom
+selected is drawn in the style, and only polymer residues take it (ligands
+go with `--style`, `--hide-ligands` and `--chain-style` as before). A chain
+is drawn as runs of residues of one style, each in that style as a chain of
+its own, but in the chain's colours: `--color chain`, a rainbow along the
+whole chain, `--chain-color`, `--paint` and the B-factor colours are the
+chain's, and so is its secondary structure, which is found for the whole
+chain. A run along the trace (cartoon, backbone, putty) is carried on to the
+trace atom of the next residue where the chain goes on in another style, and
+to that of the one before where that is not drawn along the trace, so that
+a thread meets the surface, the sticks or the cartoon it runs into with no
+gap; where two runs along the trace meet, the first is carried on and the
+second goes on from its end without an end of its own. The runs of a
+chain's residues drawn as a surface are one surface. A hidden residue is
+not drawn, not fitted to (`--upright`, `--lengthwise` and the frame are
+those of what is drawn) and not written by `--where`. Under
+`--see-through` the residues drawn as a surface are the glass, and drawn
+under it as `--within` asks, as a chain's are.
 
 `--ligand-scale 2.5` draws the ligands' sticks and spheres two and a half
 times as thick, and `--ligand-scale 0.4` thinner, from 0.2 to 5: a lone
@@ -1240,7 +1277,8 @@ C	CA	202	CA	574.3	508.5
 
 Unlike the other selections it names atoms one by one, so `/A:10@CA,CB`
 is two lines. Only atoms the picture shows are written: one of a hidden
-chain (`--chain-style B=hidden`), a ligand left out (`--hide-ligands`,
+chain (`--chain-style B=hidden`) or residue
+(`--style-where ':1-20=hidden'`), a ligand left out (`--hide-ligands`,
 `--ligands none`) or one outside the picture is not. With `--assembly` a
 seventh field gives the copy the atom is in, counted from 1 in the order
 the assembly's operators make the copies, since the copies of a chain

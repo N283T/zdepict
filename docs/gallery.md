@@ -89,13 +89,15 @@ How a cartoon draws helices, and a nucleic acid its bases.
 
 ## Ligands and side chains
 
-Ligands are drawn with the structure. Side chains come with `--pocket` or `--sticks`, and a chain may have a style of its own.
+Ligands are drawn with the structure. Side chains come with `--pocket` or `--sticks`, a chain may have a style of its own, and so may any selection of residues: here the confident core of the AlphaFold model of p53 as a surface and its disordered tails as thread.
 
 <table>
 <tr><td width="25%"><img src="gallery/ligand-auto.png" alt="1atp"></td><td width="25%"><img src="gallery/ligand-spheres.png" alt="1atp --ligands spheres"></td><td width="25%"><img src="gallery/ligand-none.png" alt="1atp --ligands none"></td><td width="25%"><img src="gallery/pocket.png" alt="1atp --pocket 4 --zoom 2.2"></td></tr>
 <tr><td><code>1atp</code></td><td><code>1atp --ligands spheres</code></td><td><code>1atp --ligands none</code></td><td><code>1atp --pocket 4 --zoom 2.2</code></td></tr>
-<tr><td width="25%"><img src="gallery/sticks-selection.png" alt="1mbn --sticks within 5 of :HEM --zoom 1.3"></td><td width="25%"><img src="gallery/chain-style.png" alt="2btf --chain-style A=surface"></td><td width="25%"><img src="gallery/chain-hidden.png" alt="4hhb --chain-style B=hidden,D=hidden"></td><td width="25%"><img src="gallery/glycans.png" alt="6vxx --color entity --palette pastel"></td></tr>
-<tr><td><code>1mbn --sticks within 5 of :HEM --zoom 1.3</code></td><td><code>2btf --chain-style A=surface</code></td><td><code>4hhb --chain-style B=hidden,D=hidden</code></td><td><code>6vxx --color entity --palette pastel</code></td></tr>
+<tr><td width="25%"><img src="gallery/sticks-selection.png" alt="1mbn --sticks within 5 of :HEM --zoom 1.3"></td><td width="25%"><img src="gallery/chain-style.png" alt="2btf --chain-style A=surface"></td><td width="25%"><img src="gallery/chain-hidden.png" alt="4hhb --chain-style B=hidden,D=hidden"></td><td width="25%"><img src="gallery/style-where.png" alt="AF_AFP04637F1 --style backbone --backbone-scale 0.35 --style-where b>=70=surface"></td></tr>
+<tr><td><code>1mbn --sticks within 5 of :HEM --zoom 1.3</code></td><td><code>2btf --chain-style A=surface</code></td><td><code>4hhb --chain-style B=hidden,D=hidden</code></td><td><code>AF_AFP04637F1 --style backbone --backbone-scale 0.35 --style-where b>=70=surface</code></td></tr>
+<tr><td width="25%"><img src="gallery/glycans.png" alt="6vxx --color entity --palette pastel"></td><td width="25%"></td><td width="25%"></td><td width="25%"></td></tr>
+<tr><td><code>6vxx --color entity --palette pastel</code></td><td></td><td></td><td></td></tr>
 </table>
 
 ## Seeing inside
