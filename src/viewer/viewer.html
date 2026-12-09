@@ -370,6 +370,8 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field" title="How a cartoon draws helices"><span>Helix</span><select id="helix"></select></label>
     <label class="field" title="How the bases of a nucleic acid are drawn"><span>Bases</span><select id="nucleic"></select></label>
     <label class="field"><span>Ligands</span><select id="ligands"></select></label>
+    <label class="field slide" title="Radius of the ligands' sticks and spheres, times this"><span>Ligand size</span><input id="ligandScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
+    <label class="field" title="Chemical component ids of ligands not to draw, such as SO4,PEG"><span>Hide ligands</span><input id="hideLigands" type="text" spellcheck="false" placeholder="SO4,PEG"></label>
     <label class="field" title="Bonds between residues: glycans, disulfides, metals"><span>Links</span><select id="links"></select></label>
     <label class="field" title="Side chains of the residues this near a ligand"><span>Pocket</span><select id="pocket">
       <option value="0">off</option><option value="3.5">3.5 Å</option><option value="4">4 Å</option>
@@ -382,6 +384,8 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div class="acts"><label class="check" title="Draw the ligands once more over the glass, in their own colours"><input id="over" type="checkbox"> Ligands over</label><span style="flex:1"></span>
       <label class="check" title="One colour for the glass, whatever the chains under it have"><input id="glassOn" type="checkbox"> Glass</label>
       <input id="glass" type="color" value="#ffffff" title="Colour of the glass"></div>
+    <label class="field" title="A selection drawn over the glass as sticks, in its own colours, such as :CRO"><span>Over</span><input id="overSel" type="text" spellcheck="false" placeholder=":CRO"></label>
+    <label class="field" title="Ids of chains whose surface stays opaque under the glass of the others, such as A,B"><span>Solid chains</span><input id="solid" type="text" spellcheck="false" placeholder="A,B"></label>
   </div></details>
   <details open id="lookBox"><summary>Look</summary><div class="body">
     <select id="look" class="chosen" aria-label="Look"></select>
@@ -584,23 +588,32 @@ function setSlots(m) {
   for (const [name, value] of Object.entries(m.floats)) f[slot[name]] = value;
   for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
   // The chains' own colours, when they are not the ones last handed over.
-  const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || ""]);
+  const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
+    m.ligandColors || [], m.hideLigands || "", m.over || "", m.solid || ""]);
   if (tints === tinted) return;
   tinted = tints;
   wasm.zs_chain_colors_clear();
   wasm.zs_chain_styles_clear();
   wasm.zs_paints_clear();
+  wasm.zs_ligand_colors_clear();
   const encoder = new TextEncoder();
   const each = (list, give) => {
     for (const [id, value] of list || []) {
-      const [ptr, len] = pass(encoder.encode(id));
+      // An empty text is handed over too, in one byte of room with no
+      // length: that is how a text is taken back.
+      const bytes = encoder.encode(id);
+      const [ptr] = pass(bytes.length ? bytes : new Uint8Array(1));
       if (!ptr) continue;
-      give(ptr, len, value);
-      wasm.zs_free(ptr, len);
+      give(ptr, bytes.length, value);
+      wasm.zs_free(ptr, Math.max(1, bytes.length));
     }
   };
   each(m.paints, wasm.zs_paint);
   each([[m.sticks || "", 0]], wasm.zs_sticks);
+  each([[m.hideLigands || "", 0]], wasm.zs_hide_ligands);
+  each([[m.over || "", 0]], wasm.zs_over);
+  each([[m.solid || "", 0]], wasm.zs_solid);
+  each(m.ligandColors, wasm.zs_ligand_color);
   each(m.tints, wasm.zs_chain_color);
   // A style by its number, or -1 for a hidden chain.
   each(m.shows, wasm.zs_chain_style);
@@ -778,6 +791,8 @@ const tints = new Map();
 // Styles chosen for single chains, by id: a style's name, or "hidden".
 const shows = new Map();
 let ligandCarbon = "";
+// Colours of whole ligands, by component id in capitals (0xRRGGBB).
+const ligandColors = new Map();
 let chains = [], chainsFor = "";
 // Colours given to selections ([selection, 0xRRGGBB], a later one over an
 // earlier one) and the selection whose side chains are drawn.
@@ -985,10 +1000,14 @@ function hasThrough() { return Number(document.getElementById("through").value) 
 function throughShow() {
   const range = document.getElementById("through"), on = hasThrough();
   range.parentElement.querySelector("output").textContent = on ? Number(range.value).toFixed(2).replace(/0$/, "") : "off";
-  for (const id of ["within", "over", "glassOn", "glass"]) document.getElementById(id).disabled = !on;
+  for (const id of ["within", "over", "glassOn", "glass", "overSel", "solid"]) document.getElementById(id).disabled = !on;
 }
+// A list of ids as typed, such as "so4, PEG", as the command line has it.
+function idList(id) { return document.getElementById(id).value.split(/[\s,]+/).filter(Boolean).join(","); }
+function ligandScale() { return Number(document.getElementById("ligandScale").value); }
 function readouts() {
   idleSliders();
+  document.getElementById("ligandScale").parentElement.querySelector("output").textContent = ligandScale().toFixed(2).replace(/0$/, "");
   for (const name of SLIDERS) {
     const range = document.getElementById(name);
     range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(name === "outline" ? 1 : 2).replace(/0$/, "");
@@ -1017,6 +1036,8 @@ function describe(quality) {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
     ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks,
+    ligandColors: [...ligandColors], hideLigands: idList("hideLigands").toUpperCase(),
+    over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
@@ -1025,6 +1046,7 @@ function describe(quality) {
       occlusion: slider("shade"), ink_tint: slider("tint"), detail: slider("detail"),
       contrast: slider("contrast"), gloss: slider("gloss"), fill: slider("fill"),
       see_through: Number(document.getElementById("through").value),
+      ligand_scale: ligandScale(),
     },
   };
   return m;
@@ -1577,7 +1599,12 @@ function commandLine() {
     if (document.getElementById("within").value) add("--within", document.getElementById("within").value);
     if (document.getElementById("over").checked) add("--ligands-over");
     if (document.getElementById("glassOn").checked) add("--glass", document.getElementById("glass").value);
+    if (m.over) add("--over", m.over);
+    if (m.solid) add("--solid", m.solid);
   }
+  if (Math.abs(m.floats.ligand_scale - 1) > 1e-6) add("--ligand-scale", short(m.floats.ligand_scale));
+  if (m.hideLigands) add("--hide-ligands", m.hideLigands);
+  if (ligandColors.size) add("--ligand-color", [...ligandColors].map(([id, colour]) => id + "=#" + hex6(colour)).join(","));
   if (m.floats.pocket > 0) add("--pocket", short(m.floats.pocket));
   if (backHex()) add("--background", "#" + backHex());
   if (ligandCarbon) add("--ligand-carbon", "#" + ligandCarbon);
@@ -1712,6 +1739,9 @@ style, look, color, palette, helix, nucleic, ligands, links, pocket
   and a value set that control: look sticker · pocket 5
 outline, fog, detail, tint, shade, light, gloss, fill and a number; preset
 through <0-1> the surface as glass; through off
+over <selection> · solid <chains>: over / kept under the glass
+ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
+ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
 A selection is /chain, :number, :from-to or :NAME, @atom, joined as in
 /A:10-20@CA; all, protein, nucleic, polymer, ligand, ion or hetero;
 within <A> of <selection>; and ~ & | with parentheses.`;
@@ -1807,6 +1837,59 @@ async function run(line) {
     refresh();
     return say(value < 1 ? `through: ${value}` : "The surface is opaque.");
   }
+  if (control === "ligandsize" || control === "ligandscale") {
+    const range = document.getElementById("ligandScale"), value = Number(rest);
+    if (rest === "" || !(value >= 0.2 && value <= 5)) return say(`${verb} takes a number from 0.2 to 5.`, true);
+    range.value = value;
+    readouts();
+    refresh();
+    return say(`ligand size: ${range.value}`);
+  }
+  const later = hasThrough() ? "" : " (once the surface is see-through: through 0.4)";
+  if (control === "hide" || control === "solid") {
+    const field = document.getElementById(control === "hide" ? "hideLigands" : "solid");
+    field.value = rest.toLowerCase() === "off" ? "" : rest;
+    refresh();
+    const ids = idList(field.id);
+    if (control === "hide") return say(ids ? `Hidden ligands: ${ids}` : "Every ligand is drawn.");
+    return say(ids ? `Solid chains: ${ids}${later}` : "No solid chains.");
+  }
+  if (control === "over") {
+    const field = document.getElementById("overSel");
+    if (rest === "" || rest.toLowerCase() === "off") {
+      field.value = "";
+      refresh();
+      return say("Nothing drawn over the glass.");
+    }
+    if (hasModel) {
+      const count = await countSelected(rest);
+      if (count < 0) return say(`Not a selection: ${rest}\nhelp shows how one is written.`, true);
+      if (count === 0) return say(`Nothing matches ${rest}.`, true);
+    }
+    field.value = rest;
+    refresh();
+    return say(`Over the glass: ${rest}${later}`);
+  }
+  if (control === "ligandcolor" || control === "ligandcolour") {
+    const words = rest.split(/\s+/).filter(Boolean);
+    if (words.length === 1 && words[0].toLowerCase() === "off") {
+      ligandColors.clear();
+      refresh();
+      return say("No ligand colours.");
+    }
+    if (words.length !== 2) return say("ligandcolor takes a component id and a colour: ligandcolor HEM red · ligandcolor HEM off · ligandcolor off", true);
+    const id = words[0].toUpperCase();
+    if (words[1].toLowerCase() === "off") {
+      ligandColors.delete(id);
+      refresh();
+      return say(`${id} in its own colours.`);
+    }
+    const rgb = colourOf(words[1]);
+    if (rgb == null) return say(`Not a colour: ${words[1]}`, true);
+    ligandColors.set(id, rgb);
+    refresh();
+    return say(`${id}: #${hex6(rgb)}`);
+  }
   if (control === "preset") { preset(); refresh(); return say("The look's own values."); }
   const select = (controls.includes(control) || control === "pocket") ? document.getElementById(control) : null;
   if (select) {
@@ -1830,6 +1913,9 @@ function hex6(value) { return value.toString(16).padStart(6, "0"); }
 function showChains() {
   const rows = document.getElementById("chainRows");
   rows.textContent = "";
+  // A colour for "*" is that of every chain without one of its own.
+  const every = tints.get("*");
+  if (every != null) document.getElementById("allChains").value = "#" + hex6(every);
   for (const chain of chains) {
     const row = document.createElement("div");
     const own = tints.has(chain.id);
@@ -1837,7 +1923,7 @@ function showChains() {
     const input = document.createElement("input");
     input.type = "color";
     input.setAttribute("aria-label", "Colour of chain " + chain.id);
-    input.value = "#" + (own ? hex6(tints.get(chain.id)) : chain.color);
+    input.value = "#" + (own ? hex6(tints.get(chain.id)) : every != null ? hex6(every) : chain.color);
     input.addEventListener("input", () => {
       tints.set(chain.id, parseInt(input.value.slice(1), 16));
       row.className = "row own";
@@ -2841,7 +2927,7 @@ function gpuDraw(g) {
 function meshBase() {
   return [loadSerial, pickSerial, ...controls.map(name => document.getElementById(name).selectedIndex),
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
-    JSON.stringify(paints), sticks].join();
+    JSON.stringify(paints), sticks, ligandScale(), idList("hideLigands"), JSON.stringify([...ligandColors])].join();
 }
 
 // What a frame of the moving view costs depends on these. The pace found
@@ -3295,7 +3381,14 @@ function wire() {
     document.getElementById("over").checked = !!INITIAL.ligands_over;
     document.getElementById("glassOn").checked = INITIAL.glass != null;
     document.getElementById("glass").value = "#" + (INITIAL.glass != null ? hex6(INITIAL.glass) : "ffffff");
+    document.getElementById("overSel").value = INITIAL.over || "";
+    document.getElementById("solid").value = (INITIAL.solid || []).join(",");
     throughShow();
+    document.getElementById("ligandScale").value = INITIAL.ligand_scale > 0 ? INITIAL.ligand_scale : 1;
+    document.getElementById("hideLigands").value = (INITIAL.hidden_ligands || []).join(",");
+    ligandColors.clear();
+    for (const given of INITIAL.ligand_colors || []) ligandColors.set(given.id.toUpperCase(), given.rgb);
+    readouts();
     document.getElementById("spin").checked = false;
     paints = (INITIAL.paints || []).map(given => [given.selection, given.rgb]);
     sticks = INITIAL.sticks || "";
@@ -3371,6 +3464,19 @@ function wire() {
     if (hasModel && picked && !info.component) pick(-1e4, -1e4); else refresh();
   });
   document.getElementById("shadow").addEventListener("change", refresh);
+  document.getElementById("ligandScale").addEventListener("input", () => { readouts(); interact(); });
+  document.getElementById("hideLigands").addEventListener("change", refresh);
+  document.getElementById("solid").addEventListener("change", refresh);
+  document.getElementById("overSel").addEventListener("change", async event => {
+    const given = event.target.value.trim();
+    if (given && hasModel) {
+      const count = await countSelected(given);
+      if (count < 0) say(`Not a selection: ${given}\nhelp shows how one is written.`, true);
+      else if (count === 0) say(`Nothing matches ${given}.`, true);
+      else say("");
+    }
+    refresh();
+  });
   for (const id of ["through", "within", "over", "glassOn", "glass"]) {
     document.getElementById(id).addEventListener(id === "through" || id === "glass" ? "input" : "change", () => {
       throughShow();

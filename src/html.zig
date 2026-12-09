@@ -38,6 +38,10 @@ pub const Initial = struct {
     ligands_over: bool = false,
     /// 0xRRGGBB.
     glass: ?u32 = null,
+    /// With `see_through`: a selection drawn over the glass, or empty.
+    over: []const u8 = "",
+    /// With `see_through`: chains whose surface stays opaque.
+    solid: []const []const u8 = &.{},
     paints: []const style.Paint = &.{},
     /// Frames per second of an embedded trajectory.
     fps: f32 = 20,
@@ -47,6 +51,10 @@ pub const Initial = struct {
     chain_styles: []const style.ChainStyle = &.{},
     /// 0xRRGGBB.
     ligand_carbon: ?u32 = null,
+    ligand_colors: []const style.LigandColor = &.{},
+    ligand_scale: f32 = 1,
+    /// Component ids of the ligands not drawn.
+    hidden_ligands: []const []const u8 = &.{},
 };
 
 fn base64(w: *std.Io.Writer, bytes: []const u8) std.Io.Writer.Error!void {
@@ -105,5 +113,28 @@ test "a viewer page carries the notices of what it contains" {
         "Copyright (c) Zig contributors",
     }) |line| {
         try std.testing.expect(std.mem.indexOf(u8, head, line) != null);
+    }
+}
+
+test "a page opens with the ligand and glass settings it was written with" {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const colors = [_]style.LigandColor{.{ .id = "HEM", .rgb = .{ 0xff, 0x30, 0x30 } }};
+    try write(&out.writer, "", "", .{
+        .hidden_ligands = &.{ "SO4", "PEG" },
+        .ligand_colors = &colors,
+        .ligand_scale = 2,
+        .over = ":CRO",
+        .solid = &.{"A"},
+    });
+    const page = out.written();
+    for ([_][]const u8{
+        "\"hidden_ligands\":[\"SO4\",\"PEG\"]",
+        "\"ligand_colors\":[{\"id\":\"HEM\",\"rgb\":16724016}]",
+        "\"ligand_scale\":2",
+        "\"over\":\":CRO\"",
+        "\"solid\":[\"A\"]",
+    }) |wanted| {
+        try std.testing.expect(std.mem.indexOf(u8, page, wanted) != null);
     }
 }
