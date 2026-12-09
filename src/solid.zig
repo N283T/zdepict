@@ -459,6 +459,9 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
         }
     }
     if (any_atomic or ligands != .none) {
+        // How far the surface reaches past its atoms: a smoother surface,
+        // and the coarser grid of a large structure, swell it past them.
+        const surface_pad = surfacePad(s, chosen, options);
         var cursor: scene.ResidueCursor = .{};
         for (s.atoms) |atom| {
             var own: style.Style = chosen;
@@ -470,8 +473,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
                 own = options.chainStyle(s.chains[index].id(options.chain_ids), chosen) orelse continue;
             }
             if (!atom.hetero and !own.atomic()) continue;
-            // A smoother surface swells a little past its atoms.
-            const pad: f32 = if (own == .surface) 2.6 + 0.5 * @max(options.surface_smooth - 1, 0) else 1.9;
+            const pad: f32 = if (own == .surface) surface_pad else 1.9;
             // Large ligands reach farther: a lone ion as far as twice its
             // radius, and a sphere of `atoms` nearly as far.
             grow(&min, &max, view.apply(atom.pos), if (atom.hetero) @max(pad, 2.1 * options.ligand_scale) else pad);
@@ -479,6 +481,29 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
     }
     if (min[0] > max[0]) return .{ .min = .{ -1, -1 }, .max = .{ 1, 1 } };
     return .{ .min = min, .max = max };
+}
+
+/// How far past the centres of its atoms the surface of `s` reaches in the
+/// picture, in Angstroms: 2.6 A and half an Angstrom more for each step of
+/// `surface_smooth` past 1, or what `surface.reachPast` finds for the
+/// atoms drawn as a surface, where that is more.
+fn surfacePad(s: *const structure.Structure, chosen: style.Style, options: style.Options) f32 {
+    var lo: Vec3 = @splat(std.math.inf(f32));
+    var hi: Vec3 = @splat(-std.math.inf(f32));
+    var cursor: scene.ResidueCursor = .{};
+    for (s.atoms) |atom| {
+        if (atom.hetero) continue;
+        const index = cursor.chainOf(s, atom) orelse continue;
+        const own = options.chainStyle(s.chains[index].id(options.chain_ids), chosen) orelse continue;
+        if (own != .surface) continue;
+        for (0..3) |k| {
+            lo[k] = @min(lo[k], atom.pos[k]);
+            hi[k] = @max(hi[k], atom.pos[k]);
+        }
+    }
+    const usual = 2.6 + 0.5 * @max(options.surface_smooth - 1, 0);
+    if (lo[0] > hi[0]) return usual;
+    return @max(usual, surface.reachPast(lo, hi, options.surface_smooth));
 }
 
 /// Draws the structure into `target`, whose camera is already placed.

@@ -399,6 +399,18 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   the surface above. At 6 the surface of pepsin (4pep, 326 residues) takes
   no longer or more memory than at 1 (0.3 s, 230 MB at 800 by 600).
   A lone atom stays a sphere of its radius at any setting.
+  The picture and `--trim` are fitted to the surface as it swells, so that
+  none of it is cut at any smoothness, glass (`--see-through`) included:
+  a wide face of packed atoms swells farther than the atoms at its edge,
+  as their Gaussians add up, and the coarser grid of a large assembly
+  (each atom's Gaussian then as wide as one and a half of its spacings)
+  farther still. The room left is how far a half-space of atoms at a
+  protein's packing (one heavy atom to 17 cubic Angstroms) reaches at that
+  smoothness and spacing, and never less than before (2.6 A, and half an
+  Angstrom more for each step past 1): the capsid `1sva --assembly 1` at
+  6 swells about 18 A past its atoms and is given 20, while a small
+  protein, which is round rather than flat, has a little more margin at 6
+  than it needs.
 
 `--chain-style A=surface,C=hidden` draws single chains in a style of their
 own, or leaves them out; the rest keep `--style`. Several chains share one
