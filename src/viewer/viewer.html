@@ -320,13 +320,18 @@ Copyright (c) Zig contributors, under the MIT License as above.
   #empty { position: fixed; inset: 0 var(--side) 0 0; display: none; flex-direction: column; align-items: center; justify-content: center;
     text-align: center; color: var(--dim); font-size: 16px; line-height: 1.7; pointer-events: none; }
   #empty small { font-size: 13px; }
+  #empty .ask { display: flex; gap: 6px; margin-top: 10px; pointer-events: auto; }
+  #empty .ask input { width: 8em; padding: 5px 8px; border: 1px solid var(--line); border-radius: 0; background: var(--solid); color: var(--text); font: inherit; font-size: 14px; }
+  #empty .ask input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  #empty .ask button { padding: 5px 14px; border: 0; border-radius: 0; background: var(--accent-fill); color: var(--on-accent); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
 <canvas id="gl"></canvas>
 <div id="frame"></div>
-<div id="empty">Drop a structure file here<small>or fetch a PDB entry under Open</small></div>
+<div id="empty">Drop a structure file here<small>or fetch a PDB entry</small>
+  <div class="ask"><input id="emptyId" type="text" placeholder="4hhb" maxlength="12" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="PDB ID"><button id="emptyGo">Fetch</button></div></div>
 <div id="panel" role="toolbar" aria-label="Menu">
   <button id="fold" title="Put the menu and the rest away (H)" aria-label="Put the menu away" aria-expanded="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
   <button id="open" class="tool" data-tool="open" data-group="file" data-menu="open" aria-pressed="false" title="Open a structure file, a trajectory with it or after it, or an entry of the PDB by its ID"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
@@ -3228,6 +3233,8 @@ function wire() {
   });
   document.getElementById("openFile").addEventListener("click", () => document.getElementById("file").click());
   document.getElementById("fetchFrom").addEventListener("change", showArchive);
+  document.getElementById("emptyGo").addEventListener("click", () => fetchEntry(document.getElementById("emptyId").value));
+  document.getElementById("emptyId").addEventListener("keydown", event => { if (event.key === "Enter") fetchEntry(event.target.value); });
   document.getElementById("pdbGo").addEventListener("click", () => fetchEntry(document.getElementById("pdbId").value));
   document.getElementById("pdbId").addEventListener("keydown", event => { if (event.key === "Enter") fetchEntry(event.target.value); });
   document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
@@ -3487,8 +3494,7 @@ function wire() {
   };
   document.getElementById("fold").addEventListener("click", () => setBare(!document.body.classList.contains("bare")));
   const start = document.getElementById("startMenu").value;
-  // A page with nothing in it starts at Open.
-  showMenu(start === "none" ? "" : start || (DATA_BASE64.length === 0 ? "open" : innerWidth >= 860 ? "style" : ""));
+  showMenu(start === "none" ? "" : start || (innerWidth >= 860 ? "style" : ""));
   document.getElementById("chainsBox").addEventListener("toggle", askChains);
   document.getElementById("ligandCarbon").addEventListener("input", event => { ligandCarbon = event.target.value.slice(1); interact(); });
   document.getElementById("allChains").addEventListener("input", event => {
