@@ -609,6 +609,7 @@ const Batch = struct {
         var name_buffer: [512]u8 = undefined;
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
         try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = out.written() });
+        warnCut(self.io, job.name, summary);
         if (self.verbose) report(self.io, job.name, summary, out.written().len);
     }
 };
@@ -620,6 +621,15 @@ fn reason(err: anyerror) []const u8 {
         error.NoSymmetryAxis => "the assembly has no symmetry axis of the order --along asks for",
         else => @errorName(err),
     };
+}
+
+/// Warns that a trimmed picture did not hold all that is drawn, and says
+/// what size would.
+fn warnCut(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
+    const needs = summary.cut orelse return;
+    fail(io, "{s}: warning: --trim cut the picture to {d} x {d} pixels, and what is drawn is cut off; at this scale all of it needs {d} x {d} (--width {d} --height {d})", .{
+        name, summary.width, summary.height, needs[0], needs[1], needs[0], needs[1],
+    });
 }
 
 fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) void {
@@ -1106,6 +1116,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     } else {
         try std.Io.File.stdout().writeStreamingAll(io, out.written());
     }
+    warnCut(io, stem(path), summary);
     if (args.verbose) report(io, stem(path), summary, out.written().len);
     return Exit.success;
 }

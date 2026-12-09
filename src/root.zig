@@ -153,6 +153,9 @@ pub const Summary = struct {
     height: u32 = 0,
     /// Id of the chemical component, when that is what was drawn.
     component: ?[]const u8 = null,
+    /// Of a trimmed PNG that was cut down to the width and height given:
+    /// the size that would have held all that is drawn.
+    cut: ?[2]u32 = null,
 };
 
 /// Writes `text` on one line of a listing: a tab or a line break in it
@@ -478,26 +481,13 @@ fn roomOf(options: Options, look: style.Look, cell: u32) [2]f32 {
 /// what is drawn at the picture's scale, with its margin, and never more
 /// than the ones given. Without `trim` they are returned as they are.
 pub fn sized(loaded: *const Loaded, options: Options) Options {
-    if (!options.trim) return options;
-    const view = turned(loaded.view, options.turn);
-    const is_compound = loaded.subject == .compound;
-    const chosen: style.Style = switch (loaded.subject) {
-        .entry => |*model| solid.resolveStyle(model, options.draw.style),
-        .compound => compoundStyle(options.draw.style),
-    };
-    const look = resolveLook(options.draw.look, chosen, is_compound);
-    if (look == .pixel) return options;
-    const placed = place(loaded, options, view, chosen, look, 1);
-    const box = boxOf(loaded, options, view, chosen);
-    const room = roomOf(options, look, 1);
+    const trimmed = trimmedOf(loaded, options) orelse return options;
     var out = options;
-    // The room's share of the width is of the new width: solve for it.
-    const wide = ((box.max[0] - box.min[0]) * placed.scale + 2 * room[0]) / (1 - 2 * room[1]);
-    const high = (box.max[1] - box.min[1]) * placed.scale + 2 * (room[0] + room[1] * wide);
-    out.width = @min(options.width, @max(@as(u32, @intFromFloat(@ceil(wide))), 1));
-    out.height = @min(options.height, @max(@as(u32, @intFromFloat(@ceil(high))), 1));
+    out.width = @min(options.width, trimmed.width);
+    out.height = @min(options.height, trimmed.height);
     // Keep the scale found for the larger picture, and its lines.
-    out.scale = placed.scale;
+    out.scale = trimmed.scale;
+    const look = trimmed.look;
     if (options.scale_lines) {
         out.outline = outlineFor(options, look);
         out.dot_cell = dotCellFor(options);
@@ -505,6 +495,34 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
     }
     out.trim = false;
     return out;
+}
+
+/// The size, in pixels, of what `trim` makes of `options`, before the
+/// width and height given cut it down; `null` without `trim`.
+pub const Trimmed = struct { width: u32, height: u32, scale: f32, look: style.Look };
+
+pub fn trimmedOf(loaded: *const Loaded, options: Options) ?Trimmed {
+    if (!options.trim) return null;
+    const view = turned(loaded.view, options.turn);
+    const is_compound = loaded.subject == .compound;
+    const chosen: style.Style = switch (loaded.subject) {
+        .entry => |*model| solid.resolveStyle(model, options.draw.style),
+        .compound => compoundStyle(options.draw.style),
+    };
+    const look = resolveLook(options.draw.look, chosen, is_compound);
+    if (look == .pixel) return null;
+    const placed = place(loaded, options, view, chosen, look, 1);
+    const box = boxOf(loaded, options, view, chosen);
+    const room = roomOf(options, look, 1);
+    // The room's share of the width is of the new width: solve for it.
+    const wide = ((box.max[0] - box.min[0]) * placed.scale + 2 * room[0]) / (1 - 2 * room[1]);
+    const high = (box.max[1] - box.min[1]) * placed.scale + 2 * (room[0] + room[1] * wide);
+    return .{
+        .width = @max(@as(u32, @intFromFloat(@min(@ceil(wide), 1e9))), 1),
+        .height = @max(@as(u32, @intFromFloat(@min(@ceil(high), 1e9))), 1),
+        .scale = placed.scale,
+        .look = look,
+    };
 }
 
 fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style) solid.Box {
@@ -1050,6 +1068,9 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, o
             summary.style = drawn.style;
         },
         .png => {
+            if (trimmedOf(loaded, options)) |trimmed| {
+                if (trimmed.width > options.width or trimmed.height > options.height) summary.cut = .{ trimmed.width, trimmed.height };
+            }
             var image = try rasterize(gpa, loaded, sized(loaded, options));
             defer image.deinit(gpa);
             summary.scale = image.scale;
@@ -1124,6 +1145,21 @@ test "a trimmed picture is no larger than what is drawn, at the same scale" {
         }
     }
     try std.testing.expect(left < 70 and image.width - right < 70);
+}
+
+test "a trimmed picture too small for its scale says what size would hold it" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const roomy = try write(gpa, &loaded, &out.writer, .{ .width = 400, .height = 400, .scale = 12, .trim = true, .colors = 0 });
+    try std.testing.expect(roomy.cut == null);
+    const narrow = try write(gpa, &loaded, &out.writer, .{ .width = 100, .height = 400, .scale = 12, .trim = true, .colors = 0 });
+    const needs = narrow.cut.?;
+    try std.testing.expectEqual(@as(u32, 100), narrow.width);
+    try std.testing.expectEqual(roomy.width, needs[0]);
+    try std.testing.expectEqual(roomy.height, needs[1]);
 }
 
 test "hiding a chain hides the hetero atoms that carry its id" {

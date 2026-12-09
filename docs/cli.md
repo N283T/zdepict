@@ -541,8 +541,10 @@ side at one scale; what does not fit in `--width` and `--height` is cut
 off. `--trim` makes a PNG only as large as what is drawn and its margin,
 with `--width` and `--height` as the most it may be: `--scale 6 --trim
 --width 4000 --height 4000` is a picture of whatever size the structure
-needs at six pixels per Angstrom. `-v` reports the size and the scale of
-the PNG it wrote.
+needs at six pixels per Angstrom. Where `--width` or `--height` is too
+small for that, the picture is cut to them and a warning on standard error
+gives the size that would hold all of it, such as `--width 1225 --height
+758`. `-v` reports the size and the scale of the PNG it wrote.
 
 ## Chemical components
 
