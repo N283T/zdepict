@@ -89,7 +89,9 @@ const usage =
     \\                          'A=#d04a4a'. Several may be given, also as
     \\                          'A=#d04a4a,B=#4a7cd0' or 'A,B=#d04a4a' (also
     \\                          'A+B=#d04a4a'), and the id '*' is every
-    \\                          chain not named.
+    \\                          chain not named. Of an assembly, 'A#2' is
+    \\                          the second copy of A alone (--list names
+    \\                          them), in --chain-style and --solid too.
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or

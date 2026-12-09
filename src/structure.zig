@@ -285,6 +285,23 @@ pub const Structure = struct {
         return self.asym_names[ordinal % self.asym_names.len];
     }
 
+    /// The copy of an assembly the chain with this ordinal is in, counted
+    /// from 1 in the order the assembly's operators make the copies; 1 for
+    /// the deposited coordinates.
+    pub fn copyOf(self: *const Structure, ordinal: u32) u32 {
+        if (self.asym_names.len == 0) return 1;
+        return @intCast(ordinal / self.asym_names.len + 1);
+    }
+
+    /// How many copies of its chains the structure holds: those of an
+    /// assembly, or 1.
+    pub fn copyCount(self: *const Structure) u32 {
+        var most: u32 = 0;
+        for (self.chains) |chain| most = @max(most, chain.ordinal);
+        if (self.atoms.len > 0) most = @max(most, self.atoms[self.atoms.len - 1].chain);
+        return self.copyOf(most);
+    }
+
     /// The id of the chain with this ordinal, hetero ones included.
     pub fn chainId(self: *const Structure, ordinal: u32, which: ChainIds) []const u8 {
         if (which == .auth and self.auth_names.len > 0) return self.auth_names[ordinal % self.auth_names.len];

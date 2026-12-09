@@ -617,6 +617,25 @@ capsid and 1 for the deposited coordinates or a part of them. (The
 operators of every `pdbx_struct_assembly_gen` row of the assembly are
 counted, rows with the same expression once; it is not a count of chains.)
 
+With `--assembly` the copies of a chain share its id, and `A` names every
+copy of A. `A#2` names the second copy alone, counted from 1 in the order
+the assembly's operators make the copies (the seventh field of `--where`),
+in `--chain-color`, `--chain-style` and `--solid`; a chain id holds no
+`#`, so the two cannot be confused, and `A#2` is over `A`, which is over
+`*`. `--list --assembly 1` names each copy so, chains and ligands:
+
+```text
+chain	A#1	auth A#1	protein	74 residues
+...
+chain	A#2	auth A#2	protein	74 residues
+ligand	EFO	chain K#2	auth B#2	56 atoms	Oligomycin A
+```
+
+So `5bps --assembly 1 --along 10 --chain-color
+'*=#c8c8c8,A#1,C#1,E#1,B#2,D#2=#d04a4a'` stripes the ring of ten whose
+deposited half is five chains. Without `--assembly`, or of an assembly of
+one copy, `A#1` is chain A.
+
 A picture is fitted to what it draws, so hiding a chain moves and enlarges
 the rest. `--keep-frame` fits it to the whole entry whatever is hidden:
 pictures of different parts then lie exactly over one another, which is

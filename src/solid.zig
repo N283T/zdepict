@@ -447,7 +447,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
     // Each chain in its own style: by its atoms, or along its trace.
     var any_atomic = chosen.atomic();
     for (s.chains) |chain| {
-        const own = options.chainStyle(chain.id(options.chain_ids), chosen) orelse continue;
+        const own = options.chainStyle(chain.id(options.chain_ids), s.copyOf(chain.ordinal), chosen) orelse continue;
         if (own.atomic()) {
             any_atomic = true;
             continue;
@@ -471,7 +471,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
                 if (some_hidden and scene.heteroHiddenBy(s, options, chosen, atom.chain)) continue;
                 if (options.hidden_ligands.len > 0 and options.hidesLigand(s.componentId(atom.comp_key))) continue;
             } else if (cursor.chainOf(s, atom)) |index| {
-                own = options.chainStyle(s.chains[index].id(options.chain_ids), chosen) orelse continue;
+                own = options.chainStyle(s.chains[index].id(options.chain_ids), s.copyOf(s.chains[index].ordinal), chosen) orelse continue;
             }
             if (!atom.hetero and !own.atomic()) continue;
             const pad: f32 = if (own == .surface) surface_pad else 1.9;
@@ -495,7 +495,7 @@ fn surfacePad(s: *const structure.Structure, chosen: style.Style, options: style
     for (s.atoms) |atom| {
         if (atom.hetero) continue;
         const index = cursor.chainOf(s, atom) orelse continue;
-        const own = options.chainStyle(s.chains[index].id(options.chain_ids), chosen) orelse continue;
+        const own = options.chainStyle(s.chains[index].id(options.chain_ids), s.copyOf(s.chains[index].ordinal), chosen) orelse continue;
         if (own != .surface) continue;
         for (0..3) |k| {
             lo[k] = @min(lo[k], atom.pos[k]);

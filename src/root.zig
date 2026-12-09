@@ -333,13 +333,23 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
         try writeField(w, s.title);
         try w.writeByte('\n');
     }
+    // In an assembly of several copies each copy of a chain is named
+    // apart, as the options take it: A#2 for the second copy of A.
+    const Copy = struct {
+        number: u32,
+        pub fn format(self: @This(), out: *std.Io.Writer) std.Io.Writer.Error!void {
+            if (self.number > 0) try out.print("#{d}", .{self.number});
+        }
+    };
+    const copied = s.copyCount() > 1;
     for (s.chains) |chain| {
         var protein: usize = 0;
         for (chain.residues) |residue| {
             if (residue.kind == .protein) protein += 1;
         }
         const kind = if (protein * 2 >= chain.residues.len) "protein" else "nucleic";
-        try w.print("chain\t{s}\tauth {s}\t{s}\t{d} residues\n", .{ chain.asym, chain.id(.auth), kind, chain.residues.len });
+        const copy: Copy = .{ .number = if (copied) s.copyOf(chain.ordinal) else 0 };
+        try w.print("chain\t{s}{f}\tauth {s}{f}\t{s}\t{d} residues\n", .{ chain.asym, copy, chain.id(.auth), copy, kind, chain.residues.len });
     }
     // Hetero atoms of one residue are consecutive, and so are the residues
     // of one chain id.
@@ -362,8 +372,9 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
             group = atom.group;
             atoms += 1;
         }
-        try w.print("ligand\t{s}\tchain {s}\tauth {s}\t{d} atoms", .{
-            s.componentId(first.comp_key), s.chainId(first.chain, .label), s.chainId(first.chain, .auth), atoms,
+        const copy: Copy = .{ .number = if (copied) s.copyOf(first.chain) else 0 };
+        try w.print("ligand\t{s}\tchain {s}{f}\tauth {s}{f}\t{d} atoms", .{
+            s.componentId(first.comp_key), s.chainId(first.chain, .label), copy, s.chainId(first.chain, .auth), copy, atoms,
         });
         if (copies > 1) try w.print(" in {d} residues", .{copies});
         const name = s.componentName(first.comp_key);
@@ -1036,7 +1047,7 @@ pub fn pickOn(loaded: *const Loaded, options: Options, geometry: *const mesh.Mes
         if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
         if (atom.hetero and options.draw.hidesLigand(model.componentId(atom.comp_key))) continue;
         if (!atom.hetero and options.draw.chain_styles.len > 0 and
-            options.draw.chainStyle(model.chainId(atom.chain, options.draw.chain_ids), chosen) == null) continue;
+            options.draw.chainStyle(model.chainId(atom.chain, options.draw.chain_ids), model.copyOf(atom.chain), chosen) == null) continue;
         const d = vec.sub(view.apply(atom.pos), spot);
         const distance = vec.dot(d, d);
         if (distance < best_d) {
@@ -1164,20 +1175,24 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const lifted = try arena.alloc(style.ChainStyle, model.chains.len + given.len);
     const tinted = try arena.alloc(style.ChainColor, model.chains.len);
     var any = false;
+    const copied = model.copyCount() > 1;
     for (model.chains, 0..) |chain, i| {
-        const id = chain.id(options.draw.chain_ids);
-        const own = options.draw.chainStyle(id, chosen);
+        const plain = chain.id(options.draw.chain_ids);
+        const copy = model.copyOf(chain.ordinal);
+        const own = options.draw.chainStyle(plain, copy, chosen);
         const kept_solid = for (options.solid) |one| {
-            if (std.mem.eql(u8, one, id)) break true;
+            if (style.chainMatch(one, plain, copy) > 0) break true;
         } else false;
+        // In an assembly each copy of a chain is named apart.
+        const id = if (copied) try std.fmt.allocPrint(arena, "{s}#{d}", .{ plain, copy }) else plain;
         const is_surface = own != null and own.? == .surface and !kept_solid;
         any = any or is_surface;
         under[i] = if (is_surface)
             .{ .asym = id, .style = options.within, .ligands = true }
         else
-            .{ .asym = id, .style = own, .ligands = !options.draw.hidesLigandsOf(id) };
+            .{ .asym = id, .style = own, .ligands = !options.draw.hidesLigandsOf(plain, copy) };
         over[i] = .{ .asym = id, .style = if (is_surface) .surface else null };
-        alone[i] = .{ .asym = id, .style = null, .ligands = !options.draw.hidesLigandsOf(id) };
+        alone[i] = .{ .asym = id, .style = null, .ligands = !options.draw.hidesLigandsOf(plain, copy) };
         lifted[i] = .{ .asym = id, .style = if (own == null) null else .sticks, .ligands = alone[i].ligands };
         tinted[i] = .{ .asym = id, .rgb = options.glass orelse .{ 0, 0, 0 } };
     }
@@ -2491,31 +2506,69 @@ test "scaled lines bring the hatch look's spacing along, in a trimmed picture to
     try std.testing.expect(!std.mem.eql(u8, wide.rgba, narrow.rgba));
 }
 
+// Two copies, the second a half turn about the x axis from the first.
+const dimer = tiny ++
+    \\loop_
+    \\_pdbx_struct_oper_list.id
+    \\_pdbx_struct_oper_list.matrix[1][1]
+    \\_pdbx_struct_oper_list.matrix[1][2]
+    \\_pdbx_struct_oper_list.matrix[1][3]
+    \\_pdbx_struct_oper_list.vector[1]
+    \\_pdbx_struct_oper_list.matrix[2][1]
+    \\_pdbx_struct_oper_list.matrix[2][2]
+    \\_pdbx_struct_oper_list.matrix[2][3]
+    \\_pdbx_struct_oper_list.vector[2]
+    \\_pdbx_struct_oper_list.matrix[3][1]
+    \\_pdbx_struct_oper_list.matrix[3][2]
+    \\_pdbx_struct_oper_list.matrix[3][3]
+    \\_pdbx_struct_oper_list.vector[3]
+    \\1 1 0 0 0 0 1 0 0 0 0 1 0
+    \\2 1 0 0 0 0 -1 0 12 0 0 -1 0
+    \\_pdbx_struct_assembly_gen.assembly_id 1
+    \\_pdbx_struct_assembly_gen.oper_expression 1,2
+    \\_pdbx_struct_assembly_gen.asym_id_list A,B
+    \\
+;
+
+test "each copy of a chain in an assembly can be named apart" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, dimer, .{ .assembly = "1" });
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try list(&loaded, &out.writer);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "chain\tA#1\tauth A#1\t") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "chain\tA#2\tauth A#2\t") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "chain B#2\t") != null);
+
+    const red: style.Rgb = .{ 255, 0, 0 };
+    const blue: style.Rgb = .{ 0, 0, 255 };
+    const colors = [_]style.ChainColor{ .{ .asym = "A", .rgb = blue }, .{ .asym = "A#2", .rgb = red } };
+    const scheme = style.Scheme.init(.{ .chain_colors = &colors }, model, .cartoon);
+    try std.testing.expectEqual(blue, scheme.chain(model.chains[0], 0));
+    try std.testing.expectEqual(red, scheme.chain(model.chains[1], 1));
+
+    // Hiding one copy hides that copy alone, of a chain or a ligand.
+    const hidden = [_]style.ChainStyle{ .{ .asym = "A#2", .style = null }, .{ .asym = "B#2", .style = null } };
+    const passes = try scene.Passes.init(gpa, model, .{ .chain_styles = &hidden }, .cartoon);
+    defer gpa.free(passes.per_chain);
+    defer gpa.free(passes.hetero_hidden);
+    try std.testing.expectEqual(@as(?style.Style, .cartoon), passes.per_chain[0]);
+    try std.testing.expectEqual(@as(?style.Style, null), passes.per_chain[1]);
+    var ligands: [2]bool = undefined;
+    var seen: usize = 0;
+    for (model.atoms) |atom| {
+        if (!atom.hetero) continue;
+        ligands[seen] = passes.hides(model, atom);
+        seen += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 2), seen);
+    try std.testing.expect(!ligands[0] and ligands[1]);
+}
+
 test "an assembly is looked at along its symmetry axis when asked to" {
     const gpa = std.testing.allocator;
-    // Two copies, the second a half turn about the x axis from the first.
-    const dimer = tiny ++
-        \\loop_
-        \\_pdbx_struct_oper_list.id
-        \\_pdbx_struct_oper_list.matrix[1][1]
-        \\_pdbx_struct_oper_list.matrix[1][2]
-        \\_pdbx_struct_oper_list.matrix[1][3]
-        \\_pdbx_struct_oper_list.vector[1]
-        \\_pdbx_struct_oper_list.matrix[2][1]
-        \\_pdbx_struct_oper_list.matrix[2][2]
-        \\_pdbx_struct_oper_list.matrix[2][3]
-        \\_pdbx_struct_oper_list.vector[2]
-        \\_pdbx_struct_oper_list.matrix[3][1]
-        \\_pdbx_struct_oper_list.matrix[3][2]
-        \\_pdbx_struct_oper_list.matrix[3][3]
-        \\_pdbx_struct_oper_list.vector[3]
-        \\1 1 0 0 0 0 1 0 0 0 0 1 0
-        \\2 1 0 0 0 0 -1 0 12 0 0 -1 0
-        \\_pdbx_struct_assembly_gen.assembly_id 1
-        \\_pdbx_struct_assembly_gen.oper_expression 1,2
-        \\_pdbx_struct_assembly_gen.asym_id_list A,B
-        \\
-    ;
     var loaded = try load(gpa, dimer, .{ .assembly = "1", .along = 2 });
     defer loaded.deinit();
     try std.testing.expectApproxEqAbs(@as(f32, 1), @abs(loaded.view.rotation[2][0]), 1e-5);

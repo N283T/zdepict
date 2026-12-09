@@ -302,20 +302,29 @@ pub const Options = struct {
     /// frame does, whichever of them are read.
     unframed_waters: bool = false,
 
-    /// The style of the chains with this id, where `default` is the
-    /// picture's; `null` when they are hidden.
-    pub fn chainStyle(self: Options, id: []const u8, default: Style) ?Style {
-        const one = self.chainEntry(id) orelse return default;
+    /// The style of the chains with this id in copy `copy` of an assembly
+    /// (1 for the deposited coordinates), where `default` is the picture's;
+    /// `null` when they are hidden.
+    pub fn chainStyle(self: Options, id: []const u8, copy: u32, default: Style) ?Style {
+        const one = self.chainEntry(id, copy) orelse return default;
         const chosen = one.style orelse return null;
         return if (chosen == .auto) default else chosen;
     }
 
-    /// What was asked for the chains with this id: their own entry, else
+    /// What was asked for the chains with this id in copy `copy`: the
+    /// entry for that copy alone (`A#2`), else for every copy (`A`), else
     /// the one for `*`.
-    pub fn chainEntry(self: Options, id: []const u8) ?ChainStyle {
+    pub fn chainEntry(self: Options, id: []const u8, copy: u32) ?ChainStyle {
+        var best: ?ChainStyle = null;
+        var closest: u2 = 0;
         for (self.chain_styles) |one| {
-            if (std.mem.eql(u8, one.asym, id)) return one;
+            const how = chainMatch(one.asym, id, copy);
+            if (how > closest) {
+                best = one;
+                closest = how;
+            }
         }
+        if (best) |one| return one;
         for (self.chain_styles) |one| {
             if (std.mem.eql(u8, one.asym, "*")) return one;
         }
@@ -330,13 +339,38 @@ pub const Options = struct {
         return false;
     }
 
-    /// Whether the chains with this id are hidden together with their
-    /// ligands.
-    pub fn hidesLigandsOf(self: Options, id: []const u8) bool {
-        const one = self.chainEntry(id) orelse return false;
+    /// Whether the chains with this id in copy `copy` are hidden together
+    /// with their ligands.
+    pub fn hidesLigandsOf(self: Options, id: []const u8, copy: u32) bool {
+        const one = self.chainEntry(id, copy) orelse return false;
         return one.style == null and !one.ligands;
     }
 };
+
+/// How closely `name`, a chain as an option names it, names the chain
+/// with id `id` in copy `copy` of an assembly: `A#2` names the second copy
+/// of chain A alone (2), `A` every copy of it (1), any other name none
+/// (0). A chain id holds no `#`, so the two cannot be confused.
+pub fn chainMatch(name: []const u8, id: []const u8, copy: u32) u2 {
+    if (std.mem.indexOfScalar(u8, name, '#')) |at| {
+        if (!std.mem.eql(u8, name[0..at], id)) return 0;
+        const asked = std.fmt.parseInt(u32, name[at + 1 ..], 10) catch return 0;
+        return if (asked == copy) 2 else 0;
+    }
+    return if (std.mem.eql(u8, name, id)) 1 else 0;
+}
+
+test "a chain is named for every copy or for one" {
+    try std.testing.expectEqual(@as(u2, 1), chainMatch("A", "A", 3));
+    try std.testing.expectEqual(@as(u2, 2), chainMatch("A#3", "A", 3));
+    try std.testing.expectEqual(@as(u2, 0), chainMatch("A#2", "A", 3));
+    try std.testing.expectEqual(@as(u2, 0), chainMatch("B#3", "A", 3));
+    const styles = [_]ChainStyle{ .{ .asym = "*", .style = null }, .{ .asym = "A", .style = .cartoon }, .{ .asym = "A#2", .style = .surface } };
+    const options: Options = .{ .chain_styles = &styles };
+    try std.testing.expectEqual(@as(?Style, .cartoon), options.chainStyle("A", 1, .atoms));
+    try std.testing.expectEqual(@as(?Style, .surface), options.chainStyle("A", 2, .atoms));
+    try std.testing.expectEqual(@as(?Style, null), options.chainStyle("B", 2, .atoms));
+}
 
 pub const highlight: Rgb = .{ 0xff, 0xd2, 0x1f };
 
@@ -746,15 +780,23 @@ pub const Scheme = struct {
         return self.by.perResidue() or self.painted.chains.len > 0;
     }
 
-    /// The colour chosen for this chain by itself, if one was, else the
-    /// one chosen for `*`, every chain not named.
+    /// The colour chosen for this chain by itself, if one was (for its copy
+    /// of an assembly alone, `A#2`, before every copy, `A`), else the one
+    /// chosen for `*`, every chain not named.
     fn given(self: Scheme, c: structure.Chain) ?Rgb {
+        const copy = if (self.model) |model| model.copyOf(c.ordinal) else 1;
         var rest: ?Rgb = null;
+        var best: ?Rgb = null;
+        var closest: u2 = 0;
         for (self.chain_colors) |one| {
-            if (std.mem.eql(u8, one.asym, c.id(self.chain_ids))) return one.rgb;
+            const how = chainMatch(one.asym, c.id(self.chain_ids), copy);
+            if (how > closest) {
+                best = one.rgb;
+                closest = how;
+            }
             if (std.mem.eql(u8, one.asym, "*")) rest = one.rgb;
         }
-        return rest;
+        return best orelse rest;
     }
 
     pub fn chain(self: Scheme, c: structure.Chain, chain_index: usize) Rgb {
