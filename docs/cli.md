@@ -629,7 +629,11 @@ is drawn ends, about 2 A past the atoms, with room for the ink and, unless
 scale the untrimmed one has, `--zoom` included, but for `--trim-margin`:
 the scale is fitted with that margin in place of the usual 20 pixels, so
 `--trim-margin 40` gives a slightly smaller scale than no `--trim`.
-`-v` reports the size and the scale of the PNG it wrote.
+`-v` reports the size and the scale of the PNG it wrote, and on a line
+of its own what the picture spans in Angstroms at that scale (its width
+and height divided by the pixels per Angstrom), such as `1eve: 102.7 x
+77.0 Angstrom across the picture`, so that a scale bar needs no
+arithmetic.
 
 ## Where atoms are
 

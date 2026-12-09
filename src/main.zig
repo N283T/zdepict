@@ -717,7 +717,7 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
         fail(io, "{s}: component, {d} atoms, style {s}, look {s}, {d} bytes", .{
             name, summary.atoms, @tagName(summary.style), @tagName(summary.look), bytes,
         });
-        if (summary.scale > 0) fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
+        reportSize(io, name, summary);
         return;
     }
     fail(io, "{s}: {d} chains, {d} residues, {d} atoms ({d} hetero), style {s}, look {s}, secondary structure {s}, {d} bytes", .{
@@ -728,7 +728,17 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
         if (summary.strands_missing) "assigned (the file records no strands)" else if (summary.assigned_ss) "assigned" else "recorded",
         bytes,
     });
-    if (summary.scale > 0) fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
+    reportSize(io, name, summary);
+}
+
+/// The size of a PNG in pixels and its scale, then what it spans in
+/// Angstroms at that scale, for a scale bar.
+fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
+    if (summary.scale <= 0) return;
+    fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
+    const width: f32 = @floatFromInt(summary.width);
+    const height: f32 = @floatFromInt(summary.height);
+    fail(io, "{s}: {d:.1} x {d:.1} Angstrom across the picture", .{ name, width / summary.scale, height / summary.scale });
 }
 
 pub fn main(init: std.process.Init) !u8 {
