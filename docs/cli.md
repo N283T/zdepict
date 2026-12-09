@@ -65,6 +65,10 @@ Drawing:
                           Multiply the radius of the tube of the
                           backbone style (and of --within backbone),
                           such as 0.3 for fine filaments (default: 1)
+      --surface-smooth <0.5-3>
+                          How smooth the surface is: 3 melts a small
+                          protein into nearly one bead, 0.5 follows
+                          the atoms closely (default: 1)
       --helix <name>      ribbon or cylinder: how a cartoon draws
                           helices (default: ribbon)
       --nucleic <name>    rods, slabs or rings: how the bases of a
@@ -100,6 +104,10 @@ Drawing:
                           face-on and opaque where it turns away, as
                           glass and water are; 1 leaves the middle
                           nearly clear (default: 0)
+      --glass-rim-color <hex>
+                          With --glass-rim: the colour the surface
+                          turns to where it turns away, such as white
+                          for a lit rim (default: its own colour)
       --glass-ink <hex>   With --see-through: the colour of the
                           surface's outline, such as a light one on a
                           dark background
@@ -137,7 +145,10 @@ Drawing:
                           :NAME, @atom, joined as in '/A:10-20@CA';
                           all, protein, nucleic, polymer, ligand, ion
                           or hetero; 'within <A> of <selection>'; and
-                          ~ (not), & (and), | (or) with parentheses.
+                          ~ (not), & (and), | (or) with parentheses,
+                          as in 'protein & @CA'. /A is the label
+                          chain id (unless --chain-ids auth), :30-280
+                          the author's residue numbers.
       --ligand-carbon <hex>
                           Colour of the ligands' carbon atoms
                           (default: grey)
@@ -157,6 +168,8 @@ Drawing:
                           Multiply the radius of the ligands' sticks
                           and spheres, so that ions are small stars or
                           bold dots (default: 1)
+      --waters            Draw the water of a crystal structure (HOH),
+                          each oxygen a small ball, as a ligand
       --hide-ligands <ids>
                           Do not draw the ligands with these chemical
                           component ids, such as 'OLA,PEG,SO4'
@@ -173,6 +186,9 @@ Drawing:
                           for the five-fold axis of a virus, in place
                           of the automatic view: from the --assembly
                           operators, else from chains of one entity
+      --upright           Stand the longest extent up the picture, its
+                          thinner end up, in place of across it; with
+                          --along, the longest extent across the axis
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
       --zoom <factor>     Enlarge about the centre (default: 1)
@@ -244,6 +260,9 @@ PNG only:
                           (default: 1); 2 is clearly brighter
       --dots <0.2-5>      Multiply the size of the dots of the comic
                           look, apart from --contrast (default: 1)
+      --hatch-lines <0.2-5>
+                          Multiply the spacing of the lines of the
+                          hatch look; 0.5 is twice as fine (default: 1)
       --glow <0-8>        Reach of the glow of the neon look, as a
                           multiple of its own; 0 is none (default: 1)
       --no-shadow         No drop shadow
@@ -268,8 +287,9 @@ PNG only:
       --where-b <selection>
                           As --where-centroid, for the polymer
                           residues, with the B-factor of each one's
-                          CA (or P) after y: the pLDDT of a predicted
-                          model
+                          CA (or P) after y (the pLDDT of a predicted
+                          model), its colour as #rrggbb and its
+                          secondary structure, H, E or -
       --list              Write the entry's title, chains, ligands and
                           assemblies, with the ids the options take,
                           and no picture
