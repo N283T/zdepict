@@ -647,8 +647,17 @@ is looked at down its axis with or without `--assembly`. Of the two ends
 of the axis the view takes the one nearer the automatic view, and
 `--rotate`, `--zoom` and `--pan` apply after it; so `--rotate 0,0,36`
 turns the picture about the axis. A structure with no such axis is an
-error (exit status 1). It applies to PNG, SVG and movies that turn
-the structure; the viewer does not take it.
+error (exit status 1), and the message lists the orders of the axes it
+has, looked for in the same two ways. A ring of six built as two rings
+of three, such as `2dga --assembly 1`, `4r2x` or `1dm5`, has a three-fold
+axis and two-fold ones across it but no six-fold one:
+
+```text
+zdepict: 2dga.cif.gz: no 6-fold axis; found: 3-fold, 2-fold. A ring of 6 made as 2 rings of 3 has no 6-fold axis; if this is one, --along 3 looks down its axis
+```
+
+It applies to PNG, SVG and movies that turn the structure; the viewer
+does not take it.
 
 `--scale` sets the picture's scale in pixels per Angstrom instead of
 fitting it, so that pictures of different structures can be laid side by

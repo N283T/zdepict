@@ -71,16 +71,49 @@ pub fn principalView(points: []const Vec3) View {
 /// taken.
 pub fn symmetryAxis(rotations: []const Mat3, fold: u32) ?Vec3 {
     if (fold < 2 or rotations.len < 2) return null;
-    const first = rotations[0];
     for (rotations[1..]) |rotation| {
-        // The rotation times the transpose of the first.
-        var m: Mat3 = undefined;
-        for (0..3) |i| {
-            for (0..3) |j| m[i][j] = vec.dot(rotation[i], first[j]);
-        }
-        if (turnAxis(m, fold, 1)) |axis| return axis;
+        if (turnAxis(relative(rotations[0], rotation), fold, 1)) |axis| return axis;
     }
     return null;
+}
+
+/// The orders of the turns there are: `found.isSet(n)` where an n-fold
+/// axis was found, for n from 2 to `max_fold`.
+pub const Folds = std.StaticBitSet(max_fold + 1);
+
+/// The largest order `--along` takes.
+pub const max_fold = 360;
+
+/// Marks in `found` the order of every turn among the symmetries of an
+/// assembly that `symmetryAxis` would find, by the same test.
+pub fn symmetryFolds(rotations: []const Mat3, found: *Folds) void {
+    if (rotations.len < 2) return;
+    for (rotations[1..]) |rotation| {
+        if (foldOf(relative(rotations[0], rotation), 1)) |fold| found.set(fold);
+    }
+}
+
+/// `rotation` times the transpose of `first`: the turn from one to the
+/// other.
+fn relative(first: Mat3, rotation: Mat3) Mat3 {
+    var m: Mat3 = undefined;
+    for (0..3) |i| {
+        for (0..3) |j| m[i][j] = vec.dot(rotation[i], first[j]);
+    }
+    return m;
+}
+
+/// The order of `m`, a rotation, if it turns by a whole fraction of a turn
+/// (a `fold`-th) give or take `tolerance` degrees and `fold` is no more
+/// than `max_fold`; else `null`.
+pub fn foldOf(m: Mat3, tolerance: f32) ?u32 {
+    const cosine = std.math.clamp((m[0][0] + m[1][1] + m[2][2] - 1) / 2, -1, 1);
+    const angle = std.math.acos(cosine);
+    if (angle < std.math.degreesToRadians(1)) return null;
+    const fold = @round(2 * std.math.pi / angle);
+    if (fold < 2 or fold > max_fold) return null;
+    if (@abs(angle - 2 * std.math.pi / fold) > std.math.degreesToRadians(tolerance)) return null;
+    return @intFromFloat(fold);
 }
 
 /// The axis of `m`, a rotation, as a unit vector, if it turns by a
@@ -120,6 +153,18 @@ pub fn turnAxis(m: Mat3, fold: u32, tolerance: f32) ?Vec3 {
 /// common are not compared.
 pub fn chainAxis(gpa: std.mem.Allocator, model: *const structure.Structure, fold: u32) std.mem.Allocator.Error!?Vec3 {
     if (fold < 2) return null;
+    return chainSearch(gpa, model, fold, null);
+}
+
+/// Marks in `found` the order of every turn between chains of one entity
+/// that `chainAxis` would take for a symmetry, by the same tests.
+pub fn chainFolds(gpa: std.mem.Allocator, model: *const structure.Structure, found: *Folds) std.mem.Allocator.Error!void {
+    _ = try chainSearch(gpa, model, 0, found);
+}
+
+/// `chainAxis`, or with `found` the orders of all the symmetries there are,
+/// marked in it, and `null`.
+fn chainSearch(gpa: std.mem.Allocator, model: *const structure.Structure, fold: u32, found: ?*Folds) std.mem.Allocator.Error!?Vec3 {
     var reference: std.ArrayList(Vec3) = .empty;
     defer reference.deinit(gpa);
     var mobile: std.ArrayList(Vec3) = .empty;
@@ -159,12 +204,13 @@ pub fn chainAxis(gpa: std.mem.Allocator, model: *const structure.Structure, fold
                 squares += vec.dot(d, d);
             }
             if (squares / @as(f32, @floatFromInt(reference.items.len)) > 2 * 2) continue;
-            const axis = turnAxis(motion.rotation, fold, 3) orelse continue;
+            const order = if (found != null) foldOf(motion.rotation, 3) orelse continue else fold;
+            const axis = turnAxis(motion.rotation, order, 3) orelse continue;
             // What is left of the motion once the turn is taken out: its
             // part along the axis is the slide of a screw.
             const shift = vec.sub(motion.to, vec.apply(motion.rotation, motion.from));
             if (@abs(vec.dot(shift, axis)) > 2) continue;
-            return axis;
+            if (found) |set| set.set(order) else return axis;
         }
     }
     return null;

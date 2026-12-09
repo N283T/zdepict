@@ -396,11 +396,31 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     errdefer loaded.deinit();
     if (options.along) |fold| {
         const entry = &loaded.subject.entry;
+        if (fold > orient.max_fold) return error.NoSymmetryAxis;
         const axis = orient.symmetryAxis(entry.rotations, fold) orelse
             (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
         loaded.view = orient.along(loaded.view, axis);
     }
     return loaded;
+}
+
+/// The orders of the symmetry axes `--along` can look down in what
+/// `source` and `options` make, `options.along` aside: those among the
+/// assembly's operators and those between chains of one entity, as
+/// `load` looks for them. A chemical component has none.
+pub fn symmetryFolds(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadError!orient.Folds {
+    var found: orient.Folds = .empty;
+    var without = options;
+    without.along = null;
+    var loaded = try load(gpa, source, without);
+    defer loaded.deinit();
+    const entry = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return found,
+    };
+    orient.symmetryFolds(entry.rotations, &found);
+    try orient.chainFolds(gpa, entry, &found);
+    return found;
 }
 
 /// Makes a structure ready to be drawn; it is freed if that fails. With
@@ -1916,6 +1936,10 @@ test "an assembly is looked at along its symmetry axis when asked to" {
     defer loaded.deinit();
     try std.testing.expectApproxEqAbs(@as(f32, 1), @abs(loaded.view.rotation[2][0]), 1e-5);
     try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .assembly = "1", .along = 3 }));
+    // What there is instead: the half turn.
+    const found = try symmetryFolds(gpa, dimer, .{ .assembly = "1", .along = 3 });
+    try std.testing.expectEqual(@as(usize, 1), found.count());
+    try std.testing.expect(found.isSet(2));
     try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .along = 2 }));
 
     // The same, with one operator to a row.

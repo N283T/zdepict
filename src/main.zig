@@ -673,7 +673,7 @@ const Batch = struct {
             if (index >= self.jobs.len) return;
             self.one(self.jobs[index]) catch |err| {
                 _ = self.failed.fetchAdd(1, .monotonic);
-                fail(self.io, "{s}: {s}", .{ self.jobs[index].name, reason(err) });
+                if (err != error.Reported) fail(self.io, "{s}: {s}", .{ self.jobs[index].name, reason(err) });
             };
         }
     }
@@ -697,7 +697,11 @@ const Batch = struct {
 
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        const summary = try zdepict.render(gpa, source, &out.writer, self.options);
+        const summary = zdepict.render(gpa, source, &out.writer, self.options) catch |err| {
+            if (err != error.NoSymmetryAxis) return err;
+            noAxis(self.io, gpa, job.name, source, self.options);
+            return error.Reported;
+        };
 
         var name_buffer: [512]u8 = undefined;
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
@@ -716,7 +720,45 @@ fn reason(err: anyerror) []const u8 {
     };
 }
 
-/// Warns that a trimmed picture did not hold all that is drawn, and says
+/// Says that there is no axis of the order `--along` asks for, and which
+/// orders there are, so that a ring of six made as two rings of three
+/// (which has a three-fold axis and no six-fold one) says what to ask for.
+fn noAxis(io: std.Io, gpa: std.mem.Allocator, name: []const u8, source: []const u8, options: zdepict.Options) void {
+    const fold = options.along orelse return;
+    const found = zdepict.symmetryFolds(gpa, source, options) catch {
+        fail(io, "{s}: {s}", .{ name, reason(error.NoSymmetryAxis) });
+        return;
+    };
+    var buffer: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    writeFolds(&w, fold, found, options.assembly != null) catch {};
+    fail(io, "{s}: {s}", .{ name, w.buffered() });
+}
+
+/// The message of `noAxis`: no axis of order `fold`, and those `found`,
+/// from the highest order down, with what to ask for instead.
+fn writeFolds(w: *std.Io.Writer, fold: u32, found: zdepict.orient.Folds, assembly: bool) std.Io.Writer.Error!void {
+    try w.print("no {d}-fold axis", .{fold});
+    if (found.count() == 0) {
+        try w.writeAll("; found none: no two operators of the assembly, nor two chains of one entity, differ by a turn");
+        if (!assembly) try w.writeAll(" (--assembly 1 builds the biological assembly, where there may be one)");
+        return;
+    }
+    try w.writeAll("; found: ");
+    var first = true;
+    var order: usize = zdepict.orient.max_fold;
+    // The highest order found that divides the one asked for: a ring of
+    // that many made of rings of this many.
+    var part: ?usize = null;
+    while (order >= 2) : (order -= 1) {
+        if (!found.isSet(order)) continue;
+        try w.print("{s}{d}-fold", .{ if (first) "" else ", ", order });
+        first = false;
+        if (part == null and fold % order == 0) part = order;
+    }
+    if (part) |p| try w.print(". A ring of {d} made as {d} rings of {d} has no {d}-fold axis; if this is one, --along {d} looks down its axis", .{ fold, fold / p, p, fold, p });
+}
+
 /// what size would.
 fn warnCut(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     const needs = summary.cut orelse return;
@@ -1226,7 +1268,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         };
         defer gpa.free(source);
         var loaded = zdepict.load(gpa, source, args.options) catch |err| {
-            fail(io, "cannot draw {s}: {s}", .{ path, reason(err) });
+            if (err == error.NoSymmetryAxis) noAxis(io, gpa, path, source, args.options) else fail(io, "cannot draw {s}: {s}", .{ path, reason(err) });
             return Exit.failure;
         };
         defer loaded.deinit();
@@ -1253,6 +1295,16 @@ fn parseSize(text: []const u8) ?u32 {
     const value = std.fmt.parseInt(u32, text, 10) catch return null;
     if (value == 0 or value > 8192) return null;
     return value;
+}
+
+test "a missing axis is told with the orders there are and what to ask for" {
+    var buffer: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    var found: zdepict.orient.Folds = .empty;
+    found.set(3);
+    found.set(2);
+    try writeFolds(&w, 6, found, true);
+    try std.testing.expectEqualStrings("no 6-fold axis; found: 3-fold, 2-fold. A ring of 6 made as 2 rings of 3 has no 6-fold axis; if this is one, --along 3 looks down its axis", w.buffered());
 }
 
 test {
