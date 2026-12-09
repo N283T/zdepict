@@ -128,6 +128,8 @@ pub const Options = struct {
     scale_lines: bool = false,
     /// See `paint.Options.dot_cell`.
     dot_cell: ?f32 = null,
+    /// See `paint.Options.dot_scale`.
+    dots: f32 = 1,
     /// See `paint.Options.hatch_gap`.
     hatch_gap: ?f32 = null,
     /// Empty margin on every side, in pixels.
@@ -1248,6 +1250,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .fill = std.math.clamp(options.fill, 0, 8),
         .saturation = std.math.clamp(options.saturation, 0, 5),
         .dot_cell = dotCellFor(options),
+        .dot_scale = options.dots,
         .hatch_gap = hatchGapFor(options),
         .ink = options.ink,
     });
@@ -1901,6 +1904,25 @@ test "the listing names each chain and ligand by the ids the options take" {
             "assembly\t1\t1 copy\n",
         all.written(),
     );
+}
+
+test "the comic look's dots are scaled as a cell that much larger would make them" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var comic: Options = .{ .width = 800, .height = 600, .supersample = 1, .draw = .{ .look = .comic, .style = .surface } };
+    var plain = try rasterize(gpa, &loaded, comic);
+    defer plain.deinit(gpa);
+    comic.dots = 2;
+    var doubled = try rasterize(gpa, &loaded, comic);
+    defer doubled.deinit(gpa);
+    try std.testing.expect(!std.mem.eql(u8, plain.rgba, doubled.rgba));
+    // The look's own cell at 800 pixels is 8.8.
+    comic.dots = 1;
+    comic.dot_cell = 2 * 8.8;
+    var wide = try rasterize(gpa, &loaded, comic);
+    defer wide.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, wide.rgba, doubled.rgba);
 }
 
 test "scaled lines bring the comic look's dots along, in a trimmed picture too" {

@@ -239,6 +239,8 @@ const usage =
     \\      --fill <0-8>        How heavily the chalk and neon looks fill
     \\                          their shapes, as a multiple of their own
     \\                          (default: 1); 2 is clearly brighter
+    \\      --dots <0.2-5>      Multiply the size of the dots of the comic
+    \\                          look, apart from --contrast (default: 1)
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -343,7 +345,7 @@ const valued = [_][]const u8{
     "--saturation",     "--scale",          "--element-color", "--see-through",  "--within",       "--fill",          "--glass",
     "--hide-ligands",   "--solid",          "--along",         "--ligand-color", "--ligand-scale", "--over",          "--trim-margin",
     "--where",          "--where-centroid", "--glass-shade",   "--glass-rim",    "--glass-ink",    "--over-color",    "--over-scale",
-    "--backbone-scale",
+    "--backbone-scale", "--dots",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -623,6 +625,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
         o.fill = v;
+    } else if (eql(u8, name, "--dots")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.dots = v;
     } else if (eql(u8, name, "--glow")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
