@@ -258,6 +258,10 @@ pub const Summary = struct {
     /// Of a PNG: where the centres of those two atoms lie in the picture,
     /// in pixels from its top left corner, as `where` gives them.
     longest_ends: [2][2]f32 = .{ .{ 0, 0 }, .{ 0, 0 } },
+    /// Those two atoms named as `--where` names an atom, its fields apart
+    /// by spaces: chain, residue name, number and atom name (and of an
+    /// assembly, the copy after a `#`), or of a component its atom's name.
+    longest_atoms: [2]AtomName = .{ .{}, .{} },
     /// With `--color bfactor` or `plddt`: how the residues were coloured,
     /// and the lowest and highest B-factor of the residues.
     b_by: ?style.ColorBy = null,
@@ -265,6 +269,35 @@ pub const Summary = struct {
     /// With `--color bfactor`: the B-factors drawn blue and red, the ends
     /// of the scale (`style.bRange`).
     b_scale: [2]f32 = .{ 0, 0 },
+};
+
+/// A short text naming an atom, kept in place so that a `Summary` owns
+/// nothing.
+pub const AtomName = struct {
+    bytes: [48]u8 = undefined,
+    len: usize = 0,
+
+    pub fn text(self: *const AtomName) []const u8 {
+        return self.bytes[0..self.len];
+    }
+
+    /// The name of atom `index` of `loaded`, with chain ids by `ids`.
+    pub fn of(loaded: *const Loaded, index: usize, ids: structure.ChainIds, copies: bool) AtomName {
+        var out: AtomName = .{};
+        const written = switch (loaded.subject) {
+            .compound => |*c| std.fmt.bufPrint(&out.bytes, "{s}", .{std.mem.trimEnd(u8, &c.atoms[index].name, " ")}),
+            .entry => |*model| name: {
+                const atom = model.atoms[index];
+                const insertion: []const u8 = if (atom.insertion > ' ') &.{atom.insertion} else "";
+                const head = std.fmt.bufPrint(&out.bytes, "{s} {s} {d}{s} {s}", .{ model.chainId(atom.chain, ids), model.componentId(atom.comp_key), atom.number, insertion, atom.nameText() }) catch break :name out.bytes[0..0];
+                if (!copies or model.asym_names.len == 0) break :name head;
+                const tail = std.fmt.bufPrint(out.bytes[head.len..], " #{d}", .{atom.chain / model.asym_names.len + 1}) catch break :name head;
+                break :name out.bytes[0 .. head.len + tail.len];
+            },
+        } catch out.bytes[0..0];
+        out.len = written.len;
+        return out;
+    }
 };
 
 /// The longest distance between the centres of two atoms of `loaded` that
@@ -279,7 +312,9 @@ pub fn longestDrawn(gpa: std.mem.Allocator, loaded: *const Loaded, options: Opti
 
 /// The longest extent of `longestDrawn`, and the centres of the two atoms
 /// at its ends.
-pub const Longest = struct { length: f32 = 0, ends: [2]vec.Vec3 = .{ .{ 0, 0, 0 }, .{ 0, 0, 0 } } };
+/// `at` is the two atoms' places among the atoms of the entry or the
+/// component, once `longestEnds` has them.
+pub const Longest = struct { length: f32 = 0, ends: [2]vec.Vec3 = .{ .{ 0, 0, 0 }, .{ 0, 0, 0 } }, at: [2]usize = .{ 0, 0 } };
 
 /// As `longestDrawn`, with the atoms at its ends.
 pub fn longestEnds(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Longest {
@@ -287,8 +322,12 @@ pub fn longestEnds(gpa: std.mem.Allocator, loaded: *const Loaded, options: Optio
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var points: std.ArrayList(vec.Vec3) = .empty;
+    var indices: std.ArrayList(usize) = .empty;
     switch (loaded.subject) {
-        .compound => |*c| for (c.atoms) |atom| try points.append(arena, atom.pos),
+        .compound => |*c| for (c.atoms, 0..) |atom, index| {
+            try points.append(arena, atom.pos);
+            try indices.append(arena, index);
+        },
         .entry => |*model| {
             const chosen = solid.resolveStyle(model, options.draw.style);
             const passes = try scene.Passes.init(arena, model, options.draw, chosen);
@@ -296,10 +335,13 @@ pub fn longestEnds(gpa: std.mem.Allocator, loaded: *const Loaded, options: Optio
                 if (passes.hides(model, index)) continue;
                 if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
                 try points.append(arena, atom.pos);
+                try indices.append(arena, index);
             }
         },
     }
-    return diameter(points.items);
+    var longest = diameter(points.items);
+    if (points.items.len >= 2) longest.at = .{ indices.items[longest.at[0]], indices.items[longest.at[1]] };
+    return longest;
 }
 
 /// The largest distance between two of `points` (see `longestDrawn`), and
@@ -345,7 +387,7 @@ fn diameter(points: []const vec.Vec3) Longest {
         }
         if (!grew) break;
     }
-    return .{ .length = best, .ends = .{ points[a], points[b] } };
+    return .{ .length = best, .ends = .{ points[a], points[b] }, .at = .{ a, b } };
 }
 
 /// Writes `text` on one line of a listing: a tab or a line break in it
@@ -1969,9 +2011,10 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             const longest = try longestEnds(gpa, loaded, options);
             summary.longest = longest.length;
             const view = turned(loaded.view, sized(loaded, options).turn);
-            for (longest.ends, &summary.longest_ends) |end, *at| {
+            for (longest.ends, longest.at, &summary.longest_ends, &summary.longest_atoms) |end, index, *at, *named| {
                 const p = view.apply(end);
                 at.* = .{ image.origin[0] + p[0] * image.scale, image.origin[1] - p[1] * image.scale };
+                if (longest.length > 0) named.* = .of(loaded, index, options.draw.chain_ids, options.assembly != null);
             }
             if (loaded.subject == .entry) {
                 const model = &loaded.subject.entry;
@@ -3497,6 +3540,15 @@ test "the longest extent is the largest distance between two atoms drawn" {
         const text = try std.fmt.bufPrint(&buffer, "\t{d:.1}\t{d:.1}\n", .{ end[0], end[1] });
         try std.testing.expect(std.mem.indexOf(u8, places.written(), text) != null);
     }
+    // And names them.
+    var names = [_][]const u8{ summary.longest_atoms[0].text(), summary.longest_atoms[1].text() };
+    std.mem.sort([]const u8, &names, {}, struct {
+        fn less(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.lessThan(u8, a, b);
+        }
+    }.less);
+    try std.testing.expectEqualStrings("A ALA 1 CA", names[0]);
+    try std.testing.expectEqualStrings("A ALA 3 CA", names[1]);
 }
 
 test "the contrast tells over all its range, in the comic look too" {

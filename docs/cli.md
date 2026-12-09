@@ -1307,6 +1307,11 @@ arithmetic. The lines after it measure what is drawn:
   atoms farthest apart` is the true length of what is drawn, in three
   dimensions: what a picture turned any way could show at most, apart
   from the atoms' own radii. Hidden chains and ligands do not count.
+- `4hhb: those atoms are D LYS 120 NZ and B LYS 120 NZ` names the two
+  atoms at its ends as `--where` names an atom (chain, residue name,
+  number, atom name; of an assembly, the copy after `#`, as in `D GOL 371
+  O2 #6`), so that a caption can say what the length is measured
+  between.
 - `1a4y: those centres lie at 731.7,145.1 and 51.0,416.4 pixels from the
   top left corner, 732.8 pixels apart in the picture` gives the two ends
   of that extent in the picture, in the coordinates of `--where` (the

@@ -1186,6 +1186,8 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     }
     fail(io, "{s}: its longest extent is {d:.1} Angstrom, between the centres of the atoms farthest apart", .{ name, summary.longest });
     const ends = summary.longest_ends;
+    const atoms = &summary.longest_atoms;
+    if (atoms[0].len > 0) fail(io, "{s}: those atoms are {s} and {s}", .{ name, atoms[0].text(), atoms[1].text() });
     fail(io, "{s}: those centres lie at {d:.1},{d:.1} and {d:.1},{d:.1} pixels from the top left corner, {d:.1} pixels apart in the picture", .{
         name, ends[0][0], ends[0][1], ends[1][0], ends[1][1], std.math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]),
     });
