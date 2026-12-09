@@ -450,16 +450,24 @@ Dragging the panel's edge makes it wider or narrower (a double-click there
 puts it back), and the browser remembers the width.
 
 Save takes a format and what goes with it, and says how large the file's
-picture will be:
+picture will be and, for a film, how many frames and seconds:
 
-- **PNG**: one, two or three pixels to each point of the picture on the
-  page.
+- **PNG**: the picture as seen or the whole structure fitted to it; one,
+  two or three pixels to each point of the picture on the page, or a width
+  in pixels; how much it is smoothed; and whether the empty margin is
+  trimmed. Copy puts it on the clipboard instead of in a file.
 - **SVG**: a vector drawing from the same direction, fitted to the whole
   structure.
-- **GIF**: the trajectory, or a full turn in one, two or four seconds, with
-  the longer side 480, 720 or 1080 pixels.
-- **Background**: clear, as the page shows it, or white. A background
-  chosen under Colour, or a look's own paper, stays.
+- **GIF** and **MP4**: the trajectory played (from a first to a last frame,
+  by a step), a full turn, or a rock to either side by 15 to 90 degrees; a
+  turn or a rock takes one to eight seconds. The longer side is 480, 720 or
+  1080 pixels and the rate 10 to 30 pictures a second. The MP4 is H.264,
+  encoded by the browser (WebCodecs), and is on offer where the browser can
+  do that.
+- **Name**: what the file is called; the name of what is open otherwise.
+- **Background**: clear, as the page shows it, white, or any colour. A
+  background chosen under Colour, or a look's own paper, stays, and an MP4
+  has the page's colour where a clear one is asked.
 
 Style has two parts:
 
