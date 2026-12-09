@@ -1040,12 +1040,17 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .within = if (options.within) |chosen| @tagName(chosen) else "",
         .ligands_over = options.ligands_over,
         .glass = if (options.glass) |rgb| zdepict.style.pack(rgb) else null,
+        .over = options.over,
+        .solid = options.solid,
         .paints = options.draw.paints,
         .assembly = options.assembly orelse "",
         .component = options.component orelse "",
         .chain_colors = options.draw.chain_colors,
         .chain_styles = options.draw.chain_styles,
         .ligand_carbon = if (options.draw.ligand_carbon) |rgb| zdepict.style.pack(rgb) else null,
+        .ligand_colors = options.draw.ligand_colors,
+        .ligand_scale = options.draw.ligand_scale,
+        .hidden_ligands = options.draw.hidden_ligands,
     };
 }
 

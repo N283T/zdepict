@@ -139,6 +139,16 @@ pub const ChainColor = struct {
 pub const LigandColor = struct {
     id: []const u8,
     rgb: Rgb,
+
+    /// As the HTML viewer takes it: the id and the colour as 0xRRGGBB.
+    pub fn jsonStringify(self: LigandColor, json: anytype) !void {
+        try json.beginObject();
+        try json.objectField("id");
+        try json.write(self.id);
+        try json.objectField("rgb");
+        try json.write(pack(self.rgb));
+        try json.endObject();
+    }
 };
 
 /// A colour for the residues of a selection.

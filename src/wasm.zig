@@ -65,6 +65,7 @@ const Slot = enum(usize) {
     gloss,
     see_through,
     fill,
+    ligand_scale,
     zoom,
     pan_x,
     pan_y,
@@ -500,6 +501,79 @@ export fn zs_sticks(ptr: [*]const u8, len: usize) u32 {
     return 1;
 }
 
+/// Colours the page gave to whole ligands, by chemical component id. The
+/// ids are copies.
+var ligand_colors: std.ArrayList(zdepict.style.LigandColor) = .empty;
+
+export fn zs_ligand_colors_clear() void {
+    for (ligand_colors.items) |one| gpa.free(one.id);
+    ligand_colors.clearRetainingCapacity();
+}
+
+/// Colours every ligand with this component id `rgb` (0xRRGGBB) in the
+/// pictures that follow. Returns 1 on success.
+export fn zs_ligand_color(ptr: [*]const u8, len: usize, rgb: u32) u32 {
+    const id = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    ligand_colors.append(gpa, .{ .id = id, .rgb = rgbOf(rgb) }) catch {
+        gpa.free(id);
+        return 0;
+    };
+    return 1;
+}
+
+/// A list of ids, as a comma-separated text the page hands over: the text
+/// is kept, and the ids are slices of it.
+const IdList = struct {
+    text: []u8 = &.{},
+    ids: std.ArrayList([]const u8) = .empty,
+
+    fn set(self: *IdList, given: []const u8) u32 {
+        const text = gpa.dupe(u8, given) catch return 0;
+        var ids: std.ArrayList([]const u8) = .empty;
+        var each = std.mem.tokenizeAny(u8, text, ", ");
+        while (each.next()) |id| {
+            ids.append(gpa, id) catch {
+                ids.deinit(gpa);
+                gpa.free(text);
+                return 0;
+            };
+        }
+        self.ids.deinit(gpa);
+        gpa.free(self.text);
+        self.* = .{ .text = text, .ids = ids };
+        return 1;
+    }
+};
+
+/// Component ids of the ligands left out, and ids of the chains whose
+/// surface stays opaque under the glass.
+var hidden_ligands: IdList = .{};
+var solid_chains: IdList = .{};
+/// The selection drawn over the glass.
+var over: []u8 = &.{};
+
+/// Leaves out the ligands with these component ids, such as "SO4,PEG", in
+/// the pictures that follow; empty for none. Returns 1 on success.
+export fn zs_hide_ligands(ptr: [*]const u8, len: usize) u32 {
+    return hidden_ligands.set(ptr[0..len]);
+}
+
+/// With see-through: keeps the surface of these chains, such as "A,B",
+/// opaque under the glass of the others; empty for none. Returns 1 on
+/// success.
+export fn zs_solid(ptr: [*]const u8, len: usize) u32 {
+    return solid_chains.set(ptr[0..len]);
+}
+
+/// With see-through: draws the residues of this selection over the glass,
+/// as sticks; empty for none. Returns 1 on success.
+export fn zs_over(ptr: [*]const u8, len: usize) u32 {
+    const text = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    gpa.free(over);
+    over = text;
+    return 1;
+}
+
 /// How many atoms of what is loaded the selection names, by the ids in
 /// the slots; -1 when the text is not a selection.
 export fn zs_selected(ptr: [*]const u8, len: usize) i32 {
@@ -605,6 +679,10 @@ fn options(width: u32, height: u32) zdepict.Options {
             .paints = paints.items,
             .chain_ids = enumOf(zdepict.structure.ChainIds, .chain_ids),
             .ligand_carbon = if (int(.has_ligand_carbon) != 0) rgbOf(int(.ligand_carbon)) else null,
+            .ligand_colors = ligand_colors.items,
+            // A block the page has not written yet holds 0.
+            .ligand_scale = if (float(.ligand_scale, 0) > 0) std.math.clamp(float(.ligand_scale, 0), 0.2, 5) else 1,
+            .hidden_ligands = hidden_ligands.ids.items,
         },
         .turn = turn,
         .zoom = float(.zoom, 0),
@@ -626,6 +704,8 @@ fn options(width: u32, height: u32) zdepict.Options {
         .within = if (int(.within) > 0) styles[@min(int(.within), styles.len) - 1] else null,
         .ligands_over = int(.ligands_over) != 0,
         .glass = if (int(.has_glass) != 0) rgbOf(int(.glass)) else null,
+        .over = over,
+        .solid = solid_chains.ids.items,
         .supersample = std.math.clamp(int(.supersample), 1, 4),
     };
 }
