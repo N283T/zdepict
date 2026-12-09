@@ -2173,11 +2173,28 @@ void main() {
   vec3 source = texelFetch(uAlbedo, p, 0).rgb;
   oGlow = vec4(uGlow * edge * (source + (1.0 - source) * 0.30), 1.0);
 }`,
+  // Which blocks of four by four samples hold an edge at all: the ink
+  // looks there first, and most blocks hold none.
+  coarseFragment: `#version 300 es
+precision highp float;
+uniform sampler2D uEdge;
+out vec4 oAny;
+void main() {
+  ivec2 base = ivec2(gl_FragCoord.xy) * 4;
+  ivec2 size = textureSize(uEdge, 0);
+  float any = 0.0;
+  for (int dy = 0; dy < 4; dy++) for (int dx = 0; dx < 4; dx++) {
+    ivec2 q = base + ivec2(dx, dy);
+    if (q.x < size.x && q.y < size.y) any = max(any, texelFetch(uEdge, q, 0).r);
+  }
+  oAny = vec4(any, 0.0, 0.0, 1.0);
+}`,
   paintFragment: `#version 300 es
 precision highp float;
 uniform sampler2D uAlbedo;   // colour; alpha is 1 where something is drawn
 uniform sampler2D uNormal;   // normal; alpha is the depth where drawn, else 0
 uniform sampler2D uEdge;
+uniform sampler2D uCoarse;   // whether a block of 4x4 samples holds an edge
 uniform sampler2D uGlow;
 uniform float uGlowGain;
 uniform sampler2D uRange;
@@ -2246,22 +2263,32 @@ void main() {
   ivec2 source = p;
   if (uInk.x > 0.0 && uInkStrength > 0.0 && !empty) {
     int reach = int(ceil(uInk.x));
-    for (int dy = -reach; dy <= reach; dy++) for (int dx = -reach; dx <= reach; dx++) {
-      if (dx == 0 && dy == 0) continue;
-      float weight = clamp(uInk.x + 0.5 - length(vec2(float(dx), float(dy))), 0.0, 1.0);
-      if (weight <= 0.0) continue;
-      ivec2 q = p + ivec2(dx, dy);
-      if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) continue;
-      vec4 from = texelFetch(uEdge, q, 0);
-      if (from.r < 0.5) continue;
-      float strength = 1.0;
-      if (covered) {
-        float step_ = from.g - depth;
-        strength = smooth_(uInk.y, uInk.z, step_);
-        if (from.b != here.b && step_ > 0.0) strength = max(strength, uInk.w);
+    // Every sample within reach, but a block of sixteen at a time: one
+    // look tells that a block holds no edge, and few hold one. Of equal
+    // inks the one first in rows from the bottom is taken, as when the
+    // samples were gone through in that order.
+    ivec2 low = max(p - reach, ivec2(0)) / 4, high = min(p + reach, size - 1) / 4;
+    for (int by = low.y; by <= high.y; by++) for (int bx = low.x; bx <= high.x; bx++) {
+      if (texelFetch(uCoarse, ivec2(bx, by), 0).r < 0.5) continue;
+      for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+        ivec2 q = ivec2(bx * 4 + i, by * 4 + j);
+        ivec2 d = q - p;
+        if (d == ivec2(0) || abs(d.x) > reach || abs(d.y) > reach) continue;
+        float weight = clamp(uInk.x + 0.5 - length(vec2(d)), 0.0, 1.0);
+        if (weight <= 0.0) continue;
+        if (q.x >= size.x || q.y >= size.y) continue;
+        vec4 from = texelFetch(uEdge, q, 0);
+        if (from.r < 0.5) continue;
+        float strength = 1.0;
+        if (covered) {
+          float step_ = from.g - depth;
+          strength = smooth_(uInk.y, uInk.z, step_);
+          if (from.b != here.b && step_ > 0.0) strength = max(strength, uInk.w);
+        }
+        float amount = strength * weight * uInkStrength;
+        bool earlier = q.y < source.y || (q.y == source.y && q.x < source.x);
+        if (amount > e || (amount == e && e > 0.0 && earlier)) { e = amount; source = q; }
       }
-      float amount = strength * weight * uInkStrength;
-      if (amount > e) { e = amount; source = q; }
     }
   }
   bool tinted = uLook == TOON || uLook == FLAT || uLook == SOFT || uLook == STICKER || uLook == SILHOUETTE;
@@ -2407,6 +2434,7 @@ function gpuStart() {
   g.spheres = compile(GLSL.sphereVertex, GLSL.sphereFragment);
   g.range = compile(GLSL.screenVertex, GLSL.rangeFragment);
   g.edge = compile(GLSL.screenVertex, GLSL.edgeFragment);
+  g.coarse = compile(GLSL.screenVertex, GLSL.coarseFragment);
   g.paint = compile(GLSL.screenVertex, GLSL.paintFragment);
   g.blur = compile(GLSL.screenVertex, GLSL.blurFragment);
   g.blurs = {};
@@ -2476,6 +2504,8 @@ function gpuResize(g, width, height, samples) {
   if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error("framebuffer");
   g.edgeTexture = texture(gl.RGBA32F, width, height, false);
   g.edgeFrame = frame(g.edgeTexture);
+  g.coarseTexture = texture(gl.R8, Math.ceil(width / 4), Math.ceil(height / 4), false);
+  g.coarseFrame = frame(g.coarseTexture);
   g.glow = null;
   g.ranges = [];
   for (let w = width, h = height; w > 1 || h > 1;) {
@@ -2654,6 +2684,11 @@ function gpuDraw(g) {
   gl.uniform1f(g.edge.uniforms.uGlow, look === "neon" ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   if (look === "neon") { gl.bindTexture(gl.TEXTURE_2D, g.glow); gl.generateMipmap(gl.TEXTURE_2D); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, g.coarseFrame);
+  gl.viewport(0, 0, Math.ceil(width / 4), Math.ceil(height / 4));
+  gl.useProgram(g.coarse.program);
+  bind(0, g.edgeTexture, g.coarse.uniforms.uEdge);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   const paper = paperOf(look);
   const plain = PLAIN_INK[look] || [0x22, 0x22, 0x28];
@@ -2681,6 +2716,7 @@ function gpuDraw(g) {
   bind(5, smallBlur, u.uSmall);
   bind(6, largeBlur, u.uLarge);
   bind(7, dropBlur, u.uDrop);
+  bind(8, g.coarseTexture, u.uCoarse);
   gl.uniform1f(u.uGlowGain, 1.1 * Math.max(inkWidth, 1) * tune.strength);
   gl.uniform2f(u.uSize, width, height);
   gl.uniform1f(u.uScale, scale);
