@@ -59,7 +59,8 @@
 
   /* The menu bar: each thing to do as a picture over its name. Some act at
      once; Save, Style and Colour bring their settings up beside the picture. */
-  #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 2px; align-items: stretch;
+  #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: nowrap; gap: 2px; align-items: stretch;
+    overflow-x: auto; scrollbar-width: none;
     max-width: calc(100% - var(--side) - 20px); box-sizing: border-box; padding: 4px; background: var(--panel);
     border: 1px solid var(--line); border-radius: 0; backdrop-filter: blur(6px); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); }
   #panel button { background: transparent; }
@@ -79,10 +80,11 @@
   #pace:not(.slowed) { min-width: 0; padding: 5px 8px; }
   #pace:not(.slowed) span { display: none; }
   #pace:not(.slowed) .icon { color: var(--dim); }
-  @media (max-width: 700px) {
-    #panel .tool { min-width: 0; padding: 6px; }
-    #panel .tool span { display: none; }
-  }
+  /* The bar keeps to one row: where it does not fit, the names go and the
+     pictures stay; narrower still, it scrolls sideways. */
+  #panel::-webkit-scrollbar { display: none; }
+  #panel.tight .tool { min-width: 0; padding: 6px; }
+  #panel.tight .tool span { display: none; }
 
   #side { position: fixed; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; width: var(--side-width, 300px); max-width: 100%;
     box-sizing: border-box; overflow-y: auto; background: var(--solid); border-left: 1px solid var(--line); }
@@ -191,9 +193,10 @@
   #fold { align-self: stretch; padding: 0 3px; border: 0; border-radius: 0; color: var(--dim); }
   #fold .icon { width: 14px; height: 14px; }
   body.bare #panel > :not(#fold) { display: none; }
-  body.bare #panel { padding: 2px; opacity: 0.6; box-shadow: none; }
-  body.bare #panel:hover { opacity: 1; }
-  body.bare #fold { padding: 5px 3px; }
+  /* Put away, the bar is as tall as it was: one tool stays, unseen and of
+     no width, to hold the height. */
+  body.bare #panel > #open { display: flex; visibility: hidden; width: 0; min-width: 0; padding-left: 0; padding-right: 0;
+    border-left: 0; border-right: 0; margin-left: -2px; overflow: hidden; }
   body.bare #fold .icon { transform: scaleX(-1); }
   body.bare #bar, body.bare #hints, body.bare #about, body.bare #player { display: none; }
   .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
@@ -711,6 +714,14 @@ let hasModel = false, info = null, picked = null;
 // An embedded trajectory: its bytes, and which frame is on show.
 let frameName = "", notice = "", making = false;
 let setBare = () => {};
+// The menu bar on one row: with the names where they fit, without where not.
+function fitBar() {
+  const bar = document.getElementById("panel");
+  // Put away, it stays as tall as it was.
+  if (document.body.classList.contains("bare")) return;
+  bar.classList.remove("tight");
+  if (bar.scrollWidth > bar.clientWidth + 0.5) bar.classList.add("tight");
+}
 // From Settings: how fast and which way Spin turns, whether the moving view
 // may slow itself, and which mouse buttons do what.
 let spinRate = 1, paceFixed = false, mouseThree = false;
@@ -2484,6 +2495,7 @@ function paceShow() {
   if (button.lastElementChild.textContent === name && button.classList.contains("slowed") === slowed) return;
   button.classList.toggle("slowed", slowed);
   button.lastElementChild.textContent = name;
+  fitBar();
   button.title = !slowed ? "Refresh: draw the moving view at full speed again" :
     "Slowed: the moving view could not keep pace and " +
     (gaveUp ? "fell back to the small draft" : [sparse ? `draws every ${glEvery} screen refreshes` : "", coarse ? "takes fewer samples a pixel" : ""].filter(Boolean).join(" and ")) +
@@ -2945,6 +2957,7 @@ function wire() {
     }
     if (name === "save") showSave(); else showFrameOf();
     // The picture's place has changed, as when the window is resized.
+    fitBar();
     interact();
     thumbsDue();
     askChains();
@@ -3015,6 +3028,7 @@ function wire() {
     const fitted = Math.round(Math.max(220, Math.min(width, 640, innerWidth - 240)));
     document.documentElement.style.setProperty("--side-width", fitted + "px");
     if (keep) { try { localStorage.setItem("zmolsnap.side", String(fitted)); } catch { /* no storage here */ } }
+    fitBar();
     interact();
     if (menu === "save") showSave();
   };
@@ -3147,7 +3161,7 @@ function wire() {
     interact();
   }, { passive: false });
   canvas.addEventListener("dblclick", () => document.getElementById("reset").click());
-  addEventListener("resize", () => { interact(); if (menu === "save") showSave(); });
+  addEventListener("resize", () => { fitBar(); interact(); if (menu === "save") showSave(); });
 
   const drop = document.getElementById("drop");
   addEventListener("dragover", event => { event.preventDefault(); drop.style.display = "flex"; });
