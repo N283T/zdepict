@@ -233,8 +233,10 @@ const usage =
     \\                          thinner end up, in place of across it; with
     \\                          --along, the longest extent across the axis
     \\      --upright-axis <n>  Stand an n-fold symmetry axis up the picture,
-    \\                          found as for --along; with --along, the
-    \\                          picture is only turned about its centre
+    \\                          found as for --along; with --along of
+    \\                          another order, the picture is only turned
+    \\                          about its centre (of the same order, it is
+    \\                          an error)
     \\      --upright-end <end> thin or thick: the end that --upright puts
     \\                          up (implies it; default: thin)
     \\      --lengthwise        Lay the longest extent across the picture,
@@ -1220,6 +1222,10 @@ pub fn main(init: std.process.Init) !u8 {
         } else {
             try args.inputs.append(arena, arg);
         }
+    }
+    if (args.options.along != null and args.options.along == args.options.upright_axis) {
+        fail(io, "--along {d} and --upright-axis {d} name one axis, which cannot both point at the viewer and stand up the picture: give one of them", .{ args.options.along.?, args.options.along.? });
+        return Exit.usage_error;
     }
     // `view` writes the viewer to a page of its own and opens it.
     if (args.view) {

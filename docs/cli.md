@@ -1184,7 +1184,10 @@ of the axis's two ends the one nearer the top goes up, so `--rotate
 0,0,180` stands the picture on its other end and `--rotate 0,90,0` turns
 it about the axis. With `--along`, which looks down one axis, it stands
 another axis square to that one up the picture, turning the picture
-about its centre only. Of an entry that holds two rings, such as `3anz`
+about its centre only. Both of one order, such as `--along 7
+--upright-axis 7`, ask one axis to point at the reader and to stand up
+the picture at once: that is a usage error (exit status 2) naming both.
+Of an entry that holds two rings, such as `3anz`
 without `--assembly`, the axis is that of the first ring.
 
 `--scale` sets the picture's scale in pixels per Angstrom instead of
