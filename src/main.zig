@@ -1363,7 +1363,10 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
             return Exit.failure;
         };
         defer gpa.free(source);
-        var loaded = zdepict.load(gpa, source, args.options) catch |err| {
+        // The waters are read to be counted.
+        var listed = args.options;
+        listed.waters = true;
+        var loaded = zdepict.load(gpa, source, listed) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
             return Exit.failure;
         };

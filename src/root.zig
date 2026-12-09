@@ -304,8 +304,9 @@ fn writeField(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
 /// Writes what `loaded` holds that an option can name: the entry's id and
 /// title where the file gives them, a line for each chain and for each
 /// kind of ligand in each chain, with both of a chain's ids and the
-/// component's name where the file gives it, and a line for each
-/// biological assembly.
+/// component's name where the file gives it, a line with the number of
+/// waters where they were read (`Options.waters`) and there are any, and a
+/// line for each biological assembly.
 pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
     const s = switch (loaded.subject) {
         .entry => |*model| model,
@@ -330,9 +331,11 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
     // Hetero atoms of one residue are consecutive, and so are the residues
     // of one chain id.
     var i: usize = 0;
+    var waters: usize = 0;
     while (i < s.atoms.len) {
         const first = s.atoms[i];
-        if (!first.hetero) {
+        if (structure.isWater(first)) waters += 1;
+        if (!first.hetero or structure.isWater(first)) {
             i += 1;
             continue;
         }
@@ -357,6 +360,7 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
         }
         try w.writeByte('\n');
     }
+    if (waters > 0) try w.print("waters\t{d}\n", .{waters});
     for (s.assemblies) |assembly| {
         try w.print("assembly\t{s}\t{d} {s}\n", .{ assembly.id, assembly.copies, if (assembly.copies == 1) "copy" else "copies" });
     }
@@ -2189,6 +2193,19 @@ test "the listing names each chain and ligand by the ids the options take" {
     try std.testing.expect(std.mem.startsWith(u8, out.written(), "chain\tA\tauth A\t"));
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "\nligand\t") != null);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "\tchain B\t") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "waters") == null);
+    // Waters are counted, and not listed as ligands.
+    var wet = try load(gpa, tiny ++
+        \\O O HOH C . 9.0 0.0 0.0
+        \\O O HOH C . 9.0 3.0 0.0
+        \\
+    , .{ .waters = true });
+    defer wet.deinit();
+    var counted: std.Io.Writer.Allocating = .init(gpa);
+    defer counted.deinit();
+    try list(&wet, &counted.writer);
+    try std.testing.expect(std.mem.endsWith(u8, counted.written(), "\nwaters\t2\n"));
+    try std.testing.expect(std.mem.indexOf(u8, counted.written(), "HOH") == null);
 
     // With what a deposited entry has besides: a title, names, assemblies.
     const described = tiny ++
