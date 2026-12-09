@@ -17,6 +17,9 @@
 //!   (both).
 //! - `within 4 of <selection>`: every residue with an atom 4 A or nearer to
 //!   an atom of the selection, that selection's own residues included.
+//! - `b>=70`, `b<50` (also `>`, `<=`, `=`): atoms by their B-factor
+//!   (`B_iso_or_equiv`), which in a predicted model (AlphaFold DB) is the
+//!   pLDDT, 0 to 100.
 //! - `~x` or `not x`, `x & y` or `x and y`, `x | y` or `x or y`, binding in
 //!   that order, and parentheses.
 //!
@@ -205,6 +208,7 @@ const Parser = struct {
             if (!self.takeChar(')')) return error.BadSelection;
             return out;
         }
+        if (self.take("b")) return self.byB();
         const next = self.peek() orelse return error.BadSelection;
         if (next == '/' or next == ':' or next == '@') return self.address();
         inline for (comptime std.enums.values(Word)) |word| {
@@ -242,6 +246,41 @@ const Parser = struct {
             };
             if (chosen) @memset(out[start..end], true);
         }
+        return out;
+    }
+
+    /// The atoms whose B-factor compares with a number as the text after
+    /// `b` says: `>=70`, `<50`, `>`, `<=` or `=`.
+    fn byB(self: *Parser) Error![]bool {
+        self.skip();
+        const rest = self.text[self.at..];
+        const Compare = enum { at_least, above, at_most, below, equal };
+        const how: Compare, const length: usize = if (std.mem.startsWith(u8, rest, ">="))
+            .{ .at_least, 2 }
+        else if (std.mem.startsWith(u8, rest, "<="))
+            .{ .at_most, 2 }
+        else if (std.mem.startsWith(u8, rest, ">"))
+            .{ .above, 1 }
+        else if (std.mem.startsWith(u8, rest, "<"))
+            .{ .below, 1 }
+        else if (std.mem.startsWith(u8, rest, "="))
+            .{ .equal, 1 }
+        else
+            return error.BadSelection;
+        self.at += length;
+        self.skip();
+        const start = self.at;
+        if (self.at < self.text.len and self.text[self.at] == '-') self.at += 1;
+        while (self.at < self.text.len and (std.ascii.isDigit(self.text[self.at]) or self.text[self.at] == '.')) self.at += 1;
+        const limit = std.fmt.parseFloat(f32, self.text[start..self.at]) catch return error.BadSelection;
+        const out = try self.mask(false);
+        for (self.s.atoms, out) |atom, *chosen| chosen.* = switch (how) {
+            .at_least => atom.b_factor >= limit,
+            .above => atom.b_factor > limit,
+            .at_most => atom.b_factor <= limit,
+            .below => atom.b_factor < limit,
+            .equal => atom.b_factor == limit,
+        };
         return out;
     }
 
@@ -444,6 +483,21 @@ test "selections name chains, residues, atoms and kinds" {
     try expectSelected(&s, "within 3.5 of ligand", .label, "1110000110");
     try expectSelected(&s, "within 3.5 of ligand & protein", .label, "1110000000");
     try expectSelected(&s, "within 3 of ion", .label, "0000011001");
+}
+
+test "atoms are selected by their B-factor, which is pLDDT in a predicted model" {
+    var s = try structure.read(std.testing.allocator, demo, .{});
+    defer s.deinit();
+    for (s.atoms, 0..) |*atom, k| atom.b_factor = @floatFromInt(10 * k);
+    try expectSelected(&s, "b>=70", .label, "0000000111");
+    try expectSelected(&s, "b > 70", .label, "0000000011");
+    try expectSelected(&s, "b<20", .label, "1100000000");
+    try expectSelected(&s, "b<=20", .label, "1110000000");
+    try expectSelected(&s, "b=50", .label, "0000010000");
+    try expectSelected(&s, "protein & b>=30", .label, "0001100000");
+    try std.testing.expect(!valid(std.testing.allocator, "b"));
+    try std.testing.expect(!valid(std.testing.allocator, "b>"));
+    try std.testing.expect(!valid(std.testing.allocator, "b!70"));
 }
 
 test "a word run into an address is not a selection, and the one meant is suggested" {

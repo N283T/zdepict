@@ -142,6 +142,8 @@ pub const Atom = struct {
     /// The atom's name (`label_atom_id`), padded with spaces; a longer one
     /// is cut at four letters.
     name: [4]u8 = "    ".*,
+    /// `B_iso_or_equiv`; pLDDT in predicted models.
+    b_factor: f32 = 0,
 
     /// The atom's name without its padding.
     pub fn nameText(self: *const Atom) []const u8 {
@@ -1095,6 +1097,7 @@ pub const Builder = struct {
                 .row = @intCast(@min(this_row, std.math.maxInt(u32))),
                 .number = a.number orelse 0,
                 .insertion = a.insertion,
+                .b_factor = a.b_factor,
             });
             self.hetero_count += 1;
             return;
@@ -1122,6 +1125,7 @@ pub const Builder = struct {
             .row = @intCast(@min(this_row, std.math.maxInt(u32))),
             .number = a.number orelse s,
             .insertion = a.insertion,
+            .b_factor = a.b_factor,
         });
         const p = &self.pending.?;
         const slots = [_]struct { []const u8, *?Vec3 }{

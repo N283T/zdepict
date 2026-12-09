@@ -769,6 +769,7 @@ A selection is written much as in ChimeraX:
 | `all`, `protein`, `nucleic`, `polymer` | |
 | `ligand`, `ion`, `hetero` | a hetero group of several atoms, of one atom, either |
 | `within 4 of <selection>` | every residue with an atom 4 A or nearer to it, its own residues included |
+| `b>=70`, `b<50` | atoms by B-factor (`B_iso_or_equiv`), also `b>`, `b<=`, `b=`; in an AlphaFold model it is the pLDDT |
 | `~x`, `x & y`, `x \| y`, `( )` | not, and, or (also as words), binding in that order |
 
 Water and hydrogen are not read and are never selected, but for the water
@@ -779,6 +780,17 @@ chain whose `label_asym_id` is A, residues 30 to 280 as the authors number
 them: the chain id is the file's, the number the authors'. What is drawn
 is always whole residues, whatever atoms the selection names; `--paint`
 colours atoms where they are drawn one by one (above).
+
+`b` compares each atom's own B-factor, the `B_iso_or_equiv` column. In a
+predicted model, such as one from AlphaFold DB, that column holds the
+pLDDT, 0 to 100, the same for every atom of a residue, so `b<50` is the
+residues predicted with very low confidence and `b>=90` those with very
+high: `--paint 'b<50=#ff00ff'` marks the first, and `--color plddt` draws
+the four bands. In a crystal structure it is the atomic displacement,
+where higher is more mobile. There is no option yet that draws a
+selection in a style of its own (a `--style-where 'b>=70=cartoon'`):
+styles are chosen chain by chain, and every traced style (ribbon, tube,
+putty, backbone) and the surface take a chain whole.
 
 A word and an address are two selections and are joined with `&`:
 `protein & @CA`, not `protein@CA`. A selection that runs them together is
