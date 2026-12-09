@@ -539,8 +539,10 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
     out.margin = options.trim_margin orelse options.margin;
     out.width = @min(options.width, trimmed.width);
     out.height = @min(options.height, trimmed.height);
-    // Keep the scale found for the larger picture, and its lines.
+    // Keep the scale found for the larger picture, and its lines. The
+    // zoom is in that scale already.
     out.scale = trimmed.scale;
+    out.zoom = 1;
     const look = trimmed.look;
     if (options.scale_lines) {
         out.outline = outlineFor(options, look);
@@ -1245,6 +1247,20 @@ test "a trimmed picture fitted by its own scale is never too small for it" {
             try std.testing.expect(trimmed.width <= size and trimmed.height <= size);
         }
     }
+}
+
+test "a zoomed picture has the same scale trimmed as not" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const given: Options = .{ .width = 400, .height = 400, .zoom = 1.5, .colors = 0 };
+    var whole = try rasterize(gpa, &loaded, given);
+    defer whole.deinit(gpa);
+    var trimmed_options = given;
+    trimmed_options.trim = true;
+    var trimmed = try rasterize(gpa, &loaded, sized(&loaded, trimmed_options));
+    defer trimmed.deinit(gpa);
+    try std.testing.expectApproxEqRel(whole.scale, trimmed.scale, 1e-4);
 }
 
 test "a trimmed picture leaves the margin asked for" {

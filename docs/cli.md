@@ -604,7 +604,10 @@ gives the size that would hold all of it, such as `--width 1225 --height
 `--trim-margin 0` leaves no margin of
 its own (20 pixels without it): the picture ends where the frame of what
 is drawn ends, about 2 A past the atoms, with room for the ink and, unless
-`--no-shadow`, the drop shadow.
+`--no-shadow`, the drop shadow. With `--trim` the picture keeps the
+scale the untrimmed one has, `--zoom` included, but for `--trim-margin`:
+the scale is fitted with that margin in place of the usual 20 pixels, so
+`--trim-margin 40` gives a slightly smaller scale than no `--trim`.
 `-v` reports the size and the scale of the PNG it wrote.
 
 ## Where atoms are
