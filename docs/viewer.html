@@ -102,8 +102,11 @@
   #barList { display: flex; flex-direction: column; gap: 2px; }
   #barList .item { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
   #barList .item label { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
-  #barList .item button { padding: 0 7px; line-height: 20px; color: var(--dim); }
-  #barList .item button:disabled { opacity: 0.3; }
+  #barList .grip { padding: 0 6px; line-height: 22px; border: 0; background: transparent; color: var(--dim); cursor: grab;
+    touch-action: none; user-select: none; }
+  #barList .grip:hover { color: var(--text); background: var(--fill); }
+  #barList .item.moving { background: var(--tint); }
+  #barList .item.moving .grip { cursor: grabbing; color: var(--accent); }
 
   #side { position: fixed; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; width: var(--side-width, 300px); max-width: 100%;
     box-sizing: border-box; overflow-y: auto; background: var(--solid); border-left: 1px solid var(--line); }
@@ -382,7 +385,8 @@
       <option value="">auto</option><option value="full">full</option></select></label>
   </div></details>
   <details open><summary>Menu bar</summary><div class="body">
-    <div id="barList" title="What is on the menu bar, and in which order"></div>
+    <div id="barList"></div>
+    <p class="note">Drag an entry by its dots to move it on the bar; untick one to take it off.</p>
   </div></details>
   <div class="body"><p class="note">Settings, and what was last chosen under Save, are kept in this browser.</p>
     <div class="acts"><button id="settingsReset" title="Every setting here, and the choices under Save, back to what they are at first">Reset settings</button></div></div>
@@ -3064,34 +3068,74 @@ function wire() {
     "saveMotion", "gifSize", "saveSeconds", "saveSwing", "saveFps", "saveBack", "saveBackColor", "saveTrim"]) remember(name);
   // The bar's own list: each entry on or off, and moved up or down.
   const barNames = { open: "Open", save: "Save", snap: "Snapshot", style: "Style", colour: "Colour", pick: "Pick", spin: "Spin", reset: "Reset", clear: "Clear" };
-  const listBar = keep => {
-    if (keep) { try { localStorage.setItem("zmolsnap.bar", JSON.stringify(barOrder)); } catch { /* no storage here */ } }
-    const list = document.getElementById("barList");
+  // An entry is dragged by its grip to where it should be, or moved with
+  // the arrow keys while the grip has the focus.
+  const list = document.getElementById("barList");
+  const keepBar = () => {
+    barOrder = [...list.children].map(item => barOrder.find(entry => entry.id === item.dataset.id));
+    try { localStorage.setItem("zmolsnap.bar", JSON.stringify(barOrder)); } catch { /* no storage here */ }
+    fitBar();
+  };
+  // Where among the others the pointer is: before the first whose middle is
+  // below it.
+  const dropBefore = (item, y) => {
+    for (const other of list.children) {
+      if (other === item) continue;
+      const box = other.getBoundingClientRect();
+      if (y < box.top + box.height / 2) return other;
+    }
+    return null;
+  };
+  const listBar = () => {
     list.textContent = "";
-    barOrder.forEach((entry, index) => {
+    for (const entry of barOrder) {
       const item = document.createElement("div"), label = document.createElement("label"), box = document.createElement("input");
+      const grip = document.createElement("button");
       item.className = "item";
+      item.dataset.id = entry.id;
+      grip.type = "button";
+      grip.className = "grip";
+      grip.textContent = "⠿";
+      grip.title = "Drag to where it should be on the bar (or the up and down arrow keys)";
+      grip.setAttribute("aria-label", `Move ${barNames[entry.id]}`);
+      // The entry is moved in the page as it is dragged, which would end
+      // a capture of the pointer: the window is listened to instead.
+      grip.addEventListener("pointerdown", event => {
+        event.preventDefault();
+        item.classList.add("moving");
+        const place = moved => {
+          const before = dropBefore(item, moved.clientY);
+          if (before === item.nextElementSibling) return;
+          list.insertBefore(item, before);
+          keepBar();
+        };
+        const drop = dropped => {
+          if (dropped.type === "pointerup") place(dropped);
+          item.classList.remove("moving");
+          removeEventListener("pointermove", place);
+          removeEventListener("pointerup", drop);
+          removeEventListener("pointercancel", drop);
+        };
+        addEventListener("pointermove", place);
+        addEventListener("pointerup", drop);
+        addEventListener("pointercancel", drop);
+      });
+      grip.addEventListener("keydown", event => {
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        event.preventDefault();
+        const other = event.key === "ArrowUp" ? item.previousElementSibling : item.nextElementSibling;
+        if (!other) return;
+        list.insertBefore(item, event.key === "ArrowUp" ? other : other.nextElementSibling);
+        keepBar();
+        grip.focus();
+      });
       box.type = "checkbox";
       box.checked = entry.on;
-      box.addEventListener("change", () => { entry.on = box.checked; listBar(true); });
+      box.addEventListener("change", () => { entry.on = box.checked; keepBar(); });
       label.append(box, barNames[entry.id]);
-      item.append(label);
-      for (const [text, step, title] of [["↑", -1, "Earlier on the bar"], ["↓", 1, "Later on the bar"]]) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = text;
-        button.title = title;
-        button.setAttribute("aria-label", `${barNames[entry.id]}: ${title.toLowerCase()}`);
-        button.disabled = index + step < 0 || index + step >= barOrder.length;
-        button.addEventListener("click", () => {
-          barOrder.splice(index, 1);
-          barOrder.splice(index + step, 0, entry);
-          listBar(true);
-        });
-        item.append(button);
-      }
+      item.append(grip, label);
       list.append(item);
-    });
+    }
     fitBar();
   };
   try {
@@ -3101,11 +3145,11 @@ function wire() {
       barOrder = was.map(entry => ({ id: entry.id, on: entry.on !== false }));
     }
   } catch { /* no storage here, or not a list */ }
-  listBar(false);
+  listBar();
   document.getElementById("settingsReset").addEventListener("click", () => {
     barOrder = barFirst.map(id => ({ id, on: true }));
     try { localStorage.removeItem("zmolsnap.bar"); } catch { /* no storage here */ }
-    listBar(false);
+    listBar();
     for (const [name, box, first] of kept) {
       if (box.type === "checkbox") box.checked = first; else box.value = first;
       try { localStorage.removeItem("zmolsnap." + name); } catch { /* no storage here */ }
