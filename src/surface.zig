@@ -7,6 +7,10 @@
 //! and `R` its van der Waals radius plus 0.3 A, and the surface is where
 //! that density is 1. A lone atom's surface is a sphere of radius `R`;
 //! neighbours merge smoothly and crevices narrower than an atom fill in.
+//! `smooth` divides the sharpness: above 1 each atom's Gaussian reaches
+//! farther, so that the atoms melt into fewer, rounder lobes (at 3 a small
+//! protein is nearly one bead), below 1 the surface follows the atoms more
+//! closely; a lone atom stays a sphere of radius `R` either way.
 //! What a water molecule cannot pass is closed besides (`closeTunnels`).
 //!
 //! The density is sampled on a grid and the level set is meshed with
@@ -59,7 +63,11 @@ const none = std.math.maxInt(u32);
 /// Meshes the surface of the atoms for which `skip` is false, on a grid of
 /// `finest` Angstroms, or coarser where that would take more than `budget`
 /// grid points. Everything returned is allocated from `arena`.
-pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool, finest: f32, budget: f32) Allocator.Error!Mesh {
+pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool, finest: f32, budget: f32, smooth: f32) Allocator.Error!Mesh {
+    const sharp = sharpness / std.math.clamp(smooth, 0.5, 3);
+    // Where the Gaussian has fallen to exp(-5), as `reach` is for the
+    // usual sharpness.
+    const far = reach * @sqrt((1 + 5 / sharp) / (1 + 5 / sharpness));
     var lo: Vec3 = @splat(std.math.inf(f32));
     var hi: Vec3 = @splat(-std.math.inf(f32));
     var count: usize = 0;
@@ -81,7 +89,7 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
     var pad: f32 = 0;
     var n: [3]usize = undefined;
     while (true) {
-        pad = reach * @max(2.0 + inflate, 1.5 * spacing) + spacing;
+        pad = far * @max(2.0 + inflate, 1.5 * spacing) + spacing;
         var total: f32 = 1;
         for (0..3) |k| {
             const cells = @ceil((hi[k] - lo[k] + 2 * pad) / spacing);
@@ -112,7 +120,7 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
     for (atoms, skip, 0..) |atom, skipped, index| {
         if (skipped) continue;
         const radius = @max(style.vdwRadius(atom.element) + inflate, 1.5 * spacing);
-        const cut = reach * radius;
+        const cut = far * radius;
         const inv_r2 = 1 / (radius * radius);
         var first: [3]usize = undefined;
         var last: [3]usize = undefined;
@@ -133,7 +141,7 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
                     const dx = origin[0] + @as(f32, @floatFromInt(x)) * spacing - atom.pos[0];
                     const d2 = dx * dx + dy * dy + dz * dz;
                     if (d2 > cut * cut) continue;
-                    const value = @exp(-sharpness * (d2 * inv_r2 - 1));
+                    const value = @exp(-sharp * (d2 * inv_r2 - 1));
                     const i = row + x;
                     density[i] += value;
                     if (owner[i] == none or atoms[owner[i]].chain == atom.chain) {
@@ -402,7 +410,7 @@ test "a gap too narrow for water is closed and a wide one is not" {
             atom.* = .{ .pos = .{ radius * @cos(angle), radius * @sin(angle), 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 };
         }
         const skip: [atoms.len]bool = @splat(false);
-        const mesh = try build(arena_state.allocator(), &atoms, &skip, fine, max_points);
+        const mesh = try build(arena_state.allocator(), &atoms, &skip, fine, max_points, 1);
         // Is any of the surface near the axis, where the opening is?
         var near_axis = false;
         for (mesh.positions) |p| {
@@ -418,7 +426,7 @@ test "the surface of one atom is a closed sphere of its radius" {
     const atoms = [_]structure.Atom{
         .{ .pos = .{ 10, -3, 2 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 },
     };
-    const mesh = try build(arena_state.allocator(), &atoms, &.{false}, fine, max_points);
+    const mesh = try build(arena_state.allocator(), &atoms, &.{false}, fine, max_points, 1);
     try std.testing.expect(mesh.quads.len > 50);
     const radius = style.vdwRadius("C ".*) + inflate;
     for (mesh.positions, mesh.normals, mesh.owners) |p, normal, owner| {
@@ -435,4 +443,32 @@ test "the surface of one atom is a closed sphere of its radius" {
         for (quad) |corner| uses[corner] += 1;
     }
     for (uses) |used| try std.testing.expect(used >= 3);
+}
+
+test "a smoother surface keeps a lone atom's sphere and fills the neck between two" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const radius = style.vdwRadius("C ".*) + inflate;
+    // How far the surface reaches from the axis halfway between two atoms
+    // 4.4 A apart, for each smoothness.
+    var necks: [2]f32 = undefined;
+    for ([_]f32{ 1, 3 }, 0..) |smooth, k| {
+        const lone = [_]structure.Atom{
+            .{ .pos = .{ 0, 0, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 },
+        };
+        const sphere = try build(arena_state.allocator(), &lone, &.{false}, fine, max_points, smooth);
+        for (sphere.positions) |p| try std.testing.expectApproxEqAbs(radius, vec.length(p), 0.3);
+
+        const pair = [_]structure.Atom{
+            .{ .pos = .{ -2.2, 0, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 },
+            .{ .pos = .{ 2.2, 0, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 2 },
+        };
+        const mesh = try build(arena_state.allocator(), &pair, &.{ false, false }, fine, max_points, smooth);
+        var neck: f32 = 0;
+        for (mesh.positions) |p| {
+            if (@abs(p[0]) < 0.5) neck = @max(neck, @sqrt(p[1] * p[1] + p[2] * p[2]));
+        }
+        necks[k] = neck;
+    }
+    try std.testing.expect(necks[1] > necks[0] + 0.5);
 }

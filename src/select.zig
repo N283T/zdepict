@@ -2,9 +2,11 @@
 //!
 //! A selection is built from these, in the manner of ChimeraX:
 //!
-//! - `/A` or `/A,B`: chains, by the ids the options choose (`ChainIds`).
+//! - `/A` or `/A,B`: chains, by the ids the options choose (`ChainIds`):
+//!   the file's own `label_asym_id` unless `--chain-ids auth`.
 //! - `:10`, `:10-20`, `:10,15,20-30`: residues by number, the one people know
-//!   them by (`auth_seq_id`, or `label_seq_id` where there is no other).
+//!   them by (`auth_seq_id`, or `label_seq_id` where there is no other),
+//!   whichever ids name the chains.
 //!   `:HEM` or `:ALA,GLY`: residues by component id. A word made of digits
 //!   is a number.
 //! - `@CA` or `@N,CA,C`: atoms by name.
@@ -87,6 +89,25 @@ pub fn valid(gpa: Allocator, text: []const u8) bool {
     var empty: structure.Structure = .{ .arena = undefined };
     _ = evaluate(arena.allocator(), &empty, text, .label) catch return false;
     return true;
+}
+
+/// For a text that is not a selection because a word runs straight into
+/// an address, such as `protein@CA`, the selection meant, written into
+/// `buffer`: `protein & @CA`. `null` when there is no such word.
+pub fn suggest(buffer: []u8, text: []const u8) ?[]const u8 {
+    var at: usize = 0;
+    while (at < text.len) : (at += 1) {
+        // A word starts a token, and is not a name in an address (`:ALL`).
+        if (at > 0 and (std.ascii.isAlphanumeric(text[at - 1]) or std.mem.indexOfScalar(u8, "_/:@,", text[at - 1]) != null)) continue;
+        inline for (comptime std.enums.values(Word)) |word| {
+            const name = @tagName(word);
+            const end = at + name.len;
+            if (end < text.len and std.ascii.startsWithIgnoreCase(text[at..], name) and std.mem.indexOfScalar(u8, "/:@", text[end]) != null) {
+                return std.fmt.bufPrint(buffer, "{s} & {s}", .{ text[0..end], text[end..] }) catch null;
+            }
+        }
+    }
+    return null;
 }
 
 fn wholeGroups(atoms: []const Atom, mask: []bool) void {
@@ -423,6 +444,16 @@ test "selections name chains, residues, atoms and kinds" {
     try expectSelected(&s, "within 3.5 of ligand", .label, "1110000110");
     try expectSelected(&s, "within 3.5 of ligand & protein", .label, "1110000000");
     try expectSelected(&s, "within 3 of ion", .label, "0000011001");
+}
+
+test "a word run into an address is not a selection, and the one meant is suggested" {
+    try std.testing.expect(!valid(std.testing.allocator, "protein@CA"));
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("protein & @CA", suggest(&buffer, "protein@CA").?);
+    try std.testing.expectEqualStrings("/A & ligand & :HEM", suggest(&buffer, "/A & ligand:HEM").?);
+    try std.testing.expect(valid(std.testing.allocator, suggest(&buffer, "polymer/B").?));
+    try std.testing.expectEqual(@as(?[]const u8, null), suggest(&buffer, "protein & @CA"));
+    try std.testing.expectEqual(@as(?[]const u8, null), suggest(&buffer, ":ALL@CA"));
 }
 
 test "a text that is not a selection is refused" {

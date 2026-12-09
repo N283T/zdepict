@@ -738,7 +738,7 @@ fn drawPass(
             // Coarser than for pixels, and coarser the larger the structure:
             // every face is written into the file.
             const thousands = @as(f32, @floatFromInt(s.atoms.len)) / 1000;
-            const made = try surface.build(scratch, s.atoms, left_out, @max(1.2, 0.73 * std.math.cbrt(thousands)), surface.max_points);
+            const made = try surface.build(scratch, s.atoms, left_out, @max(1.2, 0.73 * std.math.cbrt(thousands)), surface.max_points, options.surface_smooth);
             const places = try scratch.alloc(Vec3, made.positions.len);
             for (made.positions, places) |p, *place| place.* = view.apply(p);
 
@@ -890,7 +890,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             const lone = bonds.isLone(s.atoms, i);
             // As sticks, a joint as wide as a single bond's stick.
             const ball: f32 = if (options.ligands == .sticks) 0.21 else 0.36;
-            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) @as(f32, 1.15) else ball;
+            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) (if (structure.isWater(atom)) @as(f32, 0.5) else 1.15) else ball;
             try b.ball(view.apply(atom.pos), radius, scheme.ligand(atom));
         }
     }

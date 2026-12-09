@@ -60,6 +60,12 @@ const Slot = enum(usize) {
     has_glass_ink,
     /// 0xRRGGBB.
     glass_ink,
+    has_glass_rim_color,
+    /// 0xRRGGBB.
+    glass_rim_color,
+    /// Read when a file is loaded, as `hydrogens` is.
+    upright,
+    waters,
     /// f32 from here on.
     outline,
     fog,
@@ -77,6 +83,7 @@ const Slot = enum(usize) {
     glass_rim,
     dots,
     backbone_scale,
+    surface_smooth,
     zoom,
     pan_x,
     pan_y,
@@ -695,6 +702,7 @@ fn options(width: u32, height: u32) zdepict.Options {
             .ligand_scale = if (float(.ligand_scale, 0) > 0) std.math.clamp(float(.ligand_scale, 0), 0.2, 5) else 1,
             .hidden_ligands = hidden_ligands.ids.items,
             .backbone_scale = if (float(.backbone_scale, 0) > 0) std.math.clamp(float(.backbone_scale, 0), 0.2, 5) else 1,
+            .surface_smooth = if (float(.surface_smooth, 0) > 0) std.math.clamp(float(.surface_smooth, 0), 0.5, 3) else 1,
         },
         .turn = turn,
         .zoom = float(.zoom, 0),
@@ -719,6 +727,7 @@ fn options(width: u32, height: u32) zdepict.Options {
         .glass_shade = std.math.clamp(float(.glass_shade, 0), 0, 1),
         .glass_rim = std.math.clamp(float(.glass_rim, 0), 0, 1),
         .glass_ink = if (int(.has_glass_ink) != 0) rgbOf(int(.glass_ink)) else null,
+        .glass_rim_color = if (int(.has_glass_rim_color) != 0) rgbOf(int(.glass_rim_color)) else null,
         .dots = if (float(.dots, 0) > 0) std.math.clamp(float(.dots, 0), 0.2, 5) else 1,
         .over = over,
         .over_color = if (int(.has_over_color) != 0) rgbOf(int(.over_color)) else null,
@@ -771,6 +780,8 @@ export fn zs_load(
         .assembly = if (assembly_len > 0) assembly_ptr[0..assembly_len] else null,
         .component = if (component_len > 0) component_ptr[0..component_len] else null,
         .hydrogens = int(.hydrogens) != 0,
+        .upright = int(.upright) != 0,
+        .waters = int(.waters) != 0,
     }) catch |err| {
         message = @errorName(err);
         return 0;

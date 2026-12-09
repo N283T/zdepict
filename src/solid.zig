@@ -470,7 +470,8 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
                 own = options.chainStyle(s.chains[index].id(options.chain_ids), chosen) orelse continue;
             }
             if (!atom.hetero and !own.atomic()) continue;
-            const pad: f32 = if (own == .surface) 2.6 else 1.9;
+            // A smoother surface swells a little past its atoms.
+            const pad: f32 = if (own == .surface) 2.6 + 0.5 * @max(options.surface_smooth - 1, 0) else 1.9;
             // Large ligands reach farther: a lone ion as far as twice its
             // radius, and a sphere of `atoms` nearly as far.
             grow(&min, &max, view.apply(atom.pos), if (atom.hetero) @max(pad, 2.1 * options.ligand_scale) else pad);
@@ -576,7 +577,7 @@ pub fn draw(
                 const pixels: f32 = @floatFromInt(target.width * target.height);
                 const roomy = @import("builtin").cpu.arch != .wasm32 and target.record == null;
                 const budget = if (roomy) surface.max_points * std.math.clamp(pixels / (2400.0 * 1800.0), 1, 5) else surface.max_points;
-                const made = try surface.build(scratch, s.atoms, left_out, surface.fine, budget);
+                const made = try surface.build(scratch, s.atoms, left_out, surface.fine, budget, options.surface_smooth);
                 const places = try scratch.alloc(Vec3, made.positions.len);
                 const facing = try scratch.alloc(Vec3, made.positions.len);
                 for (made.positions, made.normals, places, facing) |p, n, *place, *normal| {
@@ -714,7 +715,7 @@ pub fn draw(
             // Ball and stick, or as sticks a joint as thick as a single
             // bond's stick, so that a thicker stick is not a chain of balls.
             const ball: f32 = if (options.ligands == .sticks) ligand_stick_radius else 0.45;
-            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) else if (lone) @as(f32, 1.25) else ball;
+            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) else if (lone) loneRadius(atom) else ball;
             target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);
         }
     }
@@ -722,6 +723,13 @@ pub fn draw(
 }
 
 pub const Box = struct { min: [2]f32, max: [2]f32 };
+
+/// The radius of the ball of a hetero atom bonded to nothing: an ion, or
+/// the oxygen of a water, which is drawn smaller so that a crystal's
+/// waters are small beads beside the ions.
+pub fn loneRadius(atom: structure.Atom) f32 {
+    return if (structure.isWater(atom)) 0.55 else 1.25;
+}
 
 /// View-space extent of what `drawCompound` will draw.
 pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: style.Style) Box {

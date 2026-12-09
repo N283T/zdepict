@@ -62,6 +62,10 @@ const usage =
     \\                          Multiply the radius of the tube of the
     \\                          backbone style (and of --within backbone),
     \\                          such as 0.3 for fine filaments (default: 1)
+    \\      --surface-smooth <0.5-3>
+    \\                          How smooth the surface is: 3 melts a small
+    \\                          protein into nearly one bead, 0.5 follows
+    \\                          the atoms closely (default: 1)
     \\      --helix <name>      ribbon or cylinder: how a cartoon draws
     \\                          helices (default: ribbon)
     \\      --nucleic <name>    rods, slabs or rings: how the bases of a
@@ -97,6 +101,10 @@ const usage =
     \\                          face-on and opaque where it turns away, as
     \\                          glass and water are; 1 leaves the middle
     \\                          nearly clear (default: 0)
+    \\      --glass-rim-color <hex>
+    \\                          With --glass-rim: the colour the surface
+    \\                          turns to where it turns away, such as white
+    \\                          for a lit rim (default: its own colour)
     \\      --glass-ink <hex>   With --see-through: the colour of the
     \\                          surface's outline, such as a light one on a
     \\                          dark background
@@ -134,7 +142,10 @@ const usage =
     \\                          :NAME, @atom, joined as in '/A:10-20@CA';
     \\                          all, protein, nucleic, polymer, ligand, ion
     \\                          or hetero; 'within <A> of <selection>'; and
-    \\                          ~ (not), & (and), | (or) with parentheses.
+    \\                          ~ (not), & (and), | (or) with parentheses,
+    \\                          as in 'protein & @CA'. /A is the label
+    \\                          chain id (unless --chain-ids auth), :30-280
+    \\                          the author's residue numbers.
     \\      --ligand-carbon <hex>
     \\                          Colour of the ligands' carbon atoms
     \\                          (default: grey)
@@ -154,6 +165,8 @@ const usage =
     \\                          Multiply the radius of the ligands' sticks
     \\                          and spheres, so that ions are small stars or
     \\                          bold dots (default: 1)
+    \\      --waters            Draw the water of a crystal structure (HOH),
+    \\                          each oxygen a small ball, as a ligand
     \\      --hide-ligands <ids>
     \\                          Do not draw the ligands with these chemical
     \\                          component ids, such as 'OLA,PEG,SO4'
@@ -170,6 +183,9 @@ const usage =
     \\                          for the five-fold axis of a virus, in place
     \\                          of the automatic view: from the --assembly
     \\                          operators, else from chains of one entity
+    \\      --upright           Stand the longest extent up the picture, its
+    \\                          thinner end up, in place of across it; with
+    \\                          --along, the longest extent across the axis
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
@@ -241,6 +257,9 @@ const usage =
     \\                          (default: 1); 2 is clearly brighter
     \\      --dots <0.2-5>      Multiply the size of the dots of the comic
     \\                          look, apart from --contrast (default: 1)
+    \\      --hatch-lines <0.2-5>
+    \\                          Multiply the spacing of the lines of the
+    \\                          hatch look; 0.5 is twice as fine (default: 1)
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -265,8 +284,9 @@ const usage =
     \\      --where-b <selection>
     \\                          As --where-centroid, for the polymer
     \\                          residues, with the B-factor of each one's
-    \\                          CA (or P) after y: the pLDDT of a predicted
-    \\                          model
+    \\                          CA (or P) after y (the pLDDT of a predicted
+    \\                          model), its colour as #rrggbb and its
+    \\                          secondary structure, H, E or -
     \\      --list              Write the entry's title, chains, ligands and
     \\                          assemblies, with the ids the options take,
     \\                          and no picture
@@ -341,17 +361,17 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",             "--output",         "--format",        "--width",        "--height",       "--background",    "--style",
-    "--color",        "--palette",        "--ligands",       "--links",        "--smooth",       "--look",          "--outline",
-    "--fog",          "--supersample",    "--assembly",      "--colors",       "--rotate",       "--zoom",          "--component",
-    "--pan",          "--out-dir",        "--inputs",        "-j",             "--jobs",         "-t",              "--trajectory",
-    "--fps",          "--first",          "--last",          "--stride",       "--frames",       "--smooth-frames", "--occlusion",
-    "--chain-color",  "--ligand-carbon",  "--helix",         "--nucleic",      "--chain-style",  "--chain-ids",     "--pocket",
-    "--sticks",       "--paint",          "--ink-tint",      "--detail",       "--contrast",     "--gloss",         "--glow",
-    "--saturation",   "--scale",          "--element-color", "--see-through",  "--within",       "--fill",          "--glass",
-    "--hide-ligands", "--solid",          "--along",         "--ligand-color", "--ligand-scale", "--over",          "--trim-margin",
-    "--where",        "--where-centroid", "--where-b",       "--glass-shade",  "--glass-rim",    "--glass-ink",     "--over-color",
-    "--over-scale",   "--backbone-scale", "--dots",
+    "-o",             "--output",         "--format",         "--width",          "--height",       "--background",    "--style",
+    "--color",        "--palette",        "--ligands",        "--links",          "--smooth",       "--look",          "--outline",
+    "--fog",          "--supersample",    "--assembly",       "--colors",         "--rotate",       "--zoom",          "--component",
+    "--pan",          "--out-dir",        "--inputs",         "-j",               "--jobs",         "-t",              "--trajectory",
+    "--fps",          "--first",          "--last",           "--stride",         "--frames",       "--smooth-frames", "--occlusion",
+    "--chain-color",  "--ligand-carbon",  "--helix",          "--nucleic",        "--chain-style",  "--chain-ids",     "--pocket",
+    "--sticks",       "--paint",          "--ink-tint",       "--detail",         "--contrast",     "--gloss",         "--glow",
+    "--saturation",   "--scale",          "--element-color",  "--see-through",    "--within",       "--fill",          "--glass",
+    "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
+    "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
+    "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -524,6 +544,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.glass_rim = rim;
     } else if (eql(u8, name, "--glass-ink")) {
         o.glass_ink = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--glass-rim-color")) {
+        o.glass_rim_color = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--solid")) {
         var ids = std.mem.tokenizeScalar(u8, value, ',');
         while (ids.next()) |id| {
@@ -544,6 +566,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.draw.ligand_scale = v;
+    } else if (eql(u8, name, "--surface-smooth")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.5 and v <= 3)) return false;
+        o.draw.surface_smooth = v;
     } else if (eql(u8, name, "--backbone-scale")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -634,6 +660,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
         o.fill = v;
+    } else if (eql(u8, name, "--hatch-lines")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.hatch_lines = v;
     } else if (eql(u8, name, "--dots")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -710,7 +740,11 @@ const Batch = struct {
             defer page.deinit();
             const raw: ?[]u8 = if (job.source == null) try std.Io.Dir.cwd().readFileAlloc(self.io, job.path, gpa, .limited(zdepict.input.max_bytes)) else null;
             defer if (raw) |bytes| gpa.free(bytes);
-            try readable(gpa, job.source orelse raw.?, self.options);
+            readable(gpa, job.source orelse raw.?, self.options) catch |err| {
+                if (err != error.NoSymmetryAxis) return err;
+                cannotDraw(self.io, gpa, job.name, job.source orelse raw.?, self.options, err);
+                return error.Reported;
+            };
             try html.write(&page.writer, job.source orelse raw.?, "", initialOf(&self.options, job.name));
             var html_name: [512]u8 = undefined;
             try self.out_dir.writeFile(self.io, .{ .sub_path = try std.fmt.bufPrint(&html_name, "{s}.html", .{job.name}), .data = page.written() });
@@ -821,6 +855,8 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     fail(io, "{s}: what is drawn spans {d:.1} x {d:.1} Angstrom, {d:.0} x {d:.0} pixels", .{
         name, summary.drawn[0], summary.drawn[1], summary.drawn[0] * summary.scale, summary.drawn[1] * summary.scale,
     });
+    fail(io, "{s}: that box lies {d:.0} pixels from the left and {d:.0} from the top", .{ name, summary.drawn_at[0], summary.drawn_at[1] });
+    if (summary.body) |b| fail(io, "{s}: its shapes cover {d} x {d} pixels, {d} from the left and {d} from the top (outline and shadow aside)", .{ name, b[2] - b[0], b[3] - b[1], b[0], b[1] });
 }
 
 pub fn main(init: std.process.Init) !u8 {
@@ -843,6 +879,10 @@ pub fn main(init: std.process.Init) !u8 {
             return Exit.success;
         } else if (eql(u8, arg, "-v") or eql(u8, arg, "--verbose")) {
             args.verbose = true;
+        } else if (eql(u8, arg, "--waters")) {
+            args.options.waters = true;
+        } else if (eql(u8, arg, "--upright")) {
+            args.options.upright = true;
         } else if (eql(u8, arg, "--reassign-ss")) {
             args.options.reassign_ss = true;
         } else if (eql(u8, arg, "--list")) {
@@ -869,7 +909,11 @@ pub fn main(init: std.process.Init) !u8 {
                 return Exit.usage_error;
             };
             if (!apply(&args, arg, value)) {
-                fail(io, "invalid value for {s}: {s}", .{ arg, value });
+                var buffer: [512]u8 = undefined;
+                if (zdepict.select.suggest(&buffer, value)) |meant|
+                    fail(io, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ arg, value, meant })
+                else
+                    fail(io, "invalid value for {s}: {s}", .{ arg, value });
                 return Exit.usage_error;
             }
         } else if (arg.len > 1 and arg[0] == '-') {
@@ -1125,6 +1169,10 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
             error.AtomCountMismatch => fail(io, "{s} and its trajectory do not have the same number of atoms", .{inputs[0]}),
             error.OneModel => fail(io, "{s} has one model only", .{inputs[0]}),
             error.FileNotFound => fail(io, "cannot make the movie: FileNotFound (the input, the trajectory, or ffmpeg for mp4 and webm)", .{}),
+            error.NoSymmetryAxis => if (zdepict.input.readFile(gpa, io, inputs[0])) |text| {
+                defer gpa.free(text);
+                noAxis(io, gpa, inputs[0], text, args.options);
+            } else |_| fail(io, "{s}: {s}", .{ inputs[0], reason(err) }),
             else => fail(io, "cannot make the movie from {s}: {s}", .{ inputs[0], @errorName(err) }),
         }
         return Exit.failure;
@@ -1162,6 +1210,10 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .glass_shade = options.glass_shade,
         .glass_rim = options.glass_rim,
         .glass_ink = if (options.glass_ink) |rgb| zdepict.style.pack(rgb) else null,
+        .glass_rim_color = if (options.glass_rim_color) |rgb| zdepict.style.pack(rgb) else null,
+        .upright = options.upright,
+        .waters = options.waters,
+        .surface_smooth = options.draw.surface_smooth,
         .backbone_scale = options.draw.backbone_scale,
         .dots = options.dots,
         .over = options.over,
@@ -1224,7 +1276,7 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
         var one = args.options;
         one.component = null;
         readable(gpa, found.text, one) catch |err| {
-            fail(io, "cannot draw {s}: {s}", .{ path.?, @errorName(err) });
+            cannotDraw(io, gpa, path.?, found.text, one, err);
             return Exit.failure;
         };
         var out: std.Io.Writer.Allocating = .init(gpa);
@@ -1233,7 +1285,7 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
         return emit(io, args, out.written());
     }
     if (path) |p| readable(gpa, data, args.options) catch |err| {
-        fail(io, "cannot draw {s}: {s}", .{ p, @errorName(err) });
+        cannotDraw(io, gpa, p, data, args.options, err);
         return Exit.failure;
     };
 
@@ -1241,6 +1293,15 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
     defer out.deinit();
     try html.write(&out.writer, data, "", initial);
     return emit(io, args, out.written());
+}
+
+/// Says why `raw`, a file as it is on disk, could not be drawn: for a
+/// missing `--along` axis, with the orders there are.
+fn cannotDraw(io: std.Io, gpa: std.mem.Allocator, name: []const u8, raw: []const u8, options: zdepict.Options, err: anyerror) void {
+    if (err != error.NoSymmetryAxis) return fail(io, "cannot draw {s}: {s}", .{ name, @errorName(err) });
+    const text = zdepict.input.decode(gpa, raw) catch return fail(io, "{s}: {s}", .{ name, reason(err) });
+    defer gpa.free(text);
+    noAxis(io, gpa, name, text, options);
 }
 
 fn emit(io: std.Io, args: *const Args, bytes: []const u8) !u8 {

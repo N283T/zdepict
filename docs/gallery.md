@@ -111,19 +111,21 @@ Ligands are drawn with the structure. Side chains come with `--pocket` or `--sti
 
 ## Finer control
 
-One option at a time. `--glass` gives the glass one colour and `--ligands-over` draws the ligands over it; `--glass-shade 0` leaves the glass unshaded, an even veil over a dark background. `--solid` keeps a chain opaque under the glass of the others, and `--over` lifts any selection over the glass, here the chromophore of GFP in one colour (`--over-color`). `--along 5` looks down a five-fold axis, of a virus capsid or of a ring of five chains. `--hide-ligands` leaves out what crystallisation added, `--ligand-color` and `--ligand-scale` pick out one ligand, and `--chain-color '*=...'` colours every chain but those named. The AlphaFold model of calmodulin, coloured by its confidence, is from the [AlphaFold Protein Structure Database](https://alphafold.ebi.ac.uk) (CC BY 4.0), as RCSB carries it. `--where-centroid ':MK1'` writes where the inhibitor of the last picture is, in pixels from its top left corner:
+One option at a time. `--glass` gives the glass one colour and `--ligands-over` draws the ligands over it; `--glass-rim 1` clears the glass face-on and leaves it dense where it turns away, as glass does, with a light outline (`--glass-ink`) and a light edge (`--glass-rim-color`) over a dark background. `--solid` keeps a chain opaque under the glass of the others, and `--over` lifts any selection over the glass, here the chromophore of GFP in one colour (`--over-color`). `--along 5` looks down a five-fold axis, of a virus capsid or of a ring of five chains. `--hide-ligands` leaves out what crystallisation added, `--ligand-color` and `--ligand-scale` pick out one ligand, and `--chain-color '*=...'` colours every chain but those named. `--backbone-scale 0.4` thins the tube of the backbone style to filaments and `--dots 2` enlarges the comic look's dots. The AlphaFold model of calmodulin, coloured by its confidence, is from the [AlphaFold Protein Structure Database](https://alphafold.ebi.ac.uk) (CC BY 4.0), as RCSB carries it. `--where-centroid ':MK1'` writes where the inhibitor of the last picture is, in pixels from its top left corner:
 
 ```text
 C	MK1	902	241.1	224.0
 ```
 
 <table>
-<tr><td width="25%"><img src="gallery/finer-glass-over.png" alt="1hsg --style surface --see-through 0.4 --glass #ffffff --ligands-over"></td><td width="25%"><img src="gallery/finer-glass-shade.png" alt="1hsg --style surface --see-through 0.5 --glass #ffffff --glass-shade 0 --ligands-over --background #0a0a14"></td><td width="25%"><img src="gallery/finer-solid.png" alt="4hhb --style surface --see-through 0.3 --solid A"></td><td width="25%"><img src="gallery/finer-over.png" alt="1ema --style surface --see-through 0.4 --glass #ffffff --over :CRO --over-color #e0309a"></td></tr>
-<tr><td><code>1hsg --style surface --see-through 0.4 --glass #ffffff --ligands-over</code></td><td><code>1hsg --style surface --see-through 0.5 --glass #ffffff --glass-shade 0 --ligands-over --background #0a0a14</code></td><td><code>4hhb --style surface --see-through 0.3 --solid A</code></td><td><code>1ema --style surface --see-through 0.4 --glass #ffffff --over :CRO --over-color #e0309a</code></td></tr>
-<tr><td width="25%"><img src="gallery/finer-along-capsid.png" alt="1stm --assembly 1 --along 5"></td><td width="25%"><img src="gallery/finer-along-ring.png" alt="5a12 --along 5"></td><td width="25%"><img src="gallery/finer-hide-ligands.png" alt="2rh1 --hide-ligands SO4,BU1,ACM,12P,GLC"></td><td width="25%"><img src="gallery/finer-ligand-color.png" alt="1mbn --ligand-color HEM=#e03030 --ligand-scale 1.6"></td></tr>
-<tr><td><code>1stm --assembly 1 --along 5</code></td><td><code>5a12 --along 5</code></td><td><code>2rh1 --hide-ligands SO4,BU1,ACM,12P,GLC</code></td><td><code>1mbn --ligand-color HEM=#e03030 --ligand-scale 1.6</code></td></tr>
-<tr><td width="25%"><img src="gallery/finer-chain-color-all.png" alt="4hhb --chain-color *=#d8d8d8,A=#d04a4a"></td><td width="25%"><img src="gallery/finer-plddt.png" alt="AF_AFP0DP23F1 --color plddt"></td><td width="25%"><img src="gallery/finer-where.png" alt="1hsg --where-centroid :MK1"></td><td width="25%"></td></tr>
-<tr><td><code>4hhb --chain-color *=#d8d8d8,A=#d04a4a</code></td><td><code>AF_AFP0DP23F1 --color plddt</code></td><td><code>1hsg --where-centroid :MK1</code></td><td></td></tr>
+<tr><td width="25%"><img src="gallery/finer-glass-over.png" alt="1hsg --style surface --see-through 0.4 --glass #ffffff --ligands-over"></td><td width="25%"><img src="gallery/finer-glass-rim-dark.png" alt="1hsg --style surface --see-through 0.25 --glass-rim 1 --glass-ink #ffffff --glass-rim-color #ffffff --within cartoon --background #0a0a14"></td><td width="25%"><img src="gallery/finer-glass-rim.png" alt="1ema --style surface --see-through 0.25 --glass #9cc8ff --glass-rim 1 --within cartoon"></td><td width="25%"><img src="gallery/finer-solid.png" alt="4hhb --style surface --see-through 0.3 --solid A"></td></tr>
+<tr><td><code>1hsg --style surface --see-through 0.4 --glass #ffffff --ligands-over</code></td><td><code>1hsg --style surface --see-through 0.25 --glass-rim 1 --glass-ink #ffffff --glass-rim-color #ffffff --within cartoon --background #0a0a14</code></td><td><code>1ema --style surface --see-through 0.25 --glass #9cc8ff --glass-rim 1 --within cartoon</code></td><td><code>4hhb --style surface --see-through 0.3 --solid A</code></td></tr>
+<tr><td width="25%"><img src="gallery/finer-over.png" alt="1ema --style surface --see-through 0.4 --glass #ffffff --over :CRO --over-color #e0309a"></td><td width="25%"><img src="gallery/finer-along-capsid.png" alt="1stm --assembly 1 --along 5"></td><td width="25%"><img src="gallery/finer-along-ring.png" alt="5a12 --along 5"></td><td width="25%"><img src="gallery/finer-hide-ligands.png" alt="2rh1 --hide-ligands SO4,BU1,ACM,12P,GLC"></td></tr>
+<tr><td><code>1ema --style surface --see-through 0.4 --glass #ffffff --over :CRO --over-color #e0309a</code></td><td><code>1stm --assembly 1 --along 5</code></td><td><code>5a12 --along 5</code></td><td><code>2rh1 --hide-ligands SO4,BU1,ACM,12P,GLC</code></td></tr>
+<tr><td width="25%"><img src="gallery/finer-ligand-color.png" alt="1mbn --ligand-color HEM=#e03030 --ligand-scale 1.6"></td><td width="25%"><img src="gallery/finer-chain-color-all.png" alt="4hhb --chain-color *=#d8d8d8,A=#d04a4a"></td><td width="25%"><img src="gallery/finer-plddt.png" alt="AF_AFP0DP23F1 --color plddt"></td><td width="25%"><img src="gallery/finer-backbone-scale.png" alt="1aon --style backbone --backbone-scale 0.4"></td></tr>
+<tr><td><code>1mbn --ligand-color HEM=#e03030 --ligand-scale 1.6</code></td><td><code>4hhb --chain-color *=#d8d8d8,A=#d04a4a</code></td><td><code>AF_AFP0DP23F1 --color plddt</code></td><td><code>1aon --style backbone --backbone-scale 0.4</code></td></tr>
+<tr><td width="25%"><img src="gallery/finer-dots.png" alt="1crn --style atoms --look comic --dots 2"></td><td width="25%"><img src="gallery/finer-where.png" alt="1hsg --where-centroid :MK1"></td><td width="25%"></td><td width="25%"></td></tr>
+<tr><td><code>1crn --style atoms --look comic --dots 2</code></td><td><code>1hsg --where-centroid :MK1</code></td><td></td><td></td></tr>
 </table>
 
 ## Assemblies and large structures
@@ -167,13 +169,15 @@ The sliders of the viewer, as options. Each look starts from values of its own.
 
 ## View
 
-The view is chosen so that the structure shows its broad side; turn, enlarge and move it from there.
+The view is chosen so that the structure shows its broad side; turn, enlarge and move it from there. `--upright` stands its longest extent up the picture instead.
 
 <table>
-<tr><td width="25%"><img src="gallery/view-auto.png" alt="1gfl"></td><td width="25%"><img src="gallery/view-rotate.png" alt="1gfl --rotate 90,0,0"></td><td width="25%"><img src="gallery/view-zoom.png" alt="1gfl --zoom 1.8"></td><td width="25%"><img src="gallery/view-pan.png" alt="1gfl --zoom 1.8 --pan 0.25,0.2"></td></tr>
-<tr><td><code>1gfl</code></td><td><code>1gfl --rotate 90,0,0</code></td><td><code>1gfl --zoom 1.8</code></td><td><code>1gfl --zoom 1.8 --pan 0.25,0.2</code></td></tr>
-<tr><td width="25%"><img src="gallery/view-scale-1ubq.png" alt="1ubq --scale 5"></td><td width="25%"><img src="gallery/view-scale-4hhb.png" alt="4hhb --scale 5"></td><td width="25%"><img src="gallery/view-scale-trim.png" alt="1ubq --scale 5 --trim"></td><td width="25%"><img src="gallery/view-scale-lines.png" alt="1gfl --outline 3 --scale-lines"></td></tr>
-<tr><td><code>1ubq --scale 5</code></td><td><code>4hhb --scale 5</code></td><td><code>1ubq --scale 5 --trim</code></td><td><code>1gfl --outline 3 --scale-lines</code></td></tr>
+<tr><td width="25%"><img src="gallery/view-auto.png" alt="1gfl"></td><td width="25%"><img src="gallery/view-upright.png" alt="1ema --upright"></td><td width="25%"><img src="gallery/view-rotate.png" alt="1gfl --rotate 90,0,0"></td><td width="25%"><img src="gallery/view-zoom.png" alt="1gfl --zoom 1.8"></td></tr>
+<tr><td><code>1gfl</code></td><td><code>1ema --upright</code></td><td><code>1gfl --rotate 90,0,0</code></td><td><code>1gfl --zoom 1.8</code></td></tr>
+<tr><td width="25%"><img src="gallery/view-pan.png" alt="1gfl --zoom 1.8 --pan 0.25,0.2"></td><td width="25%"><img src="gallery/view-scale-1ubq.png" alt="1ubq --scale 5"></td><td width="25%"><img src="gallery/view-scale-4hhb.png" alt="4hhb --scale 5"></td><td width="25%"><img src="gallery/view-scale-trim.png" alt="1ubq --scale 5 --trim"></td></tr>
+<tr><td><code>1gfl --zoom 1.8 --pan 0.25,0.2</code></td><td><code>1ubq --scale 5</code></td><td><code>4hhb --scale 5</code></td><td><code>1ubq --scale 5 --trim</code></td></tr>
+<tr><td width="25%"><img src="gallery/view-scale-lines.png" alt="1gfl --outline 3 --scale-lines"></td><td width="25%"></td><td width="25%"></td><td width="25%"></td></tr>
+<tr><td><code>1gfl --outline 3 --scale-lines</code></td><td></td><td></td><td></td></tr>
 </table>
 
 ## SVG

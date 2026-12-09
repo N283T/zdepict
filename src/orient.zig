@@ -227,6 +227,49 @@ pub fn along(view: View, axis: Vec3) View {
     return .{ .center = view.center, .rotation = .{ x, vec.cross(z, x), z } };
 }
 
+/// `view` turned about the axis toward the reader so that what ran across
+/// the picture (the longest extent, in the automatic view) runs up it.
+/// The end where `points` trail off, the thinner one, goes up and the bulk
+/// down, as a tower stands on its base: the sign is that of the third
+/// moment of the points along the axis, and on a tie the first point goes
+/// down.
+pub fn upright(view: View, points: []const Vec3) View {
+    var up = view.rotation[0];
+    var moment: f64 = 0;
+    var spread: f64 = 0;
+    for (points) |p| {
+        const d: f64 = vec.dot(vec.sub(p, view.center), up);
+        moment += d * d * d;
+        spread += @abs(d * d * d);
+    }
+    const tie = @abs(moment) <= 1e-6 * spread;
+    const flip = if (tie)
+        points.len > 0 and vec.dot(vec.sub(points[0], view.center), up) > 0
+    else
+        moment < 0;
+    if (flip) up = vec.scale(up, -1);
+    const z = view.rotation[2];
+    return .{ .center = view.center, .rotation = .{ vec.cross(up, z), up, z } };
+}
+
+test "upright stands the longest extent up the picture with its bulk down" {
+    // A cone along x: many points near x = -10, few out to x = +20.
+    var points: [40]Vec3 = undefined;
+    for (&points, 0..) |*p, k| {
+        const t: f32 = @floatFromInt(k);
+        const x: f32 = if (k < 30) -10 + 0.1 * t else -7 + t * 0.6;
+        p.* = .{ x, @sin(t) * 0.5, @cos(t) * 0.3 };
+    }
+    const view = principalView(&points);
+    const stood = upright(view, &points);
+    // The axis toward the reader is kept, and the result is a rotation.
+    try std.testing.expectEqual(view.rotation[2], stood.rotation[2]);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), vec.dot(vec.cross(stood.rotation[0], stood.rotation[1]), stood.rotation[2]), 1e-5);
+    // The thin tip, at x = +20, is at the top.
+    try std.testing.expect(stood.apply(.{ 20, 0, 0 })[1] > 10);
+    try std.testing.expect(@abs(stood.apply(.{ 20, 0, 0 })[0]) < 3);
+}
+
 test "the axis of a five-fold assembly is found, and no three-fold one" {
     // A turn about `axis` (Rodrigues), after a rotation all copies share.
     const axis: Vec3 = .{ 1.0 / 3.0, 2.0 / 3.0, 2.0 / 3.0 };
