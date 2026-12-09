@@ -62,7 +62,8 @@ What to draw:
                           positions, draw this one where it has it
                           (default: the first in the file, as A); a
                           water or ligand placed at another alone is
-                          left out
+                          left out. Also by selection, such as
+                          '/B:165-176=B,:2PG=A'
 
 Drawing:
       --style <name>      auto, cartoon, backbone, putty, sticks, balls,
@@ -106,6 +107,12 @@ Drawing:
                           along (as --along gives it), clockwise from
                           the top, the list over again past its end,
                           such as '#d04a4a,#c8c8c8'; --chain-color is
+                          over it
+      --copy-colors <hex,...>
+                          Colour the chains of an assembly by their
+                          copy, the first colour for copy 1 (--list
+                          numbers them), the list over again past its
+                          end; --chain-color and --ring-colors are
                           over it
       --chain-style <id>=<name>
                           Draw a chain in a style of its own, or not at
@@ -221,6 +228,9 @@ Drawing:
       --upright           Stand the longest extent up the picture, its
                           thinner end up, in place of across it; with
                           --along, the longest extent across the axis
+      --upright-axis <n>  Stand an n-fold symmetry axis up the picture,
+                          found as for --along; with --along, the
+                          picture is only turned about its centre
       --upright-end <end> thin or thick: the end that --upright puts
                           up (implies it; default: thin)
       --lengthwise        Lay the longest extent across the picture,
@@ -234,7 +244,9 @@ Drawing:
                           (default: 0,0)
       --scale <px/A>      Draw at this many pixels per Angstrom instead
                           of fitting the picture: pictures drawn with
-                          one scale can be laid side by side
+                          one scale can be laid side by side (to lay
+                          shots of one entry over one another, use
+                          --keep-frame)
       --keep-frame        Fit the picture to the whole entry, whatever
                           is hidden, so that pictures of its parts
                           lie over one another
@@ -304,6 +316,9 @@ PNG only:
                           dots spread
       --dots-angle <deg>  Angle of the rows of the comic look's dots
                           (default: 45)
+      --dots-pure         Draw the comic look in two tones: flat colour
+                          and dots of solid ink (or --dots-color),
+                          without shading, gloss or depth fade
       --hatch-lines <0.2-5>
                           Multiply the spacing of the lines of the
                           hatch look; 0.5 is twice as fine (default: 1)
@@ -313,6 +328,12 @@ PNG only:
       --hatch-paper <hex> The paper the hatch look's shapes are printed
                           on, which their colour tints (default: the
                           background)
+      --hatch-invert      Lay the hatch look's lines in the light
+                          instead of the shade: give a light
+                          --hatch-color on a dark --background
+      --hatch-angle <deg> Angle of the hatch look's first set of
+                          lines; the second crosses it and the third
+                          runs 45 degrees below it (default: 45)
       --glow <0-8>        Reach of the glow of the neon look, as a
                           multiple of its own; 0 is none (default: 1)
       --no-shadow         No drop shadow
@@ -334,6 +355,10 @@ PNG only:
                           The same, a line for each residue of the
                           selection at the centre of its atoms there,
                           without the atom name: one label a ligand
+      --where-copies <selection>
+                          A line for each chain of each copy of the
+                          selection at the centre of its atoms there:
+                          chain, x, y and the copy, one label a copy
       --where-b <selection>
                           As --where-centroid, for the polymer
                           residues, with the B-factor of each one's
