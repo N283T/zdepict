@@ -435,7 +435,8 @@ Drag turns the picture, shift-drag rolls it, right-drag (or Control-drag, or
 two fingers) moves it, the wheel zooms, and a click names the residue under
 it.
 
-The bar at the top is a menu, each entry a picture over its name. Open
+The bar at the top is a menu, each entry a picture over its name; where
+the names do not fit on one row they go and the pictures stay. Open
 opens another file (dropping one on the page does too), Snapshot saves
 the picture as it is (a PNG unless Settings says otherwise), Pick names what the pointer is on, Spin turns the
 view, Reset puts it back (as a double-click on the picture does), and Clear
