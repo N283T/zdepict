@@ -189,6 +189,10 @@ pub const Summary = struct {
     /// Of a trimmed PNG that was cut down to the width and height given:
     /// the size that would have held all that is drawn.
     cut: ?[2]u32 = null,
+    /// Of a PNG: the width and height, in Angstroms, of the box around
+    /// what is drawn, as it is fitted to (`drawnExtent`), without the
+    /// outline, the shadow and the margin.
+    drawn: [2]f32 = .{ 0, 0 },
 };
 
 /// Writes `text` on one line of a listing: a tab or a line break in it
@@ -557,6 +561,14 @@ pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
         .entry => |*model| solid.extent(model, view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style)),
     };
+}
+
+/// What `loaded` draws covers of the view plane: `extent` without
+/// `keep_frame`, `steady` and `box`, whatever the picture is fitted to.
+pub fn drawnExtent(loaded: *const Loaded, options: Options) solid.Box {
+    var own = options;
+    own.keep_frame = false;
+    return extent(loaded, own);
 }
 
 /// The style the picture is fitted to: the one drawn, or with
@@ -1346,6 +1358,8 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, o
             }
             var image = try rasterize(gpa, loaded, sized(loaded, options));
             defer image.deinit(gpa);
+            const box = drawnExtent(loaded, options);
+            summary.drawn = .{ box.max[0] - box.min[0], box.max[1] - box.min[1] };
             summary.scale = image.scale;
             summary.width = image.width;
             summary.height = image.height;
@@ -1474,6 +1488,24 @@ test "a trimmed picture leaves the margin asked for" {
     try std.testing.expectEqual(usual.width - 40, none.width);
     try std.testing.expectEqual(usual.height - 40, none.height);
     try std.testing.expectEqual(usual.width + 60, wide.width);
+}
+
+test "the size of what is drawn is reported without trimming, as trimming finds it" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 400, .height = 400, .scale = 12, .shadow = false, .colors = 0 };
+    var sink: std.Io.Writer.Allocating = .init(gpa);
+    defer sink.deinit();
+    const summary = try write(gpa, &loaded, &sink.writer, options);
+    try std.testing.expectEqual(@as(u32, 400), summary.width);
+    options.trim = true;
+    options.trim_margin = 0;
+    const trimmed = sized(&loaded, options);
+    // The trimmed picture holds the outline besides, on either side.
+    const across = summary.drawn[0] * summary.scale;
+    try std.testing.expect(across > 50);
+    try std.testing.expectApproxEqAbs(@as(f32, @floatFromInt(trimmed.width)), across + 2 * outlineFor(options, .toon), 1);
 }
 
 test "hiding a chain hides the hetero atoms that carry its id" {

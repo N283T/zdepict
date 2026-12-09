@@ -809,6 +809,9 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     const width: f32 = @floatFromInt(summary.width);
     const height: f32 = @floatFromInt(summary.height);
     fail(io, "{s}: {d:.1} x {d:.1} Angstrom across the picture", .{ name, width / summary.scale, height / summary.scale });
+    fail(io, "{s}: what is drawn spans {d:.1} x {d:.1} Angstrom, {d:.0} x {d:.0} pixels", .{
+        name, summary.drawn[0], summary.drawn[1], summary.drawn[0] * summary.scale, summary.drawn[1] * summary.scale,
+    });
 }
 
 pub fn main(init: std.process.Init) !u8 {

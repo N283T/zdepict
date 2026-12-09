@@ -689,7 +689,12 @@ the scale is fitted with that margin in place of the usual 20 pixels, so
 of its own what the picture spans in Angstroms at that scale (its width
 and height divided by the pixels per Angstrom), such as `1eve: 102.7 x
 77.0 Angstrom across the picture`, so that a scale bar needs no
-arithmetic.
+arithmetic. A last line gives the size of what is drawn, with or without
+`--trim`: the box around it as the picture is fitted to it, in Angstroms
+and in pixels at that scale, without the outline, the shadow and the
+margin, such as `1hsg: what is drawn spans 57.4 x 35.7 Angstrom, 725 x
+451 pixels`. With `--zoom` or `--scale` the pixels may be more than the
+picture holds.
 
 ## Where atoms are
 
