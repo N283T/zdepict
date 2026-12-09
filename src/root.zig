@@ -166,6 +166,10 @@ pub const Options = struct {
     hatch_color: ?style.Rgb = null,
     /// See `paint.Options.hatch_paper`.
     hatch_paper: ?style.Rgb = null,
+    /// See `paint.Options.hatch_invert`.
+    hatch_invert: bool = false,
+    /// See `paint.Options.hatch_angle`.
+    hatch_angle: f32 = 45,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
     /// With `trim`: the margin instead, there and in fitting the picture.
@@ -1621,6 +1625,8 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .hatch_gap = hatchGapFor(options),
         .hatch_color = options.hatch_color,
         .hatch_paper = options.hatch_paper,
+        .hatch_invert = options.hatch_invert,
+        .hatch_angle = options.hatch_angle,
         .ink = options.ink,
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));

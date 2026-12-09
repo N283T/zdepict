@@ -911,7 +911,15 @@ zoom.
 The lines of `hatch` lay the shade as an engraver does: in the light there
 are none, and as the surface turns away from the light lines in one
 direction appear, thin, and swell; deeper in, a second direction crosses
-them, and in the deepest shade a third. Because the lines swell rather
+them, and in the deepest shade a third. The third set runs between the
+first two, at 45 degrees to each (level, with the first two at the
+usual angles): crossing their diamonds corner to corner it cuts each
+into two triangles, the engraver's third pass, which darkens the deepest
+shade by another step without turning the lattice into a square grid.
+Past a shade of 0.9 all three swell on until they close up, and the
+lines, which lay 85% of the ink elsewhere, lay all of it there: the
+deepest shade (a contact shadow, or a raised `--contrast`) is solid ink.
+Because the lines swell rather
 than switch on, tone changes smoothly at any spacing, fine
 (`--hatch-lines 0.4`) or coarse. `--contrast` scales that shade: `--contrast
 0.5` keeps the lines thin and leaves out the third direction, and
@@ -926,6 +934,19 @@ them on white over a background of another colour, such as
 `--background '#e8dcc0'` or `none`. On a ribbon narrower than a few
 lines the crossing directions still meet as a lattice of diamonds; a
 coarser `--hatch-lines` or a lower `--contrast` thins it there.
+
+`--hatch-angle 30` turns the three sets together: the first runs at 30
+degrees, anticlockwise from level, the second crosses it at 120 and the
+third runs at -15 (45 degrees below the first); the default, 45, gives
+the first rising to the right, the second falling, and the third level.
+`--hatch-invert` lays the lines by the light instead of the shade, as
+scraperboard does: none where the surface faces from the light, and
+more, crossing, where it faces into it, closing to solid where the light
+falls square on, and fewer into the distance, which fades into the paper
+as before. It is made for light lines on dark paper, such as
+`--hatch-invert --background '#1d1b1a' --hatch-color '#f2ead8'`; with the
+usual dark ink on cream it reads as a negative. `--contrast` scales it
+the same way.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's

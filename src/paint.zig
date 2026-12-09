@@ -90,6 +90,13 @@ pub const Options = struct {
     /// The paper the shapes of `hatch` are printed on, which their own
     /// colour tints; `null` is the background's.
     hatch_paper: ?Rgb = null,
+    /// Lay the lines of `hatch` in the light instead of the shade, as on
+    /// scraperboard: light lines on dark paper.
+    hatch_invert: bool = false,
+    /// The angle of the first set of lines of `hatch`, in degrees
+    /// anticlockwise from the picture's x axis; the second crosses it at
+    /// a right angle and the third runs 45 degrees below it.
+    hatch_angle: f32 = 45,
     /// A farthest and a nearest depth the depth cue spans besides what is
     /// drawn: pictures laid over one another then fade alike.
     depth: ?[2]f32 = null,
@@ -205,12 +212,23 @@ const comic_full_at: f32 = -0.35;
 /// The share of its spacing a line of `hatch` takes, in the direction
 /// `layer` (0, 1, 2: laid first to last), where the surface is `dark`
 /// (0 lit, 1 in deepest shade). Each direction starts where the one before
-/// it is well under way.
+/// it is well under way; in the deepest shade, past `hatch_close`, all
+/// three swell on until they close up and the ink is solid at 1.
 fn hatchWidth(dark: f32, layer: u2) f32 {
     const from = [3]f32{ 0.12, 0.40, 0.66 };
     const full = [3]f32{ 0.62, 0.85, 1.0 };
     const widest = [3]f32{ 0.42, 0.42, 0.40 };
-    return widest[layer] * std.math.clamp((dark - from[layer]) / (full[layer] - from[layer]), 0, 1);
+    const width = widest[layer] * std.math.clamp((dark - from[layer]) / (full[layer] - from[layer]), 0, 1);
+    return width + (1 - width) * std.math.clamp((dark - hatch_close) / (1 - hatch_close), 0, 1);
+}
+
+/// The shade past which the lines of `hatch` close up into solid ink.
+const hatch_close: f32 = 0.9;
+
+/// How much of the ink a line of `hatch` lays where the surface is `dark`:
+/// most of it, and all of it in the deepest shade, where the lines close.
+fn hatchInk(dark: f32) f32 {
+    return 0.85 + 0.15 * std.math.clamp((dark - 0.66) / (1 - 0.66), 0, 1);
 }
 
 /// Whether `at` lies on a line of a set `gap` apart that takes `width` of
@@ -625,6 +643,14 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const dot_turn = std.math.degreesToRadians(options.dot_angle);
     const dot_cos = @cos(dot_turn);
     const dot_sin = @sin(dot_turn);
+    // The normals of the three sets of lines of `hatch`, in the picture's
+    // rows from the top: the lines run at `hatch_angle`, a right angle
+    // from it and 45 degrees below it.
+    var hatch_normals: [3][2]f32 = undefined;
+    for (&hatch_normals, [3]f32{ 0, 90, -45 }) |*normal, offset| {
+        const across = std.math.degreesToRadians(90 - (options.hatch_angle + offset));
+        normal.* = .{ @cos(across), @sin(across) };
+    }
     const dot_ink: ?[3]f32 = if (options.dot_color) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else null;
     const use_shadow = options.shadow and !dark and look != .hatch;
 
@@ -838,12 +864,24 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 // third, each swelling from nothing as the
                                 // surface darkens, so that tone changes
                                 // smoothly at any spacing.
-                                const tone = std.math.clamp((0.25 + 0.75 * @max(lambert, 0)) * (1 - occlusion) + 0.5 * fog, 0, 1);
-                                const shade = std.math.clamp((1 - tone) * options.contrast, 0, 1);
+                                const lighted = (0.25 + 0.75 * @max(lambert, 0)) * (1 - occlusion);
+                                const tone = std.math.clamp(lighted + 0.5 * fog, 0, 1);
+                                // Inverted, the lines are laid by the
+                                // light: none in the shade, where it is
+                                // at its floor of 0.25, and fewer into
+                                // the distance, which fades into the
+                                // paper as before.
+                                const shade = if (options.hatch_invert)
+                                    std.math.clamp((lighted - 0.25 - 0.5 * fog) / 0.75 * options.contrast, 0, 1)
+                                else
+                                    std.math.clamp((1 - tone) * options.contrast, 0, 1);
                                 for (0..3) |k| base[k] = hatch_paper[k] + (base[k] - hatch_paper[k]) * @min(0.20 * strength, 1);
-                                if (hatchLine(xf + yf, hatch_gap * 1.4142, hatchWidth(shade, 0)) or
-                                    hatchLine(xf - yf, hatch_gap * 1.4142, hatchWidth(shade, 1)) or
-                                    hatchLine(yf, hatch_gap, hatchWidth(shade, 2))) lines = 0.85;
+                                for (hatch_normals, 0..) |across, layer| {
+                                    if (hatchLine(xf * across[0] + yf * across[1], hatch_gap, hatchWidth(shade, @intCast(layer)))) {
+                                        lines = hatchInk(shade);
+                                        break;
+                                    }
+                                }
                                 fog = 0;
                             },
                             .blueprint => {
@@ -1104,6 +1142,13 @@ test "the lines of hatch swell with the shade from nothing, one direction after 
     // The second direction starts only once the first is well laid.
     try std.testing.expectEqual(@as(f32, 0), hatchWidth(0.38, 1));
     try std.testing.expect(hatchWidth(0.38, 0) > 0.15);
+}
+
+test "the deepest shade of hatch is solid ink" {
+    for (0..3) |layer| try std.testing.expectEqual(@as(f32, 1), hatchWidth(1, @intCast(layer)));
+    try std.testing.expectEqual(@as(f32, 1), hatchInk(1));
+    try std.testing.expect(hatchWidth(0.8, 0) < 0.5);
+    try std.testing.expectEqual(@as(f32, 0), hatchWidth(0.1, 0));
 }
 
 test "the comic look's dots cover as much of their cells as the tone says" {

@@ -2650,6 +2650,8 @@ uniform vec4 uDotsInk;       // the comic look's dots' colour; w is 1 when there
 uniform float uDotsPure;     // 1 for the comic look in two tones
 uniform vec4 uHatchInk;      // the hatch look's lines' colour; w is 1 when there is one
 uniform vec4 uHatchPaper;    // the paper the hatch look prints on; w is 1 when there is one
+uniform float uHatchInvert;  // 1 to lay the hatch look's lines by the light
+uniform float uHatchAngle;   // the angle of the hatch look's first lines, in degrees
 uniform float uFog;
 uniform float uShadow;
 uniform float uHasPaper;
@@ -2698,12 +2700,16 @@ float comicRadius(float tone) {
 }
 // The share of its spacing a line of the hatch look takes, in the
 // direction laid first (0) to last (2), where the surface is that dark.
+// Past a shade of 0.9 all three swell on until they close up into solid ink.
 float hatchWidth(float shade, int layer) {
   float from = layer == 0 ? 0.12 : layer == 1 ? 0.40 : 0.66;
   float full = layer == 0 ? 0.62 : layer == 1 ? 0.85 : 1.0;
   float widest = layer == 2 ? 0.40 : 0.42;
-  return widest * clamp((shade - from) / (full - from), 0.0, 1.0);
+  float width = widest * clamp((shade - from) / (full - from), 0.0, 1.0);
+  return width + (1.0 - width) * clamp((shade - 0.9) / 0.1, 0.0, 1.0);
 }
+// How much of the ink a line lays: most, and all in the deepest shade.
+float hatchInk(float shade) { return 0.85 + 0.15 * clamp((shade - 0.66) / 0.34, 0.0, 1.0); }
 bool hatchLine(float at, float gap, float width) { return width > 0.0 && abs(phase(at, gap) - 0.5) < 0.5 * width; }
 
 vec3 inkColour(vec3 source, bool tinted) {
@@ -2852,14 +2858,21 @@ void main() {
         fog *= 0.35;
       }
     } else if (uLook == HATCH) {
-      float tone = clamp((0.25 + 0.75 * max(lambert, 0.0)) * (1.0 - occlusion) + 0.5 * fog, 0.0, 1.0);
+      float lighted = (0.25 + 0.75 * max(lambert, 0.0)) * (1.0 - occlusion);
+      float tone = clamp(lighted + 0.5 * fog, 0.0, 1.0);
       vec3 under = uHatchPaper.w > 0.5 ? uHatchPaper.rgb : paper;
       base = under + (base - under) * 0.20;
       float gap = max(3.5, 0.0062 * uSize.x / uSamples) * uSamples;
       // Each direction of lines swells from nothing as the surface darkens.
-      float shadeOf = clamp((1.0 - tone) * uContrast, 0.0, 1.0);
-      if (hatchLine(xf + yf, gap * 1.4142, hatchWidth(shadeOf, 0)) || hatchLine(xf - yf, gap * 1.4142, hatchWidth(shadeOf, 1)) ||
-          hatchLine(yf, gap, hatchWidth(shadeOf, 2))) lines = 0.85;
+      // Inverted, by the light, fewer into the distance.
+      float shadeOf = uHatchInvert > 0.5 ? clamp((lighted - 0.25 - 0.5 * fog) / 0.75 * uContrast, 0.0, 1.0)
+        : clamp((1.0 - tone) * uContrast, 0.0, 1.0);
+      // The lines run at the angle, a right angle from it and 45 degrees
+      // below it; each is found across its normal, in rows from the top.
+      for (int layer = 0; layer < 3; layer++) {
+        float across = radians(90.0 - (uHatchAngle + (layer == 0 ? 0.0 : layer == 1 ? 90.0 : -45.0)));
+        if (hatchLine(xf * cos(across) + yf * sin(across), gap, hatchWidth(shadeOf, layer))) { lines = hatchInk(shadeOf); break; }
+      }
       fog = 0.0;
     } else if (uLook == BLUEPRINT) {
       float step_ = 0.05 + 0.07 * smooth_(0.24, 0.30, lambert) + 0.06 * smooth_(0.66, 0.72, lambert);
@@ -3245,6 +3258,8 @@ function gpuDraw(g) {
   const inkOf = (check, field) => [...[1, 3, 5].map(at => parseInt(document.getElementById(field).value.slice(at, at + 2), 16) / 255), document.getElementById(check).checked ? 1 : 0];
   gl.uniform4f(u.uDotsInk, ...inkOf("dotsColorOn", "dotsColor"));
   gl.uniform1f(u.uDotsPure, 0);
+  gl.uniform1f(u.uHatchInvert, 0);
+  gl.uniform1f(u.uHatchAngle, 45);
   gl.uniform4f(u.uHatchInk, ...inkOf("hatchColorOn", "hatchColor"));
   gl.uniform4f(u.uHatchPaper, ...inkOf("hatchPaperOn", "hatchPaper"));
   gl.uniform1f(u.uFog, Number(document.getElementById("fog").value));

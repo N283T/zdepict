@@ -318,6 +318,12 @@ const usage =
     \\      --hatch-paper <hex> The paper the hatch look's shapes are printed
     \\                          on, which their colour tints (default: the
     \\                          background)
+    \\      --hatch-invert      Lay the hatch look's lines in the light
+    \\                          instead of the shade: give a light
+    \\                          --hatch-color on a dark --background
+    \\      --hatch-angle <deg> Angle of the hatch look's first set of
+    \\                          lines; the second crosses it and the third
+    \\                          runs 45 degrees below it (default: 45)
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -434,8 +440,8 @@ const valued = [_][]const u8{
     "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
     "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
     "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
-    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",         "--water-scale",  "--ring-colors",   "--upright-end",
-    "--copy-colors",  "--hatch-paper",
+    "--hatch-angle",  "--hatch-color",    "--dots-color",     "--dots-angle",     "--altloc",       "--water-scale",   "--ring-colors",
+    "--upright-end",  "--copy-colors",    "--hatch-paper",
 };
 
 /// The options whose value is one colour.
@@ -856,6 +862,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             count += 1;
         }
         o.draw.copy_colors = args.copy_colors[0..count];
+    } else if (eql(u8, name, "--hatch-angle")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= -360 and v <= 360)) return false;
+        o.hatch_angle = v;
     } else if (eql(u8, name, "--hatch-lines")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -1113,6 +1123,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.scale_lines = true;
         } else if (eql(u8, arg, "--dots-pure")) {
             args.options.dots_pure = true;
+        } else if (eql(u8, arg, "--hatch-invert")) {
+            args.options.hatch_invert = true;
         } else if (eql(u8, arg, "--no-shadow")) {
             args.options.shadow = false;
         } else if (eql(u8, arg, "--no-align")) {
