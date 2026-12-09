@@ -178,14 +178,14 @@ pub const ChainStyle = struct {
     /// drawn all the same.
     ligands: bool = false,
 
-    /// As the HTML viewer takes it: the id and the style's name, or
-    /// "hidden".
+    /// As the HTML viewer takes it: the id and the style's name,
+    /// "hidden" or "ligands-only".
     pub fn jsonStringify(self: ChainStyle, json: anytype) !void {
         try json.beginObject();
         try json.objectField("id");
         try json.write(self.asym);
         try json.objectField("style");
-        try json.write(if (self.style) |chosen| @tagName(chosen) else "hidden");
+        try json.write(if (self.style) |chosen| @tagName(chosen) else if (self.ligands) "ligands-only" else "hidden");
         try json.endObject();
     }
 };

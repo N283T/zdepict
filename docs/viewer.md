@@ -78,9 +78,14 @@ will be and, for a movie, how many frames and seconds:
 Style has two parts:
 
 - **Structure**: style, helices, bases, ligands, links, pocket, assembly.
+- **See-through**: the Surface slider draws the chains whose style is
+  surface as glass over the rest, as `--see-through` does; at the right it
+  is off. Within, Ligands over and Glass are `--within`, `--ligands-over`
+  and `--glass`. Glass is several pictures laid over one another, so while
+  it is on the moving view is a draft.
 - **Look**: the looks as small pictures, each of the same small protein
   (crambin) in that look, and the sliders (Outline, Detail, Ink tint, Light,
-  Gloss, Shade, Fog) with the drop shadow. Picking a look sets the sliders
+  Gloss, Fill, Shade, Fog) with the drop shadow. Picking a look sets the sliders
   to its own values, as Preset does again. A slider that does nothing in
   the look is greyed.
 

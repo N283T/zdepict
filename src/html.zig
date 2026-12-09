@@ -30,6 +30,14 @@ pub const Initial = struct {
     detail: f32 = 1,
     contrast: f32 = 1,
     gloss: f32 = 1,
+    fill: f32 = 1,
+    /// Opacity of the surface; opaque when `null`.
+    see_through: ?f32 = null,
+    /// A style's name, or empty.
+    within: []const u8 = "",
+    ligands_over: bool = false,
+    /// 0xRRGGBB.
+    glass: ?u32 = null,
     paints: []const style.Paint = &.{},
     /// Frames per second of an embedded trajectory.
     fps: f32 = 20,
