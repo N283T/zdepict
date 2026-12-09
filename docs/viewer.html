@@ -188,6 +188,9 @@
     white-space: nowrap; }
   #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font-size: 20px;
     background: rgba(60, 120, 220, 0.18); border: 3px dashed #3c78dc; pointer-events: none; }
+  /* What of the picture a save of another shape takes: the rest is dimmed. */
+  #frame { position: fixed; display: none; box-sizing: border-box; border: 1px dashed var(--accent); pointer-events: none;
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.38); }
   #empty { position: fixed; inset: 0 var(--side) 0 0; display: none; align-items: center; justify-content: center;
     text-align: center; color: var(--dim); font-size: 16px; pointer-events: none; }
 </style>
@@ -195,6 +198,7 @@
 <body>
 <canvas id="view"></canvas>
 <canvas id="gl"></canvas>
+<div id="frame"></div>
 <div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or GRO, or a small molecule: a chemical component, SDF, MOL, MOL2 or XYZ<br>optionally .gz or .zst<br>then, or together with it, a trajectory: XTC, TRR or DCD</div>
 <div id="panel" role="toolbar" aria-label="Menu">
   <button id="open" class="tool" title="Open a structure file, and a trajectory with it or after it"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
@@ -260,14 +264,19 @@
     <label class="field" title="What the file is called, without its ending; empty for the name of what is open"><span>Name</span><input id="saveName" type="text" spellcheck="false" autocomplete="off"></label>
     <label class="field" data-for="png" title="The picture as it is seen, or the whole structure fitted to it whatever the zoom"><span>Framing</span><select id="saveFrame">
       <option value="seen">as seen</option><option value="whole">whole</option></select></label>
-    <label class="field" data-for="png" title="How many pixels to each point of the picture on the page, or a width of your own"><span>Size</span><select id="saveSize">
+    <label class="field" title="The shape of the file's picture: the page's, a ratio of width to height, or a width and a height of your own. Of another shape than the page's it takes the middle of the picture, as the frame shows."><span>Shape</span><select id="saveShape">
+      <option value="view">as the page</option><option value="1:1">1 : 1 square</option><option value="4:3">4 : 3</option>
+      <option value="3:2">3 : 2</option><option value="16:9">16 : 9</option><option value="3:4">3 : 4 upright</option>
+      <option value="2:3">2 : 3 upright</option><option value="9:16">9 : 16 upright</option><option value="custom">width × height</option></select></label>
+    <div class="field" data-for="png svg gif mp4" data-shape="custom" title="The width and the height of the file's picture, in pixels"><span>Pixels</span><span class="pair"><input id="saveWide" type="number" min="16" max="8192" step="1" value="1920" aria-label="Width"><small>×</small><input id="saveHigh" type="number" min="16" max="8192" step="1" value="1080" aria-label="Height"></span></div>
+    <label class="field" data-for="png" data-shape="ratio" title="How many pixels to each point of the picture on the page, or a width of your own"><span>Size</span><select id="saveSize">
       <option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option><option value="custom">width</option></select></label>
-    <label class="field" data-for="png" data-size="custom" title="The width in pixels; the height follows the picture's shape"><span>Width</span><span class="pair"><input id="saveWidth" type="number" min="64" max="8192" step="1" value="1920"><small>pixels</small></span></label>
+    <label class="field" data-for="png" data-size="custom" data-shape="ratio" title="The width in pixels; the height follows the picture's shape"><span>Width</span><span class="pair"><input id="saveWidth" type="number" min="64" max="8192" step="1" value="1920"><small>pixels</small></span></label>
     <label class="field" data-for="png" title="Samples to a pixel each way: smoother edges for more time and memory"><span>Smoothing</span><select id="saveSamples">
       <option value="1">low</option><option value="2">medium</option><option value="3" selected>high</option></select></label>
     <label class="field" data-for="gif mp4" title="What moves: the trajectory played, a full turn, or a swing to either side and back"><span>Motion</span><select id="saveMotion">
       <option value="play">play</option><option value="turn" selected>turn</option><option value="rock">rock</option></select></label>
-    <label class="field" data-for="gif mp4" title="The longer side, in pixels"><span>Size</span><select id="gifSize">
+    <label class="field" data-for="gif mp4" data-shape="ratio" title="The longer side, in pixels"><span>Size</span><select id="gifSize">
       <option value="480">480</option><option value="720" selected>720</option><option value="1080">1080</option></select></label>
     <label class="field" data-for="gif mp4" data-motion="turn rock" title="How long one turn or one swing takes"><span>Length</span><select id="saveSeconds">
       <option value="1">1 s</option><option value="2" selected>2 s</option><option value="4">4 s</option><option value="8">8 s</option></select></label>
@@ -946,23 +955,55 @@ function whole(name, low, high, otherwise) {
   const value = Math.round(Number(document.getElementById(name).value));
   return Number.isFinite(value) && value > 0 ? Math.max(low, Math.min(high, value)) : otherwise;
 }
+// The shape asked for, as width over height; 0 for the page's own.
+function saveRatio() {
+  const chosen = document.getElementById("saveShape").value;
+  if (chosen === "view") return 0;
+  if (chosen === "custom") return whole("saveWide", 16, 8192, 1920) / whole("saveHigh", 16, 8192, 1080);
+  const [wide, high] = chosen.split(":").map(Number);
+  return wide / high;
+}
+// The part of the page's picture that is saved, in the page's units: all
+// of it, or the largest piece of the shape asked for, in the middle.
+function saveArea() {
+  const [w, h] = viewSize(), ratio = saveRatio();
+  if (!ratio) return { x: 0, y: 0, w, h };
+  const wide = Math.min(w, h * ratio), high = wide / ratio;
+  return { x: 0.5 * (w - wide), y: 0.5 * (h - high), w: wide, h: high };
+}
+// A picture of the size given shows that part as the page does: the
+// renderer fits what it draws to the smaller side, less a margin of 20
+// pixels and a fiftieth of the width, and moves it by parts of the sides.
+function fitArea(m, area) {
+  const [w, h] = viewSize(), by = m.width / area.w;
+  const inner = (wide, high) => Math.max(1, Math.min(wide, high) - 2 * (20 + 0.02 * wide));
+  m.floats.zoom *= inner(w * by, h * by) / inner(m.width, m.height);
+  m.floats.pan_x *= w / area.w;
+  m.floats.pan_y *= h / area.h;
+}
 // The size of the picture to save, and the samples a pixel it can afford.
 function pngSize() {
-  const chosen = document.getElementById("saveSize").value, [w, h] = viewSize();
-  const scale = chosen === "custom" ? whole("saveWidth", 64, 8192, 1920) / w : Number(chosen);
-  const width = Math.max(16, Math.round(w * scale)), height = Math.max(16, Math.round(h * scale));
+  const chosen = document.getElementById("saveSize").value, area = saveArea();
+  const own = document.getElementById("saveShape").value === "custom";
+  const scale = own ? whole("saveWide", 16, 8192, 1920) / area.w :
+    chosen === "custom" ? whole("saveWidth", 64, 8192, 1920) / area.w : Number(chosen);
+  const width = Math.max(16, Math.round(area.w * scale));
+  const height = own ? whole("saveHigh", 16, 8192, 1080) : Math.max(16, Math.round(area.h * scale));
   // The renderer's memory goes by the samples: about what a full window
   // takes on a dense screen is as far as this goes.
   const asked = Number(document.getElementById("saveSamples").value);
   let samples = asked;
   while (samples > 1 && width * height * samples * samples > 3.2e7) samples--;
-  return { scale, width, height, samples, lowered: samples < asked };
+  return { scale, width, height, samples, lowered: samples < asked, area };
 }
-// A film's sides are even: the video codecs take nothing else.
+// A film's sides are even: the video codecs take nothing else. One of a
+// size of its own is no larger than 1920 either way.
 function gifSize() {
-  const [w, h] = viewSize(), scale = Math.min(1, Number(document.getElementById("gifSize").value) / Math.max(w, h));
+  const area = saveArea(), own = document.getElementById("saveShape").value === "custom";
+  const scale = own ? Math.min(1920 / area.w, 1920 / area.h, whole("saveWide", 16, 8192, 1920) / area.w)
+    : Math.min(1, Number(document.getElementById("gifSize").value) / Math.max(area.w, area.h));
   const even = value => Math.max(16, 2 * Math.round(value * scale / 2));
-  return { scale, width: even(w), height: even(h) };
+  return { scale, width: even(area.w), height: even(area.h), area };
 }
 // What a film shows: which frame and which turn for each of its pictures.
 function filmShots() {
@@ -999,6 +1040,7 @@ function savePng(copy) {
   m.ints.supersample = size.samples;
   m.floats.outline = slider("outline") * size.scale;
   if (document.getElementById("saveFrame").value === "whole") Object.assign(m.floats, { zoom: 1, pan_x: 0, pan_y: 0 });
+  else fitArea(m, size.area);
   // A trimmed picture is drawn clear, cut down, and laid on its colour here.
   m.trim = document.getElementById("saveTrim").checked;
   m.copy = !!copy;
@@ -1044,8 +1086,10 @@ function saveSvg() {
   if (!hasModel) return;
   const m = describe("settled");
   m.kind = "svg";
-  [m.width, m.height] = viewSize().map(size => Math.max(16, size));
-  m.floats.outline = slider("outline");
+  const area = saveArea(), own = document.getElementById("saveShape").value === "custom";
+  m.width = Math.max(16, Math.round(own ? whole("saveWide", 16, 8192, 1920) : area.w));
+  m.height = Math.max(16, Math.round(own ? whole("saveHigh", 16, 8192, 1080) : area.h));
+  m.floats.outline = slider("outline") * m.width / area.w;
   saveBack(m);
   setStatus("making an SVG…");
   worker.postMessage(m);
@@ -1060,6 +1104,7 @@ function saveGif() {
   m.height = size.height;
   m.ints.supersample = 2;
   m.floats.outline = slider("outline") * size.scale;
+  fitArea(m, size.area);
   saveBack(m);
   m.flat = pageColour();
   m.shots = plan.shots;
@@ -1107,6 +1152,7 @@ async function saveMp4() {
   m.height = size.height;
   m.ints.supersample = 2;
   m.floats.outline = slider("outline") * size.scale;
+  fitArea(m, size.area);
   saveBack(m, true);
   m.shots = plan.shots;
   worker.postMessage(m);
@@ -1189,10 +1235,11 @@ function showSave() {
   const motionBox = document.getElementById("saveMotion");
   if (frameCount < 2 && motionBox.value === "play") motionBox.value = "turn";
   const motion = motionBox.value, size = document.getElementById("saveSize").value;
+  const own = document.getElementById("saveShape").value === "custom";
   for (const field of document.querySelectorAll("#side .menu[data-menu=save] [data-for]")) {
     const given = field.dataset;
     field.hidden = !given.for.split(" ").includes(format) || !!(given.motion && !given.motion.split(" ").includes(motion)) ||
-      !!(given.size && given.size !== size);
+      !!(given.size && given.size !== size) || !!(given.shape && (given.shape === "custom") !== own);
   }
   for (const button of motionBox.nextElementSibling.children) button.hidden = button.dataset.value === "play" && frameCount < 2;
   document.getElementById("saveBackColor").hidden = document.getElementById("saveBack").value !== "custom";
@@ -1213,6 +1260,21 @@ function showSave() {
   }
   document.getElementById("saveGo").textContent = "Save " + format.toUpperCase();
   syncChoices();
+  showFrameOf();
+}
+// The frame over the picture: what a save of another shape will take. An
+// SVG and a picture of the whole structure are fitted anew, and have none.
+function showFrameOf() {
+  const frame = document.getElementById("frame"), format = document.getElementById("saveFormat").value;
+  const fitted = format === "svg" || (format === "png" && document.getElementById("saveFrame").value === "whole");
+  if (menu !== "save" || !hasModel || fitted || !saveRatio()) { frame.style.display = "none"; return; }
+  const area = saveArea();
+  if (area.w >= viewSize()[0] - 0.5 && area.h >= viewSize()[1] - 0.5) { frame.style.display = "none"; return; }
+  frame.style.left = area.x + "px";
+  frame.style.top = area.y + "px";
+  frame.style.width = area.w + "px";
+  frame.style.height = area.h + "px";
+  frame.style.display = "block";
 }
 
 function download(blob, extension) {
@@ -2579,7 +2641,7 @@ function wire() {
   if (typeof VideoEncoder !== "function" || typeof VideoFrame !== "function") document.querySelector("#saveFormat [value=mp4]").remove();
   for (const name of ["saveFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing"]) segment(document.getElementById(name));
   for (const name of ["saveFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing", "saveFps",
-    "saveBack", "saveBackColor", "saveTrim", "saveWidth", "saveFirst", "saveLast", "saveStride"]) {
+    "saveBack", "saveBackColor", "saveTrim", "saveWidth", "saveFirst", "saveLast", "saveStride", "saveShape", "saveWide", "saveHigh"]) {
     const field = document.getElementById(name);
     field.addEventListener("change", showSave);
     if (field.type === "number") field.addEventListener("input", showSave);
@@ -2732,7 +2794,7 @@ function wire() {
       button.setAttribute("aria-pressed", String(button.dataset.menu === name));
       if (button.dataset.menu === name) document.getElementById("sideTitle").textContent = button.textContent;
     }
-    if (name === "save") showSave();
+    if (name === "save") showSave(); else showFrameOf();
     // The picture's place has changed, as when the window is resized.
     interact();
     thumbsDue();

@@ -464,6 +464,10 @@ picture will be and, for a film, how many frames and seconds:
   1080 pixels and the rate 10 to 30 pictures a second. The MP4 is H.264,
   encoded by the browser (WebCodecs), and is on offer where the browser can
   do that.
+- **Shape**: the page's, a ratio (1:1, 4:3, 3:2, 16:9 and the upright
+  ones), or a width and a height in pixels. A picture of another shape than
+  the page's takes the middle of what is seen; a frame over the picture
+  shows which part, with the rest dimmed.
 - **Name**: what the file is called; the name of what is open otherwise.
 - **Background**: clear, as the page shows it, white, or any colour. A
   background chosen under Colour, or a look's own paper, stays, and an MP4
