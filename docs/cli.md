@@ -632,7 +632,9 @@ be given several times; a later one is over an earlier one. The other
 atoms of painted sticks keep the colours of their elements, but where
 `--element-color` names their element (or `*`) the paint is over it:
 `--element-color '*=#1d1d1d' --paint ':RWF=#d12a1f'` draws warfarin all
-red among black ligands.
+red among black ligands. A water is its oxygen alone, so `--paint
+':HOH=#00ff00'` colours the whole of it, over the colour of oxygen and
+over `--element-color 'O=...'`, in every style.
 
 ```sh
 zdepict 4hhb.cif --chain-ids auth \
