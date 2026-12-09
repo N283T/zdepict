@@ -45,18 +45,26 @@
   input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: var(--accent);
     border: 2px solid var(--solid); box-shadow: 0 0 0 1px var(--accent); }
 
-  #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center;
-    max-width: calc(100% - var(--side) - 20px); box-sizing: border-box; padding: 6px 8px; background: var(--panel);
+  /* The menu bar: each thing to do as a picture over its name. Some act at
+     once; Save, Style and Colour bring their settings up beside the picture. */
+  #panel { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 2px; align-items: stretch;
+    max-width: calc(100% - var(--side) - 20px); box-sizing: border-box; padding: 4px; background: var(--panel);
     border: 1px solid var(--line); border-radius: 10px; backdrop-filter: blur(6px); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); }
   #panel button { background: transparent; }
   #panel button:hover { background: var(--fill-strong); }
-  #panel label { display: flex; gap: 4px; align-items: center; color: var(--dim); }
-  #panel .set { display: flex; align-items: center; color: var(--dim); }
-  #panel .set > .icon { margin-right: 4px; }
-  #panel .set { gap: 2px; padding: 2px 2px 2px 8px; background: var(--fill); border-radius: 7px; }
-  #panel .set button { padding: 2px 7px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
-  #panel .rule { width: 1px; align-self: stretch; background: var(--line); }
-  #sideToggle[aria-pressed=true], #pick[aria-pressed=true] { background: var(--tint); color: var(--accent); }
+  #panel .tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-width: 50px; box-sizing: border-box; padding: 5px 6px 3px; border: 1px solid transparent; border-radius: 7px;
+    font-size: 11px; line-height: 1.2; color: var(--dim); cursor: pointer; white-space: nowrap; }
+  #panel .tool .icon { width: 20px; height: 20px; stroke-width: 1.7; color: var(--text); }
+  #panel .tool:hover { background: var(--fill-strong); color: var(--text); }
+  #panel .rule { width: 1px; margin: 4px 3px; background: var(--line); }
+  #panel .tool[aria-pressed=true], #panel .tool:has(input:checked) { background: var(--tint); color: var(--accent); }
+  #panel .tool[aria-pressed=true] .icon, #panel .tool:has(input:checked) .icon { color: var(--accent); }
+  #pace { align-self: center; margin-left: 4px; }
+  @media (max-width: 700px) {
+    #panel .tool { min-width: 0; padding: 6px; }
+    #panel .tool span { display: none; }
+  }
 
   #side { position: fixed; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; width: var(--side-width, 300px); max-width: 100%;
     box-sizing: border-box; overflow-y: auto; background: var(--solid); border-left: 1px solid var(--line); }
@@ -72,6 +80,17 @@
   #sideGrip:hover::after, #sideGrip.dragging::after { background: var(--accent); }
   body.side-open #sideGrip { display: block; }
   @media (max-width: 700px) { body.side-open #sideGrip { display: none; } }
+  #side .menu { display: none; }
+  body[data-menu=style] #side .menu[data-menu=style], body[data-menu=colour] #side .menu[data-menu=colour],
+  body[data-menu=save] #side .menu[data-menu=save] { display: block; }
+  body[data-menu=save] #side .foot { display: none; }
+  #side .menu > .body { padding-top: 14px; }
+  #side .field[hidden] { display: none; }
+  #side .note { margin: 0; color: var(--dim); }
+  #side .note:empty { display: none; }
+  #side button.go { padding: 5px 16px; background: var(--accent); color: #fff; font-weight: 600; }
+  #side button.go:hover { filter: brightness(1.08); }
+  #side button.go:disabled { opacity: 0.5; cursor: default; }
   #side details { border-bottom: 1px solid var(--line); }
   #side summary { display: flex; align-items: center; gap: 6px; padding: 10px 14px; font-size: 11px; font-weight: 700;
     letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); cursor: pointer; user-select: none; list-style: none; }
@@ -123,7 +142,7 @@
   #bar { position: fixed; left: 10px; right: calc(var(--side) + 10px); bottom: 10px; display: flex; gap: 8px;
     align-items: flex-end; pointer-events: none; }
   #bar > * { pointer-events: auto; }
-  #status { position: fixed; top: 10px; right: calc(var(--side) + 10px); max-width: calc(100% - var(--side) - 370px);
+  #status { position: fixed; top: 10px; right: calc(var(--side) + 10px); max-width: calc(100% - var(--side) - 560px);
     padding: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--dim);
     box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status:empty { display: none; }
@@ -144,13 +163,8 @@
   #hints b { color: var(--text); font-weight: 600; }
   .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
     stroke-linejoin: round; flex: none; }
-  #panel button, #panel .toggle, #player button { display: inline-flex; align-items: center; gap: 5px; }
-  #panel .only { padding: 4px 6px; }
-  #panel #open { font-weight: 600; }
+  #player button { display: inline-flex; align-items: center; gap: 5px; }
   #panel button[hidden] { display: none; }
-  #panel .toggle { padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
-  #panel .toggle:hover { background: var(--fill-strong); }
-  #panel .toggle:has(input:checked) { background: var(--tint); color: var(--accent); }
   #said { padding: 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; color: var(--dim);
     white-space: pre-line; text-align: left; max-width: 100%; box-sizing: border-box; }
   #said:empty { display: none; }
@@ -162,7 +176,7 @@
   #player button { padding: 4px 8px; }
   #player input { flex: 1; min-width: 0; }
   #player span { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  @media (max-width: 900px) {
+  @media (max-width: 1180px) {
     #status { top: auto; bottom: 46px; left: 10px; right: auto; max-width: calc(100% - var(--side) - 20px); padding: 2px 8px; }
     #player { bottom: 80px; }
   }
@@ -179,20 +193,24 @@
 <canvas id="view"></canvas>
 <canvas id="gl"></canvas>
 <div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or GRO, or a small molecule: a chemical component, SDF, MOL, MOL2 or XYZ<br>optionally .gz or .zst<br>then, or together with it, a trajectory: XTC, TRR or DCD</div>
-<div id="panel">
-  <button id="open" title="Open a structure file, and a trajectory with it or after it"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Open</button>
-  <span class="set" title="Save the picture"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg><button id="save" title="Save a PNG: the picture as it is, at its best">PNG</button><button id="svg" title="Save an SVG: a vector drawing from this direction, fitted to the whole structure. Of the looks it has sticker and silhouette.">SVG</button><button id="gif" title="Save a GIF: the trajectory if there is one, else a full turn">GIF</button></span>
+<div id="panel" role="toolbar" aria-label="Menu">
+  <button id="open" class="tool" title="Open a structure file, and a trajectory with it or after it"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
+  <button class="tool" data-menu="save" aria-pressed="false" title="Save a picture or an animation: choose the format, the size and the background"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg><span>Save</span></button>
+  <button id="snap" class="tool" title="Snapshot: a PNG of the picture as it is now"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Snapshot</span></button>
   <span class="rule"></span>
-  <button id="reset" class="only" title="Reset the view (double-click the picture)" aria-label="Reset view"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg></button>
-  <label class="toggle" title="Spin"><input id="spin" type="checkbox" hidden aria-label="Spin"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg></label>
-  <button id="pick" class="only" title="Pick: point at a residue to see which it is, click to pick it out (P)" aria-label="Pick" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
+  <button class="tool" data-menu="style" aria-pressed="false" title="Style: how the structure is drawn, and the look of the picture"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="4"/><circle cx="17" cy="17" r="3"/><path d="M11 11l3.8 3.8"/></svg><span>Style</span></button>
+  <button class="tool" data-menu="colour" aria-pressed="false" title="Colour: the colouring, the background and the chains"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.2 6 10.5a6 6 0 0 1-12 0C6 9.2 12 3 12 3z"/></svg><span>Colour</span></button>
+  <span class="rule"></span>
+  <button id="pick" class="tool" title="Pick: point at a residue to see which it is, click to pick it out (P)" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Pick</span></button>
+  <label class="tool" title="Spin"><input id="spin" type="checkbox" hidden aria-label="Spin"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg><span>Spin</span></label>
+  <button id="reset" class="tool" title="Reset the view (double-click the picture)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg><span>Reset</span></button>
+  <button id="clear" class="tool" title="Clear what was done by hand: painted colours, side chains, the picked residue, and the chains' own colours and styles"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h11M5.6 13.4l7.8-7.8a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20H8.6l-3-3a2.5 2.5 0 0 1 0-3.6zM10 9l6 6"/></svg><span>Clear</span></button>
   <button id="pace" hidden></button>
-  <span class="rule"></span>
-  <button id="sideToggle" class="only" title="Settings" aria-label="Settings" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
   <input id="file" type="file" multiple hidden>
 </div>
 <aside id="side">
-  <div class="top"><span>Settings</span><button id="sideClose" title="Hide the settings">×</button></div>
+  <div class="top"><span id="sideTitle">Style</span><button id="sideClose" title="Hide this panel">×</button></div>
+  <div class="menu" data-menu="style">
   <details open><summary>Structure</summary><div class="body">
     <label class="field"><span>Style</span><select id="style"></select></label>
     <label class="field" title="How a cartoon draws helices"><span>Helix</span><select id="helix"></select></label>
@@ -216,6 +234,8 @@
     <label class="field slide" title="Fading with depth"><span>Fog</span><input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"><output></output></label>
     <div class="acts"><label class="check" title="The shadow the molecule casts on the background"><input id="shadow" type="checkbox" checked> Drop shadow</label><span style="flex:1"></span><button id="preset" title="The sliders back to what the look has by itself">Preset</button></div>
   </div></details>
+  </div>
+  <div class="menu" data-menu="colour">
   <details open><summary>Colour</summary><div class="body">
     <label class="field"><span>Colour by</span><select id="color"></select></label>
     <label class="field"><span>Palette</span><select id="palette"></select></label>
@@ -225,14 +245,29 @@
       <input id="backColor" type="color" value="#ffffff" title="Background colour" hidden></span></div>
     <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a"><span>Ligand carbon</span><button data-clear="ligand" title="Back to grey">reset</button></div>
   </div></details>
-  <details id="chainsBox"><summary>Chains</summary><div class="body">
+  <details open id="chainsBox"><summary>Chains</summary><div class="body">
     <label class="field" title="Which id names a chain: the file's own (label_asym_id) or the authors' (auth_asym_id), the one papers use"><span>Ids</span><select id="chain_ids"></select></label>
     <div class="row all"><input id="allChains" type="color" value="#4c8ec9"><span>All chains</span><button data-clear="chains" title="Back to the palette and one style">reset</button></div>
     <div id="chainRows"></div>
   </div></details>
+  </div>
+  <div class="menu" data-menu="save"><div class="body">
+    <label class="field"><span>Format</span><select id="saveFormat">
+      <option value="png">PNG</option><option value="svg">SVG</option><option value="gif">GIF</option></select></label>
+    <label class="field" data-for="png" title="How many pixels to each point of the picture on the page"><span>Size</span><select id="saveSize">
+      <option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option></select></label>
+    <label class="field" data-for="gif" title="The longer side, in pixels"><span>Size</span><select id="gifSize">
+      <option value="480">480</option><option value="720" selected>720</option><option value="1080">1080</option></select></label>
+    <label class="field" data-for="gif" data-still title="How long a full turn takes"><span>Turn</span><select id="gifTurn">
+      <option value="24">1 s</option><option value="48" selected>2 s</option><option value="96">4 s</option></select></label>
+    <label class="field" title="What is behind the molecule in the file: nothing, the colour the page shows, or white. A background chosen under Colour, or a look's own paper, stays."><span>Background</span><select id="saveBack">
+      <option value="clear">clear</option><option value="shown">page</option><option value="white">white</option></select></label>
+    <p id="saveNote" class="note"></p>
+    <div class="acts"><button id="saveGo" class="go">Save</button></div>
+  </div></div>
   <div class="foot"><button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button></div>
 </aside>
-<div id="sideGrip" title="Drag to resize the settings (double-click for the usual width)"></div>
+<div id="sideGrip" title="Drag to resize the panel (double-click for the usual width)"></div>
 <div id="player">
   <button id="play" title="Play or pause (space)" aria-label="Play or pause"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></button>
   <input id="seek" type="range" min="0" max="0" value="0" title="Frame (left and right arrow keys)">
@@ -424,13 +459,21 @@ onmessage = async event => {
     if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
     setSlots(m);
     const started = performance.now();
-    const image = wasm.zs_render(m.width, m.height);
+    const image = wasm.zs_render(m.width, m.height) >>> 0;
     const reply = { kind: "thumb", serial: m.serial, index: m.index, elapsed: performance.now() - started };
     if (!image) { postMessage(reply); return; }
     reply.pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
     reply.width = m.width;
     reply.height = m.height;
     postMessage(reply, [reply.pixels.buffer]);
+  } else if (m.kind === "shot") {
+    // A picture to save: of its own size, and not for the page to show.
+    if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
+    setSlots(m);
+    const image = wasm.zs_render(m.width, m.height) >>> 0;
+    if (!image) { postMessage({ kind: "shot", failed: message() || "OutOfMemory" }); return; }
+    const pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
+    postMessage({ kind: "shot", pixels, width: m.width, height: m.height }, [pixels.buffer]);
   } else if (m.kind === "draw") {
     if (m.frame >= 0 && m.frame !== shown) {
       if (!wasm.zs_frame(m.frame)) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
@@ -438,7 +481,7 @@ onmessage = async event => {
     }
     setSlots(m);
     const started = performance.now();
-    const image = wasm.zs_render(m.width, m.height);
+    const image = wasm.zs_render(m.width, m.height) >>> 0;
     const elapsed = performance.now() - started;
     if (!image) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
     const pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
@@ -674,6 +717,13 @@ function offer(select, box, fill) {
   select.classList.add("chosen");
   choices.push([select, box]);
 }
+function segment(select) {
+  const box = document.createElement("div");
+  box.className = "seg";
+  box.setAttribute("role", "group");
+  select.after(box);
+  offer(select, box, (button, option) => { button.textContent = option.text; });
+}
 function syncChoices() {
   for (const [select, box] of choices) {
     for (const button of box.children) button.setAttribute("aria-pressed", String(button.dataset.value === select.value));
@@ -684,9 +734,11 @@ function syncChoices() {
 // with the look's own values. They are drawn one at a time once the view
 // has been still a moment, and given up where one alone takes long.
 let thumbKey = "", thumbSerial = 0, thumbTimer = 0;
+// Which menu's panel is beside the picture: "style", "colour", "save" or "".
+let menu = "";
 function thumbsDue() {
   clearTimeout(thumbTimer);
-  if (!hasModel || rendererOnPage || !document.body.classList.contains("side-open") || !document.getElementById("lookBox").open) return;
+  if (!hasModel || rendererOnPage || menu !== "style" || !document.getElementById("lookBox").open) return;
   thumbTimer = setTimeout(() => {
     const key = [loadSerial, pickSerial, ...controls.filter(name => name !== "look").map(name => document.getElementById(name).selectedIndex),
       document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
@@ -830,28 +882,77 @@ function setPicking(on) {
   if (!on) { hideRing(); hoverNext = null; if (!picked) hideTag(); }
 }
 
+// Saving with the choices of the Save menu. What is behind the molecule in
+// the file: nothing ("clear"), what the page shows, or white. A background
+// chosen under Colour, or a look's own paper, stays whichever is asked.
+function pageColour() {
+  const now = getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255];
+  return (Number(now[0]) << 16) | (Number(now[1]) << 8) | Number(now[2]);
+}
+function saveBack(m) {
+  const wanted = document.getElementById("saveBack").value;
+  if (m.ints.has_background || wanted === "clear") return;
+  m.ints.has_background = 1;
+  m.ints.background = wanted === "white" ? 0xffffff : pageColour();
+}
+// The size of the picture to save, and the samples a pixel it can afford.
+function pngSize() {
+  const scale = Number(document.getElementById("saveSize").value), [w, h] = viewSize();
+  const width = Math.max(16, Math.round(w * scale)), height = Math.max(16, Math.round(h * scale));
+  // The renderer's memory goes by the samples: about what a full window
+  // takes on a dense screen is as far as this goes.
+  let samples = 3;
+  while (samples > 1 && width * height * samples * samples > 3.2e7) samples--;
+  return { scale, width, height, samples };
+}
+function gifSize() {
+  const [w, h] = viewSize(), scale = Math.min(1, Number(document.getElementById("gifSize").value) / Math.max(w, h));
+  return { scale, width: Math.max(16, Math.round(w * scale)), height: Math.max(16, Math.round(h * scale)) };
+}
+function gifStride() { return Math.ceil(frameCount / 300); }
+function savePng() {
+  if (!hasModel || making) return;
+  const m = describe("settled"), size = pngSize();
+  m.kind = "shot";
+  m.width = size.width;
+  m.height = size.height;
+  m.ints.supersample = size.samples;
+  m.floats.outline = slider("outline") * size.scale;
+  saveBack(m);
+  making = true;
+  setStatus(`making a PNG of ${m.width} × ${m.height}…`);
+  worker.postMessage(m);
+}
+function saveSvg() {
+  if (!hasModel) return;
+  const m = describe("settled");
+  m.kind = "svg";
+  [m.width, m.height] = viewSize().map(size => Math.max(16, size));
+  m.floats.outline = slider("outline");
+  saveBack(m);
+  setStatus("making an SVG…");
+  worker.postMessage(m);
+}
 // An animation of what is on show: the trajectory from its first frame to
 // its last, or a full turn of a structure that stands still.
 function saveGif() {
   if (!hasModel || making) return;
   if (playing) setPlaying(false);
-  const m = describe("settled");
-  const [viewWidth, viewHeight] = viewSize();
-  const scale = Math.min(1, 720 / Math.max(viewWidth, viewHeight));
+  const m = describe("settled"), size = gifSize();
   m.kind = "gif";
-  m.width = Math.max(16, Math.round(viewWidth * scale));
-  m.height = Math.max(16, Math.round(viewHeight * scale));
+  m.width = size.width;
+  m.height = size.height;
   m.ints.supersample = 2;
-  m.floats.outline = Number(document.getElementById("outline").value) * scale;
-  const flat = getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255];
-  m.flat = (Number(flat[0]) << 16) | (Number(flat[1]) << 8) | Number(flat[2]);
+  m.floats.outline = slider("outline") * size.scale;
+  saveBack(m);
+  m.flat = pageColour();
   m.shots = [];
   if (frameCount > 1) {
-    const stride = Math.ceil(frameCount / 300);
+    const stride = gifStride();
     for (let i = 0; i < frameCount; i += stride) m.shots.push({ frame: i, turn: m.turn });
     m.fps = framesPerSecond / stride;
   } else {
-    const count = 48, kept = turn;
+    const count = Number(document.getElementById("gifTurn").value), kept = turn;
     for (let i = 0; i < count; i++) {
       m.shots.push({ frame: m.frame, turn: turn.slice() });
       rotate(0, 2 * Math.PI / count, 0);
@@ -862,6 +963,28 @@ function saveGif() {
   making = true;
   setStatus(`making a GIF of ${m.shots.length} frames…`);
   worker.postMessage(m);
+}
+// The Save menu shows what the format chosen can take, and says what will
+// come of it.
+function showSave() {
+  const format = document.getElementById("saveFormat").value, still = frameCount < 2;
+  for (const field of document.querySelectorAll("#side .menu[data-menu=save] .field[data-for]")) {
+    field.hidden = field.dataset.for !== format || ("still" in field.dataset && !still);
+  }
+  const note = document.getElementById("saveNote");
+  if (format === "png") {
+    const size = pngSize();
+    note.textContent = `${size.width} × ${size.height} pixels`;
+  } else if (format === "gif") {
+    const size = gifSize();
+    note.textContent = `${size.width} × ${size.height} pixels · ` + (still
+      ? `a full turn, ${document.getElementById("gifTurn").value} frames`
+      : `the trajectory, ${Math.ceil(frameCount / gifStride())} frames`);
+  } else {
+    note.textContent = "A vector drawing from this direction, fitted to the whole structure. Of the looks it has sticker and silhouette.";
+  }
+  document.getElementById("saveGo").textContent = "Save " + format.toUpperCase();
+  syncChoices();
 }
 
 function download(blob, extension) {
@@ -890,7 +1013,7 @@ function refresh() { clearTimeout(settleTimer); askChains(); request("settled");
 // The list of chains under Colours, kept up with the file, the palette
 // and the colouring: each chain shows the colour it has.
 function askChains() {
-  if (!hasModel || !document.body.classList.contains("side-open") || !document.getElementById("chainsBox").open) return;
+  if (!hasModel || menu !== "colour" || !document.getElementById("chainsBox").open) return;
   const key = [loadSerial, document.getElementById("palette").value, document.getElementById("color").value,
     document.getElementById("chain_ids").value].join();
   if (key === chainsFor) return;
@@ -2108,6 +2231,7 @@ worker.onmessage = event => {
     document.getElementById("seek").max = Math.max(frameCount - 1, 0);
     document.getElementById("play").innerHTML = PLAY_ICON;
     showFrame();
+    if (menu === "save") showSave();
     if (!m.ok) {
       info = null;
       context.clearRect(0, 0, canvas.width, canvas.height);
@@ -2152,6 +2276,15 @@ worker.onmessage = event => {
       tag.style.display = "block";
     } else hideTag();
     if (!playing && !spinning()) refresh(); else setStatus(null);
+  } else if (m.kind === "shot") {
+    making = false;
+    if (m.failed) { notice = "cannot make the PNG: " + explain(m.failed); setStatus(null); return; }
+    const sheet = document.createElement("canvas");
+    sheet.width = m.width;
+    sheet.height = m.height;
+    sheet.getContext("2d").putImageData(new ImageData(m.pixels, m.width, m.height), 0, 0);
+    sheet.toBlob(blob => download(blob, "png"));
+    setStatus(null);
   } else if (m.kind === "gifProgress") {
     setStatus(`making a GIF: frame ${m.done} of ${m.of}…`);
   } else if (m.kind === "svg") {
@@ -2192,14 +2325,17 @@ function wire() {
         name.textContent = option.text;
         button.append(document.createElement("canvas"), name);
       });
-    } else if (select.options.length <= 4) {
-      const box = document.createElement("div");
-      box.className = "seg";
-      box.setAttribute("role", "group");
-      select.after(box);
-      offer(select, box, (button, option) => { button.textContent = option.text; });
-    }
+    } else if (select.options.length <= 4) segment(select);
   }
+  for (const name of ["saveFormat", "saveSize", "gifSize", "gifTurn", "saveBack"]) {
+    const select = document.getElementById(name);
+    segment(select);
+    select.addEventListener("change", showSave);
+  }
+  document.getElementById("saveGo").addEventListener("click", () => {
+    const format = document.getElementById("saveFormat").value;
+    if (format === "png") savePng(); else if (format === "svg") saveSvg(); else saveGif();
+  });
   syncChoices();
   document.getElementById("lookBox").addEventListener("toggle", thumbsDue);
   document.getElementById("assembly").addEventListener("change", load);
@@ -2294,20 +2430,20 @@ function wire() {
   });
   document.getElementById("open").addEventListener("click", () => document.getElementById("file").click());
   document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
-  document.getElementById("save").addEventListener("click", () => {
+  document.getElementById("snap").addEventListener("click", () => {
     clearTimeout(settleTimer);
     request("best", () => canvas.toBlob(blob => download(blob, "png")));
   });
-  document.getElementById("svg").addEventListener("click", () => {
-    if (!hasModel) return;
-    const m = describe("settled");
-    m.kind = "svg";
-    [m.width, m.height] = viewSize().map(size => Math.max(16, size));
-    m.floats.outline = Number(document.getElementById("outline").value);
-    setStatus("making an SVG…");
-    worker.postMessage(m);
+  document.getElementById("clear").addEventListener("click", () => {
+    paints = [];
+    sticks = "";
+    tints.clear();
+    shows.clear();
+    showChains();
+    hideTag();
+    // A pick on nothing lets go of the picked residue, and draws afresh.
+    if (hasModel && picked && !info.component) pick(-1e4, -1e4); else refresh();
   });
-  document.getElementById("gif").addEventListener("click", saveGif);
   document.getElementById("shadow").addEventListener("change", refresh);
   const back = document.getElementById("back"), backColor = document.getElementById("backColor");
   back.addEventListener("change", () => {
@@ -2320,18 +2456,26 @@ function wire() {
     refresh();
   });
   backColor.addEventListener("input", interact);
-  // The settings beside the picture: shown from the start where there is
-  // room for both.
-  const swatches = document.getElementById("side"), sideToggle = document.getElementById("sideToggle");
-  const showSide = open => {
-    document.body.classList.toggle("side-open", open);
-    sideToggle.setAttribute("aria-pressed", String(open));
+  // A menu's panel beside the picture: Style from the start where there is
+  // room for both. The same menu again puts it away.
+  const swatches = document.getElementById("side");
+  const showMenu = name => {
+    menu = name;
+    document.body.classList.toggle("side-open", !!name);
+    document.body.dataset.menu = name;
+    for (const button of document.querySelectorAll("#panel [data-menu]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.menu === name));
+      if (button.dataset.menu === name) document.getElementById("sideTitle").textContent = button.textContent;
+    }
+    if (name === "save") showSave();
     // The picture's place has changed, as when the window is resized.
     interact();
     thumbsDue();
     askChains();
   };
-  sideToggle.addEventListener("click", () => showSide(!document.body.classList.contains("side-open")));
+  for (const button of document.querySelectorAll("#panel [data-menu]")) {
+    button.addEventListener("click", () => showMenu(menu === button.dataset.menu ? "" : button.dataset.menu));
+  }
   // The panel is as wide as it is dragged, and stays so on this machine.
   const grip = document.getElementById("sideGrip");
   const stored = () => { try { return Number(localStorage.getItem("zmolsnap.side")) || 0; } catch { return 0; } };
@@ -2340,6 +2484,7 @@ function wire() {
     document.documentElement.style.setProperty("--side-width", fitted + "px");
     if (keep) { try { localStorage.setItem("zmolsnap.side", String(fitted)); } catch { /* no storage here */ } }
     interact();
+    if (menu === "save") showSave();
   };
   if (stored()) sideWidth(stored(), false);
   grip.addEventListener("pointerdown", event => {
@@ -2356,12 +2501,12 @@ function wire() {
   grip.addEventListener("pointerup", settle);
   grip.addEventListener("pointercancel", settle);
   grip.addEventListener("dblclick", () => sideWidth(300, true));
-  document.getElementById("sideClose").addEventListener("click", () => showSide(false));
+  document.getElementById("sideClose").addEventListener("click", () => showMenu(""));
   const help = document.getElementById("help"), hints = document.getElementById("hints");
   const showHints = open => { hints.classList.toggle("open", open); help.setAttribute("aria-expanded", String(open)); };
   help.addEventListener("click", event => { event.stopPropagation(); showHints(!hints.classList.contains("open")); });
   addEventListener("pointerdown", event => { if (!hints.contains(event.target) && event.target !== help) showHints(false); });
-  showSide(innerWidth >= 860);
+  showMenu(innerWidth >= 860 ? "style" : "");
   document.getElementById("chainsBox").addEventListener("toggle", askChains);
   document.getElementById("ligandCarbon").addEventListener("input", event => { ligandCarbon = event.target.value.slice(1); interact(); });
   document.getElementById("allChains").addEventListener("input", event => {
@@ -2439,7 +2584,7 @@ function wire() {
     interact();
   }, { passive: false });
   canvas.addEventListener("dblclick", () => document.getElementById("reset").click());
-  addEventListener("resize", interact);
+  addEventListener("resize", () => { interact(); if (menu === "save") showSave(); });
 
   const drop = document.getElementById("drop");
   addEventListener("dragover", event => { event.preventDefault(); drop.style.display = "flex"; });

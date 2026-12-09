@@ -435,16 +435,33 @@ Drag turns the picture, shift-drag rolls it, right-drag (or Control-drag, or
 two fingers) moves it, the wheel zooms, and a click names the residue under
 it.
 
-The bar at the top opens another file (dropping one on the page does too),
-saves a PNG, an SVG (a vector drawing from the same direction, fitted to the
-whole structure) or a GIF, resets the view (as a double-click on the picture
-does) and spins it; the buttons without a word say what they are when
-pointed at. When the moving view has slowed itself to keep pace, a
-Slowed button there says how and tries full speed again.
+The bar at the top is a menu, each entry a picture over its name. Open
+opens another file (dropping one on the page does too), Snapshot saves a PNG
+of the picture as it is, Pick names what the pointer is on, Spin turns the
+view, Reset puts it back (as a double-click on the picture does), and Clear
+undoes what was done by hand: painted colours, side chains, the picked
+residue, and the chains' own colours and styles. When the moving view has
+slowed itself to keep pace, a Slowed button there says how and tries full
+speed again.
 
-Settings shows or hides the panel beside the picture, which has the picture
-to itself otherwise. Dragging the panel's edge makes it wider or narrower
-(a double-click there puts it back), and the browser remembers the width:
+Save, Style and Colour each bring a panel up beside the picture, and put it
+away when chosen again; the picture has the page to itself otherwise.
+Dragging the panel's edge makes it wider or narrower (a double-click there
+puts it back), and the browser remembers the width.
+
+Save takes a format and what goes with it, and says how large the file's
+picture will be:
+
+- **PNG**: one, two or three pixels to each point of the picture on the
+  page.
+- **SVG**: a vector drawing from the same direction, fitted to the whole
+  structure.
+- **GIF**: the trajectory, or a full turn in one, two or four seconds, with
+  the longer side 480, 720 or 1080 pixels.
+- **Background**: clear, as the page shows it, or white. A background
+  chosen under Colour, or a look's own paper, stays.
+
+Style has two parts:
 
 - **Structure**: style, helices, bases, ligands, links, pocket, assembly.
 - **Look**: the looks as small pictures of what is open, from where it is
@@ -453,14 +470,18 @@ to itself otherwise. Dragging the panel's edge makes it wider or narrower
   Gloss, Shade, Fog) with the drop shadow. Picking a look sets the sliders
   to its own values, as Preset does again. A slider that does nothing in
   the look is greyed.
+
+and Colour two more:
+
 - **Colour**: colouring, palette, background (any colour as `custom`) and
   the colour of the ligands' carbon atoms.
 - **Chains**: a colour and a style to pick for each chain (or `hidden`) and
   a colour for all at once. Ids switches the list, and the chain a click
   names, between the file's ids and the authors' (choices made by id are
   dropped, since the other ids name other chains).
-- Defaults puts every setting back to how the page opened and leaves the
-  view.
+
+Defaults, under either, puts every setting back to how the page opened and
+leaves the view.
 
 The line at the bottom takes commands: `paint <selection> <colour>` (any CSS
 colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
