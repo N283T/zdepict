@@ -183,6 +183,9 @@ const usage =
     \\                          colour as it rises (default: 1)
     \\      --scale-lines       Take --outline as the width in a picture 800
     \\                          pixels wide, and widen it with the picture
+    \\      --fill <0-8>        How heavily the chalk and neon looks fill
+    \\                          their shapes, as a multiple of their own
+    \\                          (default: 1); 2 is clearly brighter
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -193,6 +196,8 @@ const usage =
     \\      --colors <n>        Palette size, 2-256, or 0 for full colour
     \\                          (default: 256; a palette makes a smaller file)
     \\
+    \\      --list              Write the entry's chains and ligands, with
+    \\                          the ids the options take, and no picture
     \\  -v, --verbose           Report what was drawn on standard error
     \\  -h, --help              Show this help
     \\  -V, --version           Show the version
@@ -221,6 +226,8 @@ const Args = struct {
     /// `zdepict view`: the viewer, opened in the browser.
     view: bool = false,
     verbose: bool = false,
+    /// Write what the entry holds instead of a picture.
+    list: bool = false,
     all_components: bool = false,
     options: zdepict.Options = .{},
     /// What `options.draw.chain_colors` points into.
@@ -258,7 +265,7 @@ const valued = [_][]const u8{
     "--fps",         "--first",         "--last",     "--stride",  "--frames",      "--smooth-frames", "--occlusion",
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
-    "--saturation",  "--scale",         "--element-color", "--see-through", "--within",
+    "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -465,6 +472,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v > 0 and v <= 1000)) return false;
         o.scale = v;
+    } else if (eql(u8, name, "--fill")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0 and v <= 8)) return false;
+        o.fill = v;
     } else if (eql(u8, name, "--glow")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
@@ -598,6 +609,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.verbose = true;
         } else if (eql(u8, arg, "--reassign-ss")) {
             args.options.reassign_ss = true;
+        } else if (eql(u8, arg, "--list")) {
+            args.list = true;
         } else if (eql(u8, arg, "--keep-frame")) {
             args.options.keep_frame = true;
         } else if (eql(u8, arg, "--trim")) {
@@ -987,6 +1000,20 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
     var summary: zdepict.Summary = undefined;
+    if (args.list) {
+        const source = zdepict.input.readFile(gpa, io, path) catch |err| {
+            fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
+            return Exit.failure;
+        };
+        defer gpa.free(source);
+        var loaded = zdepict.load(gpa, source, args.options) catch |err| {
+            fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
+            return Exit.failure;
+        };
+        defer loaded.deinit();
+        try zdepict.list(&loaded, &out.writer);
+        return emit(io, args, out.written());
+    }
     if (movie.isForeign(path)) {
         // A format ztraj reads for us.
         var loaded = movie.loadStill(io, gpa, path, args.options) catch |err| {

@@ -58,6 +58,9 @@ pub const Options = struct {
     /// How far the glow of `neon` reaches, as a multiple of the look's
     /// own; 0 is none.
     glow: f32 = 1,
+    /// How heavily `chalk` and `neon` fill their shapes, as a multiple of
+    /// the look's own: both leave much of the dark ground showing.
+    fill: f32 = 1,
     /// How strong the colours are: 1 is the look's own, 0 none. The pale
     /// looks (`sketch`, `hatch`, `chalk`) keep more of the colour as it
     /// rises; the others grow more or less saturated.
@@ -616,12 +619,13 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             .chalk => {
                                 const amount = (0.16 + 0.26 * smoothstep(0.20, 0.34, lambert) + 0.20 * smoothstep(0.62, 0.74, lambert)) *
                                     (0.50 + 0.50 * grain(x * 2 / ss + 7919, y * 2 / ss));
+                                const laid = @min(amount * options.fill, 1);
                                 for (0..3) |k| {
                                     const pastel = base[k] + (255 - base[k]) * @min(0.45 / @max(strength, 0.01), 1);
-                                    base[k] = paper[k] + (pastel - paper[k]) * amount;
+                                    base[k] = paper[k] + (pastel - paper[k]) * laid;
                                 }
                             },
-                            .neon => lit = 0.10 + 0.07 * smoothstep(0.24, 0.30, lambert) + 0.08 * smoothstep(0.66, 0.72, lambert),
+                            .neon => lit = @min((0.10 + 0.07 * smoothstep(0.24, 0.30, lambert) + 0.08 * smoothstep(0.66, 0.72, lambert)) * options.fill, 1),
                         }
                         lit = @max(1 - (1 - lit) * options.contrast, 0);
                         highlight = @min(highlight * options.gloss, 1);
