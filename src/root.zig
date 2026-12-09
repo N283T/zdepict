@@ -73,6 +73,19 @@ pub const Options = struct {
     /// Pixels per Angstrom, instead of the scale that fits the picture to
     /// its width and height; what does not fit is cut off.
     scale: ?f32 = null,
+    /// Fit the picture to everything in the entry, whatever is hidden, so
+    /// that pictures of parts of it lie over one another.
+    keep_frame: bool = false,
+    /// Draw the chains whose style is `surface` this opaque, 0 to 1, over
+    /// the rest of the picture; `null` draws them as they are.
+    see_through: ?f32 = null,
+    /// With `see_through`: the style the chains of the surface are also
+    /// drawn in, under it.
+    within: ?style.Style = null,
+    /// Leave the drop shadow's room but draw none.
+    shadowless: bool = false,
+    /// Leave the room of this look around the picture, not of its own.
+    room_of: ?style.Look = null,
     /// Make the picture only as large as what is drawn and its margin:
     /// the width and height are then the most it may be (see `sized`).
     trim: bool = false,
@@ -308,9 +321,20 @@ fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) st
 pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
     const view = turned(loaded.view, options.turn);
     return switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, solid.resolveStyle(model, options.draw.style), options.draw),
+        .entry => |*model| solid.extent(model, view, solid.resolveStyle(model, options.draw.style), framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style)),
     };
+}
+
+/// What the picture is fitted to: what is drawn, or with `keep_frame` all
+/// there is.
+fn framed(options: Options) style.Options {
+    var draw = options.draw;
+    if (options.keep_frame) {
+        draw.chain_styles = &.{};
+        if (draw.ligands == .none) draw.ligands = .auto;
+    }
+    return draw;
 }
 
 /// Where the view plane lies on the picture: view-space (x, y) is drawn at
@@ -336,7 +360,7 @@ fn roomOf(options: Options, look: style.Look, cell: u32) [2]f32 {
     var share: f32 = 0;
     if (shadow or options.steady) share += 0.02;
     // The sticker's border is as wide as the shadow's blur and a quarter.
-    if (look == .sticker and !options.steady) share += 0.016;
+    if ((options.room_of orelse look) == .sticker and !options.steady) share += 0.016;
     const outline_room: f32 = if (options.steady) 0 else outlineFor(options, look);
     return .{ options.margin / @as(f32, @floatFromInt(cell)) + outline_room, share };
 }
@@ -375,7 +399,7 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
 
 fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style) solid.Box {
     var box: solid.Box = switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, chosen, options.draw),
+        .entry => |*model| solid.extent(model, view, chosen, framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, chosen),
     };
     if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
@@ -588,6 +612,102 @@ fn drawSolid(gpa: std.mem.Allocator, loaded: *const Loaded, target: *raster.Targ
 
 /// Draws `loaded` as pixels.
 pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
+    const opacity = std.math.clamp(options.see_through orelse return rasterizeOnce(gpa, loaded, options), 0, 1);
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return rasterizeOnce(gpa, loaded, options),
+    };
+    const chosen = solid.resolveStyle(model, options.draw.style);
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // Two pictures in one frame: the surface alone, and all the rest with
+    // the surface's chains hidden or in the style asked for within it.
+    const given = options.draw.chain_styles;
+    const under = try arena.alloc(style.ChainStyle, model.chains.len + given.len);
+    const over = try arena.alloc(style.ChainStyle, model.chains.len + 1);
+    var any = false;
+    for (model.chains, 0..) |chain, i| {
+        const id = chain.id(options.draw.chain_ids);
+        const own = options.draw.chainStyle(id, chosen);
+        const is_surface = own != null and own.? == .surface;
+        any = any or is_surface;
+        under[i] = if (is_surface)
+            .{ .asym = id, .style = options.within, .ligands = true }
+        else
+            .{ .asym = id, .style = own, .ligands = !options.draw.hidesLigandsOf(id) };
+        over[i] = .{ .asym = id, .style = if (is_surface) .surface else null };
+    }
+    if (!any) return rasterizeOnce(gpa, loaded, options);
+    @memcpy(under[model.chains.len..], given);
+    over[model.chains.len] = .{ .asym = "*", .style = null };
+
+    var one = options;
+    one.box = boxOf(loaded, options, turned(loaded.view, options.turn), chosen);
+    one.see_through = null;
+    one.draw.style = chosen;
+    var below = one;
+    below.draw.chain_styles = under;
+    below.shadowless = true;
+    var above = one;
+    above.draw.chain_styles = over;
+    above.draw.ligands = .none;
+    above.transparent = true;
+    above.background = null;
+
+    // A sticker has one border, around everything: the surface's. What
+    // is under it is drawn without one, and a third picture, of the
+    // surface without its border, tells the border from the body, so that
+    // the border stays whole.
+    const sticker = resolveLook(options.draw.look, chosen, false) == .sticker;
+    var body: ?Image = null;
+    defer if (body) |*drawn| drawn.deinit(gpa);
+    if (sticker) {
+        below.outline = outlineFor(options, .sticker);
+        below.scale_lines = false;
+        below.draw.look = .toon;
+        below.room_of = .sticker;
+        var plain = above;
+        plain.outline = below.outline;
+        plain.scale_lines = false;
+        plain.draw.look = .toon;
+        plain.room_of = .sticker;
+        plain.shadowless = true;
+        body = try rasterizeOnce(gpa, loaded, plain);
+    }
+
+    var image = try rasterizeOnce(gpa, loaded, below);
+    errdefer image.deinit(gpa);
+    var glass = try rasterizeOnce(gpa, loaded, above);
+    defer glass.deinit(gpa);
+    std.debug.assert(glass.rgba.len == image.rgba.len);
+    var i: usize = 0;
+    while (i < image.rgba.len) : (i += 4) {
+        const top = glass.rgba[i..][0..4];
+        const base = image.rgba[i..][0..4];
+        var through = opacity;
+        if (body) |drawn| {
+            // Whole where the border has nothing under it; a gap in the
+            // surface that the border fills is glass like the surface.
+            const inside = @as(f32, @floatFromInt(drawn.rgba[i + 3])) / 255;
+            const covered = @as(f32, @floatFromInt(base[3])) / 255;
+            through = 1 - (1 - opacity) * @max(inside, covered);
+        }
+        const a_top = @as(f32, @floatFromInt(top[3])) / 255 * through;
+        const a_base = @as(f32, @floatFromInt(base[3])) / 255 * (1 - a_top);
+        const a = a_top + a_base;
+        if (a <= 0) continue;
+        for (0..3) |k| {
+            const mixed = (@as(f32, @floatFromInt(top[k])) * a_top + @as(f32, @floatFromInt(base[k])) * a_base) / a;
+            base[k] = @intFromFloat(@round(std.math.clamp(mixed, 0, 255)));
+        }
+        base[3] = @intFromFloat(@round(std.math.clamp(a * 255, 0, 255)));
+    }
+    return image;
+}
+
+fn rasterizeOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
     const view = turned(loaded.view, options.turn);
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
@@ -601,7 +721,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const width = @max(options.width / cell, 1);
     const height = @max(options.height / cell, 1);
     const outline = outlineFor(options, look);
-    const shadow = options.shadow and look != .pixel;
+    const shadow = options.shadow and look != .pixel and !options.shadowless;
 
     const ss = std.math.clamp(options.supersample, 1, 4);
     var target = try raster.Target.init(gpa, width * ss, height * ss);
@@ -803,6 +923,61 @@ test "hiding a chain hides the hetero atoms that carry its id" {
         }
     }
     try std.testing.expect(covered[1] > 0 and covered[1] < covered[0]);
+}
+
+fn opaqueCount(image: *const Image) usize {
+    var count: usize = 0;
+    for (0..image.rgba.len / 4) |i| {
+        if (image.rgba[i * 4 + 3] == 255) count += 1;
+    }
+    return count;
+}
+
+test "every chain can be hidden with the ligands left, in the frame of the whole" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const all = [_]style.ChainStyle{.{ .asym = "*", .style = null }};
+    const left = [_]style.ChainStyle{.{ .asym = "*", .style = null, .ligands = true }};
+    var none = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .keep_frame = true, .draw = .{ .chain_styles = &all } });
+    defer none.deinit(gpa);
+    var ligands = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .keep_frame = true, .draw = .{ .chain_styles = &left } });
+    defer ligands.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 0), opaqueCount(&none));
+    try std.testing.expect(opaqueCount(&ligands) > 0);
+
+    const whole = extent(&loaded, .{});
+    const kept = extent(&loaded, .{ .keep_frame = true, .draw = .{ .chain_styles = &left } });
+    const fitted = extent(&loaded, .{ .draw = .{ .chain_styles = &left } });
+    try std.testing.expectEqual(whole.min, kept.min);
+    try std.testing.expectEqual(whole.max, kept.max);
+    try std.testing.expect(fitted.max[0] - fitted.min[0] < whole.max[0] - whole.min[0]);
+}
+
+test "a see-through surface covers what the surface does, less than wholly" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const base: Options = .{ .width = 120, .height = 90, .shadow = false, .draw = .{ .style = .surface } };
+    var solid_one = try rasterize(gpa, &loaded, base);
+    defer solid_one.deinit(gpa);
+    var glass = base;
+    glass.see_through = 0.4;
+    var through = try rasterize(gpa, &loaded, glass);
+    defer through.deinit(gpa);
+    try std.testing.expect(opaqueCount(&through) < opaqueCount(&solid_one));
+    var covered = [2]usize{ 0, 0 };
+    for ([_]*const Image{ &solid_one, &through }, &covered) |image, *count| {
+        for (0..image.rgba.len / 4) |i| {
+            if (image.rgba[i * 4 + 3] > 0) count.* += 1;
+        }
+    }
+    try std.testing.expectEqual(covered[0], covered[1]);
+    // With the chains drawn within, there is more that is opaque.
+    glass.within = .sticks;
+    var filled = try rasterize(gpa, &loaded, glass);
+    defer filled.deinit(gpa);
+    try std.testing.expect(opaqueCount(&filled) > opaqueCount(&through));
 }
 
 test "render writes a deterministic SVG" {

@@ -251,6 +251,21 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 own, or leaves them out; the rest keep `--style`. Ligands are drawn as
 before. A hidden chain takes the ligands deposited with it along: those
 that share its `auth_asym_id`, such as the haem of a haemoglobin chain.
+`A=ligands-only` hides the chain and leaves those ligands, and the id `*`
+stands for every chain that is not named: `--chain-style '*=ligands-only'`
+draws the ligands alone.
+
+`--see-through 0.35` draws the surface that opaque over the rest of the
+picture, so that a ligand it buries shows through it. It applies to the
+chains whose style is `surface`, the picture's or a chain's own, and
+`--within cartoon` draws those chains in another style under their
+surface as well. The surface is laid over the rest as a sheet of glass:
+what stands in front of it is behind the glass too. PNG only.
+
+A picture is fitted to what it draws, so hiding a chain moves and enlarges
+the rest. `--keep-frame` fits it to the whole entry whatever is hidden:
+pictures of different parts then lie exactly over one another, which is
+what laying one over another in an image editor needs.
 
 Both options name a chain by its `label_asym_id`, the id the file keeps for
 itself. `--chain-ids auth` makes them take `auth_asym_id`, the id the

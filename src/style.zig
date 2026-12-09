@@ -171,8 +171,12 @@ pub const Painted = struct {
 /// How the chains with this id (see `Options.chain_ids`) are drawn, where that is not
 /// as the rest: in a style of their own, or (`null`) not at all.
 pub const ChainStyle = struct {
+    /// A chain's id, or `*` for every chain that has no entry of its own.
     asym: []const u8,
     style: ?Style,
+    /// For a hidden chain: whether the ligands deposited with it are
+    /// drawn all the same.
+    ligands: bool = false,
 
     /// As the HTML viewer takes it: the id and the style's name, or
     /// "hidden".
@@ -254,12 +258,28 @@ pub const Options = struct {
     /// The style of the chains with this id, where `default` is the
     /// picture's; `null` when they are hidden.
     pub fn chainStyle(self: Options, id: []const u8, default: Style) ?Style {
+        const one = self.chainEntry(id) orelse return default;
+        const chosen = one.style orelse return null;
+        return if (chosen == .auto) default else chosen;
+    }
+
+    /// What was asked for the chains with this id: their own entry, else
+    /// the one for `*`.
+    pub fn chainEntry(self: Options, id: []const u8) ?ChainStyle {
         for (self.chain_styles) |one| {
-            if (!std.mem.eql(u8, one.asym, id)) continue;
-            const chosen = one.style orelse return null;
-            return if (chosen == .auto) default else chosen;
+            if (std.mem.eql(u8, one.asym, id)) return one;
         }
-        return default;
+        for (self.chain_styles) |one| {
+            if (std.mem.eql(u8, one.asym, "*")) return one;
+        }
+        return null;
+    }
+
+    /// Whether the chains with this id are hidden together with their
+    /// ligands.
+    pub fn hidesLigandsOf(self: Options, id: []const u8) bool {
+        const one = self.chainEntry(id) orelse return false;
+        return one.style == null and !one.ligands;
     }
 };
 

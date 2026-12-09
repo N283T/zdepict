@@ -439,33 +439,32 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
             }
         }
     }.f;
-    if (chosen.atomic()) {
+    // Each chain in its own style: by its atoms, or along its trace.
+    var any_atomic = chosen.atomic();
+    for (s.chains) |chain| {
+        const own = options.chainStyle(chain.id(options.chain_ids), chosen) orelse continue;
+        if (own.atomic()) {
+            any_atomic = true;
+            continue;
+        }
+        const pad: f32 = if (own == .residues) 3.6 else 2.0;
+        for (chain.residues) |residue| {
+            grow(&min, &max, view.apply(residue.trace), pad);
+            if (residue.base_tip) |tip| grow(&min, &max, view.apply(tip), 0.6);
+        }
+    }
+    if (any_atomic or ligands != .none) {
         var cursor: scene.ResidueCursor = .{};
         for (s.atoms) |atom| {
-            if (some_hidden) {
-                if (atom.hetero) {
-                    if (scene.heteroHiddenBy(s, options, chosen, atom.chain)) continue;
-                } else if (cursor.chainOf(s, atom)) |index| {
-                    if (options.chainStyle(s.chains[index].id(options.chain_ids), chosen) == null) continue;
-                }
-            }
-            grow(&min, &max, view.apply(atom.pos), if (chosen == .surface) 2.6 else 1.9);
-        }
-    } else {
-        const pad: f32 = if (chosen == .residues) 3.6 else 2.0;
-        for (s.chains) |chain| {
-            if (some_hidden and options.chainStyle(chain.id(options.chain_ids), chosen) == null) continue;
-            for (chain.residues) |residue| {
-                grow(&min, &max, view.apply(residue.trace), pad);
-                if (residue.base_tip) |tip| grow(&min, &max, view.apply(tip), 0.6);
-            }
-        }
-        if (ligands != .none) {
-            for (s.atoms) |atom| {
-                if (!atom.hetero) continue;
+            var own: style.Style = chosen;
+            if (atom.hetero) {
+                if (!chosen.atomic() and ligands == .none) continue;
                 if (some_hidden and scene.heteroHiddenBy(s, options, chosen, atom.chain)) continue;
-                grow(&min, &max, view.apply(atom.pos), 1.9);
+            } else if (cursor.chainOf(s, atom)) |index| {
+                own = options.chainStyle(s.chains[index].id(options.chain_ids), chosen) orelse continue;
             }
+            if (!atom.hetero and !own.atomic()) continue;
+            grow(&min, &max, view.apply(atom.pos), if (own == .surface) 2.6 else 1.9);
         }
     }
     if (min[0] > max[0]) return .{ .min = .{ -1, -1 }, .max = .{ 1, 1 } };
