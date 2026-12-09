@@ -1,5 +1,7 @@
 # Posters
 
+Many more pieces, in every look and format, are on the [artwork page](artwork.md).
+
 Sheets composed from zdepict pictures. Each figure on them is one run of
 the program, shot with `--background none` (or the default transparent
 background) and laid out in HTML; the type and the backdrops are not

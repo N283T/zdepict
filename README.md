@@ -28,8 +28,9 @@ dependencies; the command-line program uses
 | `4rhv --assembly 1 --color entity --palette pastel` | `CFF.cif --style atoms` | `-o 4hhb.gif` |
 
 The [gallery](docs/gallery.md) shows every style, look and colouring, option
-by option, and [docs/art.md](docs/art.md) a few posters made from zdepict
-pictures.
+by option, [docs/art.md](docs/art.md) a few posters made from zdepict
+pictures, and [docs/artwork.md](docs/artwork.md) about 150 more pieces:
+slide covers, stickers, blueprints, molecular glues, small molecules.
 
 ## Build
 
