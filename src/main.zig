@@ -180,11 +180,14 @@ const usage =
     \\                          A selection is /chain, :number, :from-to or
     \\                          :NAME, @atom, joined as in '/A:10-20@CA';
     \\                          all, protein, nucleic, polymer, ligand, ion
-    \\                          or hetero; 'within <A> of <selection>'; and
-    \\                          ~ (not), & (and), | (or) with parentheses,
-    \\                          as in 'protein & @CA'. /A is the label
-    \\                          chain id (unless --chain-ids auth), :30-280
-    \\                          the author's residue numbers.
+    \\                          or hetero; 'element O'; 'within <A> of
+    \\                          <selection>'; and ~ (not), & (and), | (or)
+    \\                          with parentheses, as in 'protein & @CA'.
+    \\                          Names take wildcards, * and ?, as '@O*'. /A
+    \\                          is the label chain id (unless --chain-ids
+    \\                          auth), :30-280 the author's residue numbers.
+    \\                          A selection that selects nothing is warned
+    \\                          of on standard error.
     \\      --ligand-carbon <hex>
     \\                          Colour of the ligands' carbon atoms
     \\                          (default: grey)
@@ -1029,11 +1032,15 @@ const Batch = struct {
 
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        const summary = zdepict.render(gpa, source, &out.writer, self.options) catch |err| {
+        var loaded = zdepict.load(gpa, source, self.options) catch |err| {
             if (err != error.NoSymmetryAxis) return err;
             noAxis(self.io, gpa, job.name, source, self.options);
             return error.Reported;
         };
+        defer loaded.deinit();
+        var summary = try zdepict.write(gpa, &loaded, &out.writer, self.options);
+        summary.component = null;
+        warnEmpty(self.io, gpa, job.name, &loaded, self.options, &.{});
 
         var name_buffer: [512]u8 = undefined;
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
@@ -1092,7 +1099,30 @@ fn writeFolds(w: *std.Io.Writer, fold: u32, found: zdepict.orient.Folds, assembl
     if (part) |p| try w.print(". A ring of {d} made as {d} rings of {d} has no {d}-fold axis; if this is one, --along {d} looks down its axis", .{ fold, fold / p, p, fold, p });
 }
 
-/// what size would.
+/// Says on standard error, one line each, which of the selections the
+/// options give select nothing in `loaded`: those of `--paint`,
+/// `--style-where`, `--over` and `--sticks`, and `wheres`, those of the
+/// `--where` options. The exit status is not changed by it.
+fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *const zdepict.Loaded, options: zdepict.Options, wheres: []const struct { []const u8, ?[]const u8 }) void {
+    const ids = options.draw.chain_ids;
+    const Check = struct {
+        fn one(i: std.Io, g: std.mem.Allocator, n: []const u8, l: *const zdepict.Loaded, chain_ids: zdepict.structure.ChainIds, option: []const u8, text: []const u8) void {
+            if (text.len == 0) return;
+            if (zdepict.selectsNothing(g, l, text, chain_ids) catch false)
+                fail(i, "{s}: warning: {s} '{s}' selects nothing", .{ n, option, text });
+        }
+    };
+    for (options.draw.paints) |paint| Check.one(io, gpa, name, loaded, ids, "--paint", paint.selection);
+    for (options.draw.style_where) |one| Check.one(io, gpa, name, loaded, ids, "--style-where", one.selection);
+    Check.one(io, gpa, name, loaded, ids, "--over", options.over);
+    Check.one(io, gpa, name, loaded, ids, "--sticks", options.draw.sticks);
+    for (wheres) |where_| {
+        if (where_[1]) |text| Check.one(io, gpa, name, loaded, ids, where_[0], text);
+    }
+}
+
+/// Says where `--trim` cut what is drawn to the width and height given, and
+/// what size would hold it.
 fn warnCut(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     const needs = summary.cut orelse return;
     fail(io, "{s}: warning: --trim cut the picture to {d} x {d} pixels, and what is drawn is cut off; at this scale all of it needs {d} x {d} (--width {d} --height {d})", .{
@@ -1649,6 +1679,11 @@ fn writePlaces(gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *con
     if (args.where_b) |selection| try zdepict.where(gpa, loaded, args.options, selection, .b_factor, w);
 }
 
+/// The selections of the `--where` options, by option, for `warnEmpty`.
+fn wheresOf(args: *const Args) [4]struct { []const u8, ?[]const u8 } {
+    return .{ .{ "--where", args.where }, .{ "--where-centroid", args.where_centroid }, .{ "--where-copies", args.where_copies }, .{ "--where-b", args.where_b } };
+}
+
 /// One input to one output file or to standard output.
 fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     const path = args.inputs.items[0];
@@ -1684,6 +1719,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         defer loaded.deinit();
         summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
         try writePlaces(gpa, &loaded, args, &places.writer);
+        warnEmpty(io, gpa, stem(path), &loaded, args.options, &wheresOf(args));
     } else {
         const source = zdepict.input.readFile(gpa, io, path) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
@@ -1698,6 +1734,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
         summary.component = null;
         try writePlaces(gpa, &loaded, args, &places.writer);
+        warnEmpty(io, gpa, stem(path), &loaded, args.options, &wheresOf(args));
     }
 
     if (args.output) |output| {

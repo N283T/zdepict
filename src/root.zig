@@ -510,6 +510,19 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
     }
 }
 
+/// Whether `selection` selects no atom of `loaded`, an entry; of a
+/// chemical component, always false.
+pub fn selectsNothing(gpa: std.mem.Allocator, loaded: *const Loaded, selection: []const u8, ids: structure.ChainIds) std.mem.Allocator.Error!bool {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return false,
+    };
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const chosen = try select.lenientAtoms(arena.allocator(), model, selection, ids);
+    return std.mem.indexOfScalar(bool, chosen, true) == null;
+}
+
 /// `where` for a chemical component: the selection is read as of an entry
 /// whose one hetero group is the component, so that `all`, `ligand`,
 /// `:ATP` and `@N1` name its atoms. An atom the file does not name is

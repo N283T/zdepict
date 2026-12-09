@@ -846,6 +846,8 @@ A selection is written much as in ChimeraX:
 | `:10`, `:10-20`, `:10,15,20-30` | residues by number: the author's `auth_seq_id`, the one papers use, or `label_seq_id` where there is no other, whichever ids name the chains |
 | `:HEM`, `:ALA,GLY` | residues by component id |
 | `@CA`, `@N,CA,C` | atoms by name |
+| `@O*`, `:?A?` | names with wildcards: `*` any letters, none included, `?` any one letter, in atom and residue names alike |
+| `element O`, `elem FE,ZN` | atoms by element |
 | `/A:10-20@CA` | the three together, each narrowing the one before |
 | `all`, `protein`, `nucleic`, `polymer` | |
 | `ligand`, `ion`, `hetero` | a hetero group of several atoms, of one atom, either |
@@ -868,10 +870,23 @@ pLDDT, 0 to 100, the same for every atom of a residue, so `b<50` is the
 residues predicted with very low confidence and `b>=90` those with very
 high: `--paint 'b<50=#ff00ff'` marks the first, and `--color plddt` draws
 the four bands. In a crystal structure it is the atomic displacement,
-where higher is more mobile. There is no option yet that draws a
-selection in a style of its own (a `--style-where 'b>=70=cartoon'`):
-styles are chosen chain by chain, and every traced style (ribbon, tube,
-putty, backbone) and the surface take a chain whole.
+where higher is more mobile. `--style-where 'b>=70=surface'` draws such a
+selection in a style of its own.
+
+A name with `*` or `?` in it is a pattern: `@O*` is every atom whose name
+starts with O (`O`, `OG`, `OD1`, `O1A`), `@C?` the carbons of two-letter
+names, `:H?M` every residue of a three-letter name starting with H and
+ending with M. Letter case does not matter, and the name the file gives
+is matched whole. `element O` (or `elem O`) names atoms by element rather
+than by name, which a ligand whose oxygens are `O1`, `O2A` and `OXT`
+needs: `:HEM & element FE` is the iron of each haem.
+
+A selection that selects nothing is no error, but a picture that paints,
+lifts or locates nothing is seldom what was meant: for each of `--paint`,
+`--style-where`, `--over`, `--sticks` and the `--where` options whose
+selection matches no atom of the entry, a line on standard error names it,
+as `zdepict: 4hhb: warning: --paint '/Q' selects nothing`. The picture is
+drawn all the same and the exit status is unchanged.
 
 A word and an address are two selections and are joined with `&`:
 `protein & @CA`, not `protein@CA`. A selection that runs them together is
