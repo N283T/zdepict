@@ -19,6 +19,9 @@ const usage =
     \\them. Without an input the viewer waits for a file to be dropped on
     \\it. The options that say how to draw are where it starts from.
     \\
+    \\An option's value follows it as the next argument or after '=':
+    \\--rotate 10,20,30 and --rotate=10,20,30 are the same.
+    \\
     \\Output:
     \\  -o, --output <file>     Write the image here (default: standard output)
     \\      --out-dir <dir>     Write one image per input into this directory,
@@ -381,7 +384,14 @@ fn isValued(arg: []const u8) bool {
     return false;
 }
 
-/// Applies one option that takes a value; false if the value is invalid.
+/// The option's name in `arg`: all of it, or of `--name=value` what is
+/// before the first `=`.
+fn nameOf(arg: []const u8) []const u8 {
+    if (!std.mem.startsWith(u8, arg, "--")) return arg;
+    const at = std.mem.indexOfScalar(u8, arg, '=') orelse return arg;
+    return arg[0..at];
+}
+
 /// Whether `text` names something: a selection, and not an empty one.
 fn isSelection(text: []const u8) bool {
     if (std.mem.trim(u8, text, " \t").len == 0) return false;
@@ -390,6 +400,7 @@ fn isSelection(text: []const u8) bool {
     return zdepict.select.valid(fixed.allocator(), text);
 }
 
+/// Applies one option that takes a value; false if the value is invalid.
 fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     const eql = std.mem.eql;
     const style = zdepict.style;
@@ -914,17 +925,19 @@ pub fn main(init: std.process.Init) !u8 {
             args.models = true;
         } else if (eql(u8, arg, "--hydrogens")) {
             args.options.hydrogens = true;
-        } else if (isValued(arg)) {
-            const value = iterator.next() orelse {
+        } else if (isValued(arg) or isValued(nameOf(arg))) {
+            // `--name value`, or `--name=value` in one argument.
+            const name = nameOf(arg);
+            const value = if (name.len < arg.len) arg[name.len + 1 ..] else iterator.next() orelse {
                 fail(io, "{s} needs a value", .{arg});
                 return Exit.usage_error;
             };
-            if (!apply(&args, arg, value)) {
+            if (!apply(&args, name, value)) {
                 var buffer: [512]u8 = undefined;
                 if (zdepict.select.suggest(&buffer, value)) |meant|
-                    fail(io, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ arg, value, meant })
+                    fail(io, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ name, value, meant })
                 else
-                    fail(io, "invalid value for {s}: {s}", .{ arg, value });
+                    fail(io, "invalid value for {s}: {s}", .{ name, value });
                 return Exit.usage_error;
             }
         } else if (arg.len > 1 and arg[0] == '-') {
@@ -1401,6 +1414,17 @@ fn parseSize(text: []const u8) ?u32 {
     const value = std.fmt.parseInt(u32, text, 10) catch return null;
     if (value == 0 or value > 8192) return null;
     return value;
+}
+
+test "an option's value may follow it after an equals sign" {
+    try std.testing.expectEqualStrings("--rotate", nameOf("--rotate=10,20,30"));
+    try std.testing.expectEqualStrings("--paint", nameOf("--paint=/A:10=#d04a4a"));
+    try std.testing.expectEqualStrings("--rotate", nameOf("--rotate"));
+    try std.testing.expectEqualStrings("-o", nameOf("-o"));
+    var args: Args = .{};
+    const arg = "--paint=/A:10=#d04a4a";
+    try std.testing.expect(apply(&args, nameOf(arg), arg[nameOf(arg).len + 1 ..]));
+    try std.testing.expectEqualStrings("/A:10", args.paints[0].selection);
 }
 
 test "a missing axis is told with the orders there are and what to ask for" {

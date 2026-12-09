@@ -5,7 +5,10 @@ zdepict -o 4hhb.png 4hhb.cif.gz
 ```
 
 The format follows the output file's extension. The same input and options
-always give the same bytes.
+always give the same bytes. An option's value is the next argument or
+follows the option after `=`: `--rotate 10,20,30` and `--rotate=10,20,30`
+are the same, as are `--paint '/A:10=#d04a4a'` and
+`--paint='/A:10=#d04a4a'` (the value is all that follows the first `=`).
 
 ```text
 Usage: zdepict [options] <input>...
