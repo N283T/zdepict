@@ -2979,7 +2979,9 @@ worker.onmessage = event => {
     if (!m.ok) {
       info = null;
       context.clearRect(0, 0, canvas.width, canvas.height);
-      setStatus(`cannot read ${fileName}: ${m.message}`);
+      // A browser gives the renderer four gigabytes at most, and an entry of
+      // millions of atoms needs more than that to read.
+      setStatus(m.message === "OutOfMemory" ? `${fileName} is too large for the browser: draw it with the zdepict command` : `cannot read ${fileName}: ${m.message}`);
       return;
     }
     if (m.note) {
@@ -3056,7 +3058,7 @@ worker.onmessage = event => {
     setStatus(null);
   } else if (m.kind === "drawn") {
     busy = false;
-    if (m.failed) setStatus("cannot draw: " + m.failed); else show(m);
+    if (m.failed) setStatus("cannot draw: " + explain(m.failed)); else show(m);
     const then = afterDraw.get(m.id);
     afterDraw.delete(m.id);
     if (then && !m.failed) then();
