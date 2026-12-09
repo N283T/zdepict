@@ -827,7 +827,7 @@ fn drawPass(
                 color.* = scheme.atom(atom, s, chain_index, residue_index);
                 if (chosen != .atoms and atom.hetero) continue;
                 const radius: f32 = switch (chosen) {
-                    .atoms => style.vdwRadius(atom.element) * 0.92 * (if (atom.hetero) options.ligand_scale else 1),
+                    .atoms => style.vdwRadius(atom.element) * 0.92 * (if (atom.hetero) options.heteroScale(atom) else 1),
                     .sticks => 0.5 * stick_width,
                     else => ball_radius,
                 };
@@ -913,7 +913,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             const lone = bonds.isLone(s.atoms, i);
             // As sticks, a joint as wide as a single bond's stick.
             const ball: f32 = if (options.ligands == .sticks) 0.21 else 0.36;
-            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) (if (structure.isWater(atom)) @as(f32, 0.5) else 1.15) else ball;
+            const radius = options.heteroScale(atom) * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) (if (structure.isWater(atom)) @as(f32, 0.5) else 1.15) else ball;
             try b.ball(view.apply(atom.pos), radius, scheme.ligand(atom));
         }
     }

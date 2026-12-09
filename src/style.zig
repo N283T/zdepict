@@ -290,6 +290,9 @@ pub const Options = struct {
     ligand_colors: []const LigandColor = &.{},
     /// Multiplies the radius of the ligands' sticks and spheres.
     ligand_scale: f32 = 1,
+    /// Multiplies the radius of the waters' balls in place of
+    /// `ligand_scale`; `null` for that.
+    water_scale: ?f32 = null,
     /// Multiplies the radius of the sticks and balls of the `sticks` and
     /// `balls` styles.
     stick_scale: f32 = 1,
@@ -306,6 +309,15 @@ pub const Options = struct {
     /// Leave the waters out of what the picture is fitted to, as a kept
     /// frame does, whichever of them are read.
     unframed_waters: bool = false,
+
+    /// What multiplies the radius of the ball of hetero atom `atom`:
+    /// `water_scale` for a water where it is given, else `ligand_scale`.
+    pub fn heteroScale(self: Options, atom: structure.Atom) f32 {
+        if (self.water_scale) |scale| {
+            if (structure.isWater(atom)) return scale;
+        }
+        return self.ligand_scale;
+    }
 
     /// The style of the chains with this id in copy `copy` of an assembly
     /// (1 for the deposited coordinates), where `default` is the picture's;
@@ -363,6 +375,19 @@ pub fn chainMatch(name: []const u8, id: []const u8, copy: u32) u2 {
         return if (asked == copy) 2 else 0;
     }
     return if (std.mem.eql(u8, name, id)) 1 else 0;
+}
+
+test "a water is scaled by its own scale where one is given, else as a ligand" {
+    var water: structure.Atom = .{ .pos = .{ 0, 0, 0 }, .element = "O ".*, .chain = 0, .entity = 0, .group = 0, .hetero = true, .comp_key = structure.nameKey("HOH") };
+    const ion: structure.Atom = .{ .pos = .{ 0, 0, 0 }, .element = "ZN".*, .chain = 0, .entity = 0, .group = 1, .hetero = true, .comp_key = structure.nameKey("ZN") };
+    try std.testing.expect(structure.isWater(water));
+    const options: Options = .{ .ligand_scale = 2 };
+    try std.testing.expectEqual(@as(f32, 2), options.heteroScale(water));
+    const own: Options = .{ .ligand_scale = 2, .water_scale = 0.5 };
+    try std.testing.expectEqual(@as(f32, 0.5), own.heteroScale(water));
+    try std.testing.expectEqual(@as(f32, 2), own.heteroScale(ion));
+    water.comp_key = structure.nameKey("DOD");
+    try std.testing.expectEqual(@as(f32, 0.5), own.heteroScale(water));
 }
 
 test "a chain is named for every copy or for one" {

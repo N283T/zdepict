@@ -468,7 +468,10 @@ is 1.25) in the colour of oxygen, in every style, so that `--element-color
 'O=#40c0ff'` recolours the waters of a space-filling picture as well as of
 a cartoon (in `atoms` the other ligands are a colour of their own, but for
 an element `--element-color` names). A water is a ligand of one atom: it
-follows `--ligands` and `--ligand-scale`, `--hide-ligands HOH` leaves it
+follows `--ligands` and `--ligand-scale` (or `--water-scale`, from 0.2
+to 5, where it is given: `--ligand-scale 2 --water-scale 0.5` draws bold
+ions among fine beads of water, as `--style atoms --water-scale 0.5`
+shrinks the waters' spheres alone), `--hide-ligands HOH` leaves it
 out again, `--ligands-over` lifts it over a see-through surface with the
 other ligands, and a selection names it as `:HOH` (or `ion`), so that
 `--over ':HOH & within 4 of /A'` lifts only the waters near chain A. The

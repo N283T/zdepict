@@ -477,7 +477,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
             const pad: f32 = if (own == .surface) surface_pad else 1.9;
             // Large ligands reach farther: a lone ion as far as twice its
             // radius, and a sphere of `atoms` nearly as far.
-            grow(&min, &max, view.apply(atom.pos), if (atom.hetero) @max(pad, 2.1 * options.ligand_scale) else pad);
+            grow(&min, &max, view.apply(atom.pos), if (atom.hetero) @max(pad, 2.1 * options.heteroScale(atom)) else pad);
         }
     }
     if (min[0] > max[0]) return .{ .min = .{ -1, -1 }, .max = .{ 1, 1 } };
@@ -653,7 +653,7 @@ pub fn draw(
                     target.sphere(
                         view.apply(atom.pos),
                         switch (chosen) {
-                            .atoms => style.vdwRadius(atom.element) * (if (atom.hetero) options.ligand_scale else 1),
+                            .atoms => style.vdwRadius(atom.element) * (if (atom.hetero) options.heteroScale(atom) else 1),
                             .sticks => stick_radius * options.stick_scale,
                             else => ball_radius * options.stick_scale,
                         },
@@ -741,7 +741,7 @@ pub fn draw(
             // Ball and stick, or as sticks a joint as thick as a single
             // bond's stick, so that a thicker stick is not a chain of balls.
             const ball: f32 = if (options.ligands == .sticks) ligand_stick_radius else 0.45;
-            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) else if (lone) loneRadius(atom) else ball;
+            const radius = options.heteroScale(atom) * if (spheres) style.vdwRadius(atom.element) else if (lone) loneRadius(atom) else ball;
             target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);
         }
     }

@@ -184,6 +184,10 @@ const usage =
     \\                          Multiply the radius of the ligands' sticks
     \\                          and spheres, so that ions are small stars or
     \\                          bold dots (default: 1)
+    \\      --water-scale <0.2-5>
+    \\                          Multiply the radius of the waters' balls in
+    \\                          place of --ligand-scale, so that they are
+    \\                          fine beads beside bold ions (default: that)
     \\      --waters            Draw the water of a crystal structure (HOH),
     \\                          each oxygen a small ball, as a ligand
     \\      --waters-within <A> Draw only the waters this near a polymer atom,
@@ -406,7 +410,7 @@ const valued = [_][]const u8{
     "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
     "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
     "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
-    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",         "--ring-colors",
+    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",         "--water-scale",  "--ring-colors",
 };
 
 /// The options whose value is one colour.
@@ -691,6 +695,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.draw.ligand_scale = v;
+    } else if (eql(u8, name, "--water-scale")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.draw.water_scale = v;
     } else if (eql(u8, name, "--waters-within")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v > 0 and v <= 100)) return false;
