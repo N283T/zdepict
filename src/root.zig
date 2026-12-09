@@ -49,6 +49,10 @@ pub const Options = struct {
     reassign_ss: bool = false,
     /// Biological assembly to draw, or `null` for the deposited coordinates.
     assembly: ?[]const u8 = null,
+    /// The alternate location drawn of a residue that has several, where
+    /// it has this one; `null` draws the first of each
+    /// (`structure.Options.altloc`).
+    altloc: ?[]const u8 = null,
     /// Look down an axis about which a turn of this part of a circle is a
     /// symmetry (5 for a five-fold axis), instead of taking the automatic
     /// view: one of the assembly's operators (`orient.symmetryAxis`), else
@@ -601,7 +605,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    var model = try structure.read(gpa, source, .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null });
+    var model = try structure.read(gpa, source, .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null, .altloc = options.altloc });
     if (options.waters_within) |reach| model.keepWatersNear(gpa, reach) catch |err| {
         model.deinit();
         return err;

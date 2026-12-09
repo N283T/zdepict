@@ -52,6 +52,9 @@ const usage =
     \\                          file, or 'all' for every one (default: the
     \\                          first)
     \\      --hydrogens         Keep the hydrogens of a small molecule
+    \\      --altloc <id>       Of a residue or ligand with alternate
+    \\                          positions, draw this one where it has it
+    \\                          (default: the first in the file, as A)
     \\
     \\Drawing:
     \\      --style <name>      auto, cartoon, backbone, putty, sticks, balls,
@@ -392,7 +395,7 @@ const valued = [_][]const u8{
     "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
     "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
     "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
-    "--hatch-color",  "--dots-color",     "--dots-angle",
+    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -668,6 +671,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.colors = n;
     } else if (eql(u8, name, "--assembly")) {
         o.assembly = value;
+    } else if (eql(u8, name, "--altloc")) {
+        if (value.len == 0 or value.len > 4) return false;
+        o.altloc = value;
     } else if (eql(u8, name, "--along")) {
         const n = std.fmt.parseInt(u32, value, 10) catch return false;
         if (n < 2 or n > 360) return false;

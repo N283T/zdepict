@@ -18,7 +18,7 @@
 //!   `P` or `C4'` is nucleic and is traced through `P` (or `C4'` where `P` is
 //!   missing, as at a 5' end). A polymer residue with neither is dropped.
 //! - Of a residue's alternate locations only the first `label_alt_id` in file
-//!   order is kept.
+//!   order is kept, or the one `Options.altloc` names where it has that.
 //! - Water (`HOH`, `DOD`) and hydrogen atoms are dropped everywhere;
 //!   `Options.waters` keeps the water, as hetero atoms of one atom each.
 //! - Every other atom outside a polymer residue is a hetero atom. This
@@ -433,6 +433,10 @@ pub const Options = struct {
     solvent_names: bool = false,
     /// Keep the water (`HOH`, `DOD`) of a crystal structure.
     waters: bool = false,
+    /// The alternate location (`label_alt_id`, column 17 of a PDB file)
+    /// kept of a residue that has several: this one where the residue has
+    /// it, else its first; `null` keeps the first of each.
+    altloc: ?[]const u8 = null,
 };
 
 const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond, struct_conn, entry, @"struct", chem_comp };
@@ -583,6 +587,8 @@ pub const AtomRow = struct {
     number: ?i32 = null,
     /// See `Atom.insertion`.
     insertion: u8 = ' ',
+    /// Set by the builder: the row's place among the first model's rows.
+    index: usize = 0,
 };
 
 /// The insertion code a file gives as text: its first letter, or a space
@@ -638,6 +644,13 @@ pub const Builder = struct {
     positions: ?Positions = null,
     solvent_names: bool = false,
     waters: bool = false,
+    /// See `Options.altloc`.
+    altloc: ?[]const u8 = null,
+    /// Rows of the current residue at an alternate location other than
+    /// `altloc`, kept until the residue ends in case it has none at that
+    /// one; and whether it has.
+    deferred: std.ArrayList(AtomRow) = .empty,
+    altloc_seen: bool = false,
     /// Coordinate rows of the first model seen so far.
     rows: usize = 0,
     trace_rows: std.ArrayList(u32) = .empty,
@@ -918,16 +931,40 @@ pub const Builder = struct {
             if (vec.sane(moved)) a.pos = moved;
         }
         if (lost) return;
-        const asym = a.asym;
+        a.index = this_row;
         const comp = a.comp;
         if (!self.waters and (std.mem.eql(u8, comp, "HOH") or std.mem.eql(u8, comp, "DOD"))) return;
         if (self.solvent_names and isSolventName(comp)) return;
         if (std.mem.eql(u8, &a.element, "H ") or std.mem.eql(u8, &a.element, "D ")) return;
+        try self.place(a);
+    }
 
+    /// At the end of a residue: if it had no row at `altloc` it keeps the
+    /// first alternate location it had instead, as without `altloc`.
+    fn settleAlternates(self: *Builder) Allocator.Error!void {
+        defer {
+            self.deferred.clearRetainingCapacity();
+            self.altloc_seen = false;
+        }
+        if (self.altloc_seen or self.deferred.items.len == 0) return;
+        const wanted = self.altloc;
+        defer self.altloc = wanted;
+        self.altloc = null;
+        self.kept_alt = self.deferred.items[0].alt;
+        const rows = try self.scratch.dupe(AtomRow, self.deferred.items);
+        for (rows) |one| try self.place(one);
+    }
+
+    /// Adds an atom that is to be drawn, but for its alternate location.
+    fn place(self: *Builder, a: AtomRow) Allocator.Error!void {
+        const this_row = a.index;
+        const asym = a.asym;
+        const comp = a.comp;
         var new_group = false;
         if (!std.mem.eql(u8, asym, self.last_asym) or a.residue_key != self.last_key or
             !std.mem.eql(u8, comp, self.last_comp))
         {
+            try self.settleAlternates();
             new_group = true;
             self.group += 1;
             self.last_asym = asym;
@@ -938,7 +975,14 @@ pub const Builder = struct {
             if (!entry.found_existing) entry.value_ptr.* = comp;
         }
         if (a.alt) |alt| {
-            if (self.kept_alt) |kept| {
+            if (self.altloc) |wanted| {
+                if (!std.mem.eql(u8, alt, wanted)) {
+                    if (!self.altloc_seen) try self.deferred.append(self.scratch, a);
+                    return;
+                }
+                self.altloc_seen = true;
+                self.deferred.clearRetainingCapacity();
+            } else if (self.kept_alt) |kept| {
                 if (!std.mem.eql(u8, kept, alt)) return;
             } else self.kept_alt = alt;
         }
@@ -1282,7 +1326,7 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
     defer scratch_arena.deinit();
     const scratch = scratch_arena.allocator();
 
-    var builder: Builder = .{ .scratch = scratch, .heap = gpa, .positions = options.positions, .solvent_names = options.solvent_names, .waters = options.waters };
+    var builder: Builder = .{ .scratch = scratch, .heap = gpa, .positions = options.positions, .solvent_names = options.solvent_names, .waters = options.waters, .altloc = options.altloc };
     defer builder.release();
     // Of a large text file the atoms are counted first, so that their list
     // is made once: its lines begin with ATOM or HETATM in both formats.
@@ -1423,6 +1467,7 @@ fn parse(builder: *Builder, source: []const u8) ReadError!void {
 /// Turns what a builder collected into a structure.
 pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Structure {
     const scratch = builder.scratch;
+    try builder.settleAlternates();
     try builder.flush();
 
     if (builder.positions) |positions| {
@@ -1585,6 +1630,48 @@ test "read keeps traces, hetero atoms and helix ranges of the first model" {
     try std.testing.expect(s.recorded_ss);
     try std.testing.expectEqual(@as(u32, 0), s.atoms[0].chain);
     try std.testing.expectEqual(@as(u32, 2), zinc.chain);
+}
+
+test "the alternate location asked for is kept where a residue has it, else the first" {
+    const alternates =
+        \\data_ALT
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_alt_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\ATOM C CA A ALA A 1 1.0 0.0 0.0
+        \\ATOM C CA B ALA A 1 1.0 2.0 0.0
+        \\ATOM C CA A GLY A 2 4.0 0.0 0.0
+        \\ATOM C CA . GLY A 3 7.0 0.0 0.0
+        \\HETATM C C1 A LIG B . 0.0 9.0 0.0
+        \\HETATM C C1 B LIG B . 0.0 9.0 3.0
+        \\HETATM C C2 A LIG B . 1.0 9.0 0.0
+        \\HETATM C C2 B LIG B . 1.0 9.0 3.0
+        \\
+    ;
+    var first = try read(std.testing.allocator, alternates, .{});
+    defer first.deinit();
+    var second = try read(std.testing.allocator, alternates, .{ .altloc = "B" });
+    defer second.deinit();
+    // One position of each atom either way: GLY 2, which has A alone,
+    // keeps it.
+    try std.testing.expectEqual(@as(usize, 5), first.atoms.len);
+    try std.testing.expectEqual(@as(usize, 5), second.atoms.len);
+    try std.testing.expectEqual(@as(f32, 0), first.chains[0].residues[0].trace[1]);
+    try std.testing.expectEqual(@as(f32, 2), second.chains[0].residues[0].trace[1]);
+    try std.testing.expectEqual(@as(f32, 4), second.chains[0].residues[1].trace[0]);
+    for (first.atoms, second.atoms) |a, b| {
+        if (!a.hetero) continue;
+        try std.testing.expectEqual(@as(f32, 0), a.pos[2]);
+        try std.testing.expectEqual(@as(f32, 3), b.pos[2]);
+    }
 }
 
 test "the water is kept when asked for, as a hetero atom of its own" {

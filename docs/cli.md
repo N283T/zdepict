@@ -328,6 +328,15 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 - PDBx/mmCIF text, BinaryCIF and the legacy PDB format are told apart by
   their content, not by the file name. Any of them may be compressed with
   gzip or Zstandard.
+- Of a residue or ligand with alternate positions (`label_alt_id`, column
+  17 of a PDB file), one is drawn, the same for polymer residues, ligands
+  and waters: the first in the file, which is `A` in nearly every entry
+  and as a rule the one of highest occupancy. `--altloc B` draws `B`
+  instead wherever a residue has it, and the first elsewhere: saquinavir
+  in `3oxc` is bound both ways round, `A` at 0.51 and `B` at 0.49, and
+  `--altloc B` turns it over. Every picture and `--where` show the same
+  atoms. There is no way to draw all of them at once: the bonds and the
+  trace would join one position to the other.
 - PQR files are read as PDB format, whether their atom records are in
   PDB's columns or set apart by spaces (with a chain id or without).
 - A file with `chem_comp_atom` and no `atom_site` is a chemical component
