@@ -285,6 +285,12 @@ pub const Options = struct {
     ligand_colors: []const LigandColor = &.{},
     /// Multiplies the radius of the ligands' sticks and spheres.
     ligand_scale: f32 = 1,
+    /// Multiplies the radius of the sticks and balls of the `sticks` and
+    /// `balls` styles.
+    stick_scale: f32 = 1,
+    /// Every atom drawn by itself (sticks, balls, ligands) in this one
+    /// colour, but where it is painted.
+    one_color: ?Rgb = null,
     /// Colours that replace the built-in ones of the elements named.
     element_colors: []const ElementColor = &.{},
 
@@ -623,6 +629,8 @@ pub const Scheme = struct {
     /// Atoms are drawn one by one as sticks or balls: all but carbon keep
     /// the colour of their element.
     by_atom: bool = false,
+    /// See `Options.one_color`.
+    one_color: ?Rgb = null,
     /// The B-factors that `bfactor` draws blue and red.
     b_low: f32 = 0,
     b_high: f32 = 1,
@@ -646,6 +654,7 @@ pub const Scheme = struct {
     /// the group that is marked (and for the polymer residue that is,
     /// where a link shows its side chain).
     pub fn ligand(self: Scheme, a: structure.Atom) Rgb {
+        if (self.one_color) |one| return if (self.marks(a)) highlight else self.painted.group(a.group) orelse one;
         if (self.ligandColor(a)) |own| return if (self.marks(a)) mix(own, highlight, 0.7) else own;
         var base = self.elementOf(a);
         if (std.mem.eql(u8, &a.element, "C ")) {
@@ -702,6 +711,7 @@ pub const Scheme = struct {
             .model = s,
             .element_colors = options.element_colors,
             .by_atom = by_atom,
+            .one_color = options.one_color,
         };
         if (resolved == .bfactor) {
             const range = bRange(s);
@@ -762,6 +772,7 @@ pub const Scheme = struct {
     /// that colour and every other atom the colour of its element.
     pub fn atom(self: Scheme, a: structure.Atom, s: *const structure.Structure, chain_index: ?usize, residue_index: ?usize) Rgb {
         if (self.marks(a)) return highlight;
+        if (self.one_color) |one| return self.painted.group(a.group) orelse one;
         const by_element = self.by_atom or self.by == .element;
         if (a.hetero or chain_index == null) {
             if (by_element) return self.ligand(a);

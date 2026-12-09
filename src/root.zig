@@ -93,6 +93,11 @@ pub const Options = struct {
     /// With `see_through`: a selection (see `select.zig`) whose residues
     /// are drawn over the glass as well, as sticks.
     over: []const u8 = "",
+    /// One colour for what `over` draws, but where it is painted.
+    over_color: ?style.Rgb = null,
+    /// Multiplies the radius of what `over` draws, in place of the
+    /// ligands' `ligand_scale`.
+    over_scale: f32 = 1,
     /// With `see_through`: one colour for the glass, whatever the chains'.
     glass: ?style.Rgb = null,
     /// With `see_through`: how far the glass is shaded, 0 to 1: 1 as a
@@ -986,16 +991,25 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         }
         base[3] = @intFromFloat(@round(std.math.clamp(a * 255, 0, 255)));
     }
-    const ligands_over = options.ligands_over and options.draw.ligands != .none;
-    if (ligands_over or options.over.len > 0) {
-        // The ligands once more, alone, over the glass, and the residues
-        // `over` names as sticks.
+    // The ligands once more, alone, over the glass, then the residues
+    // `over` names, as sticks, at their own scale and in their own colour.
+    var lifts: [2]?Options = .{ null, null };
+    if (options.ligands_over and options.draw.ligands != .none) {
         var last = one;
         last.draw.chain_styles = alone;
-        if (options.over.len > 0) {
-            last.draw.chain_styles = lifted;
-            last.draw.only = if (ligands_over) try std.fmt.allocPrint(arena, "({s}) | hetero", .{options.over}) else options.over;
-        }
+        lifts[0] = last;
+    }
+    if (options.over.len > 0) {
+        var last = one;
+        last.draw.chain_styles = lifted;
+        last.draw.only = options.over;
+        last.draw.ligand_scale = options.over_scale;
+        last.draw.stick_scale = options.over_scale;
+        last.draw.one_color = options.over_color;
+        lifts[1] = last;
+    }
+    for (lifts) |lift| {
+        var last = lift orelse continue;
         last.transparent = true;
         last.background = null;
         last.shadowless = true;
@@ -1565,6 +1579,30 @@ test "a glass of one colour has no ink where two chains meet" {
         }
     }
     try std.testing.expect(inked[1] < inked[0]);
+}
+
+test "what over draws takes its own colour and scale, not the ligands'" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    // In one frame and without the depth fade: larger ligands would widen
+    // the one and deepen the other.
+    var options: Options = .{ .width = 160, .height = 120, .keep_frame = true, .shadow = false, .fog = 0, .see_through = 0.3, .glass = .{ 255, 255, 255 }, .over = "/A | :ZN", .over_color = .{ 0, 200, 0 }, .colors = 0, .draw = .{ .style = .surface } };
+    var greens: [3]usize = undefined;
+    for ([_][2]f32{ .{ 1, 1 }, .{ 1, 4 }, .{ 3, 1 } }, &greens) |scales, *count| {
+        options.over_scale = scales[0];
+        options.draw.ligand_scale = scales[1];
+        var image = try rasterize(gpa, &loaded, options);
+        defer image.deinit(gpa);
+        count.* = 0;
+        for (0..image.rgba.len / 4) |i| {
+            const p = image.rgba[i * 4 ..][0..4];
+            if (p[3] == 255 and p[1] > 2 * @as(u32, p[0]) + 40 and p[1] > 2 * @as(u32, p[2]) + 40) count.* += 1;
+        }
+    }
+    try std.testing.expect(greens[0] > 0);
+    try std.testing.expectEqual(greens[0], greens[1]);
+    try std.testing.expect(greens[2] > 2 * greens[0]);
 }
 
 test "unshaded glass is one even colour inside its outline" {

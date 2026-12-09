@@ -94,6 +94,12 @@ const usage =
     \\      --over <selection>  With --see-through: draw these residues over
     \\                          the surface too, as sticks in their own
     \\                          colours, such as ':CRO'
+    \\      --over-color <hex>  With --over: those sticks in this one colour
+    \\                          (--paint is over it)
+    \\      --over-scale <0.2-5>
+    \\                          With --over: multiply the radius of those
+    \\                          sticks; --ligand-scale does not apply to
+    \\                          them (default: 1)
     \\      --within <style>    With --see-through: also draw the chains of
     \\                          the surface in this style under it, such as
     \\                          cartoon
@@ -324,7 +330,7 @@ const valued = [_][]const u8{
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
     "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over", "--trim-margin", "--where",
-    "--where-centroid", "--glass-shade",
+    "--where-centroid", "--glass-shade", "--over-color", "--over-scale",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -476,6 +482,12 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--over")) {
         if (!isSelection(value)) return false;
         o.over = value;
+    } else if (eql(u8, name, "--over-color")) {
+        o.over_color = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--over-scale")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.over_scale = v;
     } else if (eql(u8, name, "--glass")) {
         o.glass = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--glass-shade")) {

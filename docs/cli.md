@@ -377,7 +377,12 @@ sticks on top of the glass and of whatever else is drawn, by element with
 carbon in the colour of its residue. The residues are drawn as sticks
 whether or not they are drawn under the glass (as a side chain of
 `--sticks`, or not at all), and a ligand they name in the style of the
-ligands. With `--ligands-over` both are lifted.
+ligands. With `--ligands-over` both are lifted. `--over-color '#e0309a'`
+draws all of what `--over` lifts in that one colour, every element alike,
+but where `--paint` names it, which wins. `--over-scale 2` makes those
+sticks twice as thick, from 0.2 to 5; `--ligand-scale` does not apply to
+them, even to a ligand that `--over` names, so the ligands and the lifted
+residues are sized apart.
 
 `--list` writes what the entry holds, one line for each chain and each
 ligand, with the ids these options take, and draws nothing:
