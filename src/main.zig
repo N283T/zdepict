@@ -398,6 +398,43 @@ const valued = [_][]const u8{
     "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
 };
 
+/// The options whose value is one colour.
+const one_color = [_][]const u8{
+    "--background", "--ligand-carbon", "--glass",       "--glass-ink",   "--glass-rim-color",
+    "--over-color", "--dots-color",    "--hatch-color", "--hatch-paper",
+};
+
+/// The options whose value is a list of `id=colour` pairs, or of colours.
+const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors" };
+
+/// The first colour in the value of option `name` that is not one, for
+/// the message that refuses it; `null` where every colour is one or the
+/// option takes none.
+fn badColor(name: []const u8, value: []const u8) ?[]const u8 {
+    const eql = std.mem.eql;
+    for (one_color) |one| {
+        if (!eql(u8, one, name)) continue;
+        if (eql(u8, name, "--background") and eql(u8, value, "none")) return null;
+        return if (zdepict.style.parseColor(value) == null) value else null;
+    }
+    for (color_lists) |list| {
+        if (!eql(u8, list, name)) continue;
+        // A selection may hold commas: its colour is after the last '='.
+        if (eql(u8, name, "--paint")) {
+            const at = std.mem.lastIndexOfScalar(u8, value, '=') orelse return null;
+            const given = value[at + 1 ..];
+            return if (zdepict.style.parseColor(given) == null) given else null;
+        }
+        var parts = std.mem.splitScalar(u8, value, ',');
+        while (parts.next()) |part| {
+            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#")) part else continue;
+            if (zdepict.style.parseColor(given) == null) return given;
+        }
+        return null;
+    }
+    return null;
+}
+
 fn isValued(arg: []const u8) bool {
     for (valued) |name| {
         if (std.mem.eql(u8, arg, name)) return true;
@@ -1015,7 +1052,9 @@ pub fn main(init: std.process.Init) !u8 {
             };
             if (!apply(&args, name, value)) {
                 var buffer: [512]u8 = undefined;
-                if (zdepict.select.suggest(&buffer, value)) |meant|
+                if (badColor(name, value)) |bad|
+                    fail(io, "invalid value for {s}: {s}; '{s}' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a", .{ name, value, bad })
+                else if (zdepict.select.suggest(&buffer, value)) |meant|
                     fail(io, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ name, value, meant })
                 else
                     fail(io, "invalid value for {s}: {s}", .{ name, value });
@@ -1528,6 +1567,21 @@ test "an option's value may follow it after an equals sign" {
     const arg = "--paint=/A:10=#d04a4a";
     try std.testing.expect(apply(&args, nameOf(arg), arg[nameOf(arg).len + 1 ..]));
     try std.testing.expectEqualStrings("/A:10", args.paints[0].selection);
+}
+
+test "a colour that is not one is named, in every option that takes colours" {
+    var args: Args = .{};
+    try std.testing.expectEqualStrings("#1bc50000", badColor("--chain-color", "A=#ffffff,B=#1bc50000").?);
+    try std.testing.expect(!apply(&args, "--chain-color", "B=#1bc50000"));
+    try std.testing.expectEqualStrings("red", badColor("--paint", "/A:10,12=red").?);
+    try std.testing.expectEqualStrings("#12", badColor("--background", "#12").?);
+    try std.testing.expectEqualStrings("#ggg", badColor("--element-color", "C,N=#ggg").?);
+    try std.testing.expect(badColor("--background", "none") == null);
+    try std.testing.expect(badColor("--chain-color", "A,B=#fff") == null);
+    try std.testing.expect(badColor("--style", "red") == null);
+    // Every option that refuses a bad colour says which.
+    for (one_color) |name| try std.testing.expectEqualStrings("#12345", badColor(name, "#12345").?);
+    for (color_lists) |name| try std.testing.expectEqualStrings("#12345", badColor(name, "#fff,A=#12345").?);
 }
 
 test "a missing axis is told with the orders there are and what to ask for" {

@@ -697,6 +697,14 @@ zdepict: invalid value for --where: protein@CA; a word and an address are joined
   (hydrophilic) through white to orange (hydrophobic).
 - `residue`: a colour for each kind of amino acid and nucleotide.
 
+A colour is written `#rgb` or `#rrggbb` (`#d04a4a`, `#fff`), in every
+option that takes one; anything else, such as `#1bc50000` or `red`, is a
+usage error (exit status 2) whose message names it:
+
+```text
+zdepict: invalid value for --chain-color: B=#1bc50000; '#1bc50000' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a
+```
+
 `--palette colorblind` is Okabe and Ito's set. `--chain-color A=#d04a4a`
 gives one chain a colour of its own, over any colouring, and the id `*`
 stands for every chain not named, as in `--chain-style`: `--chain-color
