@@ -25,12 +25,12 @@
   #ring { position: fixed; display: none; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0, 0, 0, 0.35); transform: translate(-50%, -50%); }
   #gl { pointer-events: none; opacity: 0; }
-  button, select, input[type=text] { font: inherit; color: var(--text); background: var(--fill); border: 1px solid transparent;
+  button, select, input[type=text], input[type=number] { font: inherit; color: var(--text); background: var(--fill); border: 1px solid transparent;
     border-radius: 6px; padding: 3px 8px; }
   button { cursor: pointer; }
   button:hover, select:hover { background: var(--fill-strong); }
   button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  input[type=text]:focus { outline: none; border-color: var(--accent); }
+  input[type=text]:focus, input[type=number]:focus { outline: none; border-color: var(--accent); }
   select { appearance: none; -webkit-appearance: none; padding-right: 22px; cursor: pointer;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%23888c96' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 6px center; background-size: 12px; }
@@ -101,7 +101,10 @@
   #side summary:hover { color: var(--text); }
   #side .body { display: flex; flex-direction: column; gap: 8px; padding: 0 14px 14px; }
   #side .field { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 8px; align-items: center; color: var(--dim); }
-  #side .field select, #side .field input[type=text] { width: 100%; box-sizing: border-box; }
+  #side .field select, #side .field input[type=text], #side .field input[type=number] { width: 100%; box-sizing: border-box; }
+  #side .pair input[type=number] { flex: 1 1 0; min-width: 0; padding: 3px 4px; }
+  #side .pair small { color: var(--dim); white-space: nowrap; }
+  #side .check[hidden], .seg button[hidden] { display: none; }
   #side .field.slide { grid-template-columns: 76px minmax(0, 1fr) 30px; }
   #side .field.slide input { width: 100%; margin: 0; }
   #side .field.slide.idle { opacity: 0.4; }
@@ -253,17 +256,33 @@
   </div>
   <div class="menu" data-menu="save"><div class="body">
     <label class="field"><span>Format</span><select id="saveFormat">
-      <option value="png">PNG</option><option value="svg">SVG</option><option value="gif">GIF</option></select></label>
-    <label class="field" data-for="png" title="How many pixels to each point of the picture on the page"><span>Size</span><select id="saveSize">
-      <option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option></select></label>
-    <label class="field" data-for="gif" title="The longer side, in pixels"><span>Size</span><select id="gifSize">
+      <option value="png">PNG</option><option value="svg">SVG</option><option value="gif">GIF</option><option value="mp4">MP4</option></select></label>
+    <label class="field" title="What the file is called, without its ending; empty for the name of what is open"><span>Name</span><input id="saveName" type="text" spellcheck="false" autocomplete="off"></label>
+    <label class="field" data-for="png" title="The picture as it is seen, or the whole structure fitted to it whatever the zoom"><span>Framing</span><select id="saveFrame">
+      <option value="seen">as seen</option><option value="whole">whole</option></select></label>
+    <label class="field" data-for="png" title="How many pixels to each point of the picture on the page, or a width of your own"><span>Size</span><select id="saveSize">
+      <option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option><option value="custom">width</option></select></label>
+    <label class="field" data-for="png" data-size="custom" title="The width in pixels; the height follows the picture's shape"><span>Width</span><span class="pair"><input id="saveWidth" type="number" min="64" max="8192" step="1" value="1920"><small>pixels</small></span></label>
+    <label class="field" data-for="png" title="Samples to a pixel each way: smoother edges for more time and memory"><span>Smoothing</span><select id="saveSamples">
+      <option value="1">low</option><option value="2">medium</option><option value="3" selected>high</option></select></label>
+    <label class="field" data-for="gif mp4" title="What moves: the trajectory played, a full turn, or a swing to either side and back"><span>Motion</span><select id="saveMotion">
+      <option value="play">play</option><option value="turn" selected>turn</option><option value="rock">rock</option></select></label>
+    <label class="field" data-for="gif mp4" title="The longer side, in pixels"><span>Size</span><select id="gifSize">
       <option value="480">480</option><option value="720" selected>720</option><option value="1080">1080</option></select></label>
-    <label class="field" data-for="gif" data-still title="How long a full turn takes"><span>Turn</span><select id="gifTurn">
-      <option value="24">1 s</option><option value="48" selected>2 s</option><option value="96">4 s</option></select></label>
-    <label class="field" title="What is behind the molecule in the file: nothing, the colour the page shows, or white. A background chosen under Colour, or a look's own paper, stays."><span>Background</span><select id="saveBack">
-      <option value="clear">clear</option><option value="shown">page</option><option value="white">white</option></select></label>
+    <label class="field" data-for="gif mp4" data-motion="turn rock" title="How long one turn or one swing takes"><span>Length</span><select id="saveSeconds">
+      <option value="1">1 s</option><option value="2" selected>2 s</option><option value="4">4 s</option><option value="8">8 s</option></select></label>
+    <label class="field" data-for="gif mp4" data-motion="rock" title="How far the swing goes to either side, in degrees"><span>Swing</span><select id="saveSwing">
+      <option value="15">15°</option><option value="30" selected>30°</option><option value="45">45°</option><option value="90">90°</option></select></label>
+    <div class="field" data-for="gif mp4" data-motion="play" title="The first and the last frame of the trajectory to draw, counted from 1, and how many to step by"><span>Frames</span><span class="pair"><input id="saveFirst" type="number" min="1" step="1" value="1" aria-label="First frame"><small>to</small><input id="saveLast" type="number" min="1" step="1" value="1" aria-label="Last frame"><small>by</small><input id="saveStride" type="number" min="1" step="1" value="1" aria-label="Step"></span></div>
+    <label class="field" data-for="gif mp4" title="Pictures a second"><span>Rate</span><select id="saveFps">
+      <option value="10">10 a second</option><option value="15">15 a second</option><option value="20">20 a second</option>
+      <option value="24" selected>24 a second</option><option value="30">30 a second</option></select></label>
+    <div class="field" title="What is behind the molecule in the file: nothing, the colour the page shows, white, or a colour of your own. A background chosen under Colour, or a look's own paper, stays."><span>Background</span><span class="pair"><select id="saveBack">
+      <option value="clear">clear</option><option value="shown">as the page</option><option value="white">white</option><option value="custom">custom</option></select>
+      <input id="saveBackColor" type="color" value="#ffffff" title="Background colour of the file" hidden></span></div>
+    <label class="check" data-for="png" title="Cut the picture down to the molecule and its shadow, with a little room around"><input id="saveTrim" type="checkbox"> Trim the empty margin</label>
     <p id="saveNote" class="note"></p>
-    <div class="acts"><button id="saveGo" class="go">Save</button></div>
+    <div class="acts"><button id="saveCopy" title="Put the PNG on the clipboard instead of in a file">Copy</button><button id="saveGo" class="go">Save</button></div>
   </div></div>
   <div class="foot"><button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button></div>
 </aside>
@@ -466,14 +485,31 @@ onmessage = async event => {
     reply.width = m.width;
     reply.height = m.height;
     postMessage(reply, [reply.pixels.buffer]);
+  } else if (m.kind === "film") {
+    // The pictures of a film, handed over one at a time for the page to encode.
+    let failed = "";
+    for (let i = 0; i < m.shots.length && !failed; i++) {
+      const shot = m.shots[i];
+      if (shot.frame >= 0 && shot.frame !== shown) {
+        if (!wasm.zs_frame(shot.frame)) { failed = message(); break; }
+        shown = shot.frame;
+      }
+      m.turn = shot.turn;
+      setSlots(m);
+      const image = wasm.zs_render(m.width, m.height) >>> 0;
+      if (!image) { failed = message() || "OutOfMemory"; break; }
+      const pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
+      postMessage({ kind: "filmFrame", index: i, of: m.shots.length, pixels, width: m.width, height: m.height }, [pixels.buffer]);
+    }
+    postMessage({ kind: "film", failed });
   } else if (m.kind === "shot") {
     // A picture to save: of its own size, and not for the page to show.
     if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
     setSlots(m);
     const image = wasm.zs_render(m.width, m.height) >>> 0;
-    if (!image) { postMessage({ kind: "shot", failed: message() || "OutOfMemory" }); return; }
+    if (!image) { postMessage({ kind: "shot", failed: message() || "OutOfMemory", copy: m.copy }); return; }
     const pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
-    postMessage({ kind: "shot", pixels, width: m.width, height: m.height }, [pixels.buffer]);
+    postMessage({ kind: "shot", pixels, width: m.width, height: m.height, trim: m.trim, under: m.under, copy: m.copy }, [pixels.buffer]);
   } else if (m.kind === "draw") {
     if (m.frame >= 0 && m.frame !== shown) {
       if (!wasm.zs_frame(m.frame)) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
@@ -883,34 +919,78 @@ function setPicking(on) {
 }
 
 // Saving with the choices of the Save menu. What is behind the molecule in
-// the file: nothing ("clear"), what the page shows, or white. A background
-// chosen under Colour, or a look's own paper, stays whichever is asked.
+// the file: nothing ("clear"), what the page shows, white, or a colour. A
+// background chosen under Colour, or a look's own paper, stays whichever
+// is asked.
 function pageColour() {
   const now = getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255];
   return (Number(now[0]) << 16) | (Number(now[1]) << 8) | Number(now[2]);
 }
-function saveBack(m) {
+// The colour asked for, as 0xRRGGBB; null for a clear background.
+function saveColour() {
   const wanted = document.getElementById("saveBack").value;
-  if (m.ints.has_background || wanted === "clear") return;
+  if (wanted === "clear") return null;
+  if (wanted === "white") return 0xffffff;
+  return wanted === "custom" ? parseInt(document.getElementById("saveBackColor").value.slice(1), 16) : pageColour();
+}
+// `opaque` is for a film, which has no clear pixels: the page's colour then.
+function saveBack(m, opaque) {
+  if (m.ints.has_background) return;
+  const colour = saveColour();
+  if (colour == null && !opaque) return;
   m.ints.has_background = 1;
-  m.ints.background = wanted === "white" ? 0xffffff : pageColour();
+  m.ints.background = colour == null ? pageColour() : colour;
+}
+// A whole number from a field, kept within bounds.
+function whole(name, low, high, otherwise) {
+  const value = Math.round(Number(document.getElementById(name).value));
+  return Number.isFinite(value) && value > 0 ? Math.max(low, Math.min(high, value)) : otherwise;
 }
 // The size of the picture to save, and the samples a pixel it can afford.
 function pngSize() {
-  const scale = Number(document.getElementById("saveSize").value), [w, h] = viewSize();
+  const chosen = document.getElementById("saveSize").value, [w, h] = viewSize();
+  const scale = chosen === "custom" ? whole("saveWidth", 64, 8192, 1920) / w : Number(chosen);
   const width = Math.max(16, Math.round(w * scale)), height = Math.max(16, Math.round(h * scale));
   // The renderer's memory goes by the samples: about what a full window
   // takes on a dense screen is as far as this goes.
-  let samples = 3;
+  const asked = Number(document.getElementById("saveSamples").value);
+  let samples = asked;
   while (samples > 1 && width * height * samples * samples > 3.2e7) samples--;
-  return { scale, width, height, samples };
+  return { scale, width, height, samples, lowered: samples < asked };
 }
+// A film's sides are even: the video codecs take nothing else.
 function gifSize() {
   const [w, h] = viewSize(), scale = Math.min(1, Number(document.getElementById("gifSize").value) / Math.max(w, h));
-  return { scale, width: Math.max(16, Math.round(w * scale)), height: Math.max(16, Math.round(h * scale)) };
+  const even = value => Math.max(16, 2 * Math.round(value * scale / 2));
+  return { scale, width: even(w), height: even(h) };
 }
-function gifStride() { return Math.ceil(frameCount / 300); }
-function savePng() {
+// What a film shows: which frame and which turn for each of its pictures.
+function filmShots() {
+  const chosen = document.getElementById("saveMotion").value, motion = frameCount > 1 || chosen !== "play" ? chosen : "turn";
+  const fps = Number(document.getElementById("saveFps").value), shots = [];
+  if (motion === "play") {
+    const first = whole("saveFirst", 1, frameCount, 1), last = Math.max(first, whole("saveLast", 1, frameCount, frameCount));
+    const stride = whole("saveStride", 1, frameCount, 1);
+    for (let i = first - 1; i < last; i += stride) shots.push({ frame: i, turn: turn.slice() });
+  } else {
+    const count = Math.max(2, Math.round(Number(document.getElementById("saveSeconds").value) * fps)), kept = turn;
+    const swing = Number(document.getElementById("saveSwing").value) * Math.PI / 180;
+    for (let i = 0; i < count; i++) {
+      const phase = 2 * Math.PI * i / count;
+      turn = kept.slice();
+      rotate(0, motion === "rock" ? swing * Math.sin(phase) : phase, 0);
+      shots.push({ frame: frameCount > 0 ? frame : -1, turn });
+    }
+    turn = kept;
+  }
+  return { shots, fps };
+}
+// The name asked for, without an ending; the page's own when there is none.
+let saveBase = "", copying = null;
+function saveStart() {
+  saveBase = document.getElementById("saveName").value.trim().replace(/\.(png|svg|gif|mp4)$/i, "");
+}
+function savePng(copy) {
   if (!hasModel || making) return;
   const m = describe("settled"), size = pngSize();
   m.kind = "shot";
@@ -918,10 +998,47 @@ function savePng() {
   m.height = size.height;
   m.ints.supersample = size.samples;
   m.floats.outline = slider("outline") * size.scale;
-  saveBack(m);
+  if (document.getElementById("saveFrame").value === "whole") Object.assign(m.floats, { zoom: 1, pan_x: 0, pan_y: 0 });
+  // A trimmed picture is drawn clear, cut down, and laid on its colour here.
+  m.trim = document.getElementById("saveTrim").checked;
+  m.copy = !!copy;
+  if (m.trim && !m.ints.has_background) m.under = saveColour(); else saveBack(m);
   making = true;
   setStatus(`making a PNG of ${m.width} × ${m.height}…`);
   worker.postMessage(m);
+}
+// The picture of a "shot" as a PNG, trimmed to what is drawn if asked.
+function shotBlob(m) {
+  let box = [0, 0, m.width, m.height];
+  if (m.trim) {
+    let left = m.width, top = m.height, right = -1, bottom = -1;
+    for (let y = 0, at = 3; y < m.height; y++) {
+      for (let x = 0; x < m.width; x++, at += 4) {
+        if (m.pixels[at] === 0) continue;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        bottom = y;
+      }
+    }
+    if (right >= left) {
+      const room = Math.round(0.02 * Math.max(m.width, m.height));
+      left = Math.max(0, left - room); top = Math.max(0, top - room);
+      right = Math.min(m.width - 1, right + room); bottom = Math.min(m.height - 1, bottom + room);
+      box = [left, top, right - left + 1, bottom - top + 1];
+    }
+  }
+  const drawn = document.createElement("canvas");
+  drawn.width = m.width;
+  drawn.height = m.height;
+  drawn.getContext("2d").putImageData(new ImageData(m.pixels, m.width, m.height), 0, 0);
+  const sheet = document.createElement("canvas");
+  sheet.width = box[2];
+  sheet.height = box[3];
+  const paper = sheet.getContext("2d");
+  if (m.under != null) { paper.fillStyle = "#" + hex6(m.under); paper.fillRect(0, 0, box[2], box[3]); }
+  paper.drawImage(drawn, -box[0], -box[1]);
+  return new Promise(resolve => sheet.toBlob(resolve, "image/png"));
 }
 function saveSvg() {
   if (!hasModel) return;
@@ -933,12 +1050,11 @@ function saveSvg() {
   setStatus("making an SVG…");
   worker.postMessage(m);
 }
-// An animation of what is on show: the trajectory from its first frame to
-// its last, or a full turn of a structure that stands still.
+// An animation of what is on show: the trajectory, a full turn, or a swing.
 function saveGif() {
   if (!hasModel || making) return;
   if (playing) setPlaying(false);
-  const m = describe("settled"), size = gifSize();
+  const m = describe("settled"), size = gifSize(), plan = filmShots();
   m.kind = "gif";
   m.width = size.width;
   m.height = size.height;
@@ -946,40 +1062,152 @@ function saveGif() {
   m.floats.outline = slider("outline") * size.scale;
   saveBack(m);
   m.flat = pageColour();
-  m.shots = [];
-  if (frameCount > 1) {
-    const stride = gifStride();
-    for (let i = 0; i < frameCount; i += stride) m.shots.push({ frame: i, turn: m.turn });
-    m.fps = framesPerSecond / stride;
-  } else {
-    const count = Number(document.getElementById("gifTurn").value), kept = turn;
-    for (let i = 0; i < count; i++) {
-      m.shots.push({ frame: m.frame, turn: turn.slice() });
-      rotate(0, 2 * Math.PI / count, 0);
-    }
-    turn = kept;
-    m.fps = 24;
-  }
+  m.shots = plan.shots;
+  m.fps = plan.fps;
   making = true;
   setStatus(`making a GIF of ${m.shots.length} frames…`);
   worker.postMessage(m);
 }
+
+// An MP4: the renderer's pictures, encoded as H.264 by the browser and put
+// in a file here. A single track of video, its samples in one chunk.
+const AVC = ["avc1.640033", "avc1.4d0033", "avc1.420033", "avc1.640028", "avc1.42001f"];
+let film = null;
+async function saveMp4() {
+  if (!hasModel || making) return;
+  if (playing) setPlaying(false);
+  const m = describe("settled"), size = gifSize(), plan = filmShots();
+  making = true;
+  setStatus("making an MP4…");
+  let config = null;
+  for (const codec of AVC) {
+    const one = { codec, width: size.width, height: size.height, framerate: plan.fps, avc: { format: "avc" },
+      bitrate: Math.round(Math.max(1e6, size.width * size.height * plan.fps * 0.25)) };
+    try { if ((await VideoEncoder.isConfigSupported(one)).supported) { config = one; break; } } catch { /* the next one */ }
+  }
+  if (!config) { making = false; notice = "cannot make the MP4: this browser does not encode H.264"; setStatus(null); return; }
+  const sheet = document.createElement("canvas");
+  sheet.width = size.width;
+  sheet.height = size.height;
+  const made = { samples: [], description: null, failed: "", fps: plan.fps, width: size.width, height: size.height, sheet };
+  made.encoder = new VideoEncoder({
+    output: (chunk, meta) => {
+      const given = meta && meta.decoderConfig && meta.decoderConfig.description;
+      if (given) made.description = new Uint8Array(given.buffer ? given.buffer.slice(given.byteOffset, given.byteOffset + given.byteLength) : given);
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      made.samples.push({ data, key: chunk.type === "key", time: chunk.timestamp });
+    },
+    error: error => { made.failed = String(error.message || error); },
+  });
+  made.encoder.configure(config);
+  film = made;
+  m.kind = "film";
+  m.width = size.width;
+  m.height = size.height;
+  m.ints.supersample = 2;
+  m.floats.outline = slider("outline") * size.scale;
+  saveBack(m, true);
+  m.shots = plan.shots;
+  worker.postMessage(m);
+}
+function filmFrame(m) {
+  if (!film || film.failed) return;
+  try {
+    film.sheet.getContext("2d").putImageData(new ImageData(m.pixels, m.width, m.height), 0, 0);
+    const micro = 1e6 / film.fps;
+    const picture = new VideoFrame(film.sheet, { timestamp: Math.round(m.index * micro), duration: Math.round(micro) });
+    film.encoder.encode(picture, { keyFrame: m.index % 48 === 0 });
+    picture.close();
+  } catch (error) { film.failed = String(error.message || error); }
+  setStatus(`making an MP4: frame ${m.index + 1} of ${m.of}…`);
+}
+async function filmEnd(m) {
+  const made = film;
+  film = null;
+  if (!made) return;
+  let failed = m.failed || made.failed;
+  if (!failed) {
+    try { await made.encoder.flush(); } catch (error) { failed = String(error.message || error); }
+  }
+  try { made.encoder.close(); } catch { /* closed already */ }
+  failed = failed || made.failed || (made.samples.length && made.description ? "" : "the browser gave no video");
+  making = false;
+  if (failed) notice = "cannot make the MP4: " + explain(failed);
+  else download(new Blob([mp4File(made)], { type: "video/mp4" }), "mp4");
+  setStatus(null);
+}
+function mp4File(made) {
+  const u16 = n => [(n >> 8) & 255, n & 255];
+  const u32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const word = text => [...text].map(letter => letter.charCodeAt(0));
+  const zeros = count => new Array(count).fill(0);
+  const join = parts => {
+    const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+    let at = 0;
+    for (const part of parts) { out.set(part, at); at += part.length; }
+    return out;
+  };
+  const box = (type, ...parts) => { const body = join(parts); return join([u32(body.length + 8), word(type), body]); };
+  const full = (type, version, flags, ...parts) => box(type, [version, ...u32(flags).slice(1)], ...parts);
+  const scale = 90000, each = Math.round(scale / made.fps), count = made.samples.length, length = each * count;
+  const matrix = [...u32(0x10000), ...zeros(12), ...u32(0x10000), ...zeros(12), ...u32(0x40000000)];
+  // When a picture is shown, against where it stands in the file: they
+  // differ only if the encoder put pictures out of order.
+  const shifts = made.samples.map((sample, index) => Math.round(sample.time * scale / 1e6) - index * each);
+  const moov = offset => box("moov",
+    full("mvhd", 0, 0, u32(0), u32(0), u32(scale), u32(length), u32(0x10000), u16(0x100), zeros(10), matrix, zeros(24), u32(2)),
+    box("trak",
+      full("tkhd", 0, 3, u32(0), u32(0), u32(1), u32(0), u32(length), zeros(8), u16(0), u16(0), u16(0), u16(0), matrix,
+        u32(made.width << 16), u32(made.height << 16)),
+      box("mdia",
+        full("mdhd", 0, 0, u32(0), u32(0), u32(scale), u32(length), u16(0x55c4), u16(0)),
+        full("hdlr", 0, 0, u32(0), word("vide"), zeros(12), word("VideoHandler"), [0]),
+        box("minf",
+          full("vmhd", 0, 1, zeros(8)),
+          box("dinf", full("dref", 0, 0, u32(1), full("url ", 0, 1))),
+          box("stbl",
+            full("stsd", 0, 0, u32(1), box("avc1", zeros(6), u16(1), zeros(16), u16(made.width), u16(made.height),
+              u32(0x480000), u32(0x480000), u32(0), u16(1), zeros(32), u16(24), [255, 255], box("avcC", made.description))),
+            full("stts", 0, 0, u32(1), u32(count), u32(each)),
+            full("stss", 0, 0, u32(made.samples.filter(sample => sample.key).length),
+              made.samples.flatMap((sample, index) => sample.key ? u32(index + 1) : [])),
+            ...(shifts.some(shift => shift !== 0) ? [full("ctts", 1, 0, u32(count), shifts.flatMap(shift => [...u32(1), ...u32(shift)]))] : []),
+            full("stsc", 0, 0, u32(1), u32(1), u32(count), u32(1)),
+            full("stsz", 0, 0, u32(0), u32(count), made.samples.flatMap(sample => u32(sample.data.length))),
+            full("stco", 0, 0, u32(1), u32(offset)))))));
+  const ftyp = box("ftyp", word("isom"), u32(0x200), word("isomiso2avc1mp41"));
+  // The index goes before the pictures, so that a player can start at once.
+  const head = moov(0);
+  return join([ftyp, moov(ftyp.length + head.length + 8), box("mdat", ...made.samples.map(sample => sample.data))]);
+}
+
 // The Save menu shows what the format chosen can take, and says what will
 // come of it.
 function showSave() {
-  const format = document.getElementById("saveFormat").value, still = frameCount < 2;
-  for (const field of document.querySelectorAll("#side .menu[data-menu=save] .field[data-for]")) {
-    field.hidden = field.dataset.for !== format || ("still" in field.dataset && !still);
+  const format = document.getElementById("saveFormat").value, moving = format === "gif" || format === "mp4";
+  const motionBox = document.getElementById("saveMotion");
+  if (frameCount < 2 && motionBox.value === "play") motionBox.value = "turn";
+  const motion = motionBox.value, size = document.getElementById("saveSize").value;
+  for (const field of document.querySelectorAll("#side .menu[data-menu=save] [data-for]")) {
+    const given = field.dataset;
+    field.hidden = !given.for.split(" ").includes(format) || !!(given.motion && !given.motion.split(" ").includes(motion)) ||
+      !!(given.size && given.size !== size);
   }
+  for (const button of motionBox.nextElementSibling.children) button.hidden = button.dataset.value === "play" && frameCount < 2;
+  document.getElementById("saveBackColor").hidden = document.getElementById("saveBack").value !== "custom";
+  document.getElementById("saveCopy").hidden = format !== "png";
+  document.getElementById("saveName").placeholder = fileName.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "zmolsnap";
   const note = document.getElementById("saveNote");
   if (format === "png") {
-    const size = pngSize();
-    note.textContent = `${size.width} × ${size.height} pixels`;
-  } else if (format === "gif") {
-    const size = gifSize();
-    note.textContent = `${size.width} × ${size.height} pixels · ` + (still
-      ? `a full turn, ${document.getElementById("gifTurn").value} frames`
-      : `the trajectory, ${Math.ceil(frameCount / gifStride())} frames`);
+    const png = pngSize(), trim = document.getElementById("saveTrim").checked;
+    note.textContent = `${png.width} × ${png.height} pixels` + (trim ? " before trimming" : "") +
+      (png.lowered ? `. Smoothing is ${["", "low", "medium"][png.samples]} at this size, for the memory it takes.` : "");
+  } else if (moving) {
+    const sides = gifSize(), plan = filmShots(), seconds = plan.shots.length / plan.fps;
+    note.textContent = `${sides.width} × ${sides.height} pixels · ${plan.shots.length} frames · ${seconds.toFixed(seconds < 10 ? 1 : 0)} s` +
+      (format === "mp4" && saveColour() == null ? ". An MP4 has no clear background: the page's colour is used." : "") +
+      (plan.shots.length > 600 ? ". That many frames take a while and much memory." : "");
   } else {
     note.textContent = "A vector drawing from this direction, fitted to the whole structure. Of the looks it has sticker and silhouette.";
   }
@@ -990,7 +1218,7 @@ function showSave() {
 function download(blob, extension) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = (fileName.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "zmolsnap") + "." + extension;
+  link.download = (saveBase || fileName.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "zmolsnap") + "." + extension;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
@@ -2231,6 +2459,21 @@ worker.onmessage = event => {
     document.getElementById("seek").max = Math.max(frameCount - 1, 0);
     document.getElementById("play").innerHTML = PLAY_ICON;
     showFrame();
+    // A film of a trajectory starts as the whole of it, at its own speed,
+    // in three hundred frames at most.
+    {
+      const stride = Math.max(1, Math.ceil(frameCount / 300)), rate = String(Math.round(framesPerSecond / stride * 100) / 100);
+      const fps = document.getElementById("saveFps");
+      document.getElementById("saveFirst").value = 1;
+      document.getElementById("saveLast").value = Math.max(frameCount, 1);
+      document.getElementById("saveStride").value = stride;
+      for (const name of ["saveFirst", "saveLast", "saveStride"]) document.getElementById(name).max = Math.max(frameCount, 1);
+      document.getElementById("saveMotion").value = frameCount > 1 ? "play" : "turn";
+      if (frameCount > 1) {
+        if (![...fps.options].some(option => option.value === rate)) fps.add(new Option(rate + " a second", rate));
+        fps.value = rate;
+      } else fps.value = "24";
+    }
     if (menu === "save") showSave();
     if (!m.ok) {
       info = null;
@@ -2278,13 +2521,18 @@ worker.onmessage = event => {
     if (!playing && !spinning()) refresh(); else setStatus(null);
   } else if (m.kind === "shot") {
     making = false;
-    if (m.failed) { notice = "cannot make the PNG: " + explain(m.failed); setStatus(null); return; }
-    const sheet = document.createElement("canvas");
-    sheet.width = m.width;
-    sheet.height = m.height;
-    sheet.getContext("2d").putImageData(new ImageData(m.pixels, m.width, m.height), 0, 0);
-    sheet.toBlob(blob => download(blob, "png"));
+    const wanted = copying;
+    copying = null;
+    if (m.failed) {
+      notice = "cannot make the PNG: " + explain(m.failed);
+      if (wanted) wanted.reject(new Error(m.failed));
+    } else if (wanted) shotBlob(m).then(wanted.resolve);
+    else shotBlob(m).then(blob => download(blob, "png"));
     setStatus(null);
+  } else if (m.kind === "filmFrame") {
+    filmFrame(m);
+  } else if (m.kind === "film") {
+    filmEnd(m);
   } else if (m.kind === "gifProgress") {
     setStatus(`making a GIF: frame ${m.done} of ${m.of}…`);
   } else if (m.kind === "svg") {
@@ -2327,14 +2575,30 @@ function wire() {
       });
     } else if (select.options.length <= 4) segment(select);
   }
-  for (const name of ["saveFormat", "saveSize", "gifSize", "gifTurn", "saveBack"]) {
-    const select = document.getElementById(name);
-    segment(select);
-    select.addEventListener("change", showSave);
+  // An MP4 is on offer where the browser can encode one.
+  if (typeof VideoEncoder !== "function" || typeof VideoFrame !== "function") document.querySelector("#saveFormat [value=mp4]").remove();
+  for (const name of ["saveFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing"]) segment(document.getElementById(name));
+  for (const name of ["saveFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing", "saveFps",
+    "saveBack", "saveBackColor", "saveTrim", "saveWidth", "saveFirst", "saveLast", "saveStride"]) {
+    const field = document.getElementById(name);
+    field.addEventListener("change", showSave);
+    if (field.type === "number") field.addEventListener("input", showSave);
   }
   document.getElementById("saveGo").addEventListener("click", () => {
     const format = document.getElementById("saveFormat").value;
-    if (format === "png") savePng(); else if (format === "svg") saveSvg(); else saveGif();
+    saveStart();
+    if (format === "png") savePng(false); else if (format === "svg") saveSvg(); else if (format === "gif") saveGif(); else saveMp4();
+  });
+  // The clipboard takes a picture only at a click: it is promised then and
+  // handed over when it is drawn.
+  document.getElementById("saveCopy").addEventListener("click", () => {
+    if (!hasModel || making) return;
+    if (!navigator.clipboard || typeof ClipboardItem !== "function") { notice = "this browser does not copy pictures"; setStatus(null); return; }
+    const picture = new Promise((resolve, reject) => { copying = { resolve, reject }; });
+    navigator.clipboard.write([new ClipboardItem({ "image/png": picture })]).then(
+      () => { notice = "the PNG is on the clipboard"; setStatus(null); },
+      error => { notice = "cannot copy the PNG: " + (error.message || error); setStatus(null); });
+    savePng(true);
   });
   syncChoices();
   document.getElementById("lookBox").addEventListener("toggle", thumbsDue);
@@ -2420,7 +2684,7 @@ function wire() {
     interact();
   });
   addEventListener("keydown", event => {
-    if (event.target.tagName === "INPUT" && event.target.type === "text" || event.target.tagName === "SELECT") return;
+    if (event.target.tagName === "INPUT" && (event.target.type === "text" || event.target.type === "number") || event.target.tagName === "SELECT") return;
     if (event.key === " ") { event.preventDefault(); setPlaying(!playing); }
     else if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
     else if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
@@ -2431,6 +2695,7 @@ function wire() {
   document.getElementById("open").addEventListener("click", () => document.getElementById("file").click());
   document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
   document.getElementById("snap").addEventListener("click", () => {
+    saveBase = "";
     clearTimeout(settleTimer);
     request("best", () => canvas.toBlob(blob => download(blob, "png")));
   });
