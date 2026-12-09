@@ -115,6 +115,11 @@ const usage =
     \\      --ligand-carbon <hex>
     \\                          Colour of the ligands' carbon atoms
     \\                          (default: grey)
+    \\      --ligand-color <id>=<hex>,...
+    \\                          One colour for each whole ligand with this
+    \\                          chemical component id, such as
+    \\                          'HEM=#ff3030,BCL=#30ff80', over
+    \\                          --ligand-carbon and the element colours
     \\      --element-color <E=hex,...>
     \\                          Colours of elements where atoms are coloured
     \\                          by element, e.g. 'C=#f4c9a8,O=#ff7a90'; '*'
@@ -257,6 +262,8 @@ const Args = struct {
     chain_style_count: usize = 0,
     paints: [max_chain_colors]zdepict.style.Paint = undefined,
     paint_count: usize = 0,
+    ligand_colors: [256]zdepict.style.LigandColor = undefined,
+    ligand_color_count: usize = 0,
     hidden_ligands: [256][]const u8 = undefined,
     hidden_ligand_count: usize = 0,
     /// What `options.solid` points into.
@@ -289,7 +296,7 @@ const valued = [_][]const u8{
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",       "--hide-ligands",  "--solid",   "--along",
+    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -376,6 +383,16 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             args.chain_color_count += 1;
         }
         o.draw.chain_colors = args.chain_colors[0..args.chain_color_count];
+    } else if (eql(u8, name, "--ligand-color")) {
+        var pairs = std.mem.tokenizeScalar(u8, value, ',');
+        while (pairs.next()) |pair| {
+            const at = std.mem.indexOfScalar(u8, pair, '=') orelse return false;
+            if (at == 0 or args.ligand_color_count == args.ligand_colors.len) return false;
+            const rgb = style.parseColor(pair[at + 1 ..]) orelse return false;
+            args.ligand_colors[args.ligand_color_count] = .{ .id = pair[0..at], .rgb = rgb };
+            args.ligand_color_count += 1;
+        }
+        o.draw.ligand_colors = args.ligand_colors[0..args.ligand_color_count];
     } else if (eql(u8, name, "--element-color")) {
         var pairs = std.mem.tokenizeScalar(u8, value, ',');
         while (pairs.next()) |pair| {

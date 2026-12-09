@@ -134,6 +134,13 @@ pub const ChainColor = struct {
     }
 };
 
+/// One colour for every atom of the ligands with this chemical component
+/// id, such as `HEM`; letter case does not matter.
+pub const LigandColor = struct {
+    id: []const u8,
+    rgb: Rgb,
+};
+
 /// A colour for the residues of a selection.
 pub const Paint = struct {
     selection: []const u8,
@@ -259,6 +266,9 @@ pub const Options = struct {
 
     /// Colour of the carbon atoms of ligands; `null` for the usual grey.
     ligand_carbon: ?Rgb = null,
+    /// Ligands drawn in one colour each, over `ligand_carbon` and the
+    /// colours of their elements.
+    ligand_colors: []const LigandColor = &.{},
     /// Colours that replace the built-in ones of the elements named.
     element_colors: []const ElementColor = &.{},
 
@@ -589,6 +599,9 @@ pub const Scheme = struct {
     /// Set by whoever draws, from `Options.paints`.
     painted: Painted = .{},
     ligand_carbon: ?Rgb = null,
+    ligand_colors: []const LigandColor = &.{},
+    /// What `ligand_colors` name their ligands in.
+    model: ?*const structure.Structure = null,
     /// Colours that replace the built-in ones of the elements named.
     element_colors: []const ElementColor = &.{},
     /// Atoms are drawn one by one as sticks or balls: all but carbon keep
@@ -617,6 +630,7 @@ pub const Scheme = struct {
     /// the group that is marked (and for the polymer residue that is,
     /// where a link shows its side chain).
     pub fn ligand(self: Scheme, a: structure.Atom) Rgb {
+        if (self.ligandColor(a)) |own| return if (self.marks(a)) mix(own, highlight, 0.7) else own;
         var base = self.elementOf(a);
         if (std.mem.eql(u8, &a.element, "C ")) {
             if (a.hetero) {
@@ -627,6 +641,18 @@ pub const Scheme = struct {
             if (self.painted.group(a.group)) |chosen| base = chosen;
         }
         return if (self.marks(a)) mix(base, highlight, 0.7) else base;
+    }
+
+    /// The one colour asked for the ligand `a` belongs to, if any; a
+    /// painted ligand has the paint instead.
+    fn ligandColor(self: Scheme, a: structure.Atom) ?Rgb {
+        if (!a.hetero or self.ligand_colors.len == 0) return null;
+        const model = self.model orelse return null;
+        const id = model.componentId(a.comp_key);
+        for (self.ligand_colors) |one| {
+            if (std.ascii.eqlIgnoreCase(one.id, id)) return self.painted.group(a.group) orelse one.rgb;
+        }
+        return null;
     }
 
     /// The colour of an atom's element: the built-in one, or the one
@@ -656,6 +682,8 @@ pub const Scheme = struct {
             .chain_colors = options.chain_colors,
             .chain_ids = options.chain_ids,
             .ligand_carbon = options.ligand_carbon,
+            .ligand_colors = options.ligand_colors,
+            .model = s,
             .element_colors = options.element_colors,
             .by_atom = by_atom,
         };
@@ -721,6 +749,7 @@ pub const Scheme = struct {
         const by_element = self.by_atom or self.by == .element;
         if (a.hetero or chain_index == null) {
             if (by_element) return self.ligand(a);
+            if (self.ligandColor(a)) |own| return own;
             const base: Rgb = self.painted.group(a.group) orelse .{ 0xe8, 0x4a, 0x4a };
             if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.25);
             if (isMetalOrHeavy(a.element)) return self.elementOf(a);
@@ -785,6 +814,36 @@ test "a chain colour for * is every chain's that has none of its own" {
     const b: structure.Chain = .{ .asym = "B", .entity = 0, .ordinal = 1, .residues = &.{} };
     try std.testing.expectEqual(grey, scheme.chain(a, 0));
     try std.testing.expectEqual(red, scheme.chain(b, 1));
+}
+
+test "a ligand coloured by its component id is one colour, whatever its elements" {
+    const gpa = std.testing.allocator;
+    var model = try structure.read(gpa,
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ALA A 1 0.0 0.0 0.0
+        \\C C1 HEM B . 3.0 4.0 1.0
+        \\FE FE HEM B . 3.0 5.0 1.0
+        \\C C1 SO4 C . 6.0 4.0 1.0
+        \\
+    , .{});
+    defer model.deinit();
+    const green: Rgb = .{ 0x30, 0xff, 0x80 };
+    const chosen = [_]LigandColor{.{ .id = "hem", .rgb = green }};
+    const scheme = Scheme.init(.{ .ligand_colors = &chosen, .ligand_carbon = .{ 1, 2, 3 } }, &model, .sticks);
+    for (model.atoms) |atom| {
+        if (!atom.hetero) continue;
+        const own = std.mem.eql(u8, model.componentId(atom.comp_key), "HEM");
+        try std.testing.expectEqual(own, std.mem.eql(u8, &scheme.ligand(atom), &green));
+    }
 }
 
 test "a painted ligand takes the paint over the element colours asked for" {

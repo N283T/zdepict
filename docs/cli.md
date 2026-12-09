@@ -431,6 +431,11 @@ stands for every chain not named, as in `--chain-style`: `--chain-color
 '*=#c8c8c8,A=#d04a4a'` is chain A in red among grey ones.
 `--ligand-carbon` colours the carbon atoms of the ligands.
 
+`--ligand-color 'HEM=#ff3030,BCL=#30ff80'` draws every ligand with one of
+these chemical component ids in that one colour, all its atoms, over
+`--ligand-carbon` and the colours of elements (letter case does not
+matter); `--paint` is over it still. It applies to every style and to SVG.
+
 `--element-color` replaces the colours of elements wherever atoms are
 coloured by element: ligands, sticks and balls, and small molecules.
 `--element-color 'C=#f4c9a8,O=#ff7a90'` names two elements, and `*` names
