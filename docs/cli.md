@@ -1014,6 +1014,10 @@ arithmetic. The lines after it measure what is drawn:
   (negative where it reaches past the edge).
 - `1ema: its shapes cover 660 x 482 pixels, 63 from the left and 61 from
   the top (outline and shadow aside)` is the box of the shapes in pixels.
+- `1ema: they stand on the point 393.0,543 (the middle of their bottom
+  edge, from the top left corner)` is the base point of that box, in the
+  coordinates of `--where` (the picture's top left corner is 0,0): the
+  point to stand the picture on a ground line, or to hang a label under.
 - With `--color bfactor` (or `putty`, which takes it by default) a last
   line gives the B-factors drawn blue and red, the ends of the scale, and
   the lowest and highest of the residues' own, such as `1qsu: B-factors

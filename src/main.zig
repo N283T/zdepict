@@ -1034,7 +1034,13 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
         name, summary.drawn[0], summary.drawn[1], summary.drawn[0] * summary.scale, summary.drawn[1] * summary.scale,
     });
     fail(io, "{s}: that frame lies {d:.0} pixels from the left and {d:.0} from the top", .{ name, summary.drawn_at[0], summary.drawn_at[1] });
-    if (summary.body) |b| fail(io, "{s}: its shapes cover {d} x {d} pixels, {d} from the left and {d} from the top (outline and shadow aside)", .{ name, b[2] - b[0], b[3] - b[1], b[0], b[1] });
+    if (summary.body) |b| {
+        fail(io, "{s}: its shapes cover {d} x {d} pixels, {d} from the left and {d} from the top (outline and shadow aside)", .{ name, b[2] - b[0], b[3] - b[1], b[0], b[1] });
+        // In the coordinates of --where: the picture's top left corner is
+        // 0,0, so that the middle of the first pixel is 0.5,0.5.
+        const middle = @as(f32, @floatFromInt(b[0] + b[2])) / 2;
+        fail(io, "{s}: they stand on the point {d:.1},{d} (the middle of their bottom edge, from the top left corner)", .{ name, middle, b[3] });
+    }
     if (summary.b_by) |by| switch (by) {
         .plddt => fail(io, "{s}: pLDDT coloured in bands at 50, 70 and 90; the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_seen[0], summary.b_seen[1] }),
         else => fail(io, "{s}: B-factors coloured from {d:.2} (blue) to {d:.2} (red); the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_scale[0], summary.b_scale[1], summary.b_seen[0], summary.b_seen[1] }),
