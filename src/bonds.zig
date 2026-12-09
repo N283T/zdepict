@@ -266,7 +266,7 @@ fn lining(
     const Cell = [3]i32;
     const cellOf = struct {
         fn of(p: Vec3, size: f32) Cell {
-            return .{ @intFromFloat(@floor(p[0] / size)), @intFromFloat(@floor(p[1] / size)), @intFromFloat(@floor(p[2] / size)) };
+            return .{ @import("vec.zig").cell(p[0] / size), @import("vec.zig").cell(p[1] / size), @import("vec.zig").cell(p[2] / size) };
         }
     }.of;
     var cells: std.AutoHashMapUnmanaged(Cell, std.ArrayList(u32)) = .empty;

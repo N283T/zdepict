@@ -161,6 +161,7 @@ fn get(row: *const Row, field: anytype) ?[]const u8 {
 fn coordinate(row: *const Row, fields: [3]AtomField) ?Vec3 {
     var out: Vec3 = undefined;
     for (fields, 0..) |f, k| out[k] = std.fmt.parseFloat(f32, get(row, f) orelse return null) catch return null;
+    for (out) |v| if (!(@abs(v) <= 1e6)) return null;
     return out;
 }
 

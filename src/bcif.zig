@@ -283,7 +283,7 @@ fn decode(scratch: Allocator, encodings: Value, bytes: []const u8) Error!Decoded
             const out = try scratch.alloc([]const u8, indices.len);
             for (indices, out) |string_index, *string| {
                 // A negative index is how some writers mark an absent value.
-                if (string_index < 0 or string_index + 1 >= offsets.len) {
+                if (string_index < 0 or @as(usize, @intCast(string_index)) + 1 >= offsets.len) {
                     string.* = "";
                     continue;
                 }

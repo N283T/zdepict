@@ -712,10 +712,15 @@ pub const Builder = struct {
             try kept.y.append(self.scratch, a.pos[1]);
             try kept.z.append(self.scratch, a.pos[2]);
         }
+        // A row whose coordinates are not numbers, or are far beyond any
+        // molecule, is no atom; in a later frame it stays where it was.
+        const lost = !vec.sane(a.pos);
         if (self.positions) |positions| {
             if (this_row >= positions.x.len) return;
-            a.pos = .{ positions.x[this_row], positions.y[this_row], positions.z[this_row] };
+            const moved: Vec3 = .{ positions.x[this_row], positions.y[this_row], positions.z[this_row] };
+            if (vec.sane(moved)) a.pos = moved;
         }
+        if (lost) return;
         const asym = a.asym;
         const comp = a.comp;
         if (std.mem.eql(u8, comp, "HOH") or std.mem.eql(u8, comp, "DOD")) return;

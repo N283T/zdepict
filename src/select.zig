@@ -95,6 +95,8 @@ const Parser = struct {
     text: []const u8,
     ids: structure.ChainIds,
     at: usize = 0,
+    /// How deep `one` is in itself: a selection is not nested without end.
+    depth: usize = 0,
 
     fn skip(self: *Parser) void {
         while (self.at < self.text.len and std.ascii.isWhitespace(self.text[self.at])) self.at += 1;
@@ -146,6 +148,9 @@ const Parser = struct {
     }
 
     fn one(self: *Parser) Error![]bool {
+        if (self.depth >= 100) return error.BadSelection;
+        self.depth += 1;
+        defer self.depth -= 1;
         if (self.takeChar('~') or self.take("not")) {
             const out = try self.one();
             for (out) |*a| a.* = !a.*;
@@ -310,7 +315,7 @@ const Parser = struct {
         const Cell = [3]i32;
         const cellOf = struct {
             fn of(p: vec.Vec3, size: f32) Cell {
-                return .{ @intFromFloat(@floor(p[0] / size)), @intFromFloat(@floor(p[1] / size)), @intFromFloat(@floor(p[2] / size)) };
+                return .{ vec.cell(p[0] / size), vec.cell(p[1] / size), vec.cell(p[2] / size) };
             }
         }.of;
         var cells: std.AutoHashMapUnmanaged(Cell, std.ArrayList(u32)) = .empty;

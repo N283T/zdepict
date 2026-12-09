@@ -122,8 +122,11 @@ fn readFrames(bytes: []const u8) !void {
     const rows_total = std.mem.readInt(u32, text[4..8], .little);
     const kept = std.mem.readInt(u32, text[8..12], .little);
     const count = std.mem.readInt(u32, text[12..16], .little);
-    const values = @as(usize, kept) * 3 * count;
-    if (count == 0 or text.len != 32 + @as(usize, kept) * 4 + values * 2) return error.BadFrames;
+    // The sizes are the file's word, and must not wrap where usize is 32 bits.
+    if (kept == 0 or count == 0) return error.BadFrames;
+    const values_wide = @as(u64, kept) * 3 * count;
+    if (values_wide * 2 + @as(u64, kept) * 4 + 32 != text.len) return error.BadFrames;
+    const values: usize = @intCast(values_wide);
 
     var f: Frames = .{
         .count = count,
@@ -767,8 +770,10 @@ export fn zs_pick(x: f32, y: f32, width: u32, height: u32, fresh: u32, hover: u3
     }
     const found = zdepict.pickOn(subject, options(width, height), &geometry.?.mesh, geometry_turn, x, y) orelse return 0;
     if (hover == 0) mark = found.atom;
+    var pick_name: [48]u8 = undefined;
+    var pick_chain: [48]u8 = undefined;
     const text = std.fmt.bufPrint(&pick_buffer, "{{\"component\":\"{s}\",\"number\":{d},\"chain\":\"{s}\",\"hetero\":{},\"at\":[{d:.1},{d:.1}],\"reach\":{d:.1}}}", .{
-        found.component, found.number, found.chain, found.hetero, found.at[0], found.at[1], found.reach,
+        jsonText(&pick_name, found.component), found.number, jsonText(&pick_chain, found.chain), found.hetero, found.at[0], found.at[1], found.reach,
     }) catch return 0;
     pick_len = text.len;
     return pick_len;
@@ -865,6 +870,26 @@ export fn zs_names_len() usize {
     return names.len;
 }
 
+/// `text` as the inside of a JSON string, cut short where `buffer` ends: a
+/// title line of a file can hold quotes and be of any length.
+fn jsonText(buffer: []u8, text: []const u8) []const u8 {
+    var n: usize = 0;
+    for (text) |c| {
+        if (n + 6 > buffer.len) break;
+        if (c == '"' or c == '\\') {
+            buffer[n] = '\\';
+            buffer[n + 1] = c;
+            n += 2;
+        } else if (c < 0x20 or c == 0x7f) {
+            n += (std.fmt.bufPrint(buffer[n..], "\\u{x:0>4}", .{c}) catch break).len;
+        } else {
+            buffer[n] = c;
+            n += 1;
+        }
+    }
+    return buffer[0..n];
+}
+
 /// JSON describing what is loaded; its length is `zs_info_len`.
 var info_len: usize = 0;
 
@@ -872,8 +897,9 @@ export fn zs_info() [*]const u8 {
     info_len = 0;
     const subject = &(loaded orelse return &info_buffer);
     const summary = subject.summary();
+    var name: [320]u8 = undefined;
     const text = std.fmt.bufPrint(&info_buffer, "{{\"chains\":{d},\"residues\":{d},\"atoms\":{d},\"hetero\":{d},\"component\":\"{s}\"}}", .{
-        summary.chains, summary.residues, summary.atoms, summary.hetero_atoms, summary.component orelse "",
+        summary.chains, summary.residues, summary.atoms, summary.hetero_atoms, jsonText(&name, summary.component orelse ""),
     }) catch return &info_buffer;
     info_len = text.len;
     return &info_buffer;

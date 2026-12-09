@@ -5,6 +5,20 @@ const std = @import("std");
 
 pub const Vec3 = [3]f32;
 
+/// Whether `p` can be where an atom is: numbers, and within a million
+/// Angstroms of the origin. A file can say `nan`, `inf` or `1e39`.
+pub fn sane(p: Vec3) bool {
+    for (p) |v| if (!(@abs(v) <= 1e6)) return false;
+    return true;
+}
+
+/// The grid cell a coordinate falls in, for a value any float may hold.
+pub fn cell(v: f32) i32 {
+    const at = @floor(v);
+    if (!(at > -2e9 and at < 2e9)) return 0;
+    return @intFromFloat(at);
+}
+
 pub fn add(a: Vec3, b: Vec3) Vec3 {
     return .{ a[0] + b[0], a[1] + b[1], a[2] + b[2] };
 }

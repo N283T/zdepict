@@ -63,6 +63,8 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
         }
     }
     if (count == 0) return .{ .positions = &.{}, .normals = &.{}, .owners = &.{}, .quads = &.{} };
+    // No grid holds atoms that are nowhere or a million Angstroms apart.
+    for (0..3) |k| if (!(hi[k] - lo[k] <= 1e6)) return .{ .positions = &.{}, .normals = &.{}, .owners = &.{}, .quads = &.{} };
 
     // The spacing that keeps the grid within its budget, found by trying:
     // the padding around the atoms grows with the spacing.

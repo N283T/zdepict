@@ -446,6 +446,7 @@ const Batch = struct {
             defer page.deinit();
             const raw: ?[]u8 = if (job.source == null) try std.Io.Dir.cwd().readFileAlloc(self.io, job.path, gpa, .limited(zdepict.input.max_bytes)) else null;
             defer if (raw) |bytes| gpa.free(bytes);
+            try readable(gpa, job.source orelse raw.?, self.options);
             try html.write(&page.writer, job.source orelse raw.?, "", initialOf(&self.options, job.name));
             var html_name: [512]u8 = undefined;
             try self.out_dir.writeFile(self.io, .{ .sub_path = try std.fmt.bufPrint(&html_name, "{s}.html", .{job.name}), .data = page.written() });
@@ -611,6 +612,19 @@ pub fn main(init: std.process.Init) !u8 {
         }
     }
 
+    // Two inputs of one name would be written over each other.
+    {
+        var seen: std.StringHashMapUnmanaged([]const u8) = .empty;
+        for (jobs.items) |job| {
+            const entry = try seen.getOrPut(arena, job.name);
+            if (entry.found_existing) {
+                fail(io, "{s} and {s} would both be written as {s}: give them different names or directories", .{ entry.value_ptr.*, job.path, job.name });
+                return Exit.failure;
+            }
+            entry.value_ptr.* = job.path;
+        }
+    }
+
     var batch: Batch = .{
         .io = io,
         .gpa = gpa,
@@ -754,6 +768,15 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
     };
 }
 
+/// Fails as a picture of `source` would: a viewer of a file that cannot be
+/// read shows nothing, and says so only once it is opened.
+fn readable(gpa: std.mem.Allocator, source: []const u8, options: zdepict.Options) !void {
+    const text = try zdepict.input.decode(gpa, source);
+    defer gpa.free(text);
+    var loaded = try zdepict.load(gpa, text, options);
+    loaded.deinit();
+}
+
 /// The HTML viewer, holding `path`'s file when there is one.
 fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const u8) !u8 {
     // The file goes in as it is on disk; the viewer decompresses it.
@@ -786,11 +809,21 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
         };
         initial.name = found.id;
         initial.component = "";
+        var one = args.options;
+        one.component = null;
+        readable(gpa, found.text, one) catch |err| {
+            fail(io, "cannot draw {s}: {s}", .{ path.?, @errorName(err) });
+            return Exit.failure;
+        };
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
         try html.write(&out.writer, found.text, "", initial);
         return emit(io, args, out.written());
     }
+    if (path) |p| readable(gpa, data, args.options) catch |err| {
+        fail(io, "cannot draw {s}: {s}", .{ p, @errorName(err) });
+        return Exit.failure;
+    };
 
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
