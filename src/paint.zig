@@ -80,9 +80,12 @@ pub const Options = struct {
     hatch_gap: ?f32 = null,
     /// Multiplies the spacing of the lines of `hatch`.
     hatch_scale: f32 = 1,
-    /// Colour of the lines of `hatch`; `null` is the ink's, tinted as
-    /// `ink_tint` says.
+    /// Colour of the lines of `hatch`, and of its outline where `ink`
+    /// is not given; `null` is the ink's, tinted as `ink_tint` says.
     hatch_color: ?Rgb = null,
+    /// The paper the shapes of `hatch` are printed on, which their own
+    /// colour tints; `null` is the background's.
+    hatch_paper: ?Rgb = null,
     /// A farthest and a nearest depth the depth cue spans besides what is
     /// drawn: pictures laid over one another then fade alike.
     depth: ?[2]f32 = null,
@@ -574,6 +577,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     };
     const tinted = options.ink == null and (look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker or look == .silhouette or look == .hatch);
     const hatch_ink: ?[3]f32 = if (options.hatch_color) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else null;
+    const hatch_paper: [3]f32 = if (options.hatch_paper) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else paper;
     const samples: f32 = @floatFromInt(ss * ss);
     const ss_f: f32 = @floatFromInt(ss);
     const out_w_f: f32 = @floatFromInt(out_w);
@@ -667,7 +671,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                     var alpha: f32 = 0;
                     var e = ink[i];
                     const ink_here: [3]f32 = if (e > 0 and options.ink == null)
-                        InkColor.of(look, plain_ink, target.albedo[ink_source[i]], options.ink_tint, tinted)
+                        (if (look == .hatch and hatch_ink != null) hatch_ink.? else InkColor.of(look, plain_ink, target.albedo[ink_source[i]], options.ink_tint, tinted))
                     else
                         plain_ink;
                     if (look == .chalk) e *= 0.60 + 0.40 * grain(x * 2 / ss, y * 2 / ss);
@@ -760,7 +764,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 // smoothly at any spacing.
                                 const tone = std.math.clamp((0.25 + 0.75 * @max(lambert, 0)) * (1 - occlusion) + 0.5 * fog, 0, 1);
                                 const shade = std.math.clamp((1 - tone) * options.contrast, 0, 1);
-                                for (0..3) |k| base[k] = paper[k] + (base[k] - paper[k]) * @min(0.20 * strength, 1);
+                                for (0..3) |k| base[k] = hatch_paper[k] + (base[k] - hatch_paper[k]) * @min(0.20 * strength, 1);
                                 if (hatchLine(xf + yf, hatch_gap * 1.4142, hatchWidth(shade, 0)) or
                                     hatchLine(xf - yf, hatch_gap * 1.4142, hatchWidth(shade, 1)) or
                                     hatchLine(yf, hatch_gap, hatchWidth(shade, 2))) lines = 0.85;

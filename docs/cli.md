@@ -853,7 +853,14 @@ than switch on, tone changes smoothly at any spacing, fine
 `--contrast 0` draws none. Their colour is that of the ink, which takes the
 colour of what it lies on as `--ink-tint` says (`--ink-tint 0` for plain
 dark ink); `--hatch-color` gives them one of their own, such as
-`--hatch-color '#2f4f8f'` for blue ink, while outlines stay the ink's.
+`--hatch-color '#2f4f8f'` for blue ink, and the outlines take it too, as
+one pen draws both (`--ink` still gives the outlines a colour of their
+own). The shapes are printed on the paper, the background, which their
+own colour tints a fifth of the way; `--hatch-paper '#ffffff'` prints
+them on white over a background of another colour, such as
+`--background '#e8dcc0'` or `none`. On a ribbon narrower than a few
+lines the crossing directions still meet as a lattice of diamonds; a
+coarser `--hatch-lines` or a lower `--contrast` thins it there.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's

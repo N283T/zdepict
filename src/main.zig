@@ -298,9 +298,12 @@ const usage =
     \\      --hatch-lines <0.2-5>
     \\                          Multiply the spacing of the lines of the
     \\                          hatch look; 0.5 is twice as fine (default: 1)
-    \\      --hatch-color <hex> Colour of the lines of the hatch look
-    \\                          (default: the ink's, tinted as --ink-tint
-    \\                          says)
+    \\      --hatch-color <hex> Colour of the lines of the hatch look, and of
+    \\                          its outline unless --ink is given (default:
+    \\                          the ink's, tinted as --ink-tint says)
+    \\      --hatch-paper <hex> The paper the hatch look's shapes are printed
+    \\                          on, which their colour tints (default: the
+    \\                          background)
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -416,6 +419,7 @@ const valued = [_][]const u8{
     "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
     "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
     "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",         "--water-scale",  "--ring-colors",   "--upright-end",
+    "--hatch-paper",
 };
 
 /// The options whose value is one colour.
@@ -816,6 +820,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.dots_angle = v;
     } else if (eql(u8, name, "--hatch-color")) {
         o.hatch_color = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--hatch-paper")) {
+        o.hatch_paper = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--ring-colors")) {
         var count: usize = 0;
         var parts = std.mem.splitScalar(u8, value, ',');

@@ -162,6 +162,8 @@ pub const Options = struct {
     hatch_lines: f32 = 1,
     /// See `paint.Options.hatch_color`.
     hatch_color: ?style.Rgb = null,
+    /// See `paint.Options.hatch_paper`.
+    hatch_paper: ?style.Rgb = null,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
     /// With `trim`: the margin instead, there and in fitting the picture.
@@ -1561,6 +1563,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .hatch_scale = options.hatch_lines,
         .hatch_gap = hatchGapFor(options),
         .hatch_color = options.hatch_color,
+        .hatch_paper = options.hatch_paper,
         .ink = options.ink,
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
@@ -2417,6 +2420,35 @@ test "the hatch look's lines take the colour asked for, and --contrast" {
     while (i < flat.rgba.len) : (i += 4) {
         try std.testing.expect(!(flat.rgba[i] > 150 and flat.rgba[i + 1] < 120 and flat.rgba[i + 2] < 120));
     }
+    // The outline takes the lines' colour too.
+    hatch.outline = 2;
+    var outlined = try rasterize(gpa, &loaded, hatch);
+    defer outlined.deinit(gpa);
+    reds = 0;
+    i = 0;
+    while (i < outlined.rgba.len) : (i += 4) {
+        if (outlined.rgba[i] > 150 and outlined.rgba[i + 1] < 120 and outlined.rgba[i + 2] < 120) reds += 1;
+    }
+    try std.testing.expect(reds > 20);
+}
+
+test "the hatch look's shapes are printed on the paper asked for" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var hatch: Options = .{ .width = 400, .height = 300, .supersample = 1, .outline = 0, .contrast = 0, .draw = .{ .look = .hatch, .style = .surface } };
+    hatch.background = .{ 0xff, 0xff, 0xff };
+    hatch.hatch_paper = .{ 0x00, 0x00, 0xff };
+    var blue = try rasterize(gpa, &loaded, hatch);
+    defer blue.deinit(gpa);
+    var blues: usize = 0;
+    var whites: usize = 0;
+    var i: usize = 0;
+    while (i < blue.rgba.len) : (i += 4) {
+        if (blue.rgba[i] < 120 and blue.rgba[i + 2] > 150) blues += 1;
+        if (blue.rgba[i] == 0xff and blue.rgba[i + 1] == 0xff and blue.rgba[i + 2] == 0xff) whites += 1;
+    }
+    try std.testing.expect(blues > 100 and whites > 100);
 }
 
 test "the comic look's dots take the colour asked for" {
