@@ -426,7 +426,9 @@ whole residues, whatever atoms the selection names.
 - `residue`: a colour for each kind of amino acid and nucleotide.
 
 `--palette colorblind` is Okabe and Ito's set. `--chain-color A=#d04a4a`
-gives one chain a colour of its own, over any colouring, and
+gives one chain a colour of its own, over any colouring, and the id `*`
+stands for every chain not named, as in `--chain-style`: `--chain-color
+'*=#c8c8c8,A=#d04a4a'` is chain A in red among grey ones.
 `--ligand-carbon` colours the carbon atoms of the ligands.
 
 `--element-color` replaces the colours of elements wherever atoms are

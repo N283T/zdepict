@@ -116,8 +116,9 @@ pub const Palette = enum {
     colorblind,
 };
 
-/// A colour given to every chain with this `label_asym_id`, over whatever
-/// the colouring would give its residues.
+/// A colour given to every chain with this `label_asym_id` (or `*`, every
+/// chain that has no colour of its own), over whatever the colouring would
+/// give its residues.
 pub const ChainColor = struct {
     asym: []const u8,
     rgb: Rgb,
@@ -671,12 +672,15 @@ pub const Scheme = struct {
         return self.by.perResidue() or self.painted.chains.len > 0;
     }
 
-    /// The colour chosen for this chain by itself, if one was.
+    /// The colour chosen for this chain by itself, if one was, else the
+    /// one chosen for `*`, every chain not named.
     fn given(self: Scheme, c: structure.Chain) ?Rgb {
+        var rest: ?Rgb = null;
         for (self.chain_colors) |one| {
             if (std.mem.eql(u8, one.asym, c.id(self.chain_ids))) return one.rgb;
+            if (std.mem.eql(u8, one.asym, "*")) rest = one.rgb;
         }
-        return null;
+        return rest;
     }
 
     pub fn chain(self: Scheme, c: structure.Chain, chain_index: usize) Rgb {
@@ -770,6 +774,17 @@ test "a component's colours can be chosen by element" {
     try std.testing.expectEqual(elementColor("N ".*), elementColorIn(&some, "N ".*));
     try std.testing.expect(ElementColor.parse("Xyz", pink) == null);
     try std.testing.expect(ElementColor.parse("*C", pink) == null);
+}
+
+test "a chain colour for * is every chain's that has none of its own" {
+    const red: Rgb = .{ 255, 0, 0 };
+    const grey: Rgb = .{ 90, 90, 90 };
+    const chosen = [_]ChainColor{ .{ .asym = "*", .rgb = grey }, .{ .asym = "B", .rgb = red } };
+    const scheme: Scheme = .{ .by = .chain, .palette = .default, .chain_colors = &chosen };
+    const a: structure.Chain = .{ .asym = "A", .entity = 0, .ordinal = 0, .residues = &.{} };
+    const b: structure.Chain = .{ .asym = "B", .entity = 0, .ordinal = 1, .residues = &.{} };
+    try std.testing.expectEqual(grey, scheme.chain(a, 0));
+    try std.testing.expectEqual(red, scheme.chain(b, 1));
 }
 
 test "a painted ligand takes the paint over the element colours asked for" {

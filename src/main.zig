@@ -72,7 +72,8 @@ const usage =
     \\      --chain-color <id>=<hex>
     \\                          Give a chain a colour of its own, such as
     \\                          'A=#d04a4a'. Several may be given, also as
-    \\                          'A=#d04a4a,B=#4a7cd0'.
+    \\                          'A=#d04a4a,B=#4a7cd0', and the id '*' is
+    \\                          every chain not named.
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or
