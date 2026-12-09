@@ -1,0 +1,69 @@
+# Notes
+
+## Speed
+
+On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
+
+| Input | Time |
+|---|---|
+| `4hhb` (4558 atoms) | 0.20 s |
+| `3j3q` (2.4 million atoms) | 1.9 s |
+| 40 entries at 400x300, `--out-dir` | 0.30 s (2.3 s with `--jobs 1`) |
+| all 49,549 drawable components at 256x256 | 185 s |
+| `4hhb` turning, 72 frames at 480x360, GIF | 1.1 s |
+| 250 frames of a 5,000-atom trajectory at 640x480, MP4 | 2.6 s |
+
+## How it draws
+
+1. `src/structure.zig` holds what a drawing needs from an entry and reads it
+   from mmCIF with a tokenizer of its own (`src/cif.zig`); `src/bcif.zig` and
+   `src/pdb.zig` feed the same builder from the other formats, and
+   `src/compound.zig` reads chemical components. The definitions and edge
+   cases are at the top of each file.
+2. `src/secondary.zig` assigns helices and strands from CA positions when the
+   entry records none, as predicted models often do not.
+3. `src/orient.zig` picks the view.
+4. `src/ribbon.zig` turns each chain into a smooth path with a width
+   direction; both painters use it.
+5. For PNG, `src/solid.zig` draws solid geometry into a depth buffer
+   (`src/raster.zig`) that keeps the depth, normal, colour and object of each
+   pixel, and `src/paint.zig` derives shading, ink, shadows and fog from
+   those buffers. `src/quantize.zig` reduces the result to a palette and
+   `src/png.zig` writes it.
+6. For SVG, `src/scene.zig` makes flat primitives and `src/svg.zig` paints
+   them far to near, merging primitives that continue each other.
+7. The viewer is `src/wasm.zig` (the renderer's WebAssembly exports) and
+   `src/viewer/viewer.html`, put together by `src/html.zig`. The page runs
+   the renderer in a worker. While the view moves it draws the geometry the
+   renderer recorded (`src/mesh.zig`) with WebGL 2, in shaders that follow
+   `src/paint.zig`, and falls back to a small draft from the renderer.
+8. Movies are `src/movie.zig`, part of the program and not of the library:
+   it reads frames with ztraj, superposes them (`src/fit.zig`), draws them on
+   all processors and passes them to `src/gif.zig`, the APNG writer in
+   `src/png.zig`, or `ffmpeg`. The viewer has no files to open, so it hands
+   ztraj's XTC, TRR and DCD readers the bytes it was given (`src/wasm.zig`).
+
+## Limits
+
+- The first model is drawn, with the first alternate location of each
+  residue. Water is left out, and so is hydrogen except in chemical
+  components.
+- Secondary structure assigned from geometry uses CA distances only. It is
+  good enough to draw and should not be quoted.
+- Ligands inside an entry are bonded from the entry's `chem_comp_bond`,
+  with bond orders, where it has that category (current wwPDB mmCIF and
+  BinaryCIF do). Otherwise, and always for PDB format, bonds are inferred
+  from distances and drawn single.
+- Bonds between residues (glycan linkages, covalent ligands, disulfides,
+  metal coordination) come from `struct_conn`, with the side chain of a
+  polymer residue they end on; `--links` chooses which. In PDB format they
+  come from `LINK` and `SSBOND`, where a `LINK` counts as coordination when
+  one of its atoms is a metal. `struct_conn` is not read when it comes
+  after `atom_site`.
+- Molecules a trajectory breaks across periodic boundaries are not made
+  whole.
+- Of trajectory files the viewer reads XTC, TRR and DCD (without fixed
+  atoms) itself; the other formats need the command line.
+- BinaryCIF is read for entries, not for chemical components.
+- In SVG, painting is by depth order, so two ribbons that pass through each
+  other's depth range can be layered wrongly where they cross.

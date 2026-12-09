@@ -1,0 +1,153 @@
+# Viewer
+
+```bash
+zdepict view 4hhb.cif.gz
+```
+
+opens the structure in the viewer, in the browser; without an input the
+viewer waits for a file to be dropped on it. To keep the page or pass it
+on, write it instead:
+
+```bash
+zdepict -o 4hhb.html 4hhb.cif.gz
+```
+
+An `.html` output is one self-contained file: the page, a WebAssembly build
+of the same renderer, and the structure. It needs no server and no network.
+Drag turns the picture, shift-drag rolls it, right-drag (or Control-drag, or
+two fingers) moves it, the wheel zooms, and a click names the residue under
+it.
+
+The bar at the top is a menu, each entry a picture over its name. It keeps
+to one row: what does not fit goes under the dots at its end. Open
+opens another file (dropping one on the page does too), Snapshot saves
+the picture as it is (a PNG unless Settings says otherwise), Pick names what the pointer is on, Spin turns the
+view, Reset puts it back (as a double-click on the picture does), and Clear
+undoes what was done by hand: painted colours, side chains, the picked
+residue, and the chains' own colours and styles. The small picture set apart
+at the end is Refresh: it has the moving view find its pace afresh, and
+when the view has slowed itself to keep up it turns amber and says how.
+
+Save, Style and Colour each bring a panel up beside the picture, and put it
+away when chosen again; the picture has the page to itself otherwise.
+Dragging the panel's edge makes it wider or narrower (a double-click there
+puts it back), and the browser remembers the width.
+
+Save has what a picture and a movie share at the top (the name, the shape
+and the background), then Picture and Movie below it, each with its own
+format, settings and Save button. Each says how large the file's picture
+will be and, for a movie, how many frames and seconds:
+
+- **PNG**, **JPEG** and **WebP**: the picture as seen or the whole structure fitted to it; one,
+  two or three pixels to each point of the picture on the page, or a width
+  in pixels; how much it is smoothed; and whether the empty margin is
+  trimmed. Copy puts it on the clipboard, as a PNG, instead of in a file. Command,
+  at the foot of the panel, writes what is on show as a `zdepict` command:
+  the choices that are not the usual ones, the view (`--rotate`, `--zoom`,
+  `--pan`) and what was done by hand, to make the picture again or of
+  other files in the same way.
+  A JPEG has no clear background and takes the page's colour; WebP is on
+  offer where the browser can write one.
+- **SVG**: a vector drawing from the same direction, fitted to the whole
+  structure.
+- **GIF** and **MP4**: the trajectory played (from a first to a last frame,
+  by a step), a full turn, or a rock to either side by 15 to 90 degrees; a
+  turn or a rock takes one to eight seconds. The longer side is 480, 720 or
+  1080 pixels and the rate 10 to 30 pictures a second. The MP4 is H.264,
+  encoded by the browser (WebCodecs), and is on offer where the browser can
+  do that.
+- **Shape**: the page's, a ratio (1:1, 4:3, 3:2, 16:9 and the upright
+  ones), or a width and a height in pixels. A picture of another shape than
+  the page's takes the middle of what is seen; a frame over the picture
+  shows which part, with the rest dimmed, and Fit puts the whole
+  structure in it.
+- **Name**: what the file is called; the name of what is open otherwise.
+- **Background**: clear, as the page shows it, white, or any colour. A
+  background chosen under Colour, or a look's own paper, stays, and an MP4
+  has the page's colour where a clear one is asked.
+
+Style has two parts:
+
+- **Structure**: style, helices, bases, ligands, links, pocket, assembly.
+- **Look**: the looks as small pictures of what is open, from where it is
+  seen (names alone where the structure is too large to draw thirteen
+  times), and the sliders (Outline, Detail, Ink tint, Light,
+  Gloss, Shade, Fog) with the drop shadow. Picking a look sets the sliders
+  to its own values, as Preset does again. A slider that does nothing in
+  the look is greyed.
+
+and Colour two more:
+
+- **Colour**: colouring, palette, background (any colour as `custom`) and
+  the colour of the ligands' carbon atoms.
+- **Chains**: a colour and a style to pick for each chain (or `hidden`) and
+  a colour for all at once. Ids switches the list, and the chain a click
+  names, between the file's ids and the authors' (choices made by id are
+  dropped, since the other ids name other chains).
+
+Defaults, under either, puts every setting back to how the page opened and
+leaves the view.
+
+The line at the bottom takes commands: `paint <selection> <colour>` (any CSS
+colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
+control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
+`preset` and `help`; the up arrow recalls what was typed and `/` goes to
+the line. The `?` at its end lists what the mouse and the keys do, and the
+`i` beside it says what is open: the file, its chains, residues and atoms,
+the residue picked and the trajectory. The corner of the picture says
+only what is going on: a file being read, a picture being made.
+
+The gear beside them opens Settings, which the browser remembers:
+
+- **Theme**: ZBioKit's paper, black and orange for the menus and panels,
+  or `simple`, plain greys and a blue. What is behind the picture is the
+  same in both.
+- **Mode**: light or dark as the system has it, or one of the two always.
+- **Snapshot**: what the Snapshot button saves: a PNG, a JPEG or a WebP; at
+  the screen's own density or at one, two or three pixels to a point; on a
+  clear background, the page's colour or white.
+- **Opens with**: the panel that is open when the page opens: Style where
+  the window is wide enough, Style always, or none.
+- **Spin**: how fast and which way Spin turns the view.
+- **Mouse**: `zdepict` (drag turns, right-drag moves) or `3-button`, as in
+  ChimeraX and PyMOL (drag turns, middle-drag moves, right-drag zooms).
+- **Menu bar**: which entries are on the bar, and in which order: untick one
+  to take it off, drag one by its dots to move it.
+- **Moving view**: `auto` gives up smoothness or frames where the graphics
+  processor cannot keep pace; `full` never does.
+
+What was last chosen under Save (the formats, the shape, the sizes, the
+background and so on, but not the name or the frames) is kept as well.
+Reset settings puts all of it back.
+
+The arrow at the start of the menu bar, or `H`, puts the menu, the panel
+and the line away so that the picture has the page, and brings them back.
+
+- While the view moves (dragging, zooming, spinning, playing) the picture
+  is drawn by the graphics processor with WebGL 2, at full size and in the
+  same look; when it comes to rest the renderer's own picture replaces it.
+  The two agree but for the glow of the neon look, which is close. The
+  Drop shadow box turns off the drop shadow and the contact shadows alike. The
+  pixel look, and a browser without WebGL 2, get a small stretched draft
+  from the renderer instead.
+- A click on a residue or a ligand names it (`LYS 139 · chain C`) and
+  highlights it; a click on nothing clears that. It is what is seen at
+  that point that is picked: what lies in front hides what is behind, and
+  a gap shows what is behind it. Pick (or the P key) names and circles
+  what the pointer is on before any click.
+- With `--trajectory` the viewer carries the frames too and gets a player:
+  Play (or the space bar), a slider, and the arrow keys to step. The frames
+  are superposed and reduced to the atoms that are drawn, positions to
+  0.01 A: 250 frames of a 2,500-atom protein add 3 MB to the page.
+- A trajectory file (`.xtc`, `.trr` or `.dcd`) dropped on the page, alone or
+  together with its structure, plays on the structure that is up. The page
+  reads it itself, with ztraj's readers, and the atoms must be those of an
+  mmCIF, BinaryCIF, PDB or `.gro` file; AMBER NetCDF and `.prmtop` need the
+  command line. A file that is cut off or damaged plays up to its last
+  whole frame.
+- A file with several models, such as an NMR ensemble, plays its models.
+- A movie from Save is the trajectory that is up, or one full turn of a
+  structure that stands still, unless Motion says otherwise.
+
+`zdepict --format html -o viewer.html` without an input writes an empty
+viewer; [viewer.html](viewer.html) is one.

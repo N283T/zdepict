@@ -6,12 +6,18 @@ const movie = @import("movie.zig");
 
 const usage =
     \\Usage: zdepict [options] <input>...
+    \\       zdepict view [options] [<input>]
     \\
     \\Draws biomolecular structures and small molecules as 2D images.
     \\Input is PDBx/mmCIF, BinaryCIF, PDB format or GROMACS .gro for a
     \\structure, and a Chemical Component Dictionary file, SDF or molfile,
     \\MOL2 or XYZ for a small molecule; any of them may be compressed with
     \\gzip or Zstandard. The format is told from the content.
+    \\
+    \\zdepict view opens the input in the viewer, in the browser: turn it,
+    \\choose how it is drawn, and save pictures or the command that makes
+    \\them. Without an input the viewer waits for a file to be dropped on
+    \\it. The options that say how to draw are where it starts from.
     \\
     \\Output:
     \\  -o, --output <file>     Write the image here (default: standard output)
@@ -180,6 +186,8 @@ const Args = struct {
     jobs: ?usize = null,
     format: ?zdepict.Format = null,
     html: bool = false,
+    /// `zdepict view`: the viewer, opened in the browser.
+    view: bool = false,
     verbose: bool = false,
     all_components: bool = false,
     options: zdepict.Options = .{},
@@ -537,10 +545,49 @@ pub fn main(init: std.process.Init) !u8 {
         } else if (arg.len > 1 and arg[0] == '-') {
             fail(io, "unknown option: {s}", .{arg});
             return Exit.usage_error;
+        } else if (!args.view and args.inputs.items.len == 0 and eql(u8, arg, "view")) {
+            args.view = true;
         } else {
             try args.inputs.append(arena, arg);
         }
     }
+    // `view` writes the viewer to a page of its own and opens it.
+    if (args.view) {
+        if (args.output != null or args.out_dir != null or args.format != null) {
+            fail(io, "view opens a viewer: it takes no --output, --out-dir or --format", .{});
+            return Exit.usage_error;
+        }
+        if (args.inputs.items.len > 1) {
+            fail(io, "view takes one input", .{});
+            return Exit.usage_error;
+        }
+        var salt: [4]u8 = undefined;
+        io.random(&salt);
+        const map = init.environ_map;
+        const dir = map.get("TMPDIR") orelse map.get("TEMP") orelse map.get("TMP") orelse "/tmp";
+        const name = if (args.inputs.items.len > 0) stem(args.inputs.items[0]) else "viewer";
+        args.output = try std.fmt.allocPrint(arena, "{s}{s}zdepict-{s}-{x}.html", .{ dir, if (std.mem.endsWith(u8, dir, "/") or std.mem.endsWith(u8, dir, "\\")) "" else std.fs.path.sep_str, name, salt });
+        args.html = true;
+    }
+    const code = try run(io, gpa, arena, &args);
+    if (!args.view or code != Exit.success) return code;
+    const page = args.output.?;
+    const opener: []const []const u8 = switch (@import("builtin").os.tag) {
+        .macos => &.{ "open", page },
+        .windows => &.{ "cmd", "/c", "start", "", page },
+        else => &.{ "xdg-open", page },
+    };
+    var child = std.process.spawn(io, .{ .argv = opener }) catch |err| {
+        fail(io, "the viewer is at {s}, but it could not be opened: {s}", .{ page, @errorName(err) });
+        return Exit.failure;
+    };
+    _ = child.wait(io) catch {};
+    if (args.verbose) fail(io, "viewer: {s}", .{page});
+    return Exit.success;
+}
+
+/// What the arguments ask for, once they are read.
+fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args) !u8 {
     if (args.input_list) |list_path| {
         const text = std.Io.Dir.cwd().readFileAlloc(io, list_path, arena, .limited(1 << 30)) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ list_path, @errorName(err) });
@@ -567,9 +614,9 @@ pub fn main(init: std.process.Init) !u8 {
         fail(io, "--models and --trajectory cannot be combined", .{});
         return Exit.usage_error;
     }
-    if (args.movie != null or args.trajectory != null or (args.models and !args.html)) return film(io, gpa, &args);
+    if (args.movie != null or args.trajectory != null or (args.models and !args.html)) return film(io, gpa, args);
     if (inputs.len == 0) {
-        if (args.html and args.out_dir == null) return viewer(io, gpa, &args, null);
+        if (args.html and args.out_dir == null) return viewer(io, gpa, args, null);
         fail(io, "no input file (see --help)", .{});
         return Exit.usage_error;
     }
@@ -592,8 +639,8 @@ pub fn main(init: std.process.Init) !u8 {
     };
 
     const dir_path = args.out_dir orelse {
-        if (args.html) return viewer(io, gpa, &args, inputs[0]);
-        return single(io, gpa, &args);
+        if (args.html) return viewer(io, gpa, args, inputs[0]);
+        return single(io, gpa, args);
     };
 
     std.Io.Dir.cwd().createDirPath(io, dir_path) catch |err| {
