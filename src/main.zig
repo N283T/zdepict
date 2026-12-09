@@ -261,7 +261,9 @@ const usage =
     \\                          --keep-frame)
     \\      --keep-frame        Fit the picture to the whole entry, whatever
     \\                          is hidden, so that pictures of its parts
-    \\                          lie over one another
+    \\                          lie over one another; it leaves the room
+    \\                          every look needs, so a shot of the whole is
+    \\                          a few per cent smaller than without it
     \\      --trim              Make a PNG only as large as what is drawn and
     \\                          its margin; --width and --height are then
     \\                          the most it may be

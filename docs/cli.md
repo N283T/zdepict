@@ -792,7 +792,15 @@ pictures of different parts then lie exactly over one another, which is
 what laying one over another in an image editor needs. The frame is that
 of the entry's surface, and leaves the same room in every look, with a
 shadow or without, so that two shots with the same view options put every
-atom at the same pixel whatever their styles and looks.
+atom at the same pixel whatever their styles and looks. That room is the
+widest any look takes (the sticker's border on top of the shadow's, 3.6%
+of the width a side, with the outline left to the margin), so a shot of
+the whole entry with `--keep-frame` is a few per cent smaller than the
+same shot without it, which leaves the room of its own look alone (2% a
+side and the outline's width): of `1d2n --assembly 1 --along 6 --style
+surface --width 1200`, 8.33 pixels per Angstrom in place of 8.61, as `-v`
+says. That is the price of the frame being the same in every look, not a
+change of what it is fitted to.
 
 Both options name a chain by its `label_asym_id`, the id the file keeps for
 itself. `--chain-ids auth` makes them take `auth_asym_id`, the id the
