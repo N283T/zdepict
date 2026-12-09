@@ -77,6 +77,9 @@ const Slot = enum(usize) {
     has_hatch_paper,
     /// 0xRRGGBB.
     hatch_paper,
+    has_outline_color,
+    /// 0xRRGGBB: the ink of every look's outline (`--outline-color`).
+    outline_color,
     /// Read when a file is loaded: the alternate location drawn, its one
     /// to four characters from the lowest byte up; 0 for the first.
     altloc,
@@ -813,6 +816,7 @@ fn options(width: u32, height: u32) zdepict.Options {
         .dots_color = if (int(.has_dots_color) != 0) rgbOf(int(.dots_color)) else null,
         .hatch_color = if (int(.has_hatch_color) != 0) rgbOf(int(.hatch_color)) else null,
         .hatch_paper = if (int(.has_hatch_paper) != 0) rgbOf(int(.hatch_paper)) else null,
+        .ink = if (int(.has_outline_color) != 0) rgbOf(int(.outline_color)) else null,
         .dots_pure = int(.dots_pure) != 0,
         .hatch_invert = int(.hatch_invert) != 0,
         .hatch_angle = std.math.clamp(float(.hatch_angle, 0), -360, 360),

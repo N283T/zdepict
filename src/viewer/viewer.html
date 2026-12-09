@@ -430,6 +430,9 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div class="acts"><span style="flex:1"></span>
       <label class="check" title="The paper the hatch look prints its shapes on, which their colour tints; otherwise the background"><input id="hatchPaperOn" type="checkbox"> Hatch paper</label>
       <input id="hatchPaper" type="color" value="#ffffff" title="The hatch look's paper"></div>
+    <div class="acts"><span style="flex:1"></span>
+      <label class="check" title="One ink for the outline of every look, over the hatch colour and the ink tint; otherwise the look's own"><input id="outlineColorOn" type="checkbox"> Outline colour</label>
+      <input id="outlineColor" type="color" value="#222228" title="Colour of the outline"></div>
     <label class="field slide" title="Angle of the hatch look's first lines; the second crosses them and the third runs 45 degrees below"><span>Hatch angle</span><input id="hatchAngle" type="range" min="-90" max="90" step="1" value="45"><output></output></label>
     <div class="acts"><span style="flex:1"></span>
       <label class="check" title="The hatch look's lines laid by the light instead of the shade: light lines on dark paper"><input id="hatchInvert" type="checkbox"> Hatch by light</label></div>
@@ -1105,6 +1108,8 @@ function describe(quality) {
     hatch_color: parseInt(document.getElementById("hatchColor").value.slice(1), 16),
     has_hatch_paper: document.getElementById("hatchPaperOn").checked ? 1 : 0,
     hatch_paper: parseInt(document.getElementById("hatchPaper").value.slice(1), 16),
+    has_outline_color: document.getElementById("outlineColorOn").checked ? 1 : 0,
+    outline_color: parseInt(document.getElementById("outlineColor").value.slice(1), 16),
     dots_pure: document.getElementById("dotsPure").checked ? 1 : 0,
     hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0,
   };
@@ -1709,6 +1714,7 @@ function commandLine() {
   if (document.getElementById("dotsColorOn").checked) add("--dots-color", document.getElementById("dotsColor").value);
   if (document.getElementById("hatchColorOn").checked) add("--hatch-color", document.getElementById("hatchColor").value);
   if (document.getElementById("hatchPaperOn").checked) add("--hatch-paper", document.getElementById("hatchPaper").value);
+  if (document.getElementById("outlineColorOn").checked) add("--outline-color", document.getElementById("outlineColor").value);
   if (document.getElementById("dotsPure").checked) add("--dots-pure");
   if (document.getElementById("hatchInvert").checked) add("--hatch-invert");
   if (m.floats.hatch_angle !== 45) add("--hatch-angle", short(m.floats.hatch_angle));
@@ -1865,6 +1871,7 @@ smoothness <0.5-6> the surface · upright on/off · waters on/off
 waterswithin <Å> · waterswithin off · along <n> · along off
 dotscolor <colour> · hatchcolor <colour> (off): comic's dots, hatch's lines
 hatchpaper <colour> · hatchpaper off: the paper hatch prints on
+outlinecolor <colour> · outlinecolor off: one ink for every outline
 watersize <0.2-5> · watersize off · altloc <id> · altloc off
 ringcolors <colour>,<colour>… · ringcolors off: a ring's chains in turn
 copycolors <colour>,<colour>… · copycolors off: an assembly's copies in turn
@@ -2024,6 +2031,8 @@ async function run(line) {
     hatchcolor: ["hatchColorOn", "hatchColor", "The lines in the ink, tinted as Ink tint says.", "hatch colour"],
     hatchcolour: ["hatchColorOn", "hatchColor", "The lines in the ink, tinted as Ink tint says.", "hatch colour"],
     hatchpaper: ["hatchPaperOn", "hatchPaper", "The hatch look prints on the background.", "hatch paper"],
+    outlinecolor: ["outlineColorOn", "outlineColor", "The outline in the look's own ink.", "outline colour"],
+    outlinecolour: ["outlineColorOn", "outlineColor", "The outline in the look's own ink.", "outline colour"],
   };
   if (control === "watersize" || control === "waterscale") {
     const field = document.getElementById("waterScale"), wanted = rest.toLowerCase(), value = Number(wanted);
@@ -2734,6 +2743,7 @@ uniform float uShadow;
 uniform float uHasPaper;
 uniform vec3 uPaper;
 uniform vec3 uPlainInk;
+uniform float uOwnInk;       // 1 where uPlainInk is an ink given (--outline-color), for every outline
 out vec4 oColor;
 
 const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
@@ -2847,9 +2857,10 @@ void main() {
       }
     }
   }
-  bool tinted = uLook == TOON || uLook == FLAT || uLook == SOFT || uLook == STICKER || uLook == SILHOUETTE || uLook == HATCH;
-  // The outline of hatch is drawn with the pen of its lines.
-  vec3 inkHere = e > 0.0 ? (uLook == HATCH && uHatchInk.w > 0.5 ? uHatchInk.rgb : inkColour(texelFetch(uAlbedo, source, 0).rgb, tinted)) : uPlainInk;
+  bool tinted = uOwnInk < 0.5 && (uLook == TOON || uLook == FLAT || uLook == SOFT || uLook == STICKER || uLook == SILHOUETTE || uLook == HATCH);
+  // The outline of hatch is drawn with the pen of its lines, unless an ink
+  // is given for every outline.
+  vec3 inkHere = e > 0.0 && uOwnInk < 0.5 ? (uLook == HATCH && uHatchInk.w > 0.5 ? uHatchInk.rgb : inkColour(texelFetch(uAlbedo, source, 0).rgb, tinted)) : uPlainInk;
   uint gx = uint(xf * 2.0 / uSamples), gy = uint(yf * 2.0 / uSamples);
   if (uLook == CHALK) e *= 0.60 + 0.40 * grain(gx, gy);
 
@@ -2889,8 +2900,11 @@ void main() {
       base = 0.80 * (0.5 + 0.5 * grey) + 0.20 * base;
       lit = 0.78 + 0.14 * smooth_(0.20, 0.30, lambert) + 0.10 * smooth_(0.62, 0.72, lambert);
     } else if (uLook == COMIC) {
-      float grey = dot(base, vec3(0.30, 0.59, 0.11));
-      base = clamp(grey + (base - grey) * 1.30, 0.0, 1.0);
+      // Two tones are the colour given itself.
+      if (uDotsPure < 0.5) {
+        float grey = dot(base, vec3(0.30, 0.59, 0.11));
+        base = clamp(grey + (base - grey) * 1.30, 0.0, 1.0);
+      }
       float cell = max(4.0, 0.011 * uSize.x / uSamples) * uDots * uSamples;
       float u = (xf + yf) * 0.70710678, v = (xf - yf) * 0.70710678;
       // From the centre of the cell, in cells.
@@ -2942,7 +2956,9 @@ void main() {
       float gap = max(3.5, 0.0062 * uSize.x / uSamples) * uSamples;
       // Each direction of lines swells from nothing as the surface darkens.
       // Inverted, by the light, fewer into the distance.
-      float shadeOf = uHatchInvert > 0.5 ? clamp((lighted - 0.25 - 0.5 * fog) / 0.75 * uContrast, 0.0, 1.0)
+      // Light lines never close up into solid light: past 0.9 they stay
+      // apart, however high the contrast.
+      float shadeOf = uHatchInvert > 0.5 ? clamp((lighted - 0.25 - 0.5 * fog) / 0.75 * uContrast, 0.0, 0.9)
         : clamp((1.0 - tone) * uContrast, 0.0, 1.0);
       // The lines run at the angle, a right angle from it and 45 degrees
       // below it; each is found across its normal, in rows from the top.
@@ -2970,7 +2986,11 @@ void main() {
     c += (far - c) * fog;
     // The lines of hatch take the colour of what they lie on.
     if (lines > 0.0) c += ((uHatchInk.w > 0.5 ? uHatchInk.rgb : inkColour(texelFetch(uAlbedo, p, 0).rgb, tinted)) - c) * lines;
-    vec3 faded = inkHere + (far - inkHere) * fog * 0.8;
+    // Inverted, a crease within a shape is cut in the paper's shade, as a
+    // scraperboard's lines are grooves: the light ink outlines the shapes
+    // alone.
+    vec3 crease = uLook == HATCH && uHatchInvert > 0.5 && uOwnInk < 0.5 ? (uHatchPaper.w > 0.5 ? uHatchPaper.rgb : paper) : inkHere;
+    vec3 faded = crease + (far - crease) * fog * 0.8;
     rgb = c + (faded - c) * e;
     alpha = 1.0;
   } else {
@@ -3293,7 +3313,12 @@ function gpuDraw(g) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   const paper = paperOf(look);
-  const plain = PLAIN_INK[look] || [0x22, 0x22, 0x28];
+  // The ink of the outline: the one given for every look; else, of pure
+  // dots, the dots' colour; else the look's own.
+  const hexRgb = field => [1, 3, 5].map(at => parseInt(document.getElementById(field).value.slice(at, at + 2), 16));
+  const ownInk = document.getElementById("outlineColorOn").checked;
+  const pureInk = look === "comic" && document.getElementById("dotsPure").checked && document.getElementById("dotsColorOn").checked;
+  const plain = ownInk ? hexRgb("outlineColor") : pureInk ? hexRgb("dotsColor") : PLAIN_INK[look] || [0x22, 0x22, 0x28];
   // The blurs `finish` in paint.zig makes: of the depth, near and wide, for
   // the contact shadows, and of the cover for the drop shadow.
   const dark = look === "blueprint" || look === "chalk" || look === "neon";
@@ -3344,6 +3369,7 @@ function gpuDraw(g) {
   gl.uniform1f(u.uHasPaper, paper ? 1 : 0);
   gl.uniform3f(u.uPaper, ...(paper || [255, 255, 255]).map(v => v / 255));
   gl.uniform3f(u.uPlainInk, ...plain.map(v => v / 255));
+  gl.uniform1f(u.uOwnInk, ownInk ? 1 : 0);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   if (samples > 1) {
     // Averages the samples of each pixel.
@@ -3842,6 +3868,8 @@ function wire() {
     document.getElementById("hatchColor").value = "#" + (INITIAL.hatch_color != null ? hex6(INITIAL.hatch_color) : "2f4f8f");
     document.getElementById("hatchPaperOn").checked = INITIAL.hatch_paper != null;
     document.getElementById("hatchPaper").value = "#" + (INITIAL.hatch_paper != null ? hex6(INITIAL.hatch_paper) : "ffffff");
+    document.getElementById("outlineColorOn").checked = INITIAL.outline_color != null;
+    document.getElementById("outlineColor").value = "#" + (INITIAL.outline_color != null ? hex6(INITIAL.outline_color) : "222228");
     document.getElementById("waterScale").value = INITIAL.water_scale > 0 ? String(INITIAL.water_scale) : "";
     document.getElementById("ringColors").value = (INITIAL.ring_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("copyColors").value = (INITIAL.copy_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
@@ -3960,7 +3988,7 @@ function wire() {
   document.getElementById("dotsPure").addEventListener("change", interact);
   document.getElementById("hatchInvert").addEventListener("change", interact);
   document.getElementById("hatchAngle").addEventListener("input", () => { readouts(); interact(); });
-  for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"], ["hatchPaperOn", "hatchPaper"]]) {
+  for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"], ["hatchPaperOn", "hatchPaper"], ["outlineColorOn", "outlineColor"]]) {
     document.getElementById(check).addEventListener("change", interact);
     document.getElementById(field).addEventListener("input", () => { document.getElementById(check).checked = true; interact(); });
   }

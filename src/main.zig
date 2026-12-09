@@ -1621,6 +1621,7 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .hatch_invert = options.hatch_invert,
         .hatch_angle = options.hatch_angle,
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
+        .outline_color = if (options.ink) |rgb| zdepict.style.pack(rgb) else null,
         .over = options.over,
         .over_color = if (options.over_color) |rgb| zdepict.style.pack(rgb) else null,
         .over_scale = options.over_scale,

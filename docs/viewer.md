@@ -103,10 +103,10 @@ Style has two parts:
 - **Look**: the looks as small pictures, each of the same small protein
   (crambin) in that look, and the sliders (Outline, Detail, Ink tint, Light,
   Gloss, Fill, Shade, Fog, and Dots, `--dots`) with the drop shadow. Dots
-  colour, Pure dots, Hatch colour, Hatch paper, Hatch angle and Hatch by
-  light are `--dots-color`, `--dots-pure`, `--hatch-color`,
-  `--hatch-paper`, `--hatch-angle` and `--hatch-invert`; the moving view
-  draws them too. Picking a look sets the sliders
+  colour, Pure dots, Hatch colour, Hatch paper, Outline colour, Hatch
+  angle and Hatch by light are `--dots-color`, `--dots-pure`,
+  `--hatch-color`, `--hatch-paper`, `--outline-color`, `--hatch-angle` and
+  `--hatch-invert`; the moving view draws them too. Picking a look sets the sliders
   to its own values, as Preset does again. A slider that does nothing in
   the look is greyed.
 
@@ -137,7 +137,8 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 (`glassrimcolor off`), `overcolor #ff20c0` (`overcolor off`), `oversize 2`,
 `tubesize 0.4`, `dots 2`, `smoothness 2`, `upright on`, `waters on`
 (`off`), `waterswithin 3.5`, `along 5` (`off`), `dotscolor #d0306f`,
-`hatchcolor navy` (`off`), `hatchpaper white` (`off`), `watersize 0.5`
+`hatchcolor navy` (`off`), `hatchpaper white` (`off`), `outlinecolor
+red` (`off`), `watersize 0.5`
 (`off`), `altloc B` (`off`), `ringcolors #d04a4a,#c8c8c8` (`off`),
 `copycolors #d04a4a,#4a7cd0` (`off`), `dotspure on` (`off`),
 `hatchinvert on` (`off`), `hatchangle 30`, `background black`
