@@ -84,7 +84,11 @@ Style has two parts:
   Ligand size, Tube size, Smoothness and Hide ligands are `--ligand-scale`,
   `--backbone-scale`, `--surface-smooth` and `--hide-ligands` (component
   ids, such as `SO4,PEG`). Upright and Waters are `--upright` and
-  `--waters`; they read the file again, as a new assembly does.
+  `--waters`, Waters within (Angstroms, empty for all) is
+  `--waters-within` and Along axis (an order such as 5, empty for the
+  usual view) is `--along`; they read the file again, as a new assembly
+  does. A structure without an axis of that order is shown in the usual
+  view, and the corner says so.
 - **See-through**: the Surface slider draws the chains whose style is
   surface as glass over the rest, as `--see-through` does; at the right it
   is off. Within, Ligands over, Glass, Over and Solid chains are
@@ -96,7 +100,8 @@ Style has two parts:
   draft.
 - **Look**: the looks as small pictures, each of the same small protein
   (crambin) in that look, and the sliders (Outline, Detail, Ink tint, Light,
-  Gloss, Fill, Shade, Fog, and Dots, `--dots`) with the drop shadow. Picking a look sets the sliders
+  Gloss, Fill, Shade, Fog, and Dots, `--dots`) with the drop shadow. Dots
+  colour and Hatch colour are `--dots-color` and `--hatch-color`. Picking a look sets the sliders
   to its own values, as Preset does again. A slider that does nothing in
   the look is greyed.
 
@@ -121,7 +126,8 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `glassrim 1`, `glassink white` (`glassink off`), `glassrimcolor white`
 (`glassrimcolor off`), `overcolor #ff20c0` (`overcolor off`), `oversize 2`,
 `tubesize 0.4`, `dots 2`, `smoothness 2`, `upright on`, `waters on`
-(`off`), `background black`
+(`off`), `waterswithin 3.5`, `along 5` (`off`), `dotscolor #d0306f`,
+`hatchcolor navy` (`off`), `background black`
 (any CSS colour, or `background auto`), `preset` and `help`; the up arrow recalls what was typed and `/` goes to
 the line. The `?` at its end lists what the mouse and the keys do, and the
 `i` beside it says what is open: the file, its chains, residues and atoms,
