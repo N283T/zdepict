@@ -467,7 +467,8 @@ picture will be and, for a film, how many frames and seconds:
 - **Shape**: the page's, a ratio (1:1, 4:3, 3:2, 16:9 and the upright
   ones), or a width and a height in pixels. A picture of another shape than
   the page's takes the middle of what is seen; a frame over the picture
-  shows which part, with the rest dimmed.
+  shows which part, with the rest dimmed, and Fit puts the whole
+  structure in it.
 - **Name**: what the file is called; the name of what is open otherwise.
 - **Background**: clear, as the page shows it, white, or any colour. A
   background chosen under Colour, or a look's own paper, stays, and an MP4
