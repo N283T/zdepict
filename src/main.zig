@@ -270,7 +270,8 @@ const usage =
     \\                          look, apart from --contrast (default: 1)
     \\      --dots-color <hex>  Colour of the dots of the comic look
     \\                          (default: a darker shade of what they lie
-    \\                          on)
+    \\                          on); with it --contrast sets how far the
+    \\                          dots spread
     \\      --dots-angle <deg>  Angle of the rows of the comic look's dots
     \\                          (default: 45)
     \\      --hatch-lines <0.2-5>

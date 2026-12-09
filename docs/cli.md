@@ -784,15 +784,26 @@ faces twice as bright; `--fill 0.5` thins them. In `comic`, the dark of the
 dots is what `--contrast` sets: `--contrast 0.4` keeps the colours close
 to flat. Their size is `--dots`: `--dots 2.5` makes the screen's cell, and
 each dot in it, two and a half times as large, from 0.2 to 5, whatever the
-contrast; 1 (the default) is the screen described above. The screen is a
-Ben-Day halftone: faces turned to the light are clear, and the dots grow
-as the surface turns away from it until they meet, and in the deepest
-shade cover their cells. The shade is read once for each cell, at its
-centre, so that each dot is round however fast the shade changes across
-it, and a dark cell's dot reaches past its cell into its neighbours', as
-printed ink spreads; a dot whose centre falls off the shape, or on
-another, follows the shade under it. `--dots-color '#d0306f'` prints the dots in a colour of
-their own over the flat colours instead of a darker shade of each, and
+contrast; 1 (the default) is the screen described above.
+
+The screen is an amplitude-modulated halftone, as a printed one is: the
+cells are fixed and the share of each cell that is inked follows the
+tone. The tone is clear where the light falls face-on and rises evenly as
+the surface turns from it, to solid where the light grazes past the far
+side; a crease or contact shadow (`--occlusion`) adds to it rather than
+being inked apart. A dot starts small at its cell's centre, the dots meet
+at half tone, and above it the paper between them shrinks to round holes
+until the cell is covered. The tone is taken from the shade blurred over
+about a cell (a Gaussian of half a cell's standard deviation, within what
+is drawn), so that the dots grade smoothly across a face and a bump or a
+thin tube smaller than a cell makes no spot of its own. Under the dots,
+the faces turned from the light are a shade darker, a flat second tone
+that keeps the form of what is smaller than a cell, and contact shadows
+darken the colour half as much as in `toon`. `--dots-color '#d0306f'`
+prints the dots in a colour of their own over the flat colours instead of
+a darker shade of each, and `--contrast` then sets how far they spread:
+the tone is multiplied by it, so `--contrast 0.3` leaves small dots in the
+deepest shade and `--contrast 3` covers most of the picture.
 `--dots-angle 15` turns the screen's rows from the usual 45 degrees, as
 printers turned each colour's screen.
 
