@@ -1551,6 +1551,12 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         last.draw.one_color = options.over_color;
         lifts[1] = last;
     }
+    // Both are one layer over the glass, drawn each in its own way and
+    // then laid together by depth, so that what is nearer covers what is
+    // farther whichever it is.
+    var lifted_drawn: ?Drawn = null;
+    defer if (lifted_drawn) |*drawn| drawn.deinit(gpa);
+    var lifted_options: Options = one;
     for (lifts) |lift| {
         var last = lift orelse continue;
         last.transparent = true;
@@ -1562,11 +1568,15 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
             last.draw.look = .toon;
             last.room_of = .sticker;
         }
-        var ligands = paint: {
-            var drawn = try drawOnce(gpa, loaded, last);
+        var drawn = try drawOnce(gpa, loaded, last);
+        lifted_options = last;
+        if (lifted_drawn) |*first| {
             defer drawn.deinit(gpa);
-            break :paint try paintOnce(gpa, &drawn, last, depth);
-        };
+            first.target.layOver(&drawn.target);
+        } else lifted_drawn = drawn;
+    }
+    if (lifted_drawn) |*drawn| {
+        var ligands = try paintOnce(gpa, drawn, lifted_options, depth);
         defer ligands.deinit(gpa);
         i = 0;
         while (i < image.rgba.len) : (i += 4) {

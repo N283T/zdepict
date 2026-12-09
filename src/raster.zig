@@ -81,6 +81,21 @@ pub const Target = struct {
         gpa.free(self.id);
     }
 
+    /// Takes from `other`, a target of the same size and camera, what it
+    /// drew nearer than what this one drew at each pixel: two drawings
+    /// made one, depth-sorted together.
+    pub fn layOver(self: *Target, other: *const Target) void {
+        std.debug.assert(self.id.len == other.id.len);
+        for (other.id, 0..) |id, i| {
+            if (id == background) continue;
+            if (self.id[i] != background and self.depth[i] >= other.depth[i]) continue;
+            self.depth[i] = other.depth[i];
+            self.normal[i] = other.normal[i];
+            self.albedo[i] = other.albedo[i];
+            self.id[i] = id;
+        }
+    }
+
     /// Places the camera so that the view-space box `min`..`max` fills the
     /// target less `margin` pixels on every side.
     pub fn fit(self: *Target, min: [2]f32, max: [2]f32, margin: f32) void {
@@ -282,4 +297,29 @@ test "a nearer triangle hides a farther one" {
     target.triangle(.{ .{ -1, -1, 2 }, .{ 1, -1, 2 }, .{ 0, 1, 2 } }, .{ up, up, up }, .{ 2, 2, 2 }, 2);
     target.triangle(.{ .{ -1, -1, 1 }, .{ 1, -1, 1 }, .{ 0, 1, 1 } }, .{ up, up, up }, .{ 3, 3, 3 }, 3);
     try std.testing.expectEqual(@as(u32, 2), target.id[6 * 10 + 5]);
+}
+
+test "two drawings laid one over the other keep what is nearer in each pixel" {
+    const gpa = std.testing.allocator;
+    var near = try Target.init(gpa, 40, 40);
+    defer near.deinit(gpa);
+    var far = try Target.init(gpa, 40, 40);
+    defer far.deinit(gpa);
+    near.fit(.{ -2, -2 }, .{ 2, 2 }, 0);
+    far.fit(.{ -2, -2 }, .{ 2, 2 }, 0);
+    // One sphere in front of the middle, one behind it and to the side.
+    near.sphere(.{ -0.5, 0, 2 }, 1, .{ 255, 0, 0 }, 1);
+    far.sphere(.{ 0.5, 0, -2 }, 1, .{ 0, 0, 255 }, 2);
+    // Laid either way, the middle is the nearer one's, the far side the
+    // farther one's.
+    var copy = try Target.init(gpa, 40, 40);
+    defer copy.deinit(gpa);
+    copy.fit(.{ -2, -2 }, .{ 2, 2 }, 0);
+    copy.layOver(&far);
+    copy.layOver(&near);
+    near.layOver(&far);
+    for ([_]*const Target{ &near, &copy }) |one| {
+        try std.testing.expectEqual(@as(u32, 1), one.id[20 * 40 + 20]);
+        try std.testing.expectEqual(@as(u32, 2), one.id[20 * 40 + 32]);
+    }
 }
