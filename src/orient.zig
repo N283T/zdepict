@@ -228,7 +228,8 @@ pub fn along(view: View, axis: Vec3) View {
 }
 
 /// `view` turned about the axis toward the reader so that the longer side
-/// of the smallest box around `points` in the picture runs up it: the
+/// of the smallest box around `points` in the picture runs up it (of the
+/// boxes about as small, the most drawn out): the
 /// picture is then at least as tall as it is wide, and an L- or a Y-shaped
 /// molecule stands along its arms rather than leaning along its diagonal.
 /// The end where the points trail off, the thinner one, goes up and the
@@ -271,29 +272,52 @@ fn longestSide(gpa: std.mem.Allocator, view: View, points: []const Vec3) Vec3 {
     }
     const hull = convexHull(flat, scratch[points.len..]);
     if (hull.len < 3) return across;
-    var best_area = std.math.inf(f32);
+    // Two passes over the hull's edges: the smallest area first, then,
+    // among the boxes within a twentieth of it, the most drawn out. A bent
+    // or two-lobed molecule has a nearly square box on its diagonal hardly
+    // larger than the long one along it, and the long one is the one to
+    // stand up.
+    var least = std.math.inf(f32);
+    for (hull, 0..) |_, k| {
+        const box = boxOn(hull, k) orelse continue;
+        least = @min(least, box.long * box.short);
+    }
+    var best_ratio: f32 = 0;
     var best: [2]f32 = .{ 1, 0 };
-    for (hull, 0..) |a, k| {
-        const b = hull[(k + 1) % hull.len];
-        const length = @sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
-        if (length < 1e-4) continue;
-        const u: [2]f32 = .{ (b[0] - a[0]) / length, (b[1] - a[1]) / length };
-        var lo: [2]f32 = .{ std.math.inf(f32), std.math.inf(f32) };
-        var hi: [2]f32 = .{ -std.math.inf(f32), -std.math.inf(f32) };
-        for (hull) |q| {
-            const s: [2]f32 = .{ q[0] * u[0] + q[1] * u[1], -q[0] * u[1] + q[1] * u[0] };
-            lo = .{ @min(lo[0], s[0]), @min(lo[1], s[1]) };
-            hi = .{ @max(hi[0], s[0]), @max(hi[1], s[1]) };
-        }
-        const along_edge = hi[0] - lo[0];
-        const across_edge = hi[1] - lo[1];
+    for (hull, 0..) |_, k| {
+        const box = boxOn(hull, k) orelse continue;
+        if (box.long * box.short > least * 1.05) continue;
+        const ratio = box.long / @max(box.short, 1e-6);
         // Ties go to the earlier edge, for a result that does not wobble.
-        if (along_edge * across_edge < best_area * (1 - 1e-4)) {
-            best_area = along_edge * across_edge;
-            best = if (along_edge >= across_edge) u else .{ -u[1], u[0] };
+        if (ratio > best_ratio * (1 + 1e-4)) {
+            best_ratio = ratio;
+            best = box.along;
         }
     }
     return vec.normalizeOr(vec.add(vec.scale(across, best[0]), vec.scale(upward, best[1])), across);
+}
+
+/// The box around `hull` with a side on its edge `k`: its two sides and the
+/// direction of the longer one; null for an edge of no length.
+fn boxOn(hull: []const [2]f32, k: usize) ?struct { long: f32, short: f32, along: [2]f32 } {
+    const a = hull[k];
+    const b = hull[(k + 1) % hull.len];
+    const length = @sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
+    if (length < 1e-4) return null;
+    const u: [2]f32 = .{ (b[0] - a[0]) / length, (b[1] - a[1]) / length };
+    var lo: [2]f32 = .{ std.math.inf(f32), std.math.inf(f32) };
+    var hi: [2]f32 = .{ -std.math.inf(f32), -std.math.inf(f32) };
+    for (hull) |q| {
+        const s: [2]f32 = .{ q[0] * u[0] + q[1] * u[1], -q[0] * u[1] + q[1] * u[0] };
+        lo = .{ @min(lo[0], s[0]), @min(lo[1], s[1]) };
+        hi = .{ @max(hi[0], s[0]), @max(hi[1], s[1]) };
+    }
+    const along_edge = hi[0] - lo[0];
+    const across_edge = hi[1] - lo[1];
+    return if (along_edge >= across_edge)
+        .{ .long = along_edge, .short = across_edge, .along = u }
+    else
+        .{ .long = across_edge, .short = along_edge, .along = .{ -u[1], u[0] } };
 }
 
 /// The convex hull of `points`, counter-clockwise (Andrew's monotone
