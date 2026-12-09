@@ -14,6 +14,16 @@ and protein in blue.
 
 ![Molecules as light, wide](art/night-wide.jpg)
 
+## From caffeine to capsid
+
+Nine subjects from 24 atoms to 2.4 million, in three bands that are each
+drawn to one scale. The atom counts are those `zdepict -v` reports and the
+sizes are measured from the coordinates.
+
+![From caffeine to capsid](art/scale.jpg)
+
+![From caffeine to capsid, wide](art/scale-wide.jpg)
+
 ## Plate I
 
 Eleven specimens in the `hatch` and `sketch` looks.
