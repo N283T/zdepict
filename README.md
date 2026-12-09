@@ -440,9 +440,9 @@ opens another file (dropping one on the page does too), Snapshot saves a PNG
 of the picture as it is, Pick names what the pointer is on, Spin turns the
 view, Reset puts it back (as a double-click on the picture does), and Clear
 undoes what was done by hand: painted colours, side chains, the picked
-residue, and the chains' own colours and styles. When the moving view has
-slowed itself to keep pace, a Slowed button there says how and tries full
-speed again.
+residue, and the chains' own colours and styles. The small picture set apart
+at the end is Refresh: it has the moving view find its pace afresh, and
+when the view has slowed itself to keep up it turns amber and says how.
 
 Save, Style and Colour each bring a panel up beside the picture, and put it
 away when chosen again; the picture has the page to itself otherwise.
