@@ -730,6 +730,15 @@ enlarges it about the centre and `--pan x,y` moves it by parts of the
 picture's width and height. The viewer's Save panel writes all three for
 the view that is on show.
 
+The view is chosen from the structure alone, never from the picture's
+size: `--width` and `--height` set only the scale it is fitted at. So
+4ake at `--width 900 --height 700` and at `--width 700 --height 900` is
+turned alike, its longest spread across both pictures (the tall one has
+room to spare above and below), and one `--rotate` means the same turn at
+every size and in every format. `--upright` and `--along` do not look at
+the size either. To fill a tall picture, ask for it with `--upright` (or
+`--rotate 0,0,90`).
+
 `--upright` stands the structure up, for a tower, an icicle, a pendant
 or a filament hung on a page. The view still looks along the same line;
 the picture is turned about it so that the smallest box around the
