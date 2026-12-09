@@ -45,6 +45,9 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
 
 ## Limits
 
+- The viewer runs in the browser's four gigabytes: an entry of some millions
+  of atoms (`36za`, 11 million) is too large for it and says so. The command
+  line draws such an entry, in about 5 GB.
 - The first model is drawn, with the first alternate location of each
   residue. Water is left out, and so is hydrogen except in chemical
   components.
