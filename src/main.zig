@@ -834,6 +834,8 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     fail(io, "{s}: what is drawn spans {d:.1} x {d:.1} Angstrom, {d:.0} x {d:.0} pixels", .{
         name, summary.drawn[0], summary.drawn[1], summary.drawn[0] * summary.scale, summary.drawn[1] * summary.scale,
     });
+    fail(io, "{s}: that box lies {d:.0} pixels from the left and {d:.0} from the top", .{ name, summary.drawn_at[0], summary.drawn_at[1] });
+    if (summary.body) |b| fail(io, "{s}: its shapes cover {d} x {d} pixels, {d} from the left and {d} from the top (outline and shadow aside)", .{ name, b[2] - b[0], b[3] - b[1], b[0], b[1] });
 }
 
 pub fn main(init: std.process.Init) !u8 {

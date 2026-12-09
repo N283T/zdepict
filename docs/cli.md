@@ -739,12 +739,20 @@ the scale is fitted with that margin in place of the usual 20 pixels, so
 of its own what the picture spans in Angstroms at that scale (its width
 and height divided by the pixels per Angstrom), such as `1eve: 102.7 x
 77.0 Angstrom across the picture`, so that a scale bar needs no
-arithmetic. A last line gives the size of what is drawn, with or without
-`--trim`: the box around it as the picture is fitted to it, in Angstroms
-and in pixels at that scale, without the outline, the shadow and the
-margin, such as `1hsg: what is drawn spans 57.4 x 35.7 Angstrom, 725 x
+arithmetic. A further line gives the size of what is drawn, with or
+without `--trim`: the box around it as the picture is fitted to it, in
+Angstroms and in pixels at that scale, without the outline, the shadow and
+the margin, such as `1hsg: what is drawn spans 57.4 x 35.7 Angstrom, 725 x
 451 pixels`. With `--zoom` or `--scale` the pixels may be more than the
-picture holds.
+picture holds. The next says where that box lies in the picture, its left
+and top edges in pixels from the picture's (`1ema: that box lies 40
+pixels from the left and 20 from the top`; negative where it reaches past
+the edge), and the last the pixels the shapes themselves cover, which is
+a little inside the box (it has room for the widest atom), without the
+outline and the shadow: `1ema: its shapes cover 660 x 482 pixels, 63 from
+the left and 61 from the top (outline and shadow aside)`. With these a
+caption, a ground line or a dimension line can be placed on the PNG, with
+`--trim` as well: the offsets are in the picture as written.
 
 ## Where atoms are
 

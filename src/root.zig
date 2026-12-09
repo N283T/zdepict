@@ -201,6 +201,11 @@ pub const Summary = struct {
     /// what is drawn, as it is fitted to (`drawnExtent`), without the
     /// outline, the shadow and the margin.
     drawn: [2]f32 = .{ 0, 0 },
+    /// Of a PNG: where that box lies in the picture, its left and top
+    /// edges in pixels from the picture's left and top.
+    drawn_at: [2]f32 = .{ 0, 0 },
+    /// Of a PNG: the pixels the shapes cover (`Image.body`).
+    body: ?[4]u32 = null,
 };
 
 /// Writes `text` on one line of a listing: a tab or a line break in it
@@ -565,6 +570,14 @@ pub const Image = struct {
     look: style.Look,
     /// Pixels per Angstrom.
     scale: f32 = 0,
+    /// Where view-space (0, 0) lies on the picture, in its pixels: (x, y)
+    /// of the view is drawn at (`origin[0] + x * scale`, `origin[1] - y *
+    /// scale`).
+    origin: [2]f32 = .{ 0, 0 },
+    /// The pixels the shapes drawn cover, without their outline and
+    /// shadow: left, top, right and bottom, the last two past the end;
+    /// `null` where nothing is drawn.
+    body: ?[4]u32 = null,
 
     pub fn deinit(self: *Image, gpa: std.mem.Allocator) void {
         gpa.free(self.rgba);
@@ -1063,6 +1076,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     errdefer image.deinit(gpa);
     defer glass.deinit(gpa);
     std.debug.assert(glass.rgba.len == image.rgba.len);
+    image.body = bodyUnion(image.body, glass.body);
     // The rim lowers the opacity face-on, so that the middle clears.
     const face_on = glassFaceOn(opacity, rim);
     var i: usize = 0;
@@ -1342,7 +1356,10 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .ink = options.ink,
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
-    if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale };
+    const per_sample = @as(f32, @floatFromInt(cell)) / @as(f32, @floatFromInt(ss));
+    const origin: [2]f32 = .{ target.origin_x * per_sample, target.origin_y * per_sample };
+    const body = bodyOf(target, ss, cell);
+    if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body };
 
     // Pixel art has no soft edges and few colours: harden the alpha, cut
     // the colours down, and repeat every pixel `cell` times each way.
@@ -1358,7 +1375,37 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
             big[(y * options.width + x) * 4 ..][0..4].* = reduced.palette[reduced.indices[sy * width + sx]];
         }
     }
-    return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look, .scale = drawn_scale };
+    return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body };
+}
+
+/// The pixels of the picture, `cell` to a sample block of `ss` samples a
+/// side, that the shapes in `target` cover: see `Image.body`.
+fn bodyOf(target: *const raster.Target, ss: u32, cell: u32) ?[4]u32 {
+    var lo: [2]usize = .{ std.math.maxInt(usize), std.math.maxInt(usize) };
+    var hi: [2]usize = .{ 0, 0 };
+    for (0..target.height) |y| {
+        for (0..target.width) |x| {
+            if (target.id[y * target.width + x] == raster.background) continue;
+            lo = .{ @min(lo[0], x), @min(lo[1], y) };
+            hi = .{ @max(hi[0], x + 1), @max(hi[1], y + 1) };
+        }
+    }
+    if (hi[0] == 0) return null;
+    const c: usize = cell;
+    const s: usize = ss;
+    return .{
+        @intCast(lo[0] / s * c),
+        @intCast(lo[1] / s * c),
+        @intCast((hi[0] + s - 1) / s * c),
+        @intCast((hi[1] + s - 1) / s * c),
+    };
+}
+
+/// The smallest box holding both.
+fn bodyUnion(a: ?[4]u32, b: ?[4]u32) ?[4]u32 {
+    const x = a orelse return b;
+    const y = b orelse return a;
+    return .{ @min(x[0], y[0]), @min(x[1], y[1]), @max(x[2], y[2]), @max(x[3], y[3]) };
 }
 
 /// Writes `loaded` as an image in `options.format`.
@@ -1435,6 +1482,8 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, o
             defer image.deinit(gpa);
             const box = drawnExtent(loaded, options);
             summary.drawn = .{ box.max[0] - box.min[0], box.max[1] - box.min[1] };
+            summary.drawn_at = .{ image.origin[0] + box.min[0] * image.scale, image.origin[1] - box.max[1] * image.scale };
+            summary.body = image.body;
             summary.scale = image.scale;
             summary.width = image.width;
             summary.height = image.height;
@@ -1959,6 +2008,30 @@ test "glass with a rim is clearer face-on and opaque edge-on, in the ink asked f
     try std.testing.expect(most[1] > 240);
     try std.testing.expect(least[1] < 40);
     try std.testing.expect(red[0] == 0 and red[1] > 20);
+}
+
+test "the body of a picture is where its pixels are, outline and shadow aside" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    for ([_]?f32{ null, 0.4 }) |see_through| {
+        var image = try rasterize(gpa, &loaded, .{ .width = 160, .height = 120, .shadow = false, .outline = 0, .transparent = true, .background = null, .see_through = see_through, .pan = .{ 0.1, 0.05 }, .draw = .{ .style = .surface } });
+        defer image.deinit(gpa);
+        var lo: [2]u32 = .{ image.width, image.height };
+        var hi: [2]u32 = .{ 0, 0 };
+        for (0..image.height) |y| {
+            for (0..image.width) |x| {
+                if (image.rgba[(y * image.width + x) * 4 + 3] < 3) continue;
+                lo = .{ @min(lo[0], @as(u32, @intCast(x))), @min(lo[1], @as(u32, @intCast(y))) };
+                hi = .{ @max(hi[0], @as(u32, @intCast(x + 1))), @max(hi[1], @as(u32, @intCast(y + 1))) };
+            }
+        }
+        const body = image.body.?;
+        for (0..2) |k| {
+            try std.testing.expect(@abs(@as(i64, body[k]) - lo[k]) <= 1);
+            try std.testing.expect(@abs(@as(i64, body[k + 2]) - hi[k]) <= 1);
+        }
+    }
 }
 
 test "a rim colour colours the glass where it turns away and not face-on" {
