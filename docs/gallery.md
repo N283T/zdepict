@@ -98,6 +98,17 @@ Ligands are drawn with the structure. Side chains come with `--pocket` or `--sti
 <tr><td><code>1mbn --sticks within 5 of :HEM --zoom 1.3</code></td><td><code>2btf --chain-style A=surface</code></td><td><code>4hhb --chain-style B=hidden,D=hidden</code></td><td><code>6vxx --color entity --palette pastel</code></td></tr>
 </table>
 
+## Seeing inside
+
+`--see-through` draws the surface as glass over the rest, `--within` the chains under it. `ligands-only` and `--keep-frame` give the parts of one picture in one frame.
+
+<table>
+<tr><td width="25%"><img src="gallery/inside-surface.png" alt="1hsg --style surface"></td><td width="25%"><img src="gallery/inside-glass.png" alt="1hsg --style surface --see-through 0.35 --ligands spheres"></td><td width="25%"><img src="gallery/inside-within.png" alt="1hsg --style surface --see-through 0.4 --within cartoon"></td><td width="25%"><img src="gallery/inside-ligands.png" alt="1hsg --chain-style *=ligands-only --keep-frame"></td></tr>
+<tr><td><code>1hsg --style surface</code></td><td><code>1hsg --style surface --see-through 0.35 --ligands spheres</code></td><td><code>1hsg --style surface --see-through 0.4 --within cartoon</code></td><td><code>1hsg --chain-style *=ligands-only --keep-frame</code></td></tr>
+<tr><td width="25%"><img src="gallery/inside-sticker.png" alt="1hsg --style surface --see-through 0.4 --within cartoon --look sticker"></td><td width="25%"><img src="gallery/inside-blueprint.png" alt="1hsg --chain-style A=surface --see-through 0.3 --look blueprint"></td><td width="25%"><img src="gallery/inside-chalk.png" alt="1hsg --look chalk --fill 2"></td><td width="25%"><img src="gallery/inside-neon.png" alt="1hsg --style surface --look neon --fill 2"></td></tr>
+<tr><td><code>1hsg --style surface --see-through 0.4 --within cartoon --look sticker</code></td><td><code>1hsg --chain-style A=surface --see-through 0.3 --look blueprint</code></td><td><code>1hsg --look chalk --fill 2</code></td><td><code>1hsg --style surface --look neon --fill 2</code></td></tr>
+</table>
+
 ## Assemblies and large structures
 
 `--assembly` builds a biological assembly from the entry's operations. A very large structure is drawn coarser by itself.
