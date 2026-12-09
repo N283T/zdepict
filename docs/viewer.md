@@ -22,14 +22,16 @@ Because the structure is inside, whoever gets the page gets the data: the
 bytes of the file it was written from, and the frames of a trajectory. For
 unpublished structures, send a picture when the coordinates must stay with
 you. A file opened in the viewer is read in the browser and sent nowhere; only
-fetching an entry by its PDB ID goes to the network, to the archive chosen.
+fetching an entry by its PDB ID goes to the network, to the archive chosen,
+or, for a UniProt accession, to the AlphaFold Protein Structure Database.
 
 The bar at the top is a menu, each entry a picture over its name. It keeps
 to one row: what does not fit goes under the dots at its end. Open
 opens another file (dropping one on the page does too) or fetches an entry
 of the PDB by its ID, from RCSB, PDBe or PDBj as Settings has it, which is
 the one thing the page uses the network for (`fetch 4hhb` on the command line of the page does
-the same), Snapshot saves
+the same), or the AlphaFold model of a protein by its UniProt accession
+(`fetch P69905`; Colour by plddt shows its confidence), Snapshot saves
 the picture as it is (a PNG unless Settings says otherwise), Pick names what the pointer is on, Spin turns the
 view, Reset puts it back (as a double-click on the picture does), and Clear
 undoes what was done by hand: painted colours, side chains, the picked
