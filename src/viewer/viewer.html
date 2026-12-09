@@ -60,7 +60,13 @@
   #panel .rule { width: 1px; margin: 4px 3px; background: var(--line); }
   #panel .tool[aria-pressed=true], #panel .tool:has(input:checked) { background: var(--tint); color: var(--accent); }
   #panel .tool[aria-pressed=true] .icon, #panel .tool:has(input:checked) .icon { color: var(--accent); }
-  #pace { align-self: center; margin-left: 4px; }
+  /* Refresh stands apart from the rest: it is about how the picture is
+     drawn, not what is in it. A quiet picture with no name, until the view
+     is slowed: then it turns amber and says how. */
+  #panel .tool.slowed, #panel .tool.slowed .icon { color: #c9820a; }
+  #pace:not(.slowed) { min-width: 0; padding: 5px 8px; }
+  #pace:not(.slowed) span { display: none; }
+  #pace:not(.slowed) .icon { color: var(--dim); }
   @media (max-width: 700px) {
     #panel .tool { min-width: 0; padding: 6px; }
     #panel .tool span { display: none; }
@@ -212,7 +218,8 @@
   <label class="tool" title="Spin"><input id="spin" type="checkbox" hidden aria-label="Spin"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg><span>Spin</span></label>
   <button id="reset" class="tool" title="Reset the view (double-click the picture)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg><span>Reset</span></button>
   <button id="clear" class="tool" title="Clear what was done by hand: painted colours, side chains, the picked residue, and the chains' own colours and styles"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h11M5.6 13.4l7.8-7.8a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20H8.6l-3-3a2.5 2.5 0 0 1 0-3.6zM10 9l6 6"/></svg><span>Clear</span></button>
-  <button id="pace" hidden></button>
+  <span class="rule"></span>
+  <button id="pace" class="tool" title="Refresh: draw the moving view at full speed again"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 9M20 4v5h-5M20 13a8 8 0 0 1-14 4.5L4 15M4 20v-5h5"/></svg><span>Refresh</span></button>
   <input id="file" type="file" multiple hidden>
 </div>
 <aside id="side">
@@ -2341,20 +2348,23 @@ function gpuFullSpeed() {
   gpuPace = 0; glEvery = 1; glAsked = 0; glMissed = 0;
   paceShow();
 }
-// The button that says what the moving view has given up, there only
-// while it has.
+// Refresh is always there and has the moving view find its pace afresh.
+// While the view has given something up it says what, in amber. Every
+// other refresh of a fast screen is still sixty frames a second, which
+// nobody sees as slow: skipped refreshes count from about fifty frames a
+// second down.
 function paceShow() {
   const button = document.getElementById("pace");
   const gaveUp = gpuOff && gpuGaveUp !== null;
   const coarse = gpu !== null && !gpuOff && gpuSamples < (devicePixelRatio >= 2 ? 1 : 2);
-  const sparse = !gpuOff && glEvery > 1;
+  const sparse = !gpuOff && glEvery > 1 && glEvery * glTick > 20;
   const slowed = gaveUp || coarse || sparse;
-  if (button.hidden === !slowed && !slowed) return;
-  button.hidden = !slowed;
-  if (!slowed) return;
-  const what = gaveUp ? "draft only" : [sparse ? `1 frame in ${glEvery}` : "", coarse ? "coarser" : ""].filter(Boolean).join(", ");
-  button.textContent = `Slowed: ${what} ↺`;
-  button.title = "The moving view could not keep pace and " +
+  const name = !slowed ? "Refresh" : gaveUp ? "Draft" : sparse ? `1 in ${glEvery}` : "Coarse";
+  if (button.lastElementChild.textContent === name && button.classList.contains("slowed") === slowed) return;
+  button.classList.toggle("slowed", slowed);
+  button.lastElementChild.textContent = name;
+  button.title = !slowed ? "Refresh: draw the moving view at full speed again" :
+    "Slowed: the moving view could not keep pace and " +
     (gaveUp ? "fell back to the small draft" : [sparse ? `draws every ${glEvery} screen refreshes` : "", coarse ? "takes fewer samples a pixel" : ""].filter(Boolean).join(" and ")) +
     ". Click to try full speed again.";
 }
@@ -2734,7 +2744,7 @@ function wire() {
     return was.trim() !== assembly.value.trim();
   };
   defaults();
-  document.getElementById("pace").addEventListener("click", () => { gpuFullSpeed(); interact(); });
+  document.getElementById("pace").addEventListener("click", () => { gpuCostKey = gpuCost(); gpuFullSpeed(); interact(); });
   document.getElementById("defaults").addEventListener("click", () => {
     const reload = defaults();
     // The moving view finds its pace afresh as well.
