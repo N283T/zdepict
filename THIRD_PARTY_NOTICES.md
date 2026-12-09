@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-zmolsnap is licensed under the [MIT License](LICENSE). Its binaries, and
+zdepict is licensed under the [MIT License](LICENSE). Its binaries, and
 every viewer page it writes (which carries the renderer as WebAssembly),
 include code from the projects below.
 
@@ -132,4 +132,4 @@ SOFTWARE.
 
 MP4 and WebM files from the command line are encoded by an `ffmpeg` that is
 found on the machine, and an MP4 from the viewer by the browser's own
-encoder. zmolsnap contains no video codec.
+encoder. zdepict contains no video codec.

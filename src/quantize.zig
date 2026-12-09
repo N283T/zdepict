@@ -1,7 +1,7 @@
 //! Reducing an RGBA image to a palette.
 //!
 //! An indexed PNG is a third to a fifth the size of a truecolour one, and the
-//! looks zmolsnap draws - a few flat tones per colour - lose little in the
+//! looks zdepict draws - a few flat tones per colour - lose little in the
 //! reduction. This is median cut (Heckbert 1982) over the image's distinct
 //! colours, alpha included: the box with the most pixels-times-spread is
 //! split at its weighted median along its longest channel until there are as

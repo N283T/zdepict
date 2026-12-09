@@ -1,6 +1,6 @@
-# zmolsnap
+# zdepict
 
-Pictures of biomolecular structures and small molecules. zmolsnap reads
+Pictures of biomolecular structures and small molecules. zdepict reads
 a structure (PDBx/mmCIF, BinaryCIF, PDB format or GROMACS `.gro`) or a small
 molecule (a Chemical Component Dictionary block, SDF or molfile, MOL2 or
 XYZ) and writes a 2D picture of it as PNG or SVG, a movie of it
@@ -9,7 +9,7 @@ self-contained HTML viewer that turns it with the mouse. The pictures are for
 looking at, not for measuring: shapes are simplified where that makes them
 read better.
 
-zmolsnap is part of ZBioKit and is written in Zig. The library has no
+zdepict is part of ZBioKit and is written in Zig. The library has no
 dependencies; the command-line program uses
 [ztraj](https://github.com/N283T/ztraj) to read trajectories.
 
@@ -50,14 +50,14 @@ zig build test
 ## Use
 
 ```bash
-zmolsnap -o 4hhb.png 4hhb.cif.gz
+zdepict -o 4hhb.png 4hhb.cif.gz
 ```
 
 The format follows the output file's extension. The same input and options
 always give the same bytes.
 
 ```text
-Usage: zmolsnap [options] <input>...
+Usage: zdepict [options] <input>...
 
 Draws biomolecular structures and small molecules as 2D images.
 Input is PDBx/mmCIF, BinaryCIF, PDB format or GROMACS .gro for a
@@ -297,7 +297,7 @@ ribbon, on a surface the patch, of sticks the carbon atoms). `--paint` may
 be given several times; a later one is over an earlier one.
 
 ```sh
-zmolsnap 4hhb.cif --chain-ids auth \
+zdepict 4hhb.cif --chain-ids auth \
   --sticks 'within 4.5 of /A:HEM & protein' \
   --paint '/A:58,87=#e0a020' --paint '/A:HEM=#30a060'
 ```
@@ -403,7 +403,7 @@ enlarges it about the centre.
 ### Chemical components
 
 ```bash
-zmolsnap --component ATP -o atp.png components.cif.gz
+zdepict --component ATP -o atp.png components.cif.gz
 ```
 
 A Chemical Component Dictionary block is drawn as balls and sticks from its
@@ -415,7 +415,7 @@ every component of the file.
 ### Many files
 
 ```bash
-zmolsnap --out-dir pictures --width 400 --height 300 entries/*.cif.gz
+zdepict --out-dir pictures --width 400 --height 300 entries/*.cif.gz
 ```
 
 With `--out-dir` each input becomes `<name>.<format>` in that directory,
@@ -426,7 +426,7 @@ go on; the exit status is 1 if any failed.
 ### Viewer
 
 ```bash
-zmolsnap -o 4hhb.html 4hhb.cif.gz
+zdepict -o 4hhb.html 4hhb.cif.gz
 ```
 
 An `.html` output is one self-contained file: the page, a WebAssembly build
@@ -522,7 +522,7 @@ The gear beside them opens Settings, which the browser remembers:
 - **Opens with**: the panel that is open when the page opens: Style where
   the window is wide enough, Style always, or none.
 - **Spin**: how fast and which way Spin turns the view.
-- **Mouse**: `zmolsnap` (drag turns, right-drag moves) or `3-button`, as in
+- **Mouse**: `zdepict` (drag turns, right-drag moves) or `3-button`, as in
   ChimeraX and PyMOL (drag turns, middle-drag moves, right-drag zooms).
 - **Menu bar**: which entries are on the bar, and in which order: untick one
   to take it off, drag one by its dots to move it.
@@ -562,17 +562,17 @@ and the line away so that the picture has the page, and brings them back.
 - A movie from Save is the trajectory that is up, or one full turn of a
   structure that stands still, unless Motion says otherwise.
 
-`zmolsnap --format html -o viewer.html` without an input writes an empty
+`zdepict --format html -o viewer.html` without an input writes an empty
 viewer; [docs/viewer.html](docs/viewer.html) is one.
 
 ### Movies
 
 ```bash
-zmolsnap -o 4hhb.gif 4hhb.cif.gz
+zdepict -o 4hhb.gif 4hhb.cif.gz
 ```
 
 ```bash
-zmolsnap -o md.mp4 -t md.xtc md.pdb
+zdepict -o md.mp4 -t md.xtc md.pdb
 ```
 
 An output named `.gif`, `.apng`, `.mp4` or `.webm` is a movie. Without a
@@ -597,9 +597,9 @@ then also be GROMACS `.gro` or AMBER `.prmtop`.
   frames drawn. It takes out the
   thermal jitter; a group that spins within the window is drawn shrunk.
 - `--models` plays the models of the input itself instead of a trajectory:
-  `zmolsnap --models -o 1l2y.gif 1l2y.cif.gz` is the NMR ensemble, model by
+  `zdepict --models -o 1l2y.gif 1l2y.cif.gz` is the NMR ensemble, model by
   model. A model whose atoms are not those of the first is left out.
-- GIF and APNG are written by zmolsnap; MP4 and WebM need `ffmpeg` on the
+- GIF and APNG are written by zdepict; MP4 and WebM need `ffmpeg` on the
   PATH. APNG keeps the transparent background and full colour and is the
   largest; the others are laid on `--background` (white by default). A GIF
   frame has 256 colours of its own.
@@ -685,8 +685,8 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
 
 ## License
 
-zmolsnap is licensed under the [MIT License](LICENSE). The code it includes
+zdepict is licensed under the [MIT License](LICENSE). The code it includes
 from other projects, and their licences, are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); a viewer page carries the
 same notices in a comment at its top, so a page can be passed on as it is.
-Pictures and movies made with zmolsnap are yours.
+Pictures and movies made with zdepict are yours.

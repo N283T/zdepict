@@ -8,7 +8,7 @@
 set -eu
 
 mirror="${PDB_MIRROR:?set PDB_MIRROR to a local PDB mirror}"
-bin="${ZMOLSNAP_BIN:-./zig-out/bin/zmolsnap}"
+bin="${ZDEPICT_BIN:-./zig-out/bin/zdepict}"
 out="docs/gallery"
 mkdir -p "$out"
 
