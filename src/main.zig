@@ -61,12 +61,17 @@ const usage =
     \\
     \\Drawing:
     \\      --style <name>      auto, cartoon, backbone, putty, sticks, balls,
-    \\                          atoms, residues or surface (default: auto;
+    \\                          atoms, residues, surface or hidden (default:
+    \\                          auto;
     \\                          auto draws very large structures coarser).
     \\                          backbone is one tube per chain, putty the
     \\                          same tube made thicker where B-factors are
     \\                          higher, sticks and balls draw every atom's
     \\                          bonds, surface the molecular surface.
+    \\                          hidden draws no chain but what
+    \\                          --style-where and --chain-style name, and
+    \\                          the ligands, such as --style hidden
+    \\                          --style-where ':94,96,119=sticks'.
     \\      --backbone-scale <0.2-5>
     \\                          Multiply the radius of the tube of the
     \\                          backbone style (and of --within backbone),
@@ -448,6 +453,9 @@ const Args = struct {
     element_color_count: usize = 0,
     chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
     chain_style_count: usize = 0,
+    /// `--style hidden`: every chain not named in `--chain-style` is
+    /// `ligands-only` (see `settle`).
+    style_hidden: bool = false,
     /// What `options.draw.style_where` points into.
     style_where: [256]zdepict.style.StyleWhere = undefined,
     style_where_count: usize = 0,
@@ -643,7 +651,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             o.transparent = false;
         }
     } else if (eql(u8, name, "--style")) {
-        o.draw.style = std.meta.stringToEnum(style.Style, value) orelse return false;
+        args.style_hidden = eql(u8, value, "hidden");
+        if (!args.style_hidden) o.draw.style = std.meta.stringToEnum(style.Style, value) orelse return false;
     } else if (eql(u8, name, "--color")) {
         o.draw.color = std.meta.stringToEnum(style.ColorBy, value) orelse return false;
     } else if (eql(u8, name, "--palette")) {
@@ -1287,6 +1296,10 @@ pub fn main(init: std.process.Init) !u8 {
             try args.inputs.append(arena, arg);
         }
     }
+    if (!settle(&args)) {
+        fail(io, "too many --chain-style entries", .{});
+        return Exit.usage_error;
+    }
     if (args.options.along != null and args.options.along == args.options.upright_axis) {
         fail(io, "--along {d} and --upright-axis {d} name one axis, which cannot both point at the viewer and stand up the picture: give one of them", .{ args.options.along.?, args.options.along.? });
         return Exit.usage_error;
@@ -1775,6 +1788,36 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     if (args.verbose) report(io, stem(path), summary, out.written().len);
     if (places.written().len > 0) try std.Io.File.stdout().writeStreamingAll(io, places.written());
     return Exit.success;
+}
+
+/// Completes `args` once every option is read: `--style hidden` becomes
+/// `--chain-style '*=ligands-only'` after the chains given, so that a `*`
+/// of theirs comes first. False where there is no room for it.
+fn settle(args: *Args) bool {
+    if (!args.style_hidden) return true;
+    if (args.chain_style_count == max_chain_colors) return false;
+    args.chain_styles[args.chain_style_count] = .{ .asym = "*", .style = null, .ligands = true };
+    args.chain_style_count += 1;
+    args.options.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
+    return true;
+}
+
+test "style hidden leaves the chains to --chain-style and --style-where, and the ligands drawn" {
+    var args: Args = .{};
+    try std.testing.expect(apply(&args, "--style", "hidden"));
+    try std.testing.expect(apply(&args, "--chain-style", "A=cartoon"));
+    try std.testing.expect(settle(&args));
+    const draw = args.options.draw;
+    try std.testing.expectEqual(@as(?zdepict.style.Style, .cartoon), draw.chainEntry("A", 1).?.style);
+    const other = draw.chainEntry("B", 1).?;
+    try std.testing.expectEqual(@as(?zdepict.style.Style, null), other.style);
+    try std.testing.expect(other.ligands);
+    // A `*` given is over it.
+    var own: Args = .{};
+    try std.testing.expect(apply(&own, "--style", "hidden"));
+    try std.testing.expect(apply(&own, "--chain-style", "*=hidden"));
+    try std.testing.expect(settle(&own));
+    try std.testing.expect(!own.options.draw.chainEntry("B", 1).?.ligands);
 }
 
 fn parseSize(text: []const u8) ?u32 {

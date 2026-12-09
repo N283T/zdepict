@@ -549,7 +549,13 @@ AlphaFold model of a protein,
 the confident core as a surface and the disordered tails as thread;
 `--style cartoon --style-where '/A:40-60=sticks'` draws one stretch atom by
 atom, and `--style surface --style-where ':100-140=hidden'` cuts one out of
-the surface. A selection names whole residues: a residue with any atom
+the surface. `--style hidden` draws no chain at all but what the other
+two name, and the ligands: `--style hidden --style-where
+':94,96,119=sticks'` is those three residues as sticks with the ligands
+beside them, and the picture is fitted to them. It is short for
+`--chain-style '*=ligands-only'`, so a chain that `--chain-style` names
+keeps its style (`--style hidden --chain-style A=cartoon` is chain A
+alone), and `--ligands none` leaves the residues alone. A selection names whole residues: a residue with any atom
 selected is drawn in the style, and only polymer residues take it (ligands
 go with `--style`, `--hide-ligands` and `--chain-style` as before). A chain
 is drawn as runs of residues of one style, each in that style as a chain of
