@@ -138,7 +138,10 @@ const usage =
     \\                          :NAME, @atom, joined as in '/A:10-20@CA';
     \\                          all, protein, nucleic, polymer, ligand, ion
     \\                          or hetero; 'within <A> of <selection>'; and
-    \\                          ~ (not), & (and), | (or) with parentheses.
+    \\                          ~ (not), & (and), | (or) with parentheses,
+    \\                          as in 'protein & @CA'. /A is the label
+    \\                          chain id (unless --chain-ids auth), :30-280
+    \\                          the author's residue numbers.
     \\      --ligand-carbon <hex>
     \\                          Colour of the ligands' carbon atoms
     \\                          (default: grey)
@@ -887,7 +890,11 @@ pub fn main(init: std.process.Init) !u8 {
                 return Exit.usage_error;
             };
             if (!apply(&args, arg, value)) {
-                fail(io, "invalid value for {s}: {s}", .{ arg, value });
+                var buffer: [512]u8 = undefined;
+                if (zdepict.select.suggest(&buffer, value)) |meant|
+                    fail(io, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ arg, value, meant })
+                else
+                    fail(io, "invalid value for {s}: {s}", .{ arg, value });
                 return Exit.usage_error;
             }
         } else if (arg.len > 1 and arg[0] == '-') {

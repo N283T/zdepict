@@ -535,8 +535,8 @@ A selection is written much as in ChimeraX:
 
 | | |
 |---|---|
-| `/A`, `/A,B` | chains, by the ids `--chain-ids` chooses |
-| `:10`, `:10-20`, `:10,15,20-30` | residues by number: `auth_seq_id`, the one papers use, or `label_seq_id` where there is no other |
+| `/A`, `/A,B` | chains, by the ids `--chain-ids` chooses: the file's own `label_asym_id` unless `--chain-ids auth` |
+| `:10`, `:10-20`, `:10,15,20-30` | residues by number: the author's `auth_seq_id`, the one papers use, or `label_seq_id` where there is no other, whichever ids name the chains |
 | `:HEM`, `:ALA,GLY` | residues by component id |
 | `@CA`, `@N,CA,C` | atoms by name |
 | `/A:10-20@CA` | the three together, each narrowing the one before |
@@ -547,8 +547,18 @@ A selection is written much as in ChimeraX:
 
 Water and hydrogen are not read and are never selected. In an mmCIF file a
 ligand has a `label_asym_id` of its own, so `/A:HEM` finds the haem of
-chain A only with `--chain-ids auth`. What is drawn or coloured is always
-whole residues, whatever atoms the selection names.
+chain A only with `--chain-ids auth`. So `/A:30-280` is, by default, the
+chain whose `label_asym_id` is A, residues 30 to 280 as the authors number
+them: the chain id is the file's, the number the authors'. What is drawn
+or coloured is always whole residues, whatever atoms the selection names.
+
+A word and an address are two selections and are joined with `&`:
+`protein & @CA`, not `protein@CA`. A selection that runs them together is
+refused, and the message gives the one meant:
+
+```text
+zdepict: invalid value for --where: protein@CA; a word and an address are joined with &, as 'protein & @CA'
+```
 
 ## Colours
 
