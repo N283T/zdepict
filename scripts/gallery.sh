@@ -1,94 +1,246 @@
 #!/bin/sh
-# Regenerates docs/gallery from a local PDB mirror.
+# Draws every picture of docs/gallery and writes docs/gallery.md around
+# them.
 #
-#   PDB_MIRROR=/path/to/pdb scripts/gallery.sh
+#   scripts/gallery.sh
 #
-# PDB_MIRROR is the directory that holds data/structures/divided/mmCIF and
-# data/monomers/components.cif.gz.
+# The entries are fetched once from RCSB (BinaryCIF; one is an AlphaFold
+# model that RCSB carries) and the chemical components from its ligand
+# files, into GALLERY_CACHE (default: .cache/gallery). The
+# trajectory example is ztraj's test data and is drawn only when ZTRAJ_DATA
+# points at it.
 set -eu
 
-mirror="${PDB_MIRROR:?set PDB_MIRROR to a local PDB mirror}"
 bin="${ZDEPICT_BIN:-./zig-out/bin/zdepict}"
+cache="${GALLERY_CACHE:-.cache/gallery}"
 out="docs/gallery"
-mkdir -p "$out"
+page="docs/gallery.md"
+mkdir -p "$cache" "$out"
 
+fetch() {
+    [ -s "$2" ] || curl -sSf --max-time 300 -o "$2" "$1"
+}
 entry() {
-    id="$1"
-    mid=$(printf '%s' "$id" | cut -c2-3)
-    printf '%s/data/structures/divided/mmCIF/%s/%s.cif.gz' "$mirror" "$mid" "$id"
+    fetch "https://models.rcsb.org/$1.bcif.gz" "$cache/$1.bcif.gz"
+    printf '%s' "$cache/$1.bcif.gz"
+}
+component() {
+    fetch "https://files.rcsb.org/ligands/download/$1.cif" "$cache/$1.cif"
+    printf '%s' "$cache/$1.cif"
 }
 
-snap() {
-    name="$1"
+# The page is written section by section: a heading, a sentence, and a
+# table of pictures with what was added to the command under each.
+columns=4
+cells=""
+count=0
+
+flush() {
+    [ "$count" -gt 0 ] || return 0
+    {
+        printf '<table>\n'
+        printf '%s' "$cells" | awk -v n="$columns" -F '\t' '
+            { img[NR] = $1; cap[NR] = $2 }
+            END {
+                for (i = 1; i <= NR; i += n) {
+                    printf "<tr>"
+                    for (j = i; j < i + n; j++) printf "<td width=\"%d%%\">%s</td>", 100 / n, (j <= NR ? img[j] : "")
+                    printf "</tr>\n<tr>"
+                    for (j = i; j < i + n; j++) printf "<td>%s</td>", (j <= NR ? cap[j] : "")
+                    printf "</tr>\n"
+                }
+            }'
+        printf '</table>\n\n'
+    } >> "$page"
+    cells=""
+    count=0
+}
+
+section() {
+    flush
+    columns="${3:-4}"
+    printf '## %s\n\n%s\n\n' "$1" "$2" >> "$page"
+}
+
+# cell <file> <caption>: a picture that is already there.
+cell() {
+    cells="$cells<img src=\"gallery/$1\" alt=\"$2\">	<code>$2</code>
+"
+    count=$((count + 1))
+}
+
+# shot <file> <what it is of> [options...]: draws an entry and adds it.
+# The caption is the entry and the options.
+shot() {
+    file="$1"
     id="$2"
     shift 2
-    "$bin" --width 640 --height 480 "$@" -o "$out/$name" "$(entry "$id")"
+    "$bin" --width 480 --height 360 "$@" -o "$out/$file" "$(entry "$id")"
+    cell "$file" "$id${*:+ $*}"
 }
 
-snap 4hhb-cartoon.png 4hhb
-snap 4hhb-atoms.png 4hhb --style atoms
-snap 4hhb-sketch.png 4hhb --look sketch
-snap 4hhb-soft.png 4hhb --look soft --colors 0
-snap 4hhb-flat-pastel.png 4hhb --look flat --palette pastel
-snap 4hhb-residues.png 4hhb --style residues
-snap 4hhb.svg 4hhb
-snap 2rh1-rainbow.png 2rh1
-snap 1gfl-ss.png 1gfl --color ss
-snap 1ehz-trna.png 1ehz
-snap 1bna-dna.png 1bna
-snap 1igt-antibody.png 1igt --color entity --palette vivid
-snap 6vxx-spike.png 6vxx
-snap 1aon-groel.png 1aon --palette earth
-snap 4v9d-ribosome.png 4v9d --palette pastel
-snap 4rhv-capsid.png 4rhv --assembly 1 --color entity --palette pastel
-snap 1stm-capsid.png 1stm --assembly 1
-snap 3j3q-hiv-capsid.png 3j3q --palette earth
-
-# Looks.
-snap 4hhb-comic.png 4hhb --look comic
-snap 4hhb-hatch.png 4hhb --look hatch
-snap 4hhb-blueprint.png 4hhb --look blueprint
-snap 4hhb-chalk.png 4hhb --look chalk
-snap 4hhb-neon.png 4hhb --look neon --colors 0
-snap 4hhb-pixel.png 4hhb --look pixel
-snap 4hhb-sticker.png 4hhb --look sticker
-snap 4hhb-silhouette.svg 4hhb --look silhouette --style surface
-snap 1ehz-neon.png 1ehz --look neon --colors 0
-snap 6vxx-blueprint.png 6vxx --look blueprint
-snap 1igt-hatch.png 1igt --look hatch
-snap 4hhb-atoms-ss.png 4hhb --style atoms --color ss
-snap 4hhb-turned.png 4hhb --rotate 0,90,0
-
-# Chemical components.
-ccd="$mirror/data/monomers/components.cif.gz"
-comp() {
-    name="$1"
+# small <file> <component> [options...]: a chemical component.
+small() {
+    file="$1"
     id="$2"
     shift 2
-    "$bin" --width 480 --height 360 --component "$id" "$@" -o "$out/$name" "$ccd"
+    "$bin" --width 480 --height 360 "$@" -o "$out/$file" "$(component "$id")"
+    cell "$file" "$id.cif${*:+ $*}"
 }
-comp ccd-atp.png ATP
-comp ccd-hem.png HEM
-comp ccd-nad-neon.png NAD --look neon --colors 0
-comp ccd-caffeine-atoms.png CFF --style atoms
-comp ccd-cholesterol-comic.png CLR --look comic
-comp ccd-b12-hatch.png B12 --look hatch
-comp ccd-atp-hydrogens.png ATP --hydrogens
-comp ccd-taxol.svg TA1
 
-# Bonds between residues: the glycans of the spike and their asparagines.
-snap 6vxx-glycans.png 6vxx --zoom 2.4
+rm -f "$out"/*.png "$out"/*.svg "$out"/*.gif
 
-# Movies. A turn needs nothing but the entry; the trajectory is ztraj's
-# test data, drawn when ZTRAJ_DATA points at it.
-snap 4hhb-turn.gif 4hhb --width 320 --height 240 --frames 48
+cat > "$page" <<'EOF'
+# Gallery
+
+What zdepict draws, option by option. Under each picture is what the
+command was given: the entry and the options, as in
+
+```bash
+zdepict -o 4hhb.png 4hhb.cif.gz --style surface
+```
+
+Entries are named by their PDB ID. Every picture here is drawn by
+[scripts/gallery.sh](../scripts/gallery.sh), which also writes this page.
+
+EOF
+
+section "Styles" "What the structure is drawn as. Without \`--style\` a protein or nucleic acid is a cartoon, and a very large structure something coarser."
+shot style-cartoon.png 4hhb
+shot style-backbone.png 4hhb --style backbone
+shot style-putty.png 4hhb --style putty
+shot style-residues.png 4hhb --style residues
+shot style-sticks.png 4hhb --style sticks
+shot style-balls.png 4hhb --style balls
+shot style-atoms.png 4hhb --style atoms
+shot style-surface.png 4hhb --style surface
+
+section "Looks" "How it is drawn: line, light and paper. \`toon\` is the default for cartoons, \`flat\` for the rest."
+shot look-toon.png 4hhb --look toon
+shot look-flat.png 4hhb --look flat
+shot look-soft.png 4hhb --look soft
+shot look-sketch.png 4hhb --look sketch
+shot look-comic.png 4hhb --look comic
+shot look-hatch.png 4hhb --look hatch
+shot look-blueprint.png 4hhb --look blueprint
+shot look-chalk.png 4hhb --look chalk
+shot look-neon.png 4hhb --look neon
+shot look-sticker.png 4hhb --look sticker
+shot look-silhouette.png 4hhb --look silhouette
+shot look-pixel.png 4hhb --look pixel
+
+section "Looks on other styles" "A look goes with any style."
+shot mix-atoms-comic.png 1crn --style atoms --look comic
+shot mix-surface-hatch.png 1igt --style surface --look hatch
+shot mix-sticks-neon.png 1bna --style sticks --look neon
+shot mix-surface-blueprint.png 6vxx --style surface --look blueprint
+shot mix-residues-sticker.png 1ubq --style residues --look sticker
+shot mix-backbone-chalk.png 1aon --style backbone --look chalk
+shot mix-surface-soft.png 1gfl --style surface --look soft
+shot mix-putty-sketch.png 1mbn --style putty --look sketch
+
+section "Colour" "What the colours stand for. Without \`--color\` several chains are coloured by chain and one chain as a rainbow."
+shot color-chain.png 4hhb --color chain
+shot color-entity.png 4hhb --color entity
+shot color-ss.png 1gfl --color ss
+shot color-rainbow.png 2rh1 --color rainbow
+shot color-bfactor.png 1ubq --color bfactor
+shot color-residue.png 1ubq --style residues --color residue
+shot color-hydrophobicity.png 1fqy --style surface --color hydrophobicity
+shot color-element.png 1crn --style balls --color element
+shot color-plddt.png AF_AFP04637F1 --color plddt
+
+section "Palettes" "The colours that chains and entities are given." 5
+shot palette-default.png 1aon
+shot palette-pastel.png 1aon --palette pastel
+shot palette-vivid.png 1aon --palette vivid
+shot palette-earth.png 1aon --palette earth
+shot palette-colorblind.png 1aon --palette colorblind
+
+section "Colours of your own" "A chain, or any selection of residues, in a colour you name."
+shot own-chain-color.png 4hhb --chain-color A=#d04a4a,C=#d04a4a,B=#e8e2d4,D=#e8e2d4
+shot own-paint.png 1ubq --color chain --paint :1-17=#f7a41d --paint :23-34=#3b6fb6
+shot own-ligand-carbon.png 1atp --ligand-carbon '#f7a41d' --zoom 1.6
+shot own-background.png 1ehz --background '#1b2a41'
+
+section "Helices and bases" "How a cartoon draws helices, and a nucleic acid its bases."
+shot cartoon-ribbon.png 1mbn
+shot cartoon-cylinder.png 1mbn --helix cylinder
+shot nucleic-rods.png 1ehz
+shot nucleic-slabs.png 1ehz --nucleic slabs
+shot nucleic-rings.png 1bna --nucleic rings
+shot nucleic-protein.png 1tgh
+shot nucleosome.png 1aoi
+shot smooth.png 1mbn --smooth 6
+
+section "Ligands and side chains" "Ligands are drawn with the structure. Side chains come with \`--pocket\` or \`--sticks\`, and a chain may have a style of its own."
+shot ligand-auto.png 1atp
+shot ligand-spheres.png 1atp --ligands spheres
+shot ligand-none.png 1atp --ligands none
+shot pocket.png 1atp --pocket 4 --zoom 2.2
+shot sticks-selection.png 1mbn --sticks "within 5 of :HEM" --zoom 1.3
+shot chain-style.png 2btf --chain-style A=surface
+shot chain-hidden.png 1tgh --chain-style A=hidden
+shot glycans.png 6vxx --color entity --palette pastel
+
+section "Assemblies and large structures" "\`--assembly\` builds a biological assembly from the entry's operations. A very large structure is drawn coarser by itself."
+shot assembly-1stm.png 1stm --assembly 1
+shot assembly-4rhv.png 4rhv --assembly 1 --color entity --palette pastel
+shot assembly-5ire.png 5ire --assembly 1 --palette earth
+shot assembly-1bl8.png 1bl8 --assembly 1
+shot large-1aon.png 1aon --palette earth
+shot large-6n2y.png 6n2y
+shot large-4v9d.png 4v9d --palette pastel
+shot large-3j3q.png 3j3q --palette earth
+
+section "Small molecules" "A chemical component, an SDF or molfile, MOL2 or XYZ. Hydrogens are left out unless asked for."
+small small-atp.png ATP
+small small-hem.png HEM
+small small-caffeine-atoms.png CFF --style atoms
+small small-cholesterol-comic.png CLR --look comic
+small small-b12-hatch.png B12 --look hatch
+small small-nad-neon.png NAD --look neon
+small small-atp-hydrogens.png ATP --hydrogens
+small small-taxol.svg TA1
+
+section "Line and light" "The sliders of the viewer, as options. Each look starts from values of its own."
+shot line-outline-0.png 1ubq --outline 0
+shot line-outline-4.png 1ubq --outline 4
+shot line-ink-tint-0.png 1ubq --ink-tint 0
+shot line-detail-4.png 1ubq --detail 4
+shot light-contrast-0.png 1ubq --contrast 0
+shot light-contrast-2.png 1ubq --contrast 2
+shot light-gloss-4.png 1ubq --gloss 4
+shot light-occlusion-3.png 1ubq --occlusion 3
+shot light-fog-0.png 1aon --fog 0
+shot light-fog-1.png 1aon --fog 1
+shot light-no-shadow.png 1ubq --no-shadow
+shot light-background-none.png 1ubq --look hatch --background none
+shot light-glow-0.png 1ubq --look neon --glow 0
+shot light-glow-4.png 1ubq --look neon --glow 4
+shot light-neon-none.png 1ubq --look neon --background none
+
+section "View" "The view is chosen so that the structure shows its broad side; turn, enlarge and move it from there."
+shot view-auto.png 1gfl
+shot view-rotate.png 1gfl --rotate 90,0,0
+shot view-zoom.png 1gfl --zoom 1.8
+shot view-pan.png 1gfl --zoom 1.8 --pan 0.25,0.2
+
+section "SVG" "Flat shapes that stay sharp at any size. The looks \`sticker\` and \`silhouette\` apply." 3
+shot svg-cartoon.svg 4hhb
+shot svg-sticker.svg 1ehz --look sticker
+shot svg-silhouette.svg 4hhb --look silhouette --style surface
+
+section "Movies" "A turn of the structure, the models of an entry, or a trajectory, as GIF, APNG, MP4 or WebM." 3
+"$bin" --width 320 --height 240 --frames 48 -o "$out/movie-turn.gif" "$(entry 4hhb)"
+cell movie-turn.gif "-o 4hhb.gif 4hhb"
+"$bin" --width 320 --height 240 --models --fps 8 -o "$out/movie-models.gif" "$(entry 1l2y)"
+cell movie-models.gif "-o 1l2y.gif 1l2y --models"
 if [ -n "${ZTRAJ_DATA:-}" ]; then
-    "$bin" --width 320 --height 240 -o "$out/1l2y-trajectory.gif" \
-        -t "$ZTRAJ_DATA/1l2y.xtc" "$ZTRAJ_DATA/1l2y.pdb"
+    "$bin" --width 320 --height 240 -o "$out/movie-trajectory.gif" -t "$ZTRAJ_DATA/1l2y.xtc" "$ZTRAJ_DATA/1l2y.pdb"
+    cell movie-trajectory.gif "-o 1l2y.gif -t 1l2y.xtc 1l2y.pdb"
 fi
-
-# An NMR ensemble, model by model.
-snap 1l2y-models.gif 1l2y --width 320 --height 240 --models --fps 8
+flush
 
 # The viewer, empty: open it and drop a file on it.
 "$bin" --format html -o docs/viewer.html

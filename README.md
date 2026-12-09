@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/art/hero-dark.png">
+    <img src="docs/art/hero-light.png" alt="zdepict: molecular depiction. Caffeine, a transfer RNA, a nucleosome, an antibody, haemoglobin and a virus capsid, each drawn in a different look." width="900">
+  </picture>
+</p>
+
 # zdepict
 
 Pictures of biomolecular structures and small molecules. zdepict reads
@@ -15,25 +22,14 @@ dependencies; the command-line program uses
 
 | | | |
 |---|---|---|
-| ![4hhb](docs/gallery/4hhb-cartoon.png) | ![4hhb sketch](docs/gallery/4hhb-sketch.png) | ![4hhb residues](docs/gallery/4hhb-residues.png) |
-| `4hhb` | `--look sketch` | `--style residues` |
-| ![2rh1](docs/gallery/2rh1-rainbow.png) | ![1gfl](docs/gallery/1gfl-ss.png) | ![1ehz](docs/gallery/1ehz-trna.png) |
-| `2rh1` | `1gfl --color ss` | `1ehz` |
-| ![1aon](docs/gallery/1aon-groel.png) | ![1stm](docs/gallery/1stm-capsid.png) | ![3j3q](docs/gallery/3j3q-hiv-capsid.png) |
-| `1aon --palette earth` | `1stm --assembly 1` | `3j3q --palette earth` (2.4 million atoms) |
-| ![comic](docs/gallery/4hhb-comic.png) | ![hatch](docs/gallery/1igt-hatch.png) | ![blueprint](docs/gallery/6vxx-blueprint.png) |
-| `--look comic` | `1igt --look hatch` | `6vxx --look blueprint` |
-| ![chalk](docs/gallery/4hhb-chalk.png) | ![neon](docs/gallery/1ehz-neon.png) | ![pixel](docs/gallery/4hhb-pixel.png) |
-| `--look chalk` | `1ehz --look neon` | `--look pixel` |
-| ![ATP](docs/gallery/ccd-atp.png) | ![HEM](docs/gallery/ccd-hem.png) | ![caffeine](docs/gallery/ccd-caffeine-atoms.png) |
-| `--component ATP` | `--component HEM` | `--component CFF --style atoms` |
-| ![glycans](docs/gallery/6vxx-glycans.png) | ![turn](docs/gallery/4hhb-turn.gif) | ![trajectory](docs/gallery/1l2y-trajectory.gif) |
-| `6vxx --zoom 2.4`: glycans and disulfides | `-o 4hhb.gif` | `-o 1l2y.gif -t 1l2y.xtc 1l2y.pdb` |
-| ![models](docs/gallery/1l2y-models.gif) | | |
-| `1l2y --models`: an NMR ensemble | | |
+| ![cartoon](docs/gallery/style-cartoon.png) | ![surface, hatch](docs/gallery/mix-surface-hatch.png) | ![neon](docs/gallery/look-neon.png) |
+| `4hhb` | `1igt --style surface --look hatch` | `4hhb --look neon` |
+| ![capsid](docs/gallery/assembly-4rhv.png) | ![caffeine](docs/gallery/small-caffeine-atoms.png) | ![turn](docs/gallery/movie-turn.gif) |
+| `4rhv --assembly 1 --color entity --palette pastel` | `CFF.cif --style atoms` | `-o 4hhb.gif` |
 
-Every picture in [docs/gallery](docs/gallery) is made by
-[scripts/gallery.sh](scripts/gallery.sh).
+The [gallery](docs/gallery.md) shows every style, look and colouring, option
+by option, and [docs/art.md](docs/art.md) a few posters made from zdepict
+pictures.
 
 ## Build
 

@@ -40,7 +40,8 @@ Output:
                           are movies (below).
       --width <px>        Image width (default: 800)
       --height <px>       Image height (default: 600)
-      --background <hex>  Background colour such as '#ffffff'
+      --background <hex>  Background colour such as '#ffffff', or
+                          'none' for a transparent one in every look
                           (default: transparent, or the look's own)
 
 What to draw:
@@ -155,6 +156,9 @@ PNG only:
       --contrast <0-4>    Depth of the shading by light: 0 is flat
                           colour, 1 the look's own (default: 1)
       --gloss <0-5>       Strength of the highlight; 0 is matt
+                          (default: 1)
+      --glow <0-8>        Reach of the glow of the neon look, as a
+                          multiple of its own; 0 is none
                           (default: 1)
       --no-shadow         No drop shadow
       --occlusion <0-3>   Contact shadows: darkens what lies behind its
@@ -325,7 +329,7 @@ gives one chain a colour of its own, over any colouring, and
   around it, and `--color auto` is one colour a chain. It suits
   `--style surface` and `atoms` best.
 
-  | ![sticker](gallery/4hhb-sticker.png) | ![silhouette](gallery/4hhb-silhouette.svg) |
+  | ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) |
   |---|---|
   | `--look sticker` | `--look silhouette --style surface -o 4hhb.svg` |
 
@@ -351,7 +355,9 @@ that way: `toon`, `flat`, `soft`, `sketch`, `comic`, `neon`, `pixel`,
   line's width.
 
 `hatch`, `blueprint`, `chalk` and `neon` bring their own background;
-`--background` replaces it.
+`--background` replaces it, and `--background none` leaves it out, for
+laying the picture on a backdrop of your own. The glow of `neon` is then
+translucent light, made for a dark one.
 
 ## View
 
