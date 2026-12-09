@@ -116,6 +116,10 @@ pub const Options = struct {
     /// With `see_through`: the colour of the glass's outline, in place of
     /// the look's own ink.
     glass_ink: ?style.Rgb = null,
+    /// With `glass_rim`: the colour the glass turns to where it turns away
+    /// from the viewer, as far as the rim makes it opaque there; `null`
+    /// keeps the glass's own colour.
+    glass_rim_color: ?style.Rgb = null,
     /// With `see_through`: ids (see `style.Options.chain_ids`) of the
     /// chains whose surface stays opaque, under the glass of the others.
     solid: []const []const u8 = &.{},
@@ -1070,6 +1074,16 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
             const p = i / 4;
             const turned_away = glassRim(f.at(p % image.width, p / image.width));
             through = face_on + (1 - face_on) * rim * turned_away;
+            if (options.glass_rim_color) |edge| {
+                // On the glass itself, not on its shadow or its outline,
+                // and nearer the silhouette than the rim's opacity rises,
+                // so that the glass keeps its colour on the turning faces.
+                const toward = rim * turned_away * turned_away * f.coverAt(p % image.width, p / image.width);
+                for (0..3) |k| {
+                    const mixed = @as(f32, @floatFromInt(top[k])) * (1 - toward) + @as(f32, @floatFromInt(edge[k])) * toward;
+                    top[k] = @intFromFloat(@round(std.math.clamp(mixed, 0, 255)));
+                }
+            }
         }
         if (body) |drawn| {
             // Whole where the border has nothing under it; a gap in the
@@ -1181,6 +1195,8 @@ fn glassRim(toward: f32) f32 {
 /// drawn, as the silhouette is edge-on.
 const Facing = struct {
     values: []f32,
+    /// The part of each pixel the glass covers, 0 to 1.
+    cover: []f32,
     width: usize,
     height: usize,
     /// Side of a large pixel of the `pixel` look, else 1.
@@ -1190,6 +1206,9 @@ const Facing = struct {
         const width = target.width / ss;
         const height = target.height / ss;
         const values = try gpa.alloc(f32, width * height);
+        errdefer gpa.free(values);
+        const cover = try gpa.alloc(f32, width * height);
+        const samples: f32 = @floatFromInt(ss * ss);
         for (0..height) |y| {
             for (0..width) |x| {
                 var sum: f32 = 0;
@@ -1203,20 +1222,31 @@ const Facing = struct {
                     }
                 }
                 values[y * width + x] = if (count > 0) sum / count else 0;
+                cover[y * width + x] = count / samples;
             }
         }
-        return .{ .values = values, .width = width, .height = height, .cell = cell };
+        return .{ .values = values, .cover = cover, .width = width, .height = height, .cell = cell };
     }
 
     fn deinit(self: *Facing, gpa: std.mem.Allocator) void {
         gpa.free(self.values);
+        gpa.free(self.cover);
     }
 
     /// At pixel (`x`, `y`) of the finished picture.
     fn at(self: Facing, x: usize, y: usize) f32 {
+        return self.values[self.index(x, y)];
+    }
+
+    /// The part of pixel (`x`, `y`) of the finished picture the glass covers.
+    fn coverAt(self: Facing, x: usize, y: usize) f32 {
+        return self.cover[self.index(x, y)];
+    }
+
+    fn index(self: Facing, x: usize, y: usize) usize {
         const fx = @min(x / self.cell, self.width - 1);
         const fy = @min(y / self.cell, self.height - 1);
-        return self.values[fy * self.width + fx];
+        return fy * self.width + fx;
     }
 };
 
@@ -1929,6 +1959,30 @@ test "glass with a rim is clearer face-on and opaque edge-on, in the ink asked f
     try std.testing.expect(most[1] > 240);
     try std.testing.expect(least[1] < 40);
     try std.testing.expect(red[0] == 0 and red[1] > 20);
+}
+
+test "a rim colour colours the glass where it turns away and not face-on" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 160, .height = 120, .shadow = false, .see_through = 0.5, .glass = .{ 200, 20, 40 }, .glass_shade = 0, .glass_rim = 1, .glass_ink = .{ 200, 20, 40 }, .draw = .{ .style = .surface, .ligands = .none } };
+    var plain = try rasterize(gpa, &loaded, options);
+    defer plain.deinit(gpa);
+    options.glass_rim_color = .{ 255, 255, 255 };
+    var white = try rasterize(gpa, &loaded, options);
+    defer white.deinit(gpa);
+    var whiter: usize = 0;
+    var same: usize = 0;
+    for (0..plain.rgba.len / 4) |i| {
+        const a = plain.rgba[i * 4 ..][0..4];
+        const b = white.rgba[i * 4 ..][0..4];
+        if (a[3] == 0) continue;
+        try std.testing.expectEqual(a[3], b[3]);
+        if (@as(u32, b[1]) > @as(u32, a[1]) + 60) whiter += 1;
+        if (a[1] == b[1]) same += 1;
+    }
+    try std.testing.expect(whiter > 20);
+    try std.testing.expect(same > 20);
 }
 
 test "the listing names each chain and ligand by the ids the options take" {

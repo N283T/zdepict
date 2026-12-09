@@ -439,6 +439,19 @@ is a clear drop with a white rim; amber glass (`--glass '#f0a030'
 settings with `--glass '#9cc4e4'` and the default ink give frosted glass.
 With `--glass-shade 1` the rim keeps the light's shading as well.
 
+`--glass-rim-color '#ffffff'` is the colour the glass turns to at its
+edge, in place of its own: coloured glass with a white or lit rim, such as
+`--glass '#e01830' --glass-rim 1 --glass-shade 0 --glass-rim-color
+'#ffffff'` on black, red glass with a white edge. The colour rises closer
+to the silhouette than the rim's opacity does (with the square of how far
+the glass turns away), so the turning faces keep the glass's colour; it
+lies on the glass itself, not on its outline, which `--glass-ink` sets.
+Coloured glass on black is not darkened by the rim: where it turns
+edge-on it is its full colour, and face-on it is as clear as the rim
+makes it, so that red glass at `--see-through 0.25 --glass-rim 1` is a
+dark red face with a bright red edge; a higher `--see-through` keeps more
+of the red face-on.
+
 `--over <selection>` lifts residues over the glass in the same way, in the
 selection language of `--sticks` and `--paint`: `--over ':CRO'` draws the
 chromophore of a fluorescent protein, which is part of its chain, as

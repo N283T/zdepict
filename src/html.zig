@@ -45,6 +45,7 @@ pub const Initial = struct {
     glass_rim: f32 = 0,
     /// 0xRRGGBB: the colour of the glass's outline.
     glass_ink: ?u32 = null,
+    glass_rim_color: ?u32 = null,
     /// With `see_through`: a selection drawn over the glass, or empty.
     over: []const u8 = "",
     /// 0xRRGGBB: one colour for what `over` draws.

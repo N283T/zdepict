@@ -97,6 +97,10 @@ const usage =
     \\                          face-on and opaque where it turns away, as
     \\                          glass and water are; 1 leaves the middle
     \\                          nearly clear (default: 0)
+    \\      --glass-rim-color <hex>
+    \\                          With --glass-rim: the colour the surface
+    \\                          turns to where it turns away, such as white
+    \\                          for a lit rim (default: its own colour)
     \\      --glass-ink <hex>   With --see-through: the colour of the
     \\                          surface's outline, such as a light one on a
     \\                          dark background
@@ -344,17 +348,17 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",             "--output",         "--format",        "--width",        "--height",       "--background",    "--style",
-    "--color",        "--palette",        "--ligands",       "--links",        "--smooth",       "--look",          "--outline",
-    "--fog",          "--supersample",    "--assembly",      "--colors",       "--rotate",       "--zoom",          "--component",
-    "--pan",          "--out-dir",        "--inputs",        "-j",             "--jobs",         "-t",              "--trajectory",
-    "--fps",          "--first",          "--last",          "--stride",       "--frames",       "--smooth-frames", "--occlusion",
-    "--chain-color",  "--ligand-carbon",  "--helix",         "--nucleic",      "--chain-style",  "--chain-ids",     "--pocket",
-    "--sticks",       "--paint",          "--ink-tint",      "--detail",       "--contrast",     "--gloss",         "--glow",
-    "--saturation",   "--scale",          "--element-color", "--see-through",  "--within",       "--fill",          "--glass",
-    "--hide-ligands", "--solid",          "--along",         "--ligand-color", "--ligand-scale", "--over",          "--trim-margin",
-    "--where",        "--where-centroid", "--where-b",       "--glass-shade",  "--glass-rim",    "--glass-ink",     "--over-color",
-    "--over-scale",   "--backbone-scale", "--dots",
+    "-o",             "--output",         "--format",         "--width",        "--height",       "--background",    "--style",
+    "--color",        "--palette",        "--ligands",        "--links",        "--smooth",       "--look",          "--outline",
+    "--fog",          "--supersample",    "--assembly",       "--colors",       "--rotate",       "--zoom",          "--component",
+    "--pan",          "--out-dir",        "--inputs",         "-j",             "--jobs",         "-t",              "--trajectory",
+    "--fps",          "--first",          "--last",           "--stride",       "--frames",       "--smooth-frames", "--occlusion",
+    "--chain-color",  "--ligand-carbon",  "--helix",          "--nucleic",      "--chain-style",  "--chain-ids",     "--pocket",
+    "--sticks",       "--paint",          "--ink-tint",       "--detail",       "--contrast",     "--gloss",         "--glow",
+    "--saturation",   "--scale",          "--element-color",  "--see-through",  "--within",       "--fill",          "--glass",
+    "--hide-ligands", "--solid",          "--along",          "--ligand-color", "--ligand-scale", "--over",          "--trim-margin",
+    "--where",        "--where-centroid", "--where-b",        "--glass-shade",  "--glass-rim",    "--glass-ink",     "--glass-rim-color",
+    "--over-color",   "--over-scale",     "--backbone-scale", "--dots",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -527,6 +531,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.glass_rim = rim;
     } else if (eql(u8, name, "--glass-ink")) {
         o.glass_ink = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--glass-rim-color")) {
+        o.glass_rim_color = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--solid")) {
         var ids = std.mem.tokenizeScalar(u8, value, ',');
         while (ids.next()) |id| {
@@ -1175,6 +1181,7 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .glass_shade = options.glass_shade,
         .glass_rim = options.glass_rim,
         .glass_ink = if (options.glass_ink) |rgb| zdepict.style.pack(rgb) else null,
+        .glass_rim_color = if (options.glass_rim_color) |rgb| zdepict.style.pack(rgb) else null,
         .backbone_scale = options.draw.backbone_scale,
         .dots = options.dots,
         .over = options.over,
