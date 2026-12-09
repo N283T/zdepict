@@ -228,6 +228,11 @@ const usage =
     \\      --colors <n>        Palette size, 2-256, or 0 for full colour
     \\                          (default: 256; a palette makes a smaller file)
     \\
+    \\      --where <selection> After drawing a PNG with --output, write a line
+    \\                          for each atom of the selection on standard
+    \\                          output: chain, residue name, residue number,
+    \\                          atom name and x and y in pixels of the
+    \\                          picture, apart by tabs
     \\      --list              Write the entry's title, chains, ligands and
     \\                          assemblies, with the ids the options take,
     \\                          and no picture
@@ -261,6 +266,8 @@ const Args = struct {
     verbose: bool = false,
     /// Write what the entry holds instead of a picture.
     list: bool = false,
+    /// A selection whose atoms' places in the picture are written.
+    where: ?[]const u8 = null,
     all_components: bool = false,
     options: zdepict.Options = .{},
     /// What `options.draw.chain_colors` points into.
@@ -306,7 +313,7 @@ const valued = [_][]const u8{
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over", "--trim-margin",
+    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over", "--trim-margin", "--where",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -449,6 +456,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const opacity = std.fmt.parseFloat(f32, value) catch return false;
         if (!(opacity >= 0 and opacity <= 1)) return false;
         o.see_through = opacity;
+    } else if (eql(u8, name, "--where")) {
+        if (!isSelection(value)) return false;
+        args.where = value;
     } else if (eql(u8, name, "--over")) {
         if (!isSelection(value)) return false;
         o.over = value;
@@ -811,6 +821,12 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
         fail(io, "--along needs --assembly", .{});
         return Exit.usage_error;
     }
+    if (args.where != null and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
+        (args.format orelse .png) != .png or std.ascii.endsWithIgnoreCase(args.output.?, ".svg")))
+    {
+        fail(io, "--where writes where atoms are in one PNG written with --output", .{});
+        return Exit.usage_error;
+    }
     if (args.models and args.trajectory != null) {
         fail(io, "--models and --trajectory cannot be combined", .{});
         return Exit.usage_error;
@@ -1113,6 +1129,9 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     const path = args.inputs.items[0];
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
+    // Where `--where` finds its atoms.
+    var places: std.Io.Writer.Allocating = .init(gpa);
+    defer places.deinit();
     var summary: zdepict.Summary = undefined;
     if (args.list) {
         const source = zdepict.input.readFile(gpa, io, path) catch |err| {
@@ -1136,16 +1155,21 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         };
         defer loaded.deinit();
         summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
+        if (args.where) |selection| try zdepict.where(gpa, &loaded, args.options, selection, &places.writer);
     } else {
         const source = zdepict.input.readFile(gpa, io, path) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
             return Exit.failure;
         };
         defer gpa.free(source);
-        summary = zdepict.render(gpa, source, &out.writer, args.options) catch |err| {
+        var loaded = zdepict.load(gpa, source, args.options) catch |err| {
             fail(io, "cannot draw {s}: {s}", .{ path, reason(err) });
             return Exit.failure;
         };
+        defer loaded.deinit();
+        summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
+        summary.component = null;
+        if (args.where) |selection| try zdepict.where(gpa, &loaded, args.options, selection, &places.writer);
     }
 
     if (args.output) |output| {
@@ -1158,6 +1182,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     }
     warnCut(io, stem(path), summary);
     if (args.verbose) report(io, stem(path), summary, out.written().len);
+    if (args.where != null) try std.Io.File.stdout().writeStreamingAll(io, places.written());
     return Exit.success;
 }
 

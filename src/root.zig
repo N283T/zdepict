@@ -233,6 +233,40 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
     }
 }
 
+/// Writes where in the PNG `options` make of `loaded` each atom of
+/// `selection` is drawn, one line an atom: its chain (by the ids
+/// `options.draw.chain_ids` asks for), residue name, residue number and
+/// atom name, and x and y in pixels from the picture's top left corner, so
+/// that the middle of the first pixel is at 0.5. Atoms that are hidden or
+/// lie outside the picture are written all the same. A chemical component
+/// has no residues and writes nothing.
+pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, selection: []const u8, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return,
+    };
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const chosen = try select.lenientAtoms(arena_state.allocator(), model, selection, options.draw.chain_ids);
+    const drawn = sized(loaded, options);
+    const view = turned(loaded.view, drawn.turn);
+    const style_drawn = solid.resolveStyle(model, drawn.draw.style);
+    const placed = place(loaded, drawn, view, style_drawn, resolveLook(drawn.draw.look, style_drawn, false), 1);
+    const cell: f32 = @floatFromInt(placed.cell);
+    for (model.atoms, chosen) |*atom, picked| {
+        if (!picked) continue;
+        const p = view.apply(atom.pos);
+        try w.print("{s}\t{s}\t{d}\t{s}\t{d:.1}\t{d:.1}\n", .{
+            model.chainId(atom.chain, options.draw.chain_ids),
+            model.componentId(atom.comp_key),
+            atom.number,
+            atom.nameText(),
+            (placed.origin_x + p[0] * placed.scale) * cell,
+            (placed.origin_y - p[1] * placed.scale) * cell,
+        });
+    }
+}
+
 pub const LoadError = structure.ReadError || compound.ReadError || error{NoSymmetryAxis};
 pub const RenderError = LoadError || std.Io.Writer.Error;
 
@@ -1645,6 +1679,37 @@ test "residues named to be over a see-through surface are drawn on it" {
     var none = try rasterize(gpa, &loaded, options);
     defer none.deinit(gpa);
     try std.testing.expectEqualSlices(u8, under.rgba, none.rgba);
+}
+
+test "where an atom is said to be is the middle of its sphere in the picture" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const zinc = [_]style.ChainStyle{ .{ .asym = "*", .style = null }, .{ .asym = "B", .style = null, .ligands = true } };
+    const options: Options = .{ .width = 160, .height = 120, .shadow = false, .keep_frame = true, .turn = turnFromDegrees(.{ 10, 30, 0 }), .draw = .{ .ligands = .spheres, .chain_styles = &zinc } };
+    var image = try rasterize(gpa, &loaded, options);
+    defer image.deinit(gpa);
+    var sum = [3]f64{ 0, 0, 0 };
+    for (0..image.height) |y| {
+        for (0..image.width) |x| {
+            const a: f64 = @floatFromInt(image.rgba[(y * image.width + x) * 4 + 3]);
+            sum[0] += a * (@as(f64, @floatFromInt(x)) + 0.5);
+            sum[1] += a * (@as(f64, @floatFromInt(y)) + 0.5);
+            sum[2] += a;
+        }
+    }
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try where(gpa, &loaded, options, ":ZN", &out.writer);
+    var fields = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\t');
+    try std.testing.expectEqualStrings("B", fields.next().?);
+    try std.testing.expectEqualStrings("ZN", fields.next().?);
+    _ = fields.next();
+    try std.testing.expectEqualStrings("ZN", fields.next().?);
+    const x = try std.fmt.parseFloat(f64, fields.next().?);
+    const y = try std.fmt.parseFloat(f64, fields.next().?);
+    try std.testing.expectApproxEqAbs(sum[0] / sum[2], x, 0.1);
+    try std.testing.expectApproxEqAbs(sum[1] / sum[2], y, 0.1);
 }
 
 test "render writes a deterministic SVG" {

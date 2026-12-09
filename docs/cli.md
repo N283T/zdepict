@@ -576,6 +576,27 @@ is drawn ends, about 2 A past the atoms, with room for the ink and, unless
 `--no-shadow`, the drop shadow.
 `-v` reports the size and the scale of the PNG it wrote.
 
+## Where atoms are
+
+`--where <selection>` writes, once the PNG is written with `--output`, one
+line on standard output for each atom of the selection: its chain (by the
+id `--chain-ids` chooses), residue name, residue number, atom name, and x
+and y in pixels of the picture as written, after `--trim`, from its top
+left corner, so that the middle of the first pixel is at 0.5. The fields
+are apart by tabs, and labels can be placed from them without a second
+picture to find the atoms in:
+
+```text
+$ zdepict 6a2w.cif.gz --where ':CA' -o 6a2w.png
+B	CA	201	CA	494.5	503.1
+C	CA	202	CA	574.3	508.5
+```
+
+Unlike the other selections it names atoms one by one, so `/A:10@CA,CB`
+is two lines. An atom that is hidden or outside the picture is written all
+the same. It takes one PNG; with an SVG, a movie, the viewer or `--out-dir`
+it is a usage error.
+
 ## Chemical components
 
 ```bash

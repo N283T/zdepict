@@ -54,6 +54,19 @@ pub fn residues(arena: Allocator, s: *const structure.Structure, text: []const u
     return mask;
 }
 
+/// As `evaluate`, atom by atom, with a text that is not a selection
+/// selecting nothing.
+pub fn lenientAtoms(arena: Allocator, s: *const structure.Structure, text: []const u8, ids: structure.ChainIds) Allocator.Error![]bool {
+    return evaluate(arena, s, text, ids) catch |err| switch (err) {
+        error.BadSelection => blk: {
+            const none = try arena.alloc(bool, s.atoms.len);
+            @memset(none, false);
+            break :blk none;
+        },
+        error.OutOfMemory => error.OutOfMemory,
+    };
+}
+
 /// As `residues`, for drawing: a text that is not a selection selects
 /// nothing. Whoever takes the text from a person checks it with `valid`.
 pub fn lenient(arena: Allocator, s: *const structure.Structure, text: []const u8, ids: structure.ChainIds) Allocator.Error![]bool {
