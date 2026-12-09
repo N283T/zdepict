@@ -37,8 +37,10 @@ const usage =
     \\                          are movies (below).
     \\      --width <px>        Image width (default: 800)
     \\      --height <px>       Image height (default: 600)
-    \\      --background <hex>  Background colour such as '#ffffff'
-    \\                          (default: transparent, or the look's own)
+    \\      --background <hex>  Background colour such as '#ffffff', or
+    \\                          'none' for a transparent one in every look
+    \\                          (default: transparent, or the look's own
+    \\                          paper for blueprint, chalk, neon and hatch)
     \\
     \\What to draw:
     \\      --assembly <id>     Draw this biological assembly instead of the
@@ -153,6 +155,8 @@ const usage =
     \\                          colour, 1 the look's own (default: 1)
     \\      --gloss <0-5>       Strength of the highlight; 0 is matt
     \\                          (default: 1)
+    \\      --glow <0-8>        Reach of the glow of the neon look, as a
+    \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
     \\      --occlusion <0-3>   Contact shadows: darkens what lies behind its
     \\                          surroundings; 0 for none (default: 1)
@@ -217,14 +221,13 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",              "--output",      "--format",   "--width",       "--height",        "--background", "--style",
-    "--color",         "--palette",     "--ligands",  "--links",       "--smooth",        "--look",       "--outline",
-    "--fog",           "--supersample", "--assembly", "--colors",      "--rotate",        "--zoom",       "--component",
-    "--pan",
-    "--out-dir",       "--inputs",      "-j",         "--jobs",        "-t",              "--trajectory", "--fps",
-    "--first",         "--last",        "--stride",   "--frames",      "--smooth-frames", "--occlusion",  "--chain-color",
-    "--ligand-carbon", "--helix",       "--nucleic",  "--chain-style", "--chain-ids",     "--pocket",     "--sticks",
-    "--paint",         "--ink-tint",    "--detail",   "--contrast",    "--gloss",
+    "-o",            "--output",        "--format",   "--width",   "--height",      "--background",    "--style",
+    "--color",       "--palette",       "--ligands",  "--links",   "--smooth",      "--look",          "--outline",
+    "--fog",         "--supersample",   "--assembly", "--colors",  "--rotate",      "--zoom",          "--component",
+    "--pan",         "--out-dir",       "--inputs",   "-j",        "--jobs",        "-t",              "--trajectory",
+    "--fps",         "--first",         "--last",     "--stride",  "--frames",      "--smooth-frames", "--occlusion",
+    "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
+    "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -288,7 +291,13 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--height")) {
         o.height = parseSize(value) orelse return false;
     } else if (eql(u8, name, "--background")) {
-        o.background = style.parseColor(value) orelse return false;
+        if (eql(u8, value, "none")) {
+            o.background = null;
+            o.transparent = true;
+        } else {
+            o.background = style.parseColor(value) orelse return false;
+            o.transparent = false;
+        }
     } else if (eql(u8, name, "--style")) {
         o.draw.style = std.meta.stringToEnum(style.Style, value) orelse return false;
     } else if (eql(u8, name, "--color")) {
@@ -398,6 +407,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 5)) return false;
         o.gloss = v;
+    } else if (eql(u8, name, "--glow")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0 and v <= 8)) return false;
+        o.glow = v;
     } else if (eql(u8, name, "--occlusion")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 3)) return false;

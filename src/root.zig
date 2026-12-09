@@ -75,6 +75,8 @@ pub const Options = struct {
     /// `null` leaves the background transparent, or gives the look's own
     /// background for the looks that have one.
     background: ?style.Rgb = null,
+    /// No background at all, in a look that has paper of its own too.
+    transparent: bool = false,
     // The rest applies to PNG only, but that the silhouette look as SVG
     // has `outline` and the sticker's border as SVG has `shadow`.
     /// Outline width in pixels; 0 draws no ink, `null` is the look's own
@@ -85,6 +87,8 @@ pub const Options = struct {
     detail: f32 = 1,
     contrast: f32 = 1,
     gloss: f32 = 1,
+    /// Reach of the glow of `neon`, as a multiple of its own.
+    glow: f32 = 1,
     /// The drop shadow on the background.
     shadow: bool = true,
     /// Strength of the contact shadows, 0 to 1: the darkening of what lies
@@ -149,8 +153,11 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) (struc
     var points: std.ArrayList(vec.Vec3) = .empty;
     defer points.deinit(gpa);
 
-    const small_format = if (options.component == null) small.detect(source) else null;
-    if (small_format != null or options.component != null or compound.looksLike(source)) {
+    // BinaryCIF is an entry whatever its bytes happen to spell: packed
+    // columns have been taken for a small molecule's text before.
+    const binary = bcif.looksLike(source);
+    const small_format = if (options.component == null and !binary) small.detect(source) else null;
+    if (small_format != null or options.component != null or (!binary and compound.looksLike(source))) {
         var c = if (small_format) |format|
             try small.read(gpa, source, format, .{ .hydrogens = options.hydrogens })
         else
@@ -532,6 +539,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         .supersample = ss,
         .outline = outline,
         .background = options.background,
+        .transparent = options.transparent,
         .shadow = shadow,
         .occlusion = std.math.clamp(options.occlusion, 0, 1),
         .fog = options.fog,
@@ -539,6 +547,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         .detail = options.detail,
         .contrast = std.math.clamp(options.contrast, 0, 2),
         .gloss = std.math.clamp(options.gloss, 0, 2),
+        .glow = std.math.clamp(options.glow, 0, 8),
     });
     if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look };
 

@@ -1,0 +1,164 @@
+# Gallery
+
+What zdepict draws, option by option. Under each picture is what the
+command was given: the entry and the options, as in
+
+```bash
+zdepict -o 4hhb.png 4hhb.cif.gz --style surface
+```
+
+Entries are named by their PDB ID. Every picture here is drawn by
+[scripts/gallery.sh](../scripts/gallery.sh), which also writes this page.
+
+## Styles
+
+What the structure is drawn as. Without `--style` a protein or nucleic acid is a cartoon, and a very large structure something coarser.
+
+<table>
+<tr><td width="25%"><img src="gallery/style-cartoon.png" alt="4hhb"></td><td width="25%"><img src="gallery/style-backbone.png" alt="4hhb --style backbone"></td><td width="25%"><img src="gallery/style-putty.png" alt="4hhb --style putty"></td><td width="25%"><img src="gallery/style-residues.png" alt="4hhb --style residues"></td></tr>
+<tr><td><code>4hhb</code></td><td><code>4hhb --style backbone</code></td><td><code>4hhb --style putty</code></td><td><code>4hhb --style residues</code></td></tr>
+<tr><td width="25%"><img src="gallery/style-sticks.png" alt="4hhb --style sticks"></td><td width="25%"><img src="gallery/style-balls.png" alt="4hhb --style balls"></td><td width="25%"><img src="gallery/style-atoms.png" alt="4hhb --style atoms"></td><td width="25%"><img src="gallery/style-surface.png" alt="4hhb --style surface"></td></tr>
+<tr><td><code>4hhb --style sticks</code></td><td><code>4hhb --style balls</code></td><td><code>4hhb --style atoms</code></td><td><code>4hhb --style surface</code></td></tr>
+</table>
+
+## Looks
+
+How it is drawn: line, light and paper. `toon` is the default for cartoons, `flat` for the rest.
+
+<table>
+<tr><td width="25%"><img src="gallery/look-toon.png" alt="4hhb --look toon"></td><td width="25%"><img src="gallery/look-flat.png" alt="4hhb --look flat"></td><td width="25%"><img src="gallery/look-soft.png" alt="4hhb --look soft"></td><td width="25%"><img src="gallery/look-sketch.png" alt="4hhb --look sketch"></td></tr>
+<tr><td><code>4hhb --look toon</code></td><td><code>4hhb --look flat</code></td><td><code>4hhb --look soft</code></td><td><code>4hhb --look sketch</code></td></tr>
+<tr><td width="25%"><img src="gallery/look-comic.png" alt="4hhb --look comic"></td><td width="25%"><img src="gallery/look-hatch.png" alt="4hhb --look hatch"></td><td width="25%"><img src="gallery/look-blueprint.png" alt="4hhb --look blueprint"></td><td width="25%"><img src="gallery/look-chalk.png" alt="4hhb --look chalk"></td></tr>
+<tr><td><code>4hhb --look comic</code></td><td><code>4hhb --look hatch</code></td><td><code>4hhb --look blueprint</code></td><td><code>4hhb --look chalk</code></td></tr>
+<tr><td width="25%"><img src="gallery/look-neon.png" alt="4hhb --look neon"></td><td width="25%"><img src="gallery/look-sticker.png" alt="4hhb --look sticker"></td><td width="25%"><img src="gallery/look-silhouette.png" alt="4hhb --look silhouette"></td><td width="25%"><img src="gallery/look-pixel.png" alt="4hhb --look pixel"></td></tr>
+<tr><td><code>4hhb --look neon</code></td><td><code>4hhb --look sticker</code></td><td><code>4hhb --look silhouette</code></td><td><code>4hhb --look pixel</code></td></tr>
+</table>
+
+## Looks on other styles
+
+A look goes with any style.
+
+<table>
+<tr><td width="25%"><img src="gallery/mix-atoms-comic.png" alt="1crn --style atoms --look comic"></td><td width="25%"><img src="gallery/mix-surface-hatch.png" alt="1igt --style surface --look hatch"></td><td width="25%"><img src="gallery/mix-sticks-neon.png" alt="1bna --style sticks --look neon"></td><td width="25%"><img src="gallery/mix-surface-blueprint.png" alt="6vxx --style surface --look blueprint"></td></tr>
+<tr><td><code>1crn --style atoms --look comic</code></td><td><code>1igt --style surface --look hatch</code></td><td><code>1bna --style sticks --look neon</code></td><td><code>6vxx --style surface --look blueprint</code></td></tr>
+<tr><td width="25%"><img src="gallery/mix-residues-sticker.png" alt="1ubq --style residues --look sticker"></td><td width="25%"><img src="gallery/mix-backbone-chalk.png" alt="1aon --style backbone --look chalk"></td><td width="25%"><img src="gallery/mix-surface-soft.png" alt="1gfl --style surface --look soft"></td><td width="25%"><img src="gallery/mix-putty-sketch.png" alt="1mbn --style putty --look sketch"></td></tr>
+<tr><td><code>1ubq --style residues --look sticker</code></td><td><code>1aon --style backbone --look chalk</code></td><td><code>1gfl --style surface --look soft</code></td><td><code>1mbn --style putty --look sketch</code></td></tr>
+</table>
+
+## Colour
+
+What the colours stand for. Without `--color` several chains are coloured by chain and one chain as a rainbow.
+
+<table>
+<tr><td width="25%"><img src="gallery/color-chain.png" alt="4hhb --color chain"></td><td width="25%"><img src="gallery/color-entity.png" alt="4hhb --color entity"></td><td width="25%"><img src="gallery/color-ss.png" alt="1gfl --color ss"></td><td width="25%"><img src="gallery/color-rainbow.png" alt="2rh1 --color rainbow"></td></tr>
+<tr><td><code>4hhb --color chain</code></td><td><code>4hhb --color entity</code></td><td><code>1gfl --color ss</code></td><td><code>2rh1 --color rainbow</code></td></tr>
+<tr><td width="25%"><img src="gallery/color-bfactor.png" alt="1ubq --color bfactor"></td><td width="25%"><img src="gallery/color-residue.png" alt="1ubq --style residues --color residue"></td><td width="25%"><img src="gallery/color-hydrophobicity.png" alt="1fqy --style surface --color hydrophobicity"></td><td width="25%"><img src="gallery/color-element.png" alt="1crn --style balls --color element"></td></tr>
+<tr><td><code>1ubq --color bfactor</code></td><td><code>1ubq --style residues --color residue</code></td><td><code>1fqy --style surface --color hydrophobicity</code></td><td><code>1crn --style balls --color element</code></td></tr>
+<tr><td width="25%"><img src="gallery/color-plddt.png" alt="AF_AFP04637F1 --color plddt"></td><td width="25%"></td><td width="25%"></td><td width="25%"></td></tr>
+<tr><td><code>AF_AFP04637F1 --color plddt</code></td><td></td><td></td><td></td></tr>
+</table>
+
+## Palettes
+
+The colours that chains and entities are given.
+
+<table>
+<tr><td width="20%"><img src="gallery/palette-default.png" alt="1aon"></td><td width="20%"><img src="gallery/palette-pastel.png" alt="1aon --palette pastel"></td><td width="20%"><img src="gallery/palette-vivid.png" alt="1aon --palette vivid"></td><td width="20%"><img src="gallery/palette-earth.png" alt="1aon --palette earth"></td><td width="20%"><img src="gallery/palette-colorblind.png" alt="1aon --palette colorblind"></td></tr>
+<tr><td><code>1aon</code></td><td><code>1aon --palette pastel</code></td><td><code>1aon --palette vivid</code></td><td><code>1aon --palette earth</code></td><td><code>1aon --palette colorblind</code></td></tr>
+</table>
+
+## Colours of your own
+
+A chain, or any selection of residues, in a colour you name.
+
+<table>
+<tr><td width="25%"><img src="gallery/own-chain-color.png" alt="4hhb --chain-color A=#d04a4a,C=#d04a4a,B=#e8e2d4,D=#e8e2d4"></td><td width="25%"><img src="gallery/own-paint.png" alt="1ubq --color chain --paint :1-17=#f7a41d --paint :23-34=#3b6fb6"></td><td width="25%"><img src="gallery/own-ligand-carbon.png" alt="1atp --ligand-carbon #f7a41d --zoom 1.6"></td><td width="25%"><img src="gallery/own-background.png" alt="1ehz --background #1b2a41"></td></tr>
+<tr><td><code>4hhb --chain-color A=#d04a4a,C=#d04a4a,B=#e8e2d4,D=#e8e2d4</code></td><td><code>1ubq --color chain --paint :1-17=#f7a41d --paint :23-34=#3b6fb6</code></td><td><code>1atp --ligand-carbon #f7a41d --zoom 1.6</code></td><td><code>1ehz --background #1b2a41</code></td></tr>
+</table>
+
+## Helices and bases
+
+How a cartoon draws helices, and a nucleic acid its bases.
+
+<table>
+<tr><td width="25%"><img src="gallery/cartoon-ribbon.png" alt="1mbn"></td><td width="25%"><img src="gallery/cartoon-cylinder.png" alt="1mbn --helix cylinder"></td><td width="25%"><img src="gallery/nucleic-rods.png" alt="1ehz"></td><td width="25%"><img src="gallery/nucleic-slabs.png" alt="1ehz --nucleic slabs"></td></tr>
+<tr><td><code>1mbn</code></td><td><code>1mbn --helix cylinder</code></td><td><code>1ehz</code></td><td><code>1ehz --nucleic slabs</code></td></tr>
+<tr><td width="25%"><img src="gallery/nucleic-rings.png" alt="1bna --nucleic rings"></td><td width="25%"><img src="gallery/nucleic-protein.png" alt="1tgh"></td><td width="25%"><img src="gallery/nucleosome.png" alt="1aoi"></td><td width="25%"><img src="gallery/smooth.png" alt="1mbn --smooth 6"></td></tr>
+<tr><td><code>1bna --nucleic rings</code></td><td><code>1tgh</code></td><td><code>1aoi</code></td><td><code>1mbn --smooth 6</code></td></tr>
+</table>
+
+## Ligands and side chains
+
+Ligands are drawn with the structure. Side chains come with `--pocket` or `--sticks`, and a chain may have a style of its own.
+
+<table>
+<tr><td width="25%"><img src="gallery/ligand-auto.png" alt="1atp"></td><td width="25%"><img src="gallery/ligand-spheres.png" alt="1atp --ligands spheres"></td><td width="25%"><img src="gallery/ligand-none.png" alt="1atp --ligands none"></td><td width="25%"><img src="gallery/pocket.png" alt="1atp --pocket 4 --zoom 2.2"></td></tr>
+<tr><td><code>1atp</code></td><td><code>1atp --ligands spheres</code></td><td><code>1atp --ligands none</code></td><td><code>1atp --pocket 4 --zoom 2.2</code></td></tr>
+<tr><td width="25%"><img src="gallery/sticks-selection.png" alt="1mbn --sticks within 5 of :HEM --zoom 1.3"></td><td width="25%"><img src="gallery/chain-style.png" alt="2btf --chain-style A=surface"></td><td width="25%"><img src="gallery/chain-hidden.png" alt="1tgh --chain-style A=hidden"></td><td width="25%"><img src="gallery/glycans.png" alt="6vxx --color entity --palette pastel"></td></tr>
+<tr><td><code>1mbn --sticks within 5 of :HEM --zoom 1.3</code></td><td><code>2btf --chain-style A=surface</code></td><td><code>1tgh --chain-style A=hidden</code></td><td><code>6vxx --color entity --palette pastel</code></td></tr>
+</table>
+
+## Assemblies and large structures
+
+`--assembly` builds a biological assembly from the entry's operations. A very large structure is drawn coarser by itself.
+
+<table>
+<tr><td width="25%"><img src="gallery/assembly-1stm.png" alt="1stm --assembly 1"></td><td width="25%"><img src="gallery/assembly-4rhv.png" alt="4rhv --assembly 1 --color entity --palette pastel"></td><td width="25%"><img src="gallery/assembly-5ire.png" alt="5ire --assembly 1 --palette earth"></td><td width="25%"><img src="gallery/assembly-1bl8.png" alt="1bl8 --assembly 1"></td></tr>
+<tr><td><code>1stm --assembly 1</code></td><td><code>4rhv --assembly 1 --color entity --palette pastel</code></td><td><code>5ire --assembly 1 --palette earth</code></td><td><code>1bl8 --assembly 1</code></td></tr>
+<tr><td width="25%"><img src="gallery/large-1aon.png" alt="1aon --palette earth"></td><td width="25%"><img src="gallery/large-6n2y.png" alt="6n2y"></td><td width="25%"><img src="gallery/large-4v9d.png" alt="4v9d --palette pastel"></td><td width="25%"><img src="gallery/large-3j3q.png" alt="3j3q --palette earth"></td></tr>
+<tr><td><code>1aon --palette earth</code></td><td><code>6n2y</code></td><td><code>4v9d --palette pastel</code></td><td><code>3j3q --palette earth</code></td></tr>
+</table>
+
+## Small molecules
+
+A chemical component, an SDF or molfile, MOL2 or XYZ. Hydrogens are left out unless asked for.
+
+<table>
+<tr><td width="25%"><img src="gallery/small-atp.png" alt="ATP.cif"></td><td width="25%"><img src="gallery/small-hem.png" alt="HEM.cif"></td><td width="25%"><img src="gallery/small-caffeine-atoms.png" alt="CFF.cif --style atoms"></td><td width="25%"><img src="gallery/small-cholesterol-comic.png" alt="CLR.cif --look comic"></td></tr>
+<tr><td><code>ATP.cif</code></td><td><code>HEM.cif</code></td><td><code>CFF.cif --style atoms</code></td><td><code>CLR.cif --look comic</code></td></tr>
+<tr><td width="25%"><img src="gallery/small-b12-hatch.png" alt="B12.cif --look hatch"></td><td width="25%"><img src="gallery/small-nad-neon.png" alt="NAD.cif --look neon"></td><td width="25%"><img src="gallery/small-atp-hydrogens.png" alt="ATP.cif --hydrogens"></td><td width="25%"><img src="gallery/small-taxol.svg" alt="TA1.cif"></td></tr>
+<tr><td><code>B12.cif --look hatch</code></td><td><code>NAD.cif --look neon</code></td><td><code>ATP.cif --hydrogens</code></td><td><code>TA1.cif</code></td></tr>
+</table>
+
+## Line and light
+
+The sliders of the viewer, as options. Each look starts from values of its own.
+
+<table>
+<tr><td width="25%"><img src="gallery/line-outline-0.png" alt="1ubq --outline 0"></td><td width="25%"><img src="gallery/line-outline-4.png" alt="1ubq --outline 4"></td><td width="25%"><img src="gallery/line-ink-tint-0.png" alt="1ubq --ink-tint 0"></td><td width="25%"><img src="gallery/line-detail-4.png" alt="1ubq --detail 4"></td></tr>
+<tr><td><code>1ubq --outline 0</code></td><td><code>1ubq --outline 4</code></td><td><code>1ubq --ink-tint 0</code></td><td><code>1ubq --detail 4</code></td></tr>
+<tr><td width="25%"><img src="gallery/light-contrast-0.png" alt="1ubq --contrast 0"></td><td width="25%"><img src="gallery/light-contrast-2.png" alt="1ubq --contrast 2"></td><td width="25%"><img src="gallery/light-gloss-4.png" alt="1ubq --gloss 4"></td><td width="25%"><img src="gallery/light-occlusion-3.png" alt="1ubq --occlusion 3"></td></tr>
+<tr><td><code>1ubq --contrast 0</code></td><td><code>1ubq --contrast 2</code></td><td><code>1ubq --gloss 4</code></td><td><code>1ubq --occlusion 3</code></td></tr>
+<tr><td width="25%"><img src="gallery/light-fog-0.png" alt="1aon --fog 0"></td><td width="25%"><img src="gallery/light-fog-1.png" alt="1aon --fog 1"></td><td width="25%"><img src="gallery/light-no-shadow.png" alt="1ubq --no-shadow"></td><td width="25%"><img src="gallery/light-background-none.png" alt="1ubq --look hatch --background none"></td></tr>
+<tr><td><code>1aon --fog 0</code></td><td><code>1aon --fog 1</code></td><td><code>1ubq --no-shadow</code></td><td><code>1ubq --look hatch --background none</code></td></tr>
+<tr><td width="25%"><img src="gallery/light-glow-0.png" alt="1ubq --look neon --glow 0"></td><td width="25%"><img src="gallery/light-glow-4.png" alt="1ubq --look neon --glow 4"></td><td width="25%"><img src="gallery/light-neon-none.png" alt="1ubq --look neon --background none"></td><td width="25%"></td></tr>
+<tr><td><code>1ubq --look neon --glow 0</code></td><td><code>1ubq --look neon --glow 4</code></td><td><code>1ubq --look neon --background none</code></td><td></td></tr>
+</table>
+
+## View
+
+The view is chosen so that the structure shows its broad side; turn, enlarge and move it from there.
+
+<table>
+<tr><td width="25%"><img src="gallery/view-auto.png" alt="1gfl"></td><td width="25%"><img src="gallery/view-rotate.png" alt="1gfl --rotate 90,0,0"></td><td width="25%"><img src="gallery/view-zoom.png" alt="1gfl --zoom 1.8"></td><td width="25%"><img src="gallery/view-pan.png" alt="1gfl --zoom 1.8 --pan 0.25,0.2"></td></tr>
+<tr><td><code>1gfl</code></td><td><code>1gfl --rotate 90,0,0</code></td><td><code>1gfl --zoom 1.8</code></td><td><code>1gfl --zoom 1.8 --pan 0.25,0.2</code></td></tr>
+</table>
+
+## SVG
+
+Flat shapes that stay sharp at any size. The looks `sticker` and `silhouette` apply.
+
+<table>
+<tr><td width="33%"><img src="gallery/svg-cartoon.svg" alt="4hhb"></td><td width="33%"><img src="gallery/svg-sticker.svg" alt="1ehz --look sticker"></td><td width="33%"><img src="gallery/svg-silhouette.svg" alt="4hhb --look silhouette --style surface"></td></tr>
+<tr><td><code>4hhb</code></td><td><code>1ehz --look sticker</code></td><td><code>4hhb --look silhouette --style surface</code></td></tr>
+</table>
+
+## Movies
+
+A turn of the structure, the models of an entry, or a trajectory, as GIF, APNG, MP4 or WebM.
+
+<table>
+<tr><td width="33%"><img src="gallery/movie-turn.gif" alt="-o 4hhb.gif 4hhb"></td><td width="33%"><img src="gallery/movie-models.gif" alt="-o 1l2y.gif 1l2y --models"></td><td width="33%"><img src="gallery/movie-trajectory.gif" alt="-o 1l2y.gif -t 1l2y.xtc 1l2y.pdb"></td></tr>
+<tr><td><code>-o 4hhb.gif 4hhb</code></td><td><code>-o 1l2y.gif 1l2y --models</code></td><td><code>-o 1l2y.gif -t 1l2y.xtc 1l2y.pdb</code></td></tr>
+</table>
+

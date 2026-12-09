@@ -33,6 +33,11 @@ pub const Options = struct {
     outline: f32 = 1.4,
     /// `null` leaves the background transparent.
     background: ?Rgb = null,
+    /// Leave the background transparent in a look that has paper of its
+    /// own as well. The paper still colours what the look mixes with it:
+    /// the fog of a dark look, the tones of `hatch`. A glow reaches out
+    /// over the transparency as light of its own colour.
+    transparent: bool = false,
     shadow: bool = true,
     /// Strength of the contact shadows; 0 disables them.
     occlusion: f32 = 1,
@@ -50,6 +55,9 @@ pub const Options = struct {
     contrast: f32 = 1,
     /// Multiplies the look's highlight; 0 is matt.
     gloss: f32 = 1,
+    /// How far the glow of `neon` reaches, as a multiple of the look's
+    /// own; 0 is none.
+    glow: f32 = 1,
 };
 
 /// The outline width, in pixels, a look is drawn with unless another is
@@ -439,8 +447,9 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const out_h = h / ss;
     const out = try gpa.alloc(u8, out_w * out_h * 4);
     errdefer gpa.free(out);
-    const background: ?Rgb = options.background orelse defaultBackground(look);
-    const paper: [3]f32 = if (background) |bg|
+    const papered: ?Rgb = options.background orelse defaultBackground(look);
+    const background: ?Rgb = if (options.transparent) null else papered;
+    const paper: [3]f32 = if (papered) |bg|
         .{ @floatFromInt(bg[0]), @floatFromInt(bg[1]), @floatFromInt(bg[2]) }
     else
         .{ 255, 255, 255 };
@@ -487,10 +496,10 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     // Neon: the ink glows. The glow is the ink's own colour, blurred.
     var glow: [3][]f32 = .{ &.{}, &.{}, &.{} };
     defer for (glow) |channel| gpa.free(channel);
-    if (look == .neon and !empty) {
+    if (look == .neon and !empty and options.glow > 0) {
         const raw = try gpa.alloc(f32, n);
         defer gpa.free(raw);
-        const radius = @max(2, @as(usize, @intFromFloat(0.006 * width_f)));
+        const radius = @max(2, @as(usize, @intFromFloat(0.006 * width_f * options.glow)));
         for (0..3) |k| {
             for (raw, 0..) |*value, i| {
                 value.* = if (ink[i] > 0)
@@ -655,7 +664,23 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         }
                     }
                     if (glow[0].len > 0) {
-                        for (0..3) |k| rgb[k] = @min(255, rgb[k] + 1.35 * glow[k][i]);
+                        // A wider glow is thinner: make up some of it.
+                        const strength = 1.35 * @max(1, @sqrt(options.glow));
+                        const shine: [3]f32 = .{ strength * glow[0][i], strength * glow[1][i], strength * glow[2][i] };
+                        if (alpha < 1) {
+                            // Nothing behind to brighten: the shine itself
+                            // is what shows, as strongly as it is bright.
+                            const reach = std.math.clamp(@max(shine[0], @max(shine[1], shine[2])) / 255, 0, 1);
+                            const total = alpha + (1 - alpha) * reach;
+                            for (0..3) |k| {
+                                const own = if (reach > 0) @min(255, shine[k] / reach) else 0;
+                                const lit = @min(255, rgb[k] + shine[k]);
+                                rgb[k] = if (total > 0) (lit * alpha + own * reach * (1 - alpha)) / total else 0;
+                            }
+                            alpha = total;
+                        } else {
+                            for (0..3) |k| rgb[k] = @min(255, rgb[k] + shine[k]);
+                        }
                     }
                     for (0..3) |k| acc[k] += rgb[k] * alpha;
                     acc[3] += alpha;
@@ -694,6 +719,28 @@ test "a sphere is opaque at its centre and inked at its rim" {
     try std.testing.expect(pixels[centre] > 120);
     // Top-left corner is outside the sphere and its outline.
     try std.testing.expectEqual(@as(u8, 0), pixels[3]);
+}
+
+test "a look's paper can be left out, and a glow then shows as light" {
+    var target = try Target.init(std.testing.allocator, 600, 600);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 150);
+    target.sphere(.{ 0, 0, 0 }, 1, .{ 200, 100, 50 }, 1);
+    const papered = try finish(std.testing.allocator, &target, .{ .look = .neon, .supersample = 3 });
+    defer std.testing.allocator.free(papered);
+    const bare = try finish(std.testing.allocator, &target, .{ .look = .neon, .supersample = 3, .transparent = true });
+    defer std.testing.allocator.free(bare);
+    // The corner is paper or nothing; off the rim the glow fades out; the sphere itself is the same in both.
+    try std.testing.expectEqual(@as(u8, 255), papered[3]);
+    try std.testing.expectEqual(@as(u8, 0), bare[3]);
+    var partly: usize = 0;
+    for (150..200) |x| {
+        const alpha = bare[(100 * 200 + x) * 4 + 3];
+        if (alpha > 0 and alpha < 255) partly += 1;
+    }
+    try std.testing.expect(partly >= 2);
+    const centre = (100 * 200 + 100) * 4;
+    for (0..4) |k| try std.testing.expectEqual(papered[centre + k], bare[centre + k]);
 }
 
 test "a sticker has a white border around its silhouette" {

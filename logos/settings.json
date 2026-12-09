@@ -1,0 +1,102 @@
+{
+  "view": "logo",
+  "name": "zdepict",
+  "showTag": true,
+  "tags": {
+    "zdepict": "Molecular depiction"
+  },
+  "font": "zen-dots",
+  "weights": {
+    "orbitron": 800
+  },
+  "shortlist": [
+    "zen-dots",
+    "audiowide",
+    "bruno-ace",
+    "space-grotesk",
+    "orbitron"
+  ],
+  "textCase": "lower",
+  "tracking": -0.04,
+  "layout": "inline",
+  "zStyle": "bolt",
+  "zScale": 1.1,
+  "zShift": 0,
+  "zGap": 0.1,
+  "decor": "none",
+  "mark": {
+    "polys": [
+      [
+        [
+          9,
+          9
+        ],
+        [
+          23,
+          9
+        ],
+        [
+          23,
+          12
+        ],
+        [
+          13.5,
+          20
+        ],
+        [
+          23,
+          20
+        ],
+        [
+          23,
+          23
+        ],
+        [
+          9,
+          23
+        ],
+        [
+          9,
+          20
+        ],
+        [
+          18.5,
+          12
+        ],
+        [
+          9,
+          12
+        ]
+      ]
+    ],
+    "cap": 9,
+    "base": 23,
+    "radius": 0,
+    "evenodd": false
+  },
+  "gen": {
+    "w": 14,
+    "h": 14,
+    "bar": 3,
+    "diag": 4.5,
+    "slant": 0,
+    "cut": 0,
+    "gap": 0
+  },
+  "snap": "1",
+  "ghostBolt": false,
+  "ghostGlyph": false,
+  "iconShape": "cut",
+  "iconCut": 0.09,
+  "iconPad": 0.125,
+  "iconLabel": true,
+  "iconFrame": true,
+  "accent": "#f7a41d",
+  "pad": 0.1,
+  "exportBg": false,
+  "familyTheme": "dark",
+  "fontFamily": "Zen Dots",
+  "fontWeight": 400,
+  "fontLicense": "OFL-1.1",
+  "fontVersion": "fontsource 5.3.0"
+}
