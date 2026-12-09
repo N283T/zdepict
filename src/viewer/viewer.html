@@ -2647,6 +2647,7 @@ uniform float uContrast;
 uniform float uGloss;
 uniform float uDots;         // the comic look's dots, times this
 uniform vec4 uDotsInk;       // the comic look's dots' colour; w is 1 when there is one
+uniform float uDotsPure;     // 1 for the comic look in two tones
 uniform vec4 uHatchInk;      // the hatch look's lines' colour; w is 1 when there is one
 uniform vec4 uHatchPaper;    // the paper the hatch look prints on; w is 1 when there is one
 uniform float uFog;
@@ -2676,10 +2677,24 @@ float phase(float x, float period) { return fract(x / period); }
 float comicTone(float lambert, float occlusion) {
   return clamp((0.72 - lambert) / (0.72 + 0.35) + 1.4 * occlusion, 0.0, 1.0);
 }
-// The tone at which a point of a cell, du and dv from its centre, is inked:
-// round dots that meet at one half and leave round holes above it.
-float comicSpot(float du, float dv) {
-  return 0.5 - 0.25 * (cos(6.2831853 * du) + cos(6.2831853 * dv));
+// The share of a cell, a unit square, that a disc of radius r at its
+// centre covers.
+float discInCell(float r) {
+  float whole = 3.14159265 * r * r;
+  if (r <= 0.5) return whole;
+  if (r >= 0.70710678) return 1.0;
+  return whole - 4.0 * (r * r * acos(0.5 / r) - 0.5 * sqrt(r * r - 0.25));
+}
+// The radius, in cells, of a round dot whose share of its cell is the
+// tone: it stays round past the cell's sides, so dots that meet leave
+// scalloped edges, and reaches the corners at 1.
+float comicRadius(float tone) {
+  float lo = 0.0, hi = 0.70710678;
+  for (int k = 0; k < 14; k++) {
+    float mid = 0.5 * (lo + hi);
+    if (discInCell(mid) < tone) lo = mid; else hi = mid;
+  }
+  return hi;
 }
 // The share of its spacing a line of the hatch look takes, in the
 // direction laid first (0) to last (2), where the surface is that dark.
@@ -2795,6 +2810,7 @@ void main() {
       base = clamp(grey + (base - grey) * 1.30, 0.0, 1.0);
       float cell = max(4.0, 0.011 * uSize.x / uSamples) * uDots * uSamples;
       float u = (xf + yf) * 0.70710678, v = (xf - yf) * 0.70710678;
+      // From the centre of the cell, in cells.
       float du = phase(u, cell) - 0.5;
       float dv = phase(v, cell) - 0.5;
       // The tone is the shade blurred over about a cell, so that bumps
@@ -2817,13 +2833,24 @@ void main() {
       float tone = weightSum > 0.0 ? toneSum / weightSum : 0.0;
       // With a colour of their own the dots spread with the contrast;
       // without, they darken up to black and spread above 2 as well.
-      if (uDotsInk.w > 0.5) tone = clamp(tone * uContrast, 0.0, 1.0);
+      if (uDotsInk.w > 0.5 || uDotsPure > 0.5) tone = clamp(tone * uContrast, 0.0, 1.0);
       else if (uContrast > 2.0) tone = clamp(tone * uContrast / 2.0, 0.0, 1.0);
-      // Under the dots, faces turned from the light are a shade darker.
-      lit = 0.88 + 0.12 * smooth_(0.24, 0.30, lambert);
-      if (tone > 0.02 && tone > comicSpot(du, dv)) { if (uDotsInk.w > 0.5) { base = uDotsInk.rgb; lit = 1.0; } else lit = 0.60; }
-      highlight = 0.55 * smooth_(0.972, 0.978, highlightCos);
-      fog *= 0.35;
+      // A disc about the cell's centre. The renderer takes each of the nine
+      // nearest dots at the tone of its own centre; here all take the tone
+      // here, which the blur keeps close, and the nearest centre is the
+      // cell's own.
+      bool inked = tone > 0.02 && du * du + dv * dv < pow(comicRadius(tone), 2.0);
+      if (uDotsPure > 0.5) {
+        // Two tones: flat colour and ink.
+        if (inked) base = uDotsInk.w > 0.5 ? uDotsInk.rgb : uPlainInk;
+        fog = 0.0;
+      } else {
+        // Under the dots, faces turned from the light are a shade darker.
+        lit = 0.88 + 0.12 * smooth_(0.24, 0.30, lambert);
+        if (inked) { if (uDotsInk.w > 0.5) { base = uDotsInk.rgb; lit = 1.0; } else lit = 0.60; }
+        highlight = 0.55 * smooth_(0.972, 0.978, highlightCos);
+        fog *= 0.35;
+      }
     } else if (uLook == HATCH) {
       float tone = clamp((0.25 + 0.75 * max(lambert, 0.0)) * (1.0 - occlusion) + 0.5 * fog, 0.0, 1.0);
       vec3 under = uHatchPaper.w > 0.5 ? uHatchPaper.rgb : paper;
@@ -2847,7 +2874,7 @@ void main() {
     }
     lit = max(1.0 - (1.0 - lit) * uContrast, 0.0);
     highlight = min(highlight * uGloss, 1.0);
-    float shaded = max(uLook == HATCH ? 1.0 : ((dark && uLook != NEON) || uLook == COMIC) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion, 0.0);
+    float shaded = max(uLook == HATCH || (uLook == COMIC && uDotsPure > 0.5) ? 1.0 : ((dark && uLook != NEON) || uLook == COMIC) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion, 0.0);
     vec3 c = base * lit * shaded;
     c += (1.0 - c) * highlight;
     c += (far - c) * fog;
@@ -3217,6 +3244,7 @@ function gpuDraw(g) {
   gl.uniform1f(u.uDots, Number(document.getElementById("dots").value));
   const inkOf = (check, field) => [...[1, 3, 5].map(at => parseInt(document.getElementById(field).value.slice(at, at + 2), 16) / 255), document.getElementById(check).checked ? 1 : 0];
   gl.uniform4f(u.uDotsInk, ...inkOf("dotsColorOn", "dotsColor"));
+  gl.uniform1f(u.uDotsPure, 0);
   gl.uniform4f(u.uHatchInk, ...inkOf("hatchColorOn", "hatchColor"));
   gl.uniform4f(u.uHatchPaper, ...inkOf("hatchPaperOn", "hatchPaper"));
   gl.uniform1f(u.uFog, Number(document.getElementById("fog").value));

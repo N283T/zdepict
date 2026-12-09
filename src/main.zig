@@ -306,6 +306,9 @@ const usage =
     \\                          dots spread
     \\      --dots-angle <deg>  Angle of the rows of the comic look's dots
     \\                          (default: 45)
+    \\      --dots-pure         Draw the comic look in two tones: flat colour
+    \\                          and dots of solid ink (or --dots-color),
+    \\                          without shading, gloss or depth fade
     \\      --hatch-lines <0.2-5>
     \\                          Multiply the spacing of the lines of the
     \\                          hatch look; 0.5 is twice as fine (default: 1)
@@ -1108,6 +1111,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.trim = true;
         } else if (eql(u8, arg, "--scale-lines")) {
             args.options.scale_lines = true;
+        } else if (eql(u8, arg, "--dots-pure")) {
+            args.options.dots_pure = true;
         } else if (eql(u8, arg, "--no-shadow")) {
             args.options.shadow = false;
         } else if (eql(u8, arg, "--no-align")) {

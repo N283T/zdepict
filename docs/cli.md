@@ -945,9 +945,14 @@ cells are fixed and the share of each cell that is inked follows the
 tone. The tone is clear where the light falls face-on and rises evenly as
 the surface turns from it, to solid where the light grazes past the far
 side; a crease or contact shadow (`--occlusion`) adds to it rather than
-being inked apart. A dot starts small at its cell's centre, the dots meet
-at half tone, and above it the paper between them shrinks to round holes
-until the cell is covered. The tone is taken from the shade blurred over
+being inked apart. Each dot is a disc about its cell's centre, as large as
+the tone at that centre says (the disc's share of its cell is the tone).
+It starts small, touches the dots beside it at a tone of about 0.79, and
+stays round as it grows past its cell, so that where dots run together
+their edge is scalloped, a row of arcs, and the paper left between four
+of them is a small pointed hole that closes at full tone. A larger dot
+reaches into the cells beside it over a smaller one, as on a printed
+sheet. The tone is taken from the shade blurred over
 about a cell (a Gaussian of half a cell's standard deviation, within what
 is drawn), so that the dots grade smoothly across a face and a bump or a
 thin tube smaller than a cell makes no spot of its own. Under the dots,
@@ -960,6 +965,14 @@ the tone is multiplied by it, so `--contrast 0.3` leaves small dots in the
 deepest shade and `--contrast 3` covers most of the picture.
 `--dots-angle 15` turns the screen's rows from the usual 45 degrees, as
 printers turned each colour's screen.
+
+`--dots-pure` prints `comic` in two tones, as a line block does: each
+shape is its flat colour, and every dot is solid ink, exactly the ink's
+colour (`#121216`, or `--ink`, or `--dots-color`), with no second tone
+under the dots, no gloss, no depth fade and no contact shadow on the
+colour; the contact shade is in the dots alone. `--contrast` then sets
+how far the dots spread, as with `--dots-color`. Only the antialiased
+edges of dots and shapes mix the two.
 
 `--background` replaces it, and `--background none` leaves it out, for
 laying the picture on a backdrop of your own. The glow of `neon` is then

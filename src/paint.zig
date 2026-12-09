@@ -76,6 +76,9 @@ pub const Options = struct {
     /// Angle of the rows of the dot screen of `comic`, in degrees from the
     /// picture's x axis.
     dot_angle: f32 = 45,
+    /// `comic` in two tones: the flat colour and the dots, which are solid
+    /// ink (or `dot_color`), without shading, gloss or depth fade.
+    dots_pure: bool = false,
     /// Spacing of the lines of `hatch`, in output pixels; `null` is the
     /// look's own, which follows the picture's width.
     hatch_gap: ?f32 = null,
@@ -150,15 +153,47 @@ fn comicTone(lambert: f32, occlusion: f32) f32 {
     return std.math.clamp((comic_clear_at - lambert) / (comic_clear_at - comic_full_at) + 1.4 * occlusion, 0, 1);
 }
 
-/// The tone at which a point of the comic look's screen is inked, where
-/// it lies `du`, `dv` (in cells, -0.5 to 0.5) from its cell's centre: the
-/// spot function of a round-dot halftone. A dot grows from the centre as
-/// the tone rises, the dots touch at a tone of one half, and above it the
-/// paper left between them shrinks to round holes; the share of a cell
-/// inked is close to the tone throughout.
-fn comicSpot(du: f32, dv: f32) f32 {
-    return 0.5 - 0.25 * (@cos(2 * std.math.pi * du) + @cos(2 * std.math.pi * dv));
+/// The radius, in cells, of a round dot of the comic look's screen at
+/// this tone: the dot's share of its cell, a disc cut off by the cell's
+/// sides once it reaches past them (where it meets the dots beside it), is
+/// the tone. A dot stays round as it grows past its cell, so the dots that
+/// meet leave scalloped edges and, near a tone of 1, small pointed holes;
+/// at 1 it reaches the corners and the cell is solid.
+fn comicRadius(tone: f32) f32 {
+    const at = std.math.clamp(tone, 0, 1) * (comic_radii.len - 1);
+    const below: usize = @intFromFloat(@floor(at));
+    if (below + 1 >= comic_radii.len) return comic_radii[comic_radii.len - 1];
+    const t = at - @as(f32, @floatFromInt(below));
+    return comic_radii[below] + (comic_radii[below + 1] - comic_radii[below]) * t;
 }
+
+/// The share of a cell, a unit square, that a disc of this radius at its
+/// centre covers.
+fn discInCell(r: f64) f64 {
+    const whole = std.math.pi * r * r;
+    if (r <= 0.5) return whole;
+    if (r >= std.math.sqrt1_2) return 1;
+    // Less the four caps past the sides.
+    const cap = r * r * std.math.acos(0.5 / r) - 0.5 * @sqrt(r * r - 0.25);
+    return whole - 4 * cap;
+}
+
+/// `comicRadius` at tones 0, 1/128, ... 1.
+const comic_radii: [129]f32 = blk: {
+    @setEvalBranchQuota(100_000);
+    var radii: [129]f32 = undefined;
+    for (&radii, 0..) |*radius, k| {
+        const tone: f64 = @as(f64, @floatFromInt(k)) / 128;
+        var lo: f64 = 0;
+        var hi: f64 = std.math.sqrt1_2;
+        for (0..40) |_| {
+            const mid = 0.5 * (lo + hi);
+            if (discInCell(mid) < tone) lo = mid else hi = mid;
+        }
+        radius.* = @floatCast(hi);
+    }
+    break :blk radii;
+};
 
 /// The comic look's screen is clear where the light falls this square on
 /// (face-on it falls at about 0.72).
@@ -735,35 +770,67 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 // The screen's rows run at `dot_angle`.
                                 const u = xf * dot_cos + yf * dot_sin;
                                 const v = xf * dot_sin - yf * dot_cos;
-                                const du = phase(u, dot_cell) - 0.5;
-                                const dv = phase(v, dot_cell) - 0.5;
-                                // The tone is the shade blurred over about a
-                                // cell, so that it changes little across a
-                                // dot and bumps smaller than a cell make no
-                                // spots; the dot's area follows it.
-                                var tone_here = comic_tone[i];
-                                // With a colour of their own the dots
-                                // spread with the contrast; without, they
-                                // darken with it up to black, near 2.5,
-                                // and spread above 2 as well, so that 4
-                                // is still more than 2.
-                                if (dot_ink != null)
-                                    tone_here = std.math.clamp(tone_here * options.contrast, 0, 1)
-                                else if (options.contrast > 2)
-                                    tone_here = std.math.clamp(tone_here * options.contrast / 2, 0, 1);
-                                // Under the dots, faces turned from the
-                                // light are a shade darker, as a colourist
-                                // lays a flat second tone: the form of what
-                                // is smaller than a cell.
-                                lit = 0.88 + 0.12 * smoothstep(0.24, 0.30, lambert);
-                                if (tone_here > 0.02 and tone_here > comicSpot(du, dv)) {
-                                    if (dot_ink) |given| {
-                                        base = given;
-                                        lit = 1;
-                                    } else lit = 0.60;
+                                const cell_u = @floor(u / dot_cell);
+                                const cell_v = @floor(v / dot_cell);
+                                // Each dot is a disc about its cell's
+                                // centre, as large as the tone there says:
+                                // the tone is the shade blurred over about
+                                // a cell, so that bumps smaller than a cell
+                                // make no spots. A dot may reach into the
+                                // cells beside it, so the eight around are
+                                // looked at too.
+                                var inked = false;
+                                for ([_]f32{ -1, 0, 1 }) |a| {
+                                    for ([_]f32{ -1, 0, 1 }) |b| {
+                                        const centre_u = (cell_u + 0.5 + a) * dot_cell;
+                                        const centre_v = (cell_v + 0.5 + b) * dot_cell;
+                                        const du = u - centre_u;
+                                        const dv = v - centre_v;
+                                        // Only a dot past half a cell reaches here.
+                                        if ((a != 0 or b != 0) and du * du + dv * dv > 0.5 * dot_cell * dot_cell) continue;
+                                        const cx = @round(centre_u * dot_cos + centre_v * dot_sin);
+                                        const cy = @round(centre_u * dot_sin - centre_v * dot_cos);
+                                        // A centre off what is drawn takes
+                                        // the tone here.
+                                        var tone = comic_tone[i];
+                                        if (cx >= 0 and cy >= 0 and cx < @as(f32, @floatFromInt(w)) and cy < @as(f32, @floatFromInt(h))) {
+                                            const at = @as(usize, @intFromFloat(cy)) * w + @as(usize, @intFromFloat(cx));
+                                            if (target.id[at] != raster.background) tone = comic_tone[at];
+                                        }
+                                        // With a colour of their own the
+                                        // dots spread with the contrast;
+                                        // without, they darken with it up
+                                        // to black, near 2.5, and spread
+                                        // above 2 as well, so that 4 is
+                                        // still more than 2.
+                                        if (dot_ink != null or options.dots_pure)
+                                            tone = std.math.clamp(tone * options.contrast, 0, 1)
+                                        else if (options.contrast > 2)
+                                            tone = std.math.clamp(tone * options.contrast / 2, 0, 1);
+                                        if (tone <= 0.02) continue;
+                                        const r = comicRadius(tone) * dot_cell;
+                                        if (du * du + dv * dv < r * r) inked = true;
+                                    }
                                 }
-                                highlight = 0.55 * smoothstep(0.972, 0.978, highlight_cos);
-                                fog *= 0.35;
+                                if (options.dots_pure) {
+                                    // Two tones: flat colour and ink.
+                                    if (inked) base = dot_ink orelse plain_ink;
+                                    fog = 0;
+                                } else {
+                                    // Under the dots, faces turned from the
+                                    // light are a shade darker, as a
+                                    // colourist lays a flat second tone: the
+                                    // form of what is smaller than a cell.
+                                    lit = 0.88 + 0.12 * smoothstep(0.24, 0.30, lambert);
+                                    if (inked) {
+                                        if (dot_ink) |given| {
+                                            base = given;
+                                            lit = 1;
+                                        } else lit = 0.60;
+                                    }
+                                    highlight = 0.55 * smoothstep(0.972, 0.978, highlight_cos);
+                                    fog *= 0.35;
+                                }
                             },
                             .hatch => {
                                 // An engraving: shade is laid as lines, in
@@ -798,7 +865,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         highlight = @min(highlight * options.gloss, 1);
                         // The contact shade of `hatch` is in its lines,
                         // and of `comic` mostly in its dots.
-                        const shaded: f32 = @max(if (look == .hatch) 1 else if (look == .comic) 1 - 0.5 * occlusion else if (dark and look != .neon) 1 - 0.5 * occlusion else 1 - occlusion, 0);
+                        const shaded: f32 = @max(if (look == .hatch or (look == .comic and options.dots_pure)) 1 else if (look == .comic) 1 - 0.5 * occlusion else if (dark and look != .neon) 1 - 0.5 * occlusion else 1 - occlusion, 0);
                         // The lines of `hatch` take the colour of what
                         // they lie on, as an outline does.
                         const line_ink: [3]f32 = if (lines == 0)
@@ -1045,17 +1112,19 @@ test "the comic look's dots cover as much of their cells as the tone says" {
     var tone: f32 = 0.1;
     while (tone < 0.95) : (tone += 0.1) {
         var inked: usize = 0;
+        const r = comicRadius(tone);
         for (0..steps) |a| {
             for (0..steps) |b| {
                 const du = (@as(f32, @floatFromInt(a)) + 0.5) / steps - 0.5;
                 const dv = (@as(f32, @floatFromInt(b)) + 0.5) / steps - 0.5;
-                if (tone > comicSpot(du, dv)) inked += 1;
+                if (du * du + dv * dv < r * r) inked += 1;
             }
         }
         const share = @as(f32, @floatFromInt(inked)) / (steps * steps);
-        try std.testing.expect(@abs(share - tone) < 0.1);
+        try std.testing.expect(@abs(share - tone) < 0.02);
     }
-    // A dot starts at its cell's centre, and the corners are inked last.
-    try std.testing.expectEqual(@as(f32, 0), comicSpot(0, 0));
-    try std.testing.expectEqual(@as(f32, 1), comicSpot(0.5, 0.5));
+    // A dot is round past its cell's sides, and solid only at 1.
+    try std.testing.expect(comicRadius(0.9) > 0.5);
+    try std.testing.expect(comicRadius(0.99) < std.math.sqrt1_2);
+    try std.testing.expectApproxEqAbs(@as(f32, std.math.sqrt1_2), comicRadius(1), 1e-4);
 }

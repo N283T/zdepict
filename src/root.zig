@@ -156,6 +156,8 @@ pub const Options = struct {
     dots_color: ?style.Rgb = null,
     /// See `paint.Options.dot_angle`.
     dots_angle: f32 = 45,
+    /// See `paint.Options.dots_pure`.
+    dots_pure: bool = false,
     /// See `paint.Options.hatch_gap`.
     hatch_gap: ?f32 = null,
     /// See `paint.Options.hatch_scale`.
@@ -1614,6 +1616,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .dot_scale = options.dots,
         .dot_color = options.dots_color,
         .dot_angle = options.dots_angle,
+        .dots_pure = options.dots_pure,
         .hatch_scale = options.hatch_lines,
         .hatch_gap = hatchGapFor(options),
         .hatch_color = options.hatch_color,
