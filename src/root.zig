@@ -44,13 +44,15 @@ pub const Options = struct {
     format: Format = .png,
     draw: style.Options = .{},
     /// Assign secondary structure from geometry even when the entry
-    /// records it.
+    /// records it. An entry that records helices and no strand at all is
+    /// assigned from geometry anyway where that finds strands.
     reassign_ss: bool = false,
     /// Biological assembly to draw, or `null` for the deposited coordinates.
     assembly: ?[]const u8 = null,
-    /// Look down an axis of the assembly about which a turn of this part
-    /// of a circle is a symmetry (5 for a five-fold axis), instead of
-    /// taking the automatic view. See `orient.symmetryAxis`.
+    /// Look down an axis about which a turn of this part of a circle is a
+    /// symmetry (5 for a five-fold axis), instead of taking the automatic
+    /// view: one of the assembly's operators (`orient.symmetryAxis`), else
+    /// one that relates chains of one entity (`orient.chainAxis`).
     along: ?u32 = null,
     /// Which chemical component of a dictionary file to draw, or `null` for
     /// the first.
@@ -91,8 +93,17 @@ pub const Options = struct {
     /// With `see_through`: a selection (see `select.zig`) whose residues
     /// are drawn over the glass as well, as sticks.
     over: []const u8 = "",
+    /// One colour for what `over` draws, but where it is painted.
+    over_color: ?style.Rgb = null,
+    /// Multiplies the radius of what `over` draws, in place of the
+    /// ligands' `ligand_scale`.
+    over_scale: f32 = 1,
     /// With `see_through`: one colour for the glass, whatever the chains'.
     glass: ?style.Rgb = null,
+    /// With `see_through`: how far the glass is shaded, 0 to 1: 1 as a
+    /// solid surface is, by light, contact shadows and the depth cue; 0
+    /// not at all, in its colour alone and its outline.
+    glass_shade: f32 = 1,
     /// With `see_through`: ids (see `style.Options.chain_ids`) of the
     /// chains whose surface stays opaque, under the glass of the others.
     solid: []const []const u8 = &.{},
@@ -155,6 +166,9 @@ pub const Summary = struct {
     style: style.Style = .auto,
     look: style.Look = .auto,
     assigned_ss: bool = false,
+    /// The secondary structure was assigned because the entry records
+    /// helices but no strand, and strands were found.
+    strands_missing: bool = false,
     /// Of a PNG: pixels per Angstrom, and the picture's size.
     scale: f32 = 0,
     width: u32 = 0,
@@ -233,38 +247,78 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
     }
 }
 
+/// What `where` writes a line for: each atom, or each residue.
+pub const WhereBy = enum { atom, residue };
+
 /// Writes where in the PNG `options` make of `loaded` each atom of
 /// `selection` is drawn, one line an atom: its chain (by the ids
 /// `options.draw.chain_ids` asks for), residue name, residue number and
 /// atom name, and x and y in pixels from the picture's top left corner, so
-/// that the middle of the first pixel is at 0.5. Atoms that are hidden or
-/// lie outside the picture are written all the same. A chemical component
-/// has no residues and writes nothing.
-pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, selection: []const u8, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+/// that the middle of the first pixel is at 0.5. With `by` `.residue` it
+/// writes a line for each residue instead, without the atom name, at the
+/// centre of the residue's atoms that the selection names. Of an assembly
+/// a last field gives the copy the atom is in, counted from 1 in the
+/// order the assembly's operators make them. Atoms that are hidden (with
+/// their chain, as a ligand left out, or under `--ligands none`) are not
+/// written, nor are those, or centres, that lie outside the picture. A
+/// chemical component has no residues and writes nothing.
+pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, selection: []const u8, by: WhereBy, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     const model = switch (loaded.subject) {
         .entry => |*model| model,
         .compound => return,
     };
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
-    const chosen = try select.lenientAtoms(arena_state.allocator(), model, selection, options.draw.chain_ids);
+    const arena = arena_state.allocator();
+    const chosen = try select.lenientAtoms(arena, model, selection, options.draw.chain_ids);
     const drawn = sized(loaded, options);
     const view = turned(loaded.view, drawn.turn);
     const style_drawn = solid.resolveStyle(model, drawn.draw.style);
     const placed = place(loaded, drawn, view, style_drawn, resolveLook(drawn.draw.look, style_drawn, false), 1);
+    const passes = try scene.Passes.init(arena, model, drawn.draw, style_drawn);
     const cell: f32 = @floatFromInt(placed.cell);
-    for (model.atoms, chosen) |*atom, picked| {
+    const width: f32 = @floatFromInt(drawn.width);
+    const height: f32 = @floatFromInt(drawn.height);
+    const copies = options.assembly != null and model.asym_names.len > 0;
+
+    // The residue whose atoms are being summed, with their sum and count.
+    var group: ?usize = null;
+    var sum: [2]f32 = .{ 0, 0 };
+    var count: f32 = 0;
+    for (model.atoms, chosen, 0..) |*atom, picked, index| {
+        if (by == .residue and group != null and model.atoms[group.?].group != atom.group) {
+            try wherePlace(w, model, options, model.atoms[group.?], null, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+            group = null;
+        }
         if (!picked) continue;
+        if (passes.hides(model, atom.*)) continue;
+        if (atom.hetero and drawn.draw.ligands == .none and style_drawn != .atoms) continue;
         const p = view.apply(atom.pos);
-        try w.print("{s}\t{s}\t{d}\t{s}\t{d:.1}\t{d:.1}\n", .{
-            model.chainId(atom.chain, options.draw.chain_ids),
-            model.componentId(atom.comp_key),
-            atom.number,
-            atom.nameText(),
-            (placed.origin_x + p[0] * placed.scale) * cell,
-            (placed.origin_y - p[1] * placed.scale) * cell,
-        });
+        const at: [2]f32 = .{ (placed.origin_x + p[0] * placed.scale) * cell, (placed.origin_y - p[1] * placed.scale) * cell };
+        switch (by) {
+            .atom => try wherePlace(w, model, options, atom.*, atom.nameText(), at, .{ width, height }, copies),
+            .residue => {
+                if (group == null) {
+                    group = index;
+                    sum = .{ 0, 0 };
+                    count = 0;
+                }
+                sum = .{ sum[0] + at[0], sum[1] + at[1] };
+                count += 1;
+            },
+        }
     }
+    if (group) |first| try wherePlace(w, model, options, model.atoms[first], null, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+}
+
+/// One line of `where`, unless `at` lies outside a picture of `size`.
+fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Options, atom: structure.Atom, name: ?[]const u8, at: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
+    if (!(at[0] >= 0 and at[0] <= size[0] and at[1] >= 0 and at[1] <= size[1])) return;
+    try w.print("{s}\t{s}\t{d}\t", .{ model.chainId(atom.chain, options.draw.chain_ids), model.componentId(atom.comp_key), atom.number });
+    if (name) |text| try w.print("{s}\t", .{text});
+    try w.print("{d:.1}\t{d:.1}", .{ at[0], at[1] });
+    if (copies) try w.print("\t{d}", .{atom.chain / model.asym_names.len + 1});
+    try w.writeByte('\n');
 }
 
 pub const LoadError = structure.ReadError || compound.ReadError || error{NoSymmetryAxis};
@@ -283,6 +337,8 @@ pub const Loaded = struct {
     /// Radius of the sphere around `view.center` that holds everything.
     radius: f32,
     assigned_ss: bool = false,
+    /// See `Summary.strands_missing`.
+    strands_missing: bool = false,
 
     pub fn deinit(self: *Loaded) void {
         switch (self.subject) {
@@ -298,6 +354,7 @@ pub const Loaded = struct {
                 .atoms = model.atoms.len,
                 .hetero_atoms = model.hetero_count,
                 .assigned_ss = self.assigned_ss,
+                .strands_missing = self.strands_missing,
             },
             .compound => |*c| .{ .atoms = c.atoms.len, .component = c.id },
         };
@@ -329,7 +386,9 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     var loaded = try adopt(gpa, model, options, null);
     errdefer loaded.deinit();
     if (options.along) |fold| {
-        const axis = orient.symmetryAxis(loaded.subject.entry.rotations, fold) orelse return error.NoSymmetryAxis;
+        const entry = &loaded.subject.entry;
+        const axis = orient.symmetryAxis(entry.rotations, fold) orelse
+            (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
         loaded.view = orient.along(loaded.view, axis);
     }
     return loaded;
@@ -347,11 +406,20 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
             for (reference.subject.entry.chains, model.chains) |from, to| {
                 for (from.residues, to.residues) |a, *b| b.ss = a.ss;
             }
-            return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss };
+            return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss, .strands_missing = reference.strands_missing };
         }
     }
-    const assigned = !model.recorded_ss or options.reassign_ss;
-    if (assigned) try secondary.assign(gpa, &model) else _ = try secondary.assignMissing(gpa, &model);
+    var assigned = !model.recorded_ss or options.reassign_ss;
+    var strands_missing = false;
+    if (assigned) {
+        try secondary.assign(gpa, &model);
+    } else if (!model.recorded_strands) {
+        // Predicted models (AlphaFold DB) record their helices and no
+        // strand: where geometry finds strands, it assigns the whole.
+        strands_missing = try secondary.assignWhereStrands(gpa, &model);
+        assigned = strands_missing;
+        if (!strands_missing) _ = try secondary.assignMissing(gpa, &model);
+    } else _ = try secondary.assignMissing(gpa, &model);
 
     // The view is fitted to the backbone and the ligands, which is what
     // gives a structure its shape; side chains do not change it.
@@ -365,7 +433,7 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
         if (atom.hetero) points.appendAssumeCapacity(atom.pos);
     }
     const view = orient.principalView(points.items);
-    return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points.items, 4.0), .assigned_ss = assigned };
+    return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points.items, 4.0), .assigned_ss = assigned, .strands_missing = strands_missing };
 }
 
 fn sameShape(a: *const structure.Structure, b: *const structure.Structure) bool {
@@ -536,8 +604,10 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
     out.margin = options.trim_margin orelse options.margin;
     out.width = @min(options.width, trimmed.width);
     out.height = @min(options.height, trimmed.height);
-    // Keep the scale found for the larger picture, and its lines.
+    // Keep the scale found for the larger picture, and its lines. The
+    // zoom is in that scale already.
     out.scale = trimmed.scale;
+    out.zoom = 1;
     const look = trimmed.look;
     if (options.scale_lines) {
         out.outline = outlineFor(options, look);
@@ -571,9 +641,12 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
     // The room's share of the width is of the new width: solve for it.
     const wide = ((box.max[0] - box.min[0]) * placed.scale + 2 * room[0]) / (1 - 2 * room[1]);
     const high = (box.max[1] - box.min[1]) * placed.scale + 2 * (room[0] + room[1] * wide);
+    // A picture fitted to its width comes out as wide as that, give or take
+    // the rounding of floats, which must not make it a pixel wider.
+    const slack = 0.01;
     return .{
-        .width = @max(@as(u32, @intFromFloat(@min(@ceil(wide), 1e9))), 1),
-        .height = @max(@as(u32, @intFromFloat(@min(@ceil(high), 1e9))), 1),
+        .width = @max(@as(u32, @intFromFloat(@min(@ceil(wide - slack), 1e9))), 1),
+        .height = @max(@as(u32, @intFromFloat(@min(@ceil(high - slack), 1e9))), 1),
         .scale = placed.scale,
         .look = look,
     };
@@ -849,6 +922,11 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     above.draw.ligands = .none;
     above.transparent = true;
     above.background = null;
+    const shade = std.math.clamp(options.glass_shade, 0, 1);
+    above.contrast *= shade;
+    above.gloss *= shade;
+    above.occlusion *= shade;
+    above.fog *= shade;
     if (options.glass != null) {
         above.draw.chain_colors = tinted;
         above.draw.paints = &.{};
@@ -862,7 +940,13 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const sticker = resolveLook(options.draw.look, chosen, false) == .sticker;
     var body: ?Image = null;
     defer if (body) |*drawn| drawn.deinit(gpa);
+    // The border is whole where nothing is under it, which a background
+    // under everything would hide: it is laid under the finished picture
+    // instead.
+    var backdrop: ?style.Rgb = null;
     if (sticker) {
+        if (!options.transparent) backdrop = options.background;
+        below.background = null;
         below.outline = outlineFor(options, .sticker);
         below.scale_lines = false;
         below.draw.look = .toon;
@@ -913,16 +997,25 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         }
         base[3] = @intFromFloat(@round(std.math.clamp(a * 255, 0, 255)));
     }
-    const ligands_over = options.ligands_over and options.draw.ligands != .none;
-    if (ligands_over or options.over.len > 0) {
-        // The ligands once more, alone, over the glass, and the residues
-        // `over` names as sticks.
+    // The ligands once more, alone, over the glass, then the residues
+    // `over` names, as sticks, at their own scale and in their own colour.
+    var lifts: [2]?Options = .{ null, null };
+    if (options.ligands_over and options.draw.ligands != .none) {
         var last = one;
         last.draw.chain_styles = alone;
-        if (options.over.len > 0) {
-            last.draw.chain_styles = lifted;
-            last.draw.only = if (ligands_over) try std.fmt.allocPrint(arena, "({s}) | hetero", .{options.over}) else options.over;
-        }
+        lifts[0] = last;
+    }
+    if (options.over.len > 0) {
+        var last = one;
+        last.draw.chain_styles = lifted;
+        last.draw.only = options.over;
+        last.draw.ligand_scale = options.over_scale;
+        last.draw.stick_scale = options.over_scale;
+        last.draw.one_color = options.over_color;
+        lifts[1] = last;
+    }
+    for (lifts) |lift| {
+        var last = lift orelse continue;
         last.transparent = true;
         last.background = null;
         last.shadowless = true;
@@ -951,6 +1044,18 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
                 base[k] = @intFromFloat(@round(std.math.clamp(mixed, 0, 255)));
             }
             base[3] = @intFromFloat(@round(std.math.clamp(a * 255, 0, 255)));
+        }
+    }
+    if (backdrop) |paper| {
+        i = 0;
+        while (i < image.rgba.len) : (i += 4) {
+            const p = image.rgba[i..][0..4];
+            const a = @as(f32, @floatFromInt(p[3])) / 255;
+            for (0..3) |k| {
+                const mixed = @as(f32, @floatFromInt(p[k])) * a + @as(f32, @floatFromInt(paper[k])) * (1 - a);
+                p[k] = @intFromFloat(@round(std.math.clamp(mixed, 0, 255)));
+            }
+            p[3] = 255;
         }
     }
     return image;
@@ -1226,6 +1331,35 @@ test "a trimmed picture too small for its scale says what size would hold it" {
     try std.testing.expectEqual(roomy.height, needs[1]);
 }
 
+test "a trimmed picture fitted by its own scale is never too small for it" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    for ([_]style.Look{ .toon, .sticker, .flat }) |look| {
+        var size: u32 = 300;
+        while (size <= 1800) : (size += 37) {
+            var options: Options = .{ .width = size, .height = size, .trim = true };
+            options.draw.look = look;
+            const trimmed = trimmedOf(&loaded, options).?;
+            try std.testing.expect(trimmed.width <= size and trimmed.height <= size);
+        }
+    }
+}
+
+test "a zoomed picture has the same scale trimmed as not" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const given: Options = .{ .width = 400, .height = 400, .zoom = 1.5, .colors = 0 };
+    var whole = try rasterize(gpa, &loaded, given);
+    defer whole.deinit(gpa);
+    var trimmed_options = given;
+    trimmed_options.trim = true;
+    var trimmed = try rasterize(gpa, &loaded, sized(&loaded, trimmed_options));
+    defer trimmed.deinit(gpa);
+    try std.testing.expectApproxEqRel(whole.scale, trimmed.scale, 1e-4);
+}
+
 test "a trimmed picture leaves the margin asked for" {
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, tiny, .{});
@@ -1465,6 +1599,76 @@ test "a glass of one colour has no ink where two chains meet" {
     try std.testing.expect(inked[1] < inked[0]);
 }
 
+test "what over draws takes its own colour and scale, not the ligands'" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    // In one frame and without the depth fade: larger ligands would widen
+    // the one and deepen the other.
+    var options: Options = .{ .width = 160, .height = 120, .keep_frame = true, .shadow = false, .fog = 0, .see_through = 0.3, .glass = .{ 255, 255, 255 }, .over = "/A | :ZN", .over_color = .{ 0, 200, 0 }, .colors = 0, .draw = .{ .style = .surface } };
+    var greens: [3]usize = undefined;
+    for ([_][2]f32{ .{ 1, 1 }, .{ 1, 4 }, .{ 3, 1 } }, &greens) |scales, *count| {
+        options.over_scale = scales[0];
+        options.draw.ligand_scale = scales[1];
+        var image = try rasterize(gpa, &loaded, options);
+        defer image.deinit(gpa);
+        count.* = 0;
+        for (0..image.rgba.len / 4) |i| {
+            const p = image.rgba[i * 4 ..][0..4];
+            if (p[3] == 255 and p[1] > 2 * @as(u32, p[0]) + 40 and p[1] > 2 * @as(u32, p[2]) + 40) count.* += 1;
+        }
+    }
+    try std.testing.expect(greens[0] > 0);
+    try std.testing.expectEqual(greens[0], greens[1]);
+    try std.testing.expect(greens[2] > 2 * greens[0]);
+}
+
+test "the sticker's border stays white over a background, glass or not" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 480, .height = 360, .background = .{ 0x20, 0x40, 0x60 }, .see_through = 0.5, .glass = .{ 255, 171, 46 }, .colors = 0, .draw = .{ .style = .surface, .look = .sticker } };
+    var image = try rasterize(gpa, &loaded, options);
+    defer image.deinit(gpa);
+    var white: usize = 0;
+    for (0..image.rgba.len / 4) |i| {
+        const p = image.rgba[i * 4 ..][0..4];
+        try std.testing.expectEqual(@as(u8, 255), p[3]);
+        if (p[0] == 255 and p[1] == 255 and p[2] == 255) white += 1;
+    }
+    try std.testing.expect(white > 50);
+    // Transparent, it stays so where nothing is drawn.
+    options.transparent = true;
+    var clear = try rasterize(gpa, &loaded, options);
+    defer clear.deinit(gpa);
+    try std.testing.expectEqual(@as(u8, 0), clear.rgba[3]);
+}
+
+test "unshaded glass is one even colour inside its outline" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 160, .height = 120, .shadow = false, .see_through = 1, .glass = .{ 160, 200, 255 }, .draw = .{ .style = .surface, .ligands = .none } };
+    var tones = [2]usize{ 0, 0 };
+    for ([_]f32{ 1, 0 }, &tones) |shade, *count| {
+        options.glass_shade = shade;
+        var image = try rasterize(gpa, &loaded, options);
+        defer image.deinit(gpa);
+        // The pale shades: the glass, not its ink.
+        var seen: std.AutoHashMapUnmanaged(u32, void) = .empty;
+        defer seen.deinit(gpa);
+        for (0..image.rgba.len / 4) |i| {
+            const p = image.rgba[i * 4 ..][0..4];
+            if (p[3] == 255 and p[2] > 200) try seen.put(gpa, std.mem.readInt(u32, p, .little), {});
+        }
+        count.* = seen.count();
+    }
+    // Shaded, hundreds of tones; unshaded, one and the few the outline's
+    // smoothed edge mixes.
+    try std.testing.expect(tones[0] > 100);
+    try std.testing.expect(tones[1] < 10);
+}
+
 test "the listing names each chain and ligand by the ids the options take" {
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, tiny, .{});
@@ -1603,6 +1807,20 @@ test "an assembly is looked at along its symmetry axis when asked to" {
     try std.testing.expectApproxEqAbs(@as(f32, 1), @abs(loaded.view.rotation[2][0]), 1e-5);
     try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .assembly = "1", .along = 3 }));
     try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .along = 2 }));
+
+    // The same, with one operator to a row.
+    const split = comptime dimer[0..std.mem.indexOf(u8, dimer, "_pdbx_struct_assembly_gen").?] ++
+        \\loop_
+        \\_pdbx_struct_assembly_gen.assembly_id
+        \\_pdbx_struct_assembly_gen.oper_expression
+        \\_pdbx_struct_assembly_gen.asym_id_list
+        \\1 1 A,B
+        \\1 2 A,B
+        \\
+    ;
+    var rows = try load(gpa, split, .{ .assembly = "1", .along = 2 });
+    defer rows.deinit();
+    try std.testing.expectApproxEqAbs(@as(f32, 1), @abs(rows.view.rotation[2][0]), 1e-5);
 }
 
 test "chalk fills more heavily when asked to" {
@@ -1700,7 +1918,7 @@ test "where an atom is said to be is the middle of its sphere in the picture" {
     }
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try where(gpa, &loaded, options, ":ZN", &out.writer);
+    try where(gpa, &loaded, options, ":ZN", .atom, &out.writer);
     var fields = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\t');
     try std.testing.expectEqualStrings("B", fields.next().?);
     try std.testing.expectEqualStrings("ZN", fields.next().?);
@@ -1710,6 +1928,25 @@ test "where an atom is said to be is the middle of its sphere in the picture" {
     const y = try std.fmt.parseFloat(f64, fields.next().?);
     try std.testing.expectApproxEqAbs(sum[0] / sum[2], x, 0.1);
     try std.testing.expectApproxEqAbs(sum[1] / sum[2], y, 0.1);
+}
+
+test "where leaves out hidden atoms and writes a residue's centre when asked to" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const hidden = [_]style.ChainStyle{.{ .asym = "A", .style = null }};
+    try where(gpa, &loaded, .{ .draw = .{ .chain_styles = &hidden } }, "/A", .atom, &out.writer);
+    try std.testing.expectEqualStrings("", out.written());
+    // Three residues of one atom each: their centres are the atoms.
+    try where(gpa, &loaded, .{}, "/A", .residue, &out.writer);
+    var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\n');
+    var count: usize = 0;
+    while (lines.next()) |line| : (count += 1) {
+        try std.testing.expectEqual(@as(usize, 4), std.mem.count(u8, line, "\t"));
+    }
+    try std.testing.expectEqual(@as(usize, 3), count);
 }
 
 test "render writes a deterministic SVG" {

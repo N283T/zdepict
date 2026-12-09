@@ -86,11 +86,20 @@ const usage =
     \\                          as 0.35 (PNG)
     \\      --glass <hex>       With --see-through: the surface in this one
     \\                          colour, whatever the chains under it have
+    \\      --glass-shade <0-1> With --see-through: how far the surface is
+    \\                          shaded; 0 is its colour alone, an even veil
+    \\                          with its outline (default: 1)
     \\      --ligands-over      With --see-through: draw the ligands over the
     \\                          surface, in their own colours undimmed
     \\      --over <selection>  With --see-through: draw these residues over
     \\                          the surface too, as sticks in their own
     \\                          colours, such as ':CRO'
+    \\      --over-color <hex>  With --over: those sticks in this one colour
+    \\                          (--paint is over it)
+    \\      --over-scale <0.2-5>
+    \\                          With --over: multiply the radius of those
+    \\                          sticks; --ligand-scale does not apply to
+    \\                          them (default: 1)
     \\      --within <style>    With --see-through: also draw the chains of
     \\                          the surface in this style under it, such as
     \\                          cartoon
@@ -145,10 +154,10 @@ const usage =
     \\      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
     \\      --reassign-ss       Assign helices and strands from geometry even
     \\                          when the entry records them
-    \\      --along <n>         With --assembly: look down an n-fold symmetry
-    \\                          axis of the assembly, such as 5 for the
-    \\                          five-fold axis of a virus, in place of the
-    \\                          automatic view
+    \\      --along <n>         Look down an n-fold symmetry axis, such as 5
+    \\                          for the five-fold axis of a virus, in place
+    \\                          of the automatic view: from the --assembly
+    \\                          operators, else from chains of one entity
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
@@ -232,7 +241,13 @@ const usage =
     \\                          for each atom of the selection on standard
     \\                          output: chain, residue name, residue number,
     \\                          atom name and x and y in pixels of the
-    \\                          picture, apart by tabs
+    \\                          picture, apart by tabs, and of an assembly
+    \\                          the copy; hidden atoms and those outside
+    \\                          the picture are left out
+    \\      --where-centroid <selection>
+    \\                          The same, a line for each residue of the
+    \\                          selection at the centre of its atoms there,
+    \\                          without the atom name: one label a ligand
     \\      --list              Write the entry's title, chains, ligands and
     \\                          assemblies, with the ids the options take,
     \\                          and no picture
@@ -268,6 +283,7 @@ const Args = struct {
     list: bool = false,
     /// A selection whose atoms' places in the picture are written.
     where: ?[]const u8 = null,
+    where_centroid: ?[]const u8 = null,
     all_components: bool = false,
     options: zdepict.Options = .{},
     /// What `options.draw.chain_colors` points into.
@@ -314,6 +330,7 @@ const valued = [_][]const u8{
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
     "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over", "--trim-margin", "--where",
+    "--where-centroid", "--glass-shade", "--over-color", "--over-scale",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -459,11 +476,24 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--where")) {
         if (!isSelection(value)) return false;
         args.where = value;
+    } else if (eql(u8, name, "--where-centroid")) {
+        if (!isSelection(value)) return false;
+        args.where_centroid = value;
     } else if (eql(u8, name, "--over")) {
         if (!isSelection(value)) return false;
         o.over = value;
+    } else if (eql(u8, name, "--over-color")) {
+        o.over_color = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--over-scale")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.over_scale = v;
     } else if (eql(u8, name, "--glass")) {
         o.glass = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--glass-shade")) {
+        const shade = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(shade >= 0 and shade <= 1)) return false;
+        o.glass_shade = shade;
     } else if (eql(u8, name, "--solid")) {
         var ids = std.mem.tokenizeScalar(u8, value, ',');
         while (ids.next()) |id| {
@@ -668,7 +698,7 @@ const Batch = struct {
 /// name does not say it.
 fn reason(err: anyerror) []const u8 {
     return switch (err) {
-        error.NoSymmetryAxis => "the assembly has no symmetry axis of the order --along asks for",
+        error.NoSymmetryAxis => "no symmetry axis of the order --along asks for: no two operators of the assembly, nor two chains of one entity, differ by that turn",
         else => @errorName(err),
     };
 }
@@ -687,17 +717,28 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
         fail(io, "{s}: component, {d} atoms, style {s}, look {s}, {d} bytes", .{
             name, summary.atoms, @tagName(summary.style), @tagName(summary.look), bytes,
         });
-        if (summary.scale > 0) fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
+        reportSize(io, name, summary);
         return;
     }
     fail(io, "{s}: {d} chains, {d} residues, {d} atoms ({d} hetero), style {s}, look {s}, secondary structure {s}, {d} bytes", .{
         name,                   summary.chains,
         summary.residues,       summary.atoms,
         summary.hetero_atoms,   @tagName(summary.style),
-        @tagName(summary.look), if (summary.assigned_ss) "assigned" else "recorded",
+        @tagName(summary.look),
+        if (summary.strands_missing) "assigned (the file records no strands)" else if (summary.assigned_ss) "assigned" else "recorded",
         bytes,
     });
-    if (summary.scale > 0) fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
+    reportSize(io, name, summary);
+}
+
+/// The size of a PNG in pixels and its scale, then what it spans in
+/// Angstroms at that scale, for a scale bar.
+fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
+    if (summary.scale <= 0) return;
+    fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
+    const width: f32 = @floatFromInt(summary.width);
+    const height: f32 = @floatFromInt(summary.height);
+    fail(io, "{s}: {d:.1} x {d:.1} Angstrom across the picture", .{ name, width / summary.scale, height / summary.scale });
 }
 
 pub fn main(init: std.process.Init) !u8 {
@@ -817,14 +858,10 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
             }
         }
     }
-    if (args.options.along != null and args.options.assembly == null) {
-        fail(io, "--along needs --assembly", .{});
-        return Exit.usage_error;
-    }
-    if (args.where != null and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
+    if ((args.where != null or args.where_centroid != null) and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
         (args.format orelse .png) != .png or std.ascii.endsWithIgnoreCase(args.output.?, ".svg")))
     {
-        fail(io, "--where writes where atoms are in one PNG written with --output", .{});
+        fail(io, "--where and --where-centroid write where atoms are in one PNG written with --output", .{});
         return Exit.usage_error;
     }
     if (args.models and args.trajectory != null) {
@@ -1129,6 +1166,12 @@ fn emit(io: std.Io, args: *const Args, bytes: []const u8) !u8 {
     return Exit.success;
 }
 
+/// What `--where` and `--where-centroid` ask for, in that order.
+fn writePlaces(gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *const Args, w: *std.Io.Writer) !void {
+    if (args.where) |selection| try zdepict.where(gpa, loaded, args.options, selection, .atom, w);
+    if (args.where_centroid) |selection| try zdepict.where(gpa, loaded, args.options, selection, .residue, w);
+}
+
 /// One input to one output file or to standard output.
 fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     const path = args.inputs.items[0];
@@ -1160,7 +1203,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         };
         defer loaded.deinit();
         summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
-        if (args.where) |selection| try zdepict.where(gpa, &loaded, args.options, selection, &places.writer);
+        try writePlaces(gpa, &loaded, args, &places.writer);
     } else {
         const source = zdepict.input.readFile(gpa, io, path) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
@@ -1174,7 +1217,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         defer loaded.deinit();
         summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
         summary.component = null;
-        if (args.where) |selection| try zdepict.where(gpa, &loaded, args.options, selection, &places.writer);
+        try writePlaces(gpa, &loaded, args, &places.writer);
     }
 
     if (args.output) |output| {
@@ -1187,7 +1230,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     }
     warnCut(io, stem(path), summary);
     if (args.verbose) report(io, stem(path), summary, out.written().len);
-    if (args.where != null) try std.Io.File.stdout().writeStreamingAll(io, places.written());
+    if (places.written().len > 0) try std.Io.File.stdout().writeStreamingAll(io, places.written());
     return Exit.success;
 }
 

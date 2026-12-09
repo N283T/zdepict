@@ -60,6 +60,37 @@ pub fn assign(gpa: std.mem.Allocator, s: *structure.Structure) std.mem.Allocator
     for (s.chains) |chain| tidy(chain.residues);
 }
 
+/// Assigns every protein chain of `s` from geometry, as `assign`, if that
+/// finds a strand, and returns true; else leaves `s` as it was. For an
+/// entry that records helices but no strand, as predicted models do.
+pub fn assignWhereStrands(gpa: std.mem.Allocator, s: *structure.Structure) std.mem.Allocator.Error!bool {
+    var total: usize = 0;
+    for (s.chains) |chain| total += chain.residues.len;
+    const saved = try gpa.alloc(Ss, total);
+    defer gpa.free(saved);
+    var k: usize = 0;
+    for (s.chains) |chain| {
+        for (chain.residues) |r| {
+            saved[k] = r.ss;
+            k += 1;
+        }
+    }
+    try assign(gpa, s);
+    for (s.chains) |chain| {
+        for (chain.residues) |r| {
+            if (r.ss == .strand) return true;
+        }
+    }
+    k = 0;
+    for (s.chains) |chain| {
+        for (chain.residues) |*r| {
+            r.ss = saved[k];
+            k += 1;
+        }
+    }
+    return false;
+}
+
 /// Assigns the protein chains for which the entry records no helix and no
 /// strand, and leaves the others as recorded: some entries record the
 /// secondary structure of the first copy of a chain only. True if a chain
@@ -243,4 +274,29 @@ test "a strand needs a partner" {
     for (residues[2..6]) |r| try std.testing.expectEqual(Ss.strand, r.ss);
     for (residues[10..14]) |r| try std.testing.expectEqual(Ss.strand, r.ss);
     for (residues[16..24]) |r| try std.testing.expectEqual(Ss.coil, r.ss);
+}
+
+test "an entry with no strands recorded is assigned only where geometry finds some" {
+    // Two antiparallel extended stretches, recorded as helix.
+    var residues: [16]structure.Residue = undefined;
+    for (&residues, 0..) |*r, k| {
+        const along: f32 = 3.3 * @as(f32, @floatFromInt(k % 8));
+        const side: f32 = if (k % 2 == 0) 0.9 else -0.9;
+        const y: f32 = if (k < 8) 0 else 4.8;
+        r.* = .{ .seq = @intCast(k + 1), .kind = .protein, .trace = .{ along, y + side, 0 }, .guide = null, .ss = .helix };
+    }
+    var chains = [_]structure.Chain{
+        .{ .asym = "A", .entity = 0, .ordinal = 0, .residues = residues[0..8] },
+        .{ .asym = "B", .entity = 0, .ordinal = 1, .residues = residues[8..16] },
+    };
+    var s: structure.Structure = .{ .arena = std.heap.ArenaAllocator.init(std.testing.allocator), .chains = &chains };
+    defer s.deinit();
+    try std.testing.expect(try assignWhereStrands(std.testing.allocator, &s));
+    try std.testing.expectEqual(Ss.strand, residues[3].ss);
+
+    // Far apart, the stretches pair with nothing: the record stays.
+    for (residues[8..]) |*r| r.trace[1] += 60;
+    for (&residues) |*r| r.ss = .helix;
+    try std.testing.expect(!try assignWhereStrands(std.testing.allocator, &s));
+    for (residues) |r| try std.testing.expectEqual(Ss.helix, r.ss);
 }

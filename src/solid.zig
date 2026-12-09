@@ -622,15 +622,15 @@ pub fn draw(
                         view.apply(atom.pos),
                         switch (chosen) {
                             .atoms => style.vdwRadius(atom.element) * (if (atom.hetero) options.ligand_scale else 1),
-                            .sticks => stick_radius,
-                            else => ball_radius,
+                            .sticks => stick_radius * options.stick_scale,
+                            else => ball_radius * options.stick_scale,
                         },
                         color.*,
                         if (polymer) atom.chain + 1 else hetero_id_base + atom.group,
                     );
                 }
                 if (chosen != .atoms) {
-                    const radius: f32 = if (chosen == .sticks) stick_radius else ball_stick_radius;
+                    const radius: f32 = options.stick_scale * if (chosen == .sticks) stick_radius else ball_stick_radius;
                     // The atoms' spheres close the sticks, so these are open;
                     // a large structure gets fewer faces around each.
                     const sides: usize = if (s.atoms.len > 20000) 8 else 14;

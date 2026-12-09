@@ -89,11 +89,20 @@ Drawing:
                           as 0.35 (PNG)
       --glass <hex>       With --see-through: the surface in this one
                           colour, whatever the chains under it have
+      --glass-shade <0-1> With --see-through: how far the surface is
+                          shaded; 0 is its colour alone, an even veil
+                          with its outline (default: 1)
       --ligands-over      With --see-through: draw the ligands over the
                           surface, in their own colours undimmed
       --over <selection>  With --see-through: draw these residues over
                           the surface too, as sticks in their own
                           colours, such as ':CRO'
+      --over-color <hex>  With --over: those sticks in this one colour
+                          (--paint is over it)
+      --over-scale <0.2-5>
+                          With --over: multiply the radius of those
+                          sticks; --ligand-scale does not apply to
+                          them (default: 1)
       --within <style>    With --see-through: also draw the chains of
                           the surface in this style under it, such as
                           cartoon
@@ -148,10 +157,10 @@ Drawing:
       --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
       --reassign-ss       Assign helices and strands from geometry even
                           when the entry records them
-      --along <n>         With --assembly: look down an n-fold symmetry
-                          axis of the assembly, such as 5 for the
-                          five-fold axis of a virus, in place of the
-                          automatic view
+      --along <n>         Look down an n-fold symmetry axis, such as 5
+                          for the five-fold axis of a virus, in place
+                          of the automatic view: from the --assembly
+                          operators, else from chains of one entity
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
       --zoom <factor>     Enlarge about the centre (default: 1)
@@ -235,7 +244,13 @@ PNG only:
                           for each atom of the selection on standard
                           output: chain, residue name, residue number,
                           atom name and x and y in pixels of the
-                          picture, apart by tabs
+                          picture, apart by tabs, and of an assembly
+                          the copy; hidden atoms and those outside
+                          the picture are left out
+      --where-centroid <selection>
+                          The same, a line for each residue of the
+                          selection at the centre of its atoms there,
+                          without the atom name: one label a ligand
       --list              Write the entry's title, chains, ligands and
                           assemblies, with the ids the options take,
                           and no picture
@@ -277,7 +292,14 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   axis instead, and the loops either side run to the middle of its ends. `--nucleic slabs` draws a flat box over each base, and
   `--nucleic rings` fills the sugar and the rings of each base; both need
   the atoms of the base and fall back to the rod without them. An SVG
-  always draws the rod.
+  always draws the rod. Helices and strands are those the entry records
+  (`struct_conf`, `struct_sheet_range`, `HELIX`, `SHEET`); a chain it
+  records none for is assigned them from the geometry of its trace atoms,
+  and so is everything with `--reassign-ss`. An entry that records
+  helices but no strand at all, as AlphaFold DB models do, is assigned
+  from geometry as `--reassign-ss` would where that finds strands, and
+  `-v` says so ("assigned (the file records no strands)"); where it
+  finds none, as in an all-helical entry, the record is kept.
 - `backbone`: one smooth tube along each chain, whatever its secondary
   structure.
 - `putty`: that tube with a radius that follows the B-factor, from 0.2 A at
@@ -342,7 +364,8 @@ with the rest, under the glass of the other surface chains, so that an
 inner shell sits solid inside an outer one of glass. The ids are of the
 kind `--chain-style` takes, and a chain that is not drawn as a surface is
 drawn as it would be anyway. In the `sticker` look the white border
-follows the glass alone, not the solid chains.
+follows the glass alone, not the solid chains, and it is opaque white
+where nothing is under it, over a `--background` as well as without one.
 
 The glass takes the colours of its chains and dims what is under it.
 `--glass '#ffffff'` gives it one colour of its own, so that the chains
@@ -355,6 +378,14 @@ over the glass than beside it. The pale looks stay pale there too:
 `sketch` and `hatch` keep a fifth of the colour (`--saturation 3` keeps
 more), and `neon` draws every body as a glowing rim on a dark face.
 
+The glass is shaded as a solid surface would be, by light, contact
+shadows and the depth fade, which over a dark `--background` makes it
+murky. `--glass-shade 0` leaves all of that out: the glass is its colour
+alone, an even veil with its outline, so that white glass over
+`--background '#0a0a14'` is one clean grey at `--see-through 0.5`;
+`--glass-shade 0.5` keeps half the shading, and 1 (the default) all of
+it. The viewer does not take it.
+
 `--over <selection>` lifts residues over the glass in the same way, in the
 selection language of `--sticks` and `--paint`: `--over ':CRO'` draws the
 chromophore of a fluorescent protein, which is part of its chain, as
@@ -362,7 +393,12 @@ sticks on top of the glass and of whatever else is drawn, by element with
 carbon in the colour of its residue. The residues are drawn as sticks
 whether or not they are drawn under the glass (as a side chain of
 `--sticks`, or not at all), and a ligand they name in the style of the
-ligands. With `--ligands-over` both are lifted.
+ligands. With `--ligands-over` both are lifted. `--over-color '#e0309a'`
+draws all of what `--over` lifts in that one colour, every element alike,
+but where `--paint` names it, which wins. `--over-scale 2` makes those
+sticks twice as thick, from 0.2 to 5; `--ligand-scale` does not apply to
+them, even to a ligand that `--over` names, so the ligands and the lifted
+residues are sized apart. The viewer takes neither.
 
 `--list` writes what the entry holds, one line for each chain and each
 ligand, with the ids these options take, and draws nothing:
@@ -569,18 +605,25 @@ enlarges it about the centre and `--pan x,y` moves it by parts of the
 picture's width and height. The viewer's Save panel writes all three for
 the view that is on show.
 
-`--along 5` looks straight down a five-fold symmetry axis of the assembly
-`--assembly` names, in place of the automatic view: `--assembly 1 --along
-5` puts the pentamer of a virus capsid at the centre of the picture,
-`--along 3` and `--along 2` its three-fold and two-fold axes. The axis is
-found from the assembly's operators: two copies that differ by a turn of
-360/n degrees give it, and the first such pair in the file's order is
-taken where there are several (a capsid has six five-fold axes, all
-alike). Of the two ends of the axis the view takes the one nearer the
-automatic view, and `--rotate`, `--zoom` and `--pan` apply after it; so
-`--rotate 0,0,36` turns the picture about the axis. An assembly with no
-such axis is an error (exit status 1), and so is a PDB file's or any
-other's without operators. It applies to PNG, SVG and movies that turn
+`--along 5` looks straight down a five-fold symmetry axis, in place of
+the automatic view: `--assembly 1 --along 5` puts the pentamer of a
+virus capsid at the centre of the picture, `--along 3` and `--along 2`
+its three-fold and two-fold axes. With `--assembly` the axis is first
+looked for among the assembly's operators: two copies of the same chains
+that differ by a turn of 360/n degrees give it, whether the operators
+are listed in one `pdbx_struct_assembly_gen` row or one to a row, and
+the first such pair in the file's order is taken where there are several
+(a capsid has six five-fold axes, all alike). Failing that, and without
+`--assembly`, it is looked for among the chains themselves: the first
+chain of each entity is superposed on the others of that entity, by the
+trace atoms of the residues numbered alike, and a superposition that
+turns by 360/n degrees (within three) with little slide along its axis
+gives it. So a ring whose copies were all deposited (`5a12 --along 5`)
+is looked at down its axis with or without `--assembly`. Of the two ends
+of the axis the view takes the one nearer the automatic view, and
+`--rotate`, `--zoom` and `--pan` apply after it; so `--rotate 0,0,36`
+turns the picture about the axis. A structure with no such axis is an
+error (exit status 1). It applies to PNG, SVG and movies that turn
 the structure; the viewer does not take it.
 
 `--scale` sets the picture's scale in pixels per Angstrom instead of
@@ -592,11 +635,20 @@ with `--width` and `--height` as the most it may be: `--scale 6 --trim
 needs at six pixels per Angstrom. Where `--width` or `--height` is too
 small for that, the picture is cut to them and a warning on standard error
 gives the size that would hold all of it, such as `--width 1225 --height
-758`. `--trim-margin 0` leaves no margin of
+758`; a picture whose scale was fitted to `--width` and `--height` (no
+`--scale` or `--zoom`) always fits in them and never warns.
+`--trim-margin 0` leaves no margin of
 its own (20 pixels without it): the picture ends where the frame of what
 is drawn ends, about 2 A past the atoms, with room for the ink and, unless
-`--no-shadow`, the drop shadow.
-`-v` reports the size and the scale of the PNG it wrote.
+`--no-shadow`, the drop shadow. With `--trim` the picture keeps the
+scale the untrimmed one has, `--zoom` included, but for `--trim-margin`:
+the scale is fitted with that margin in place of the usual 20 pixels, so
+`--trim-margin 40` gives a slightly smaller scale than no `--trim`.
+`-v` reports the size and the scale of the PNG it wrote, and on a line
+of its own what the picture spans in Angstroms at that scale (its width
+and height divided by the pixels per Angstrom), such as `1eve: 102.7 x
+77.0 Angstrom across the picture`, so that a scale bar needs no
+arithmetic.
 
 ## Where atoms are
 
@@ -615,9 +667,26 @@ C	CA	202	CA	574.3	508.5
 ```
 
 Unlike the other selections it names atoms one by one, so `/A:10@CA,CB`
-is two lines. An atom that is hidden or outside the picture is written all
-the same. It takes one PNG; with an SVG, a movie, the viewer or `--out-dir`
-it is a usage error.
+is two lines. Only atoms the picture shows are written: one of a hidden
+chain (`--chain-style B=hidden`), a ligand left out (`--hide-ligands`,
+`--ligands none`) or one outside the picture is not. With `--assembly` a
+seventh field gives the copy the atom is in, counted from 1 in the order
+the assembly's operators make the copies, since the copies of a chain
+share its id:
+
+```text
+$ zdepict 1a8r.cif.gz --assembly 1 --where ':GTP@PG' -o 1a8r.png
+P	GTP	401	PG	414.0	145.1	1
+P	GTP	401	PG	414.0	454.9	2
+```
+
+`--where-centroid <selection>` writes one line for each residue of the
+selection instead, at the centre of its atoms that the selection names,
+with no atom name: chain, residue name, residue number, x and y, and the
+copy with `--assembly`. `--where-centroid ':HEM'` gives one place for
+each haem, to put one label on each ligand. Both may be given; the lines
+of `--where` come first. They take one PNG; with an SVG, a movie, the
+viewer or `--out-dir` they are a usage error.
 
 ## Chemical components
 
