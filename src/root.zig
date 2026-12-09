@@ -646,7 +646,6 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         defer gpa.free(shape);
         loaded.view = orient.principalView(shape);
         loaded.radius = radiusOf(loaded.view, shape, 4.0);
-        try loaded.subject.entry.rankRound(loaded.view);
     }
     if (options.along) |fold| {
         const entry = loaded.framing();
@@ -660,7 +659,9 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         defer gpa.free(shape);
         loaded.view = orient.stand(gpa, loaded.view, shape, options.stand);
     }
-    if (options.along != null or options.upright) try loaded.subject.entry.rankRound(loaded.view);
+    // The chains of a ring are ranked round it as the picture shows them,
+    // turned.
+    try loaded.subject.entry.rankRound(turned(loaded.view, options.turn));
     return loaded;
 }
 
@@ -726,7 +727,7 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
     const points = try shapeOf(gpa, &model, null);
     defer gpa.free(points);
     const view = orient.principalView(points);
-    try model.rankRound(view);
+    try model.rankRound(turned(view, options.turn));
     return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points, 4.0), .assigned_ss = assigned, .strands_missing = strands_missing };
 }
 
@@ -2712,6 +2713,19 @@ test "the chains of a ring take the ring's colours in turn, under a chain's own"
     const over = style.Scheme.init(.{ .ring_colors = &ring, .chain_colors = &own }, model, .cartoon);
     try std.testing.expectEqual(first, over.chain(model.chains[0], 0));
     try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, over.chain(model.chains[1], 1));
+
+    // Turned half round, the picture puts the other chain at the top.
+    var turned_round = try load(gpa, dimer, .{ .assembly = "1", .along = 2, .turn = turnFromDegrees(.{ 0, 0, 180 }) });
+    defer turned_round.deinit();
+    const turned_model = &turned_round.subject.entry;
+    try std.testing.expectEqual(1 - model.ring_rank[model.chains[0].ordinal], turned_model.ring_rank[turned_model.chains[0].ordinal]);
+
+    // By copy: the second copy takes the second colour.
+    const by_copy = style.Scheme.init(.{ .copy_colors = &ring }, model, .cartoon);
+    try std.testing.expectEqual(red, by_copy.chain(model.chains[0], 0));
+    try std.testing.expectEqual(blue, by_copy.chain(model.chains[1], 1));
+    const both = style.Scheme.init(.{ .copy_colors = &ring, .chain_colors = &own }, model, .cartoon);
+    try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, both.chain(model.chains[1], 1));
 }
 
 test "an assembly is looked at along its symmetry axis when asked to" {

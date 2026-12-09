@@ -93,6 +93,8 @@ pub const Initial = struct {
     altloc: []const u8 = "",
     /// The colours of the chains of a ring in turn.
     ring_colors: Colors = .{},
+    /// The colours of the copies of an assembly in turn.
+    copy_colors: Colors = .{},
     /// 0xRRGGBB: the paper the hatch look prints on.
     hatch_paper: ?u32 = null,
 };

@@ -265,8 +265,9 @@ pub const Structure = struct {
     /// Every assembly of the file, in its order, whichever was read.
     assemblies: []Assembly = &.{},
     /// By chain ordinal: the place of the polymer chain round the axis the
-    /// picture looks along, counted from 0 at twelve o'clock clockwise by
-    /// the centre of its trace; `no_rank` for any other ordinal. Set by
+    /// picture looks along, by the centre of its trace, counted clockwise
+    /// from 0 for the chain nearest twelve o'clock (either side of it);
+    /// `no_rank` for any other ordinal. Set by
     /// whoever chooses the view.
     ring_rank: []u32 = &.{},
     /// Of an assembly: the rotations of the operators that made its
@@ -315,7 +316,14 @@ pub const Structure = struct {
                 return by[a] < by[b];
             }
         }.less);
-        for (order, 0..) |chain_index, place| rank[self.chains[chain_index].ordinal] = @intCast(place);
+        // The first is the chain nearest twelve o'clock, either side of it.
+        var start: usize = 0;
+        for (order, 0..) |chain_index, place| {
+            const off = @min(angles[chain_index], 2 * std.math.pi - angles[chain_index]);
+            const best = @min(angles[order[start]], 2 * std.math.pi - angles[order[start]]);
+            if (off < best) start = place;
+        }
+        for (order, 0..) |chain_index, place| rank[self.chains[chain_index].ordinal] = @intCast((place + order.len - start) % order.len);
     }
 
     /// The id of the component with this `comp_key`, or "".

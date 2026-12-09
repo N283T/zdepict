@@ -283,6 +283,10 @@ pub const Options = struct {
     /// the list over again past its end; under `chain_colors` but over the
     /// one for `*`.
     ring_colors: []const Rgb = &.{},
+    /// Colours for the chains by the copy of an assembly they belong to,
+    /// the first for copy 1, the list over again past its end; under
+    /// `chain_colors` and `ring_colors` but over the one for `*`.
+    copy_colors: []const Rgb = &.{},
     /// Chains drawn in a style of their own, or hidden.
     chain_styles: []const ChainStyle = &.{},
     /// Side chains are drawn for the residues this many A or nearer to a
@@ -715,6 +719,7 @@ pub const Scheme = struct {
     mark: ?structure.Atom = null,
     chain_colors: []const ChainColor = &.{},
     ring_colors: []const Rgb = &.{},
+    copy_colors: []const Rgb = &.{},
     chain_ids: structure.ChainIds = .label,
     /// Set by whoever draws, from `Options.paints`.
     painted: Painted = .{},
@@ -816,6 +821,7 @@ pub const Scheme = struct {
             .palette = options.palette,
             .chain_colors = options.chain_colors,
             .ring_colors = options.ring_colors,
+            .copy_colors = options.copy_colors,
             .chain_ids = options.chain_ids,
             .ligand_carbon = options.ligand_carbon,
             .ligand_colors = options.ligand_colors,
@@ -839,8 +845,8 @@ pub const Scheme = struct {
 
     /// The colour chosen for this chain by itself, if one was (for its copy
     /// of an assembly alone, `A#2`, before every copy, `A`), else its
-    /// colour by its place in a ring (`ring_colors`), else the one chosen
-    /// for `*`, every chain not named.
+    /// colour by its place in a ring (`ring_colors`), else by its copy
+    /// (`copy_colors`), else the one chosen for `*`, every chain not named.
     fn given(self: Scheme, c: structure.Chain) ?Rgb {
         const copy = if (self.model) |model| model.copyOf(c.ordinal) else 1;
         var rest: ?Rgb = null;
@@ -860,6 +866,7 @@ pub const Scheme = struct {
                     return self.ring_colors[model.ring_rank[c.ordinal] % self.ring_colors.len];
             }
         }
+        if (best == null and self.copy_colors.len > 0) return self.copy_colors[(copy - 1) % self.copy_colors.len];
         return best orelse rest;
     }
 

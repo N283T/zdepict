@@ -101,6 +101,12 @@ const usage =
     \\                          the top, the list over again past its end,
     \\                          such as '#d04a4a,#c8c8c8'; --chain-color is
     \\                          over it
+    \\      --copy-colors <hex,...>
+    \\                          Colour the chains of an assembly by their
+    \\                          copy, the first colour for copy 1 (--list
+    \\                          numbers them), the list over again past its
+    \\                          end; --chain-color and --ring-colors are
+    \\                          over it
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or
@@ -378,6 +384,8 @@ const Args = struct {
     chain_color_count: usize = 0,
     /// What `options.draw.ring_colors` points into.
     ring_colors: [64]zdepict.style.Rgb = undefined,
+    /// What `options.draw.copy_colors` points into.
+    copy_colors: [64]zdepict.style.Rgb = undefined,
     element_colors: [32]zdepict.style.ElementColor = undefined,
     element_color_count: usize = 0,
     chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
@@ -422,7 +430,7 @@ const valued = [_][]const u8{
     "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
     "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
     "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",         "--water-scale",  "--ring-colors",   "--upright-end",
-    "--hatch-paper",
+    "--copy-colors",  "--hatch-paper",
 };
 
 /// The options whose value is one colour.
@@ -432,7 +440,7 @@ const one_color = [_][]const u8{
 };
 
 /// The options whose value is a list of `id=colour` pairs, or of colours.
-const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors" };
+const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors" };
 
 /// The first colour in the value of option `name` that is not one, for
 /// the message that refuses it; `null` where every colour is one or the
@@ -454,7 +462,7 @@ fn badColor(name: []const u8, value: []const u8) ?[]const u8 {
         }
         var parts = std.mem.splitScalar(u8, value, ',');
         while (parts.next()) |part| {
-            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors")) part else continue;
+            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors") or eql(u8, name, "--copy-colors")) part else continue;
             if (zdepict.style.parseColor(given) == null) return given;
         }
         return null;
@@ -834,6 +842,15 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             count += 1;
         }
         o.draw.ring_colors = args.ring_colors[0..count];
+    } else if (eql(u8, name, "--copy-colors")) {
+        var count: usize = 0;
+        var parts = std.mem.splitScalar(u8, value, ',');
+        while (parts.next()) |part| {
+            if (count == args.copy_colors.len) return false;
+            args.copy_colors[count] = style.parseColor(std.mem.trim(u8, part, " ")) orelse return false;
+            count += 1;
+        }
+        o.draw.copy_colors = args.copy_colors[0..count];
     } else if (eql(u8, name, "--hatch-lines")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -1421,6 +1438,7 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .water_scale = options.draw.water_scale orelse 0,
         .altloc = options.altloc orelse "",
         .ring_colors = .{ .list = options.draw.ring_colors },
+        .copy_colors = .{ .list = options.draw.copy_colors },
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
         .over = options.over,
         .over_color = if (options.over_color) |rgb| zdepict.style.pack(rgb) else null,
