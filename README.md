@@ -29,7 +29,7 @@ dependencies; the command-line program uses
 
 The [gallery](docs/gallery.md) shows every style, look and colouring, option
 by option, [docs/art.md](docs/art.md) a few posters made from zdepict
-pictures, and [docs/artwork.md](docs/artwork.md) about 285 more pieces:
+pictures, and [docs/artwork.md](docs/artwork.md) about 300 more pieces:
 slide covers, stickers, blueprints, molecular glues, small molecules.
 
 ## Build
