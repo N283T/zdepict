@@ -74,6 +74,12 @@ const Slot = enum(usize) {
     has_hatch_color,
     /// 0xRRGGBB.
     hatch_color,
+    has_hatch_paper,
+    /// 0xRRGGBB.
+    hatch_paper,
+    /// Read when a file is loaded: the alternate location drawn, its one
+    /// to four characters from the lowest byte up; 0 for the first.
+    altloc,
     /// f32 from here on.
     outline,
     fog,
@@ -94,6 +100,8 @@ const Slot = enum(usize) {
     surface_smooth,
     /// Read when a file is loaded; 0 keeps every water.
     waters_within,
+    /// 0 for the ligands' scale.
+    water_scale,
     zoom,
     pan_x,
     pan_y,
@@ -455,6 +463,19 @@ fn rgbOf(packed_rgb: u32) zdepict.style.Rgb {
 
 /// Colours the page chose for single chains. The ids are copies.
 var chain_colors: std.ArrayList(zdepict.style.ChainColor) = .empty;
+/// The colours of the chains of a ring in turn (`style.Options.ring_colors`).
+var ring_colors: std.ArrayList(zdepict.style.Rgb) = .empty;
+
+export fn zs_ring_colors_clear() void {
+    ring_colors.clearRetainingCapacity();
+}
+
+/// Adds a colour, 0xRRGGBB, to the end of the ring's. Returns 1, or 0 when
+/// there is no memory for it.
+export fn zs_ring_color(rgb: u32) u32 {
+    ring_colors.append(gpa, rgbOf(rgb)) catch return 0;
+    return 1;
+}
 
 /// Forgets every chain's own colour.
 export fn zs_chain_colors_clear() void {
@@ -713,6 +734,8 @@ fn options(width: u32, height: u32) zdepict.Options {
             .hidden_ligands = hidden_ligands.ids.items,
             .backbone_scale = if (float(.backbone_scale, 0) > 0) std.math.clamp(float(.backbone_scale, 0), 0.2, 5) else 1,
             .surface_smooth = if (float(.surface_smooth, 0) > 0) std.math.clamp(float(.surface_smooth, 0), 0.5, 6) else 1,
+            .water_scale = if (float(.water_scale, 0) > 0) std.math.clamp(float(.water_scale, 0), 0.2, 5) else null,
+            .ring_colors = ring_colors.items,
         },
         .turn = turn,
         .zoom = float(.zoom, 0),
@@ -741,6 +764,7 @@ fn options(width: u32, height: u32) zdepict.Options {
         .dots = if (float(.dots, 0) > 0) std.math.clamp(float(.dots, 0), 0.2, 5) else 1,
         .dots_color = if (int(.has_dots_color) != 0) rgbOf(int(.dots_color)) else null,
         .hatch_color = if (int(.has_hatch_color) != 0) rgbOf(int(.hatch_color)) else null,
+        .hatch_paper = if (int(.has_hatch_paper) != 0) rgbOf(int(.hatch_paper)) else null,
         .over = over,
         .over_color = if (int(.has_over_color) != 0) rgbOf(int(.over_color)) else null,
         // A block the page has not written yet holds 0.
@@ -789,7 +813,11 @@ export fn zs_load(
     };
     source = text;
     const within = float(.waters_within, 0);
+    // The alternate location's characters, from the lowest byte up.
+    const altloc_bytes: [4]u8 = @bitCast(int(.altloc));
+    const altloc_len = std.mem.indexOfScalar(u8, &altloc_bytes, 0) orelse 4;
     var reading: zdepict.Options = .{
+        .altloc = if (altloc_len > 0) altloc_bytes[0..altloc_len] else null,
         .assembly = if (assembly_len > 0) assembly_ptr[0..assembly_len] else null,
         .component = if (component_len > 0) component_ptr[0..component_len] else null,
         .hydrogens = int(.hydrogens) != 0,

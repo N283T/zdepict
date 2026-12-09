@@ -87,6 +87,25 @@ pub const Initial = struct {
     waters_within: f32 = 0,
     /// Component ids of the ligands not drawn.
     hidden_ligands: []const []const u8 = &.{},
+    /// Multiplies the radius of the waters' balls; 0 for the ligands'.
+    water_scale: f32 = 0,
+    /// The alternate location drawn, or empty for the first.
+    altloc: []const u8 = "",
+    /// The colours of the chains of a ring in turn.
+    ring_colors: Colors = .{},
+    /// 0xRRGGBB: the paper the hatch look prints on.
+    hatch_paper: ?u32 = null,
+};
+
+/// A list of colours, written for the viewer as 0xRRGGBB numbers.
+pub const Colors = struct {
+    list: []const style.Rgb = &.{},
+
+    pub fn jsonStringify(self: Colors, json: anytype) !void {
+        try json.beginArray();
+        for (self.list) |rgb| try json.write(style.pack(rgb));
+        try json.endArray();
+    }
 };
 
 fn base64(w: *std.Io.Writer, bytes: []const u8) std.Io.Writer.Error!void {
@@ -173,6 +192,10 @@ test "a page opens with the ligand and glass settings it was written with" {
         .waters_within = 3.5,
         .over_color = 0xff20c0,
         .over_scale = 2,
+        .water_scale = 0.5,
+        .altloc = "B",
+        .ring_colors = .{ .list = &.{ .{ 0xd0, 0x4a, 0x4a }, .{ 0xc8, 0xc8, 0xc8 } } },
+        .hatch_paper = 0xffffff,
     });
     const page = out.written();
     for ([_][]const u8{
@@ -196,6 +219,10 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"waters_within\":3.5",
         "\"over_color\":16720064",
         "\"over_scale\":2",
+        "\"water_scale\":0.5",
+        "\"altloc\":\"B\"",
+        "\"ring_colors\":[13650506,13158600]",
+        "\"hatch_paper\":16777215",
     }) |wanted| {
         try std.testing.expect(std.mem.indexOf(u8, page, wanted) != null);
     }

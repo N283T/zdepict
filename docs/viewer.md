@@ -86,9 +86,11 @@ Style has two parts:
   ids, such as `SO4,PEG`). Upright and Waters are `--upright` and
   `--waters`, Waters within (Angstroms, empty for all) is
   `--waters-within` and Along axis (an order such as 5, empty for the
-  usual view) is `--along`; they read the file again, as a new assembly
+  usual view) is `--along`, and Altloc (an id such as B, empty for the
+  first) is `--altloc`; they read the file again, as a new assembly
   does. A structure without an axis of that order is shown in the usual
-  view, and the corner says so.
+  view, and the corner says so. Water size (empty for the ligands' size)
+  is `--water-scale`.
 - **See-through**: the Surface slider draws the chains whose style is
   surface as glass over the rest, as `--see-through` does; at the right it
   is off. Within, Ligands over, Glass, Over and Solid chains are
@@ -101,14 +103,16 @@ Style has two parts:
 - **Look**: the looks as small pictures, each of the same small protein
   (crambin) in that look, and the sliders (Outline, Detail, Ink tint, Light,
   Gloss, Fill, Shade, Fog, and Dots, `--dots`) with the drop shadow. Dots
-  colour and Hatch colour are `--dots-color` and `--hatch-color`. Picking a look sets the sliders
+  colour, Hatch colour and Hatch paper are `--dots-color`,
+  `--hatch-color` and `--hatch-paper`. Picking a look sets the sliders
   to its own values, as Preset does again. A slider that does nothing in
   the look is greyed.
 
 and Colour two more:
 
-- **Colour**: colouring, palette, background (any colour as `custom`) and
-  the colour of the ligands' carbon atoms.
+- **Colour**: colouring, palette, background (any colour as `custom`),
+  the colour of the ligands' carbon atoms, and Ring colours
+  (`--ring-colors`, such as `#d04a4a,#c8c8c8`).
 - **Chains**: a colour and a style to pick for each chain (or `hidden`) and
   a colour for all at once. Ids switches the list, and the chain a click
   names, between the file's ids and the authors' (choices made by id are
@@ -127,7 +131,9 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 (`glassrimcolor off`), `overcolor #ff20c0` (`overcolor off`), `oversize 2`,
 `tubesize 0.4`, `dots 2`, `smoothness 2`, `upright on`, `waters on`
 (`off`), `waterswithin 3.5`, `along 5` (`off`), `dotscolor #d0306f`,
-`hatchcolor navy` (`off`), `background black`
+`hatchcolor navy` (`off`), `hatchpaper white` (`off`), `watersize 0.5`
+(`off`), `altloc B` (`off`), `ringcolors #d04a4a,#c8c8c8` (`off`),
+`background black`
 (any CSS colour, or `background auto`), `preset` and `help`; the up arrow recalls what was typed and `/` goes to
 the line. The `?` at its end lists what the mouse and the keys do, and the
 `i` beside it says what is open: the file, its chains, residues and atoms,
