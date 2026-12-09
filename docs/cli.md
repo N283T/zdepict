@@ -295,6 +295,13 @@ chains whose style is `surface`, the picture's or a chain's own, and
 surface as well. The surface is laid over the rest as a sheet of glass:
 what stands in front of it is behind the glass too. PNG only.
 
+`--solid A,B` keeps the surface of those chains opaque: they are drawn
+with the rest, under the glass of the other surface chains, so that an
+inner shell sits solid inside an outer one of glass. The ids are of the
+kind `--chain-style` takes, and a chain that is not drawn as a surface is
+drawn as it would be anyway. In the `sticker` look the white border
+follows the glass alone, not the solid chains.
+
 The glass takes the colours of its chains and dims what is under it.
 `--glass '#ffffff'` gives it one colour of its own, so that the chains
 under it (`--within`) keep theirs, and `--ligands-over` draws the ligands

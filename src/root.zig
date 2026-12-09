@@ -86,6 +86,9 @@ pub const Options = struct {
     ligands_over: bool = false,
     /// With `see_through`: one colour for the glass, whatever the chains'.
     glass: ?style.Rgb = null,
+    /// With `see_through`: ids (see `style.Options.chain_ids`) of the
+    /// chains whose surface stays opaque, under the glass of the others.
+    solid: []const []const u8 = &.{},
     /// Leave the drop shadow's room but draw none.
     shadowless: bool = false,
     /// Leave the room of this look around the picture, not of its own.
@@ -687,7 +690,10 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     for (model.chains, 0..) |chain, i| {
         const id = chain.id(options.draw.chain_ids);
         const own = options.draw.chainStyle(id, chosen);
-        const is_surface = own != null and own.? == .surface;
+        const kept_solid = for (options.solid) |one| {
+            if (std.mem.eql(u8, one, id)) break true;
+        } else false;
+        const is_surface = own != null and own.? == .surface and !kept_solid;
         any = any or is_surface;
         under[i] = if (is_surface)
             .{ .asym = id, .style = options.within, .ligands = true }
@@ -1101,6 +1107,47 @@ test "a see-through surface covers what the surface does, less than wholly" {
     var filled = try rasterize(gpa, &loaded, glass);
     defer filled.deinit(gpa);
     try std.testing.expect(opaqueCount(&filled) > opaqueCount(&through));
+}
+
+test "a chain kept solid is opaque under the glass of the others" {
+    const gpa = std.testing.allocator;
+    const two =
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ALA A 1 0.0 0.0 0.0
+        \\C CA ALA A 2 3.8 0.0 0.0
+        \\C CA ALA A 3 7.0 2.0 0.5
+        \\C CA ALA B 1 20.0 0.0 0.0
+        \\C CA ALA B 2 23.8 0.0 0.0
+        \\C CA ALA B 3 27.0 2.0 0.5
+        \\
+    ;
+    var loaded = try load(gpa, two, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 160, .height = 90, .shadow = false, .see_through = 0.4, .draw = .{ .style = .surface } };
+    var glass = try rasterize(gpa, &loaded, options);
+    defer glass.deinit(gpa);
+    options.solid = &.{"B"};
+    var half = try rasterize(gpa, &loaded, options);
+    defer half.deinit(gpa);
+    options.solid = &.{ "A", "B" };
+    var both = try rasterize(gpa, &loaded, options);
+    defer both.deinit(gpa);
+    options.see_through = null;
+    var plain = try rasterize(gpa, &loaded, options);
+    defer plain.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 0), opaqueCount(&glass));
+    try std.testing.expect(opaqueCount(&half) > 0 and opaqueCount(&half) < opaqueCount(&both));
+    // With every chain solid nothing is glass: the picture without it.
+    try std.testing.expectEqualSlices(u8, plain.rgba, both.rgba);
 }
 
 test "the listing names each chain and ligand by the ids the options take" {

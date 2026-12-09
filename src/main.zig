@@ -90,6 +90,9 @@ const usage =
     \\      --within <style>    With --see-through: also draw the chains of
     \\                          the surface in this style under it, such as
     \\                          cartoon
+    \\      --solid <ids>       With --see-through: keep the surface of these
+    \\                          chains opaque, under the glass of the others,
+    \\                          such as 'A,B'
     \\      --chain-ids <name>  label or auth: which id those two and a
     \\                          selection name a chain by, the file's own
     \\                          (label_asym_id, the default) or the authors'
@@ -248,6 +251,9 @@ const Args = struct {
     paint_count: usize = 0,
     hidden_ligands: [256][]const u8 = undefined,
     hidden_ligand_count: usize = 0,
+    /// What `options.solid` points into.
+    solid: [max_chain_colors][]const u8 = undefined,
+    solid_count: usize = 0,
     movie: ?movie.Kind = null,
     trajectory: ?[]const u8 = null,
     models: bool = false,
@@ -275,7 +281,7 @@ const valued = [_][]const u8{
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",       "--hide-ligands",
+    "--glass",       "--hide-ligands",  "--solid",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -410,6 +416,14 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.see_through = opacity;
     } else if (eql(u8, name, "--glass")) {
         o.glass = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--solid")) {
+        var ids = std.mem.tokenizeScalar(u8, value, ',');
+        while (ids.next()) |id| {
+            if (args.solid_count == max_chain_colors) return false;
+            args.solid[args.solid_count] = id;
+            args.solid_count += 1;
+        }
+        o.solid = args.solid[0..args.solid_count];
     } else if (eql(u8, name, "--within")) {
         const chosen = std.meta.stringToEnum(style.Style, value) orelse return false;
         if (chosen == .surface or chosen == .auto) return false;
