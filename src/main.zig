@@ -1004,4 +1004,5 @@ fn parseSize(text: []const u8) ?u32 {
 
 test {
     _ = movie;
+    _ = html;
 }
