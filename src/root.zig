@@ -204,7 +204,7 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
         }
     }
     const assigned = !model.recorded_ss or options.reassign_ss;
-    if (assigned) try secondary.assign(gpa, &model);
+    if (assigned) try secondary.assign(gpa, &model) else _ = try secondary.assignMissing(gpa, &model);
 
     // The view is fitted to the backbone and the ligands, which is what
     // gives a structure its shape; side chains do not change it.

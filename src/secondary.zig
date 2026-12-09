@@ -60,6 +60,52 @@ pub fn assign(gpa: std.mem.Allocator, s: *structure.Structure) std.mem.Allocator
     for (s.chains) |chain| tidy(chain.residues);
 }
 
+/// Assigns the protein chains for which the entry records no helix and no
+/// strand, and leaves the others as recorded: some entries record the
+/// secondary structure of the first copy of a chain only. True if a chain
+/// was assigned.
+pub fn assignMissing(gpa: std.mem.Allocator, s: *structure.Structure) std.mem.Allocator.Error!bool {
+    const missing = try gpa.alloc(bool, s.chains.len);
+    defer gpa.free(missing);
+    var any = false;
+    var kept: usize = 0;
+    for (s.chains, missing) |chain, *flag| {
+        var protein: usize = 0;
+        var recorded = false;
+        for (chain.residues) |r| {
+            if (r.kind == .protein) protein += 1;
+            if (r.ss != .coil) recorded = true;
+        }
+        flag.* = protein >= 5 and !recorded;
+        any = any or flag.*;
+        if (!flag.*) kept += chain.residues.len;
+    }
+    if (!any) return false;
+
+    // Strands are paired across chains, so everything is assigned and what
+    // was recorded is put back.
+    const saved = try gpa.alloc(Ss, kept);
+    defer gpa.free(saved);
+    var at: usize = 0;
+    for (s.chains, missing) |chain, flag| {
+        if (flag) continue;
+        for (chain.residues) |r| {
+            saved[at] = r.ss;
+            at += 1;
+        }
+    }
+    try assign(gpa, s);
+    at = 0;
+    for (s.chains, missing) |chain, flag| {
+        if (flag) continue;
+        for (chain.residues) |*r| {
+            r.ss = saved[at];
+            at += 1;
+        }
+    }
+    return true;
+}
+
 fn near(value: f32, ideal: f32, tolerance: f32) bool {
     return @abs(value - ideal) < tolerance;
 }
@@ -146,6 +192,30 @@ test "an ideal helix is assigned as helix" {
     tidy(&residues);
     try std.testing.expectEqual(Ss.coil, residues[0].ss);
     for (residues[2..10]) |r| try std.testing.expectEqual(Ss.helix, r.ss);
+}
+
+test "a chain the entry records nothing for is assigned, the others are kept" {
+    // Two copies of one helix; the entry recorded the first as a strand
+    // (which geometry would not), and nothing for the second.
+    var first: [12]structure.Residue = undefined;
+    var second: [12]structure.Residue = undefined;
+    for (&first, &second, 0..) |*a, *b, k| {
+        const angle = @as(f32, @floatFromInt(k)) * std.math.degreesToRadians(100.0);
+        const pos: vec.Vec3 = .{ 2.3 * @cos(angle), 2.3 * @sin(angle), 1.5 * @as(f32, @floatFromInt(k)) };
+        a.* = .{ .seq = @intCast(k + 1), .kind = .protein, .trace = pos, .guide = null, .ss = .strand };
+        b.* = .{ .seq = @intCast(k + 1), .kind = .protein, .trace = vec.add(pos, .{ 40, 0, 0 }), .guide = null };
+    }
+    var chains = [_]structure.Chain{
+        .{ .asym = "A", .auth = "A", .entity = 1, .ordinal = 0, .residues = &first },
+        .{ .asym = "B", .auth = "B", .entity = 1, .ordinal = 1, .residues = &second },
+    };
+    var s: structure.Structure = undefined;
+    s.chains = &chains;
+    try std.testing.expect(try assignMissing(std.testing.allocator, &s));
+    for (first) |r| try std.testing.expectEqual(Ss.strand, r.ss);
+    for (second[2..10]) |r| try std.testing.expectEqual(Ss.helix, r.ss);
+    // Nothing is left to assign the second time.
+    try std.testing.expect(!try assignMissing(std.testing.allocator, &s));
 }
 
 test "a strand needs a partner" {
