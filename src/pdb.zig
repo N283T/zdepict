@@ -9,7 +9,9 @@
 //! - The chain ID stands for `label_asym_id`, so a ligand shares its chain's
 //!   identity and there are no entities: every chain is its own.
 //! - A residue is part of the polymer when it comes before its chain's
-//!   `TER`. In a file without `TER`, every `ATOM` and `HETATM` is tried as
+//!   `TER`, or is an `ATOM` after it, which takes the chain up again: a
+//!   chain written in stretches is one chain, its stretches joined in the
+//!   file's order. In a file without `TER`, every `ATOM` and `HETATM` is tried as
 //!   polymer. Either way a residue that has no `CA`, `P` or `C4'` cannot be
 //!   traced and becomes a hetero group, which is what a ligand written
 //!   inside a chain is.
@@ -162,6 +164,9 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Allocator.Error!vo
         if (is_atom or is_hetatm) {
             if (line.len >= 54) fixed: {
                 const chain = line[21..22];
+                // An ATOM after its chain's TER takes the chain up again:
+                // a chain written in stretches with TER between them.
+                if (is_atom) terminated[chain[0]] = false;
                 const raw_name = line[12..16];
                 const name = std.mem.trim(u8, raw_name, " ");
                 var element = structure.elementOf(null, name);
@@ -338,6 +343,37 @@ const demo =
     \\END
     \\
 ;
+
+test "a chain taken up again after its TER is one chain, of polymer" {
+    const gpa = std.testing.allocator;
+    const stretches =
+        \\ATOM      1  CA  ALA B   1       0.000   0.000   0.000  1.00 50.00           C
+        \\ATOM      2  CA  ALA B   2       3.800   0.000   0.000  1.00 50.00           C
+        \\TER
+        \\ATOM      3  CA  ALA A   3       7.600   0.000   0.000  1.00 90.00           C
+        \\ATOM      4  CA  ALA A   4      11.400   0.000   0.000  1.00 90.00           C
+        \\TER
+        \\ATOM      5  CA  ALA B   5      15.200   0.000   0.000  1.00 60.00           C
+        \\ATOM      6  CA  ALA B   6      19.000   0.000   0.000  1.00 60.00           C
+        \\TER
+        \\HETATM    7 ZN    ZN B 101       3.000   3.000   3.000  1.00 10.00
+        \\END
+        \\
+    ;
+    var scratch_arena = std.heap.ArenaAllocator.init(gpa);
+    defer scratch_arena.deinit();
+    var builder: structure.Builder = .{ .scratch = scratch_arena.allocator() };
+    try parse(&builder, stretches);
+    var s = try structure.finish(gpa, &builder, .{});
+    defer s.deinit();
+    try std.testing.expectEqual(@as(usize, 2), s.chains.len);
+    try std.testing.expectEqualStrings("B", s.chains[0].asym);
+    try std.testing.expectEqual(@as(usize, 4), s.chains[0].residues.len);
+    try std.testing.expectEqual(@as(f32, 60), s.chains[0].residues[3].b_factor);
+    try std.testing.expectEqual(@as(usize, 2), s.chains[1].residues.len);
+    // The zinc after the last TER is a ligand all the same.
+    try std.testing.expectEqual(@as(usize, 1), s.hetero_count);
+}
 
 test "an atom record set apart by spaces is read, with a chain or without" {
     const with = Loose.of("    12  CA   TRP A   25A     -8.608    3.135  -11.618  0.0368 1.9080").?;

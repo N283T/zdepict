@@ -80,6 +80,10 @@ const Slot = enum(usize) {
     /// Read when a file is loaded: the alternate location drawn, its one
     /// to four characters from the lowest byte up; 0 for the first.
     altloc,
+    /// 1 for the comic look in two tones.
+    dots_pure,
+    /// 1 to lay the hatch look's lines by the light.
+    hatch_invert,
     /// f32 from here on.
     outline,
     fog,
@@ -102,6 +106,8 @@ const Slot = enum(usize) {
     waters_within,
     /// 0 for the ligands' scale.
     water_scale,
+    /// Degrees; the page writes 45 for the usual angle.
+    hatch_angle,
     zoom,
     pan_x,
     pan_y,
@@ -477,6 +483,21 @@ export fn zs_ring_color(rgb: u32) u32 {
     return 1;
 }
 
+/// The colours of the copies of an assembly in turn
+/// (`style.Options.copy_colors`).
+var copy_colors: std.ArrayList(zdepict.style.Rgb) = .empty;
+
+export fn zs_copy_colors_clear() void {
+    copy_colors.clearRetainingCapacity();
+}
+
+/// Adds a colour, 0xRRGGBB, to the end of the copies'. Returns 1, or 0
+/// when there is no memory for it.
+export fn zs_copy_color(rgb: u32) u32 {
+    copy_colors.append(gpa, rgbOf(rgb)) catch return 0;
+    return 1;
+}
+
 /// Forgets every chain's own colour.
 export fn zs_chain_colors_clear() void {
     for (chain_colors.items) |one| gpa.free(one.asym);
@@ -736,6 +757,7 @@ fn options(width: u32, height: u32) zdepict.Options {
             .surface_smooth = if (float(.surface_smooth, 0) > 0) std.math.clamp(float(.surface_smooth, 0), 0.5, 6) else 1,
             .water_scale = if (float(.water_scale, 0) > 0) std.math.clamp(float(.water_scale, 0), 0.2, 5) else null,
             .ring_colors = ring_colors.items,
+            .copy_colors = copy_colors.items,
         },
         .turn = turn,
         .zoom = float(.zoom, 0),
@@ -765,6 +787,9 @@ fn options(width: u32, height: u32) zdepict.Options {
         .dots_color = if (int(.has_dots_color) != 0) rgbOf(int(.dots_color)) else null,
         .hatch_color = if (int(.has_hatch_color) != 0) rgbOf(int(.hatch_color)) else null,
         .hatch_paper = if (int(.has_hatch_paper) != 0) rgbOf(int(.hatch_paper)) else null,
+        .dots_pure = int(.dots_pure) != 0,
+        .hatch_invert = int(.hatch_invert) != 0,
+        .hatch_angle = std.math.clamp(float(.hatch_angle, 0), -360, 360),
         .over = over,
         .over_color = if (int(.has_over_color) != 0) rgbOf(int(.over_color)) else null,
         // A block the page has not written yet holds 0.

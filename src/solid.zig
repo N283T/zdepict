@@ -590,11 +590,11 @@ pub fn draw(
                     color.* = if (scheme.by == .element or chain_index == null)
                         scheme.atom(atom, s, chain_index, residue_index)
                     else if (residue_index) |r|
-                        scheme.residue(s.chains[chain_index.?], chain_index.?, r)
+                        scheme.residueAt(atom, s.chains[chain_index.?], chain_index.?, r)
                     else
                         // A residue that could not be traced is painted
                         // by its atoms.
-                        scheme.painted.group(atom.group) orelse scheme.chain(s.chains[chain_index.?], chain_index.?);
+                        scheme.painted.atom(atom) orelse scheme.chain(s.chains[chain_index.?], chain_index.?);
                 }
                 // A large picture of a large structure gets a finer grid
                 // than the usual budget allows, where there is memory for

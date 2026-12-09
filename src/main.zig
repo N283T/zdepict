@@ -54,7 +54,10 @@ const usage =
     \\      --hydrogens         Keep the hydrogens of a small molecule
     \\      --altloc <id>       Of a residue or ligand with alternate
     \\                          positions, draw this one where it has it
-    \\                          (default: the first in the file, as A)
+    \\                          (default: the first in the file, as A); a
+    \\                          water or ligand placed at another alone is
+    \\                          left out. Also by selection, such as
+    \\                          '/B:165-176=B,:2PG=A'
     \\
     \\Drawing:
     \\      --style <name>      auto, cartoon, backbone, putty, sticks, balls,
@@ -98,6 +101,12 @@ const usage =
     \\                          along (as --along gives it), clockwise from
     \\                          the top, the list over again past its end,
     \\                          such as '#d04a4a,#c8c8c8'; --chain-color is
+    \\                          over it
+    \\      --copy-colors <hex,...>
+    \\                          Colour the chains of an assembly by their
+    \\                          copy, the first colour for copy 1 (--list
+    \\                          numbers them), the list over again past its
+    \\                          end; --chain-color and --ring-colors are
     \\                          over it
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
@@ -153,10 +162,11 @@ const usage =
     \\                          Draw the side chains of these residues, such
     \\                          as '/A:57,102,195' or 'within 5 of :HEM'
     \\      --paint <selection>=<hex>
-    \\                          Colour these residues, over any colouring,
-    \\                          such as '/A:10-20=#d04a4a'. May be given
-    \\                          several times; a later one is over an
-    \\                          earlier one.
+    \\                          Colour these atoms, over any colouring,
+    \\                          such as '/A:10-20=#d04a4a' (a ribbon or
+    \\                          tube takes it for the whole residue). May
+    \\                          be given several times; a later one is
+    \\                          over an earlier one.
     \\                          A selection is /chain, :number, :from-to or
     \\                          :NAME, @atom, joined as in '/A:10-20@CA';
     \\                          all, protein, nucleic, polymer, ligand, ion
@@ -212,6 +222,9 @@ const usage =
     \\      --upright           Stand the longest extent up the picture, its
     \\                          thinner end up, in place of across it; with
     \\                          --along, the longest extent across the axis
+    \\      --upright-axis <n>  Stand an n-fold symmetry axis up the picture,
+    \\                          found as for --along; with --along, the
+    \\                          picture is only turned about its centre
     \\      --upright-end <end> thin or thick: the end that --upright puts
     \\                          up (implies it; default: thin)
     \\      --lengthwise        Lay the longest extent across the picture,
@@ -225,7 +238,9 @@ const usage =
     \\                          (default: 0,0)
     \\      --scale <px/A>      Draw at this many pixels per Angstrom instead
     \\                          of fitting the picture: pictures drawn with
-    \\                          one scale can be laid side by side
+    \\                          one scale can be laid side by side (to lay
+    \\                          shots of one entry over one another, use
+    \\                          --keep-frame)
     \\      --keep-frame        Fit the picture to the whole entry, whatever
     \\                          is hidden, so that pictures of its parts
     \\                          lie over one another
@@ -295,6 +310,9 @@ const usage =
     \\                          dots spread
     \\      --dots-angle <deg>  Angle of the rows of the comic look's dots
     \\                          (default: 45)
+    \\      --dots-pure         Draw the comic look in two tones: flat colour
+    \\                          and dots of solid ink (or --dots-color),
+    \\                          without shading, gloss or depth fade
     \\      --hatch-lines <0.2-5>
     \\                          Multiply the spacing of the lines of the
     \\                          hatch look; 0.5 is twice as fine (default: 1)
@@ -304,6 +322,12 @@ const usage =
     \\      --hatch-paper <hex> The paper the hatch look's shapes are printed
     \\                          on, which their colour tints (default: the
     \\                          background)
+    \\      --hatch-invert      Lay the hatch look's lines in the light
+    \\                          instead of the shade: give a light
+    \\                          --hatch-color on a dark --background
+    \\      --hatch-angle <deg> Angle of the hatch look's first set of
+    \\                          lines; the second crosses it and the third
+    \\                          runs 45 degrees below it (default: 45)
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -325,6 +349,10 @@ const usage =
     \\                          The same, a line for each residue of the
     \\                          selection at the centre of its atoms there,
     \\                          without the atom name: one label a ligand
+    \\      --where-copies <selection>
+    \\                          A line for each chain of each copy of the
+    \\                          selection at the centre of its atoms there:
+    \\                          chain, x, y and the copy, one label a copy
     \\      --where-b <selection>
     \\                          As --where-centroid, for the polymer
     \\                          residues, with the B-factor of each one's
@@ -367,6 +395,7 @@ const Args = struct {
     /// A selection whose atoms' places in the picture are written.
     where: ?[]const u8 = null,
     where_centroid: ?[]const u8 = null,
+    where_copies: ?[]const u8 = null,
     where_b: ?[]const u8 = null,
     all_components: bool = false,
     options: zdepict.Options = .{},
@@ -375,11 +404,15 @@ const Args = struct {
     chain_color_count: usize = 0,
     /// What `options.draw.ring_colors` points into.
     ring_colors: [64]zdepict.style.Rgb = undefined,
+    /// What `options.draw.copy_colors` points into.
+    copy_colors: [64]zdepict.style.Rgb = undefined,
     element_colors: [32]zdepict.style.ElementColor = undefined,
     element_color_count: usize = 0,
     chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
     chain_style_count: usize = 0,
     paints: [max_chain_colors]zdepict.style.Paint = undefined,
+    /// What `options.altloc_where` points into.
+    altlocs: [64]zdepict.AltlocWhere = undefined,
     paint_count: usize = 0,
     ligand_colors: [256]zdepict.style.LigandColor = undefined,
     ligand_color_count: usize = 0,
@@ -407,19 +440,19 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",             "--output",         "--format",         "--width",          "--height",       "--background",    "--style",
-    "--color",        "--palette",        "--ligands",        "--links",          "--smooth",       "--look",          "--outline",
-    "--fog",          "--supersample",    "--assembly",       "--colors",         "--rotate",       "--zoom",          "--component",
-    "--pan",          "--out-dir",        "--inputs",         "-j",               "--jobs",         "-t",              "--trajectory",
-    "--fps",          "--first",          "--last",           "--stride",         "--frames",       "--smooth-frames", "--occlusion",
-    "--chain-color",  "--ligand-carbon",  "--helix",          "--nucleic",        "--chain-style",  "--chain-ids",     "--pocket",
-    "--sticks",       "--paint",          "--ink-tint",       "--detail",         "--contrast",     "--gloss",         "--glow",
-    "--saturation",   "--scale",          "--element-color",  "--see-through",    "--within",       "--fill",          "--glass",
-    "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
-    "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
-    "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
-    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",         "--water-scale",  "--ring-colors",   "--upright-end",
-    "--hatch-paper",
+    "-o",             "--output",          "--format",         "--width",        "--height",         "--background",     "--style",
+    "--color",        "--palette",         "--ligands",        "--links",        "--smooth",         "--look",           "--outline",
+    "--fog",          "--supersample",     "--assembly",       "--colors",       "--rotate",         "--zoom",           "--component",
+    "--pan",          "--out-dir",         "--inputs",         "-j",             "--jobs",           "-t",               "--trajectory",
+    "--fps",          "--first",           "--last",           "--stride",       "--frames",         "--smooth-frames",  "--occlusion",
+    "--chain-color",  "--ligand-carbon",   "--helix",          "--nucleic",      "--chain-style",    "--chain-ids",      "--pocket",
+    "--sticks",       "--paint",           "--ink-tint",       "--detail",       "--contrast",       "--gloss",          "--glow",
+    "--saturation",   "--scale",           "--element-color",  "--see-through",  "--within",         "--fill",           "--glass",
+    "--hide-ligands", "--solid",           "--along",          "--upright-axis", "--ligand-color",   "--ligand-scale",   "--over",
+    "--trim-margin",  "--where",           "--where-centroid", "--where-copies", "--where-b",        "--glass-shade",    "--glass-rim",
+    "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",   "--backbone-scale", "--surface-smooth", "--dots",
+    "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
+    "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",
 };
 
 /// The options whose value is one colour.
@@ -429,7 +462,7 @@ const one_color = [_][]const u8{
 };
 
 /// The options whose value is a list of `id=colour` pairs, or of colours.
-const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors" };
+const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors" };
 
 /// The first colour in the value of option `name` that is not one, for
 /// the message that refuses it; `null` where every colour is one or the
@@ -451,7 +484,7 @@ fn badColor(name: []const u8, value: []const u8) ?[]const u8 {
         }
         var parts = std.mem.splitScalar(u8, value, ',');
         while (parts.next()) |part| {
-            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors")) part else continue;
+            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors") or eql(u8, name, "--copy-colors")) part else continue;
             if (zdepict.style.parseColor(given) == null) return given;
         }
         return null;
@@ -661,6 +694,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--where-centroid")) {
         if (!isSelection(value)) return false;
         args.where_centroid = value;
+    } else if (eql(u8, name, "--where-copies")) {
+        if (!isSelection(value)) return false;
+        args.where_copies = value;
     } else if (eql(u8, name, "--over")) {
         if (!isSelection(value)) return false;
         o.over = value;
@@ -740,12 +776,36 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--assembly")) {
         o.assembly = value;
     } else if (eql(u8, name, "--altloc")) {
-        if (value.len == 0 or value.len > 4) return false;
-        o.altloc = value;
+        if (std.mem.indexOfScalar(u8, value, '=') == null) {
+            if (value.len == 0 or value.len > 4) return false;
+            o.altloc = value;
+            return true;
+        }
+        // Pairs `<selection>=<letter>`, split at the comma after a letter.
+        var count: usize = 0;
+        var start: usize = 0;
+        var at: usize = 0;
+        while (at < value.len) : (at += 1) {
+            if (value[at] != '=') continue;
+            var end = at + 1;
+            while (end < value.len and std.ascii.isAlphanumeric(value[end])) end += 1;
+            if (end - at - 1 == 0 or end - at - 1 > 4 or (end < value.len and value[end] != ',')) continue;
+            if (count == args.altlocs.len or !isSelection(value[start..at])) return false;
+            args.altlocs[count] = .{ .selection = value[start..at], .letter = value[at + 1 .. end] };
+            count += 1;
+            start = end + 1;
+            at = end;
+        }
+        if (count == 0 or start < value.len) return false;
+        o.altloc_where = args.altlocs[0..count];
     } else if (eql(u8, name, "--along")) {
         const n = std.fmt.parseInt(u32, value, 10) catch return false;
         if (n < 2 or n > 360) return false;
         o.along = n;
+    } else if (eql(u8, name, "--upright-axis")) {
+        const n = std.fmt.parseInt(u32, value, 10) catch return false;
+        if (n < 2 or n > 360) return false;
+        o.upright_axis = n;
     } else if (eql(u8, name, "--component")) {
         if (eql(u8, value, "all")) args.all_components = true else o.component = value;
     } else if (eql(u8, name, "--rotate")) {
@@ -831,6 +891,19 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             count += 1;
         }
         o.draw.ring_colors = args.ring_colors[0..count];
+    } else if (eql(u8, name, "--copy-colors")) {
+        var count: usize = 0;
+        var parts = std.mem.splitScalar(u8, value, ',');
+        while (parts.next()) |part| {
+            if (count == args.copy_colors.len) return false;
+            args.copy_colors[count] = style.parseColor(std.mem.trim(u8, part, " ")) orelse return false;
+            count += 1;
+        }
+        o.draw.copy_colors = args.copy_colors[0..count];
+    } else if (eql(u8, name, "--hatch-angle")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= -360 and v <= 360)) return false;
+        o.hatch_angle = v;
     } else if (eql(u8, name, "--hatch-lines")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -945,7 +1018,7 @@ const Batch = struct {
 /// name does not say it.
 fn reason(err: anyerror) []const u8 {
     return switch (err) {
-        error.NoSymmetryAxis => "no symmetry axis of the order --along asks for: no two operators of the assembly, nor two chains of one entity, differ by that turn",
+        error.NoSymmetryAxis => "no symmetry axis of the order --along or --upright-axis asks for: no two operators of the assembly, nor two chains of one entity, differ by that turn",
         else => @errorName(err),
     };
 }
@@ -954,11 +1027,12 @@ fn reason(err: anyerror) []const u8 {
 /// orders there are, so that a ring of six made as two rings of three
 /// (which has a three-fold axis and no six-fold one) says what to ask for.
 fn noAxis(io: std.Io, gpa: std.mem.Allocator, name: []const u8, source: []const u8, options: zdepict.Options) void {
-    const fold = options.along orelse return;
     const found = zdepict.symmetryFolds(gpa, source, options) catch {
         fail(io, "{s}: {s}", .{ name, reason(error.NoSymmetryAxis) });
         return;
     };
+    // The order missing: that of --along, unless it is found.
+    const fold = if (options.along) |n| (if (n <= zdepict.orient.max_fold and found.isSet(n)) options.upright_axis orelse n else n) else options.upright_axis orelse return;
     var buffer: [512]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buffer);
     writeFolds(&w, fold, found, options.assembly != null) catch {};
@@ -1030,6 +1104,10 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
         fail(io, "{s}: what is drawn spans {d:.1} x {d:.1} Angstrom: its shapes, outline and shadow aside{s}", .{ name, wide / summary.scale, high / summary.scale, if (cut) ", as far as the picture's edge cuts them" else "" });
     }
     fail(io, "{s}: its longest extent is {d:.1} Angstrom, between the centres of the atoms farthest apart", .{ name, summary.longest });
+    const ends = summary.longest_ends;
+    fail(io, "{s}: those centres lie at {d:.1},{d:.1} and {d:.1},{d:.1} pixels from the top left corner, {d:.1} pixels apart in the picture", .{
+        name, ends[0][0], ends[0][1], ends[1][0], ends[1][1], std.math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]),
+    });
     fail(io, "{s}: the frame it is fitted to spans {d:.1} x {d:.1} Angstrom, {d:.0} x {d:.0} pixels", .{
         name, summary.drawn[0], summary.drawn[1], summary.drawn[0] * summary.scale, summary.drawn[1] * summary.scale,
     });
@@ -1086,6 +1164,10 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.trim = true;
         } else if (eql(u8, arg, "--scale-lines")) {
             args.options.scale_lines = true;
+        } else if (eql(u8, arg, "--dots-pure")) {
+            args.options.dots_pure = true;
+        } else if (eql(u8, arg, "--hatch-invert")) {
+            args.options.hatch_invert = true;
         } else if (eql(u8, arg, "--no-shadow")) {
             args.options.shadow = false;
         } else if (eql(u8, arg, "--no-align")) {
@@ -1179,10 +1261,10 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
             }
         }
     }
-    if ((args.where != null or args.where_centroid != null or args.where_b != null) and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
+    if ((args.where != null or args.where_centroid != null or args.where_copies != null or args.where_b != null) and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
         (args.format orelse .png) != .png or std.ascii.endsWithIgnoreCase(args.output.?, ".svg")))
     {
-        fail(io, "--where, --where-centroid and --where-b write where atoms are in one PNG written with --output", .{});
+        fail(io, "--where, --where-centroid, --where-copies and --where-b write where atoms are in one PNG written with --output", .{});
         return Exit.usage_error;
     }
     if (args.models and args.trajectory != null) {
@@ -1418,6 +1500,11 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .water_scale = options.draw.water_scale orelse 0,
         .altloc = options.altloc orelse "",
         .ring_colors = .{ .list = options.draw.ring_colors },
+        .copy_colors = .{ .list = options.draw.copy_colors },
+        .background = if (options.background) |rgb| zdepict.style.pack(rgb) else null,
+        .dots_pure = options.dots_pure,
+        .hatch_invert = options.hatch_invert,
+        .hatch_angle = options.hatch_angle,
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
         .over = options.over,
         .over_color = if (options.over_color) |rgb| zdepict.style.pack(rgb) else null,
@@ -1519,11 +1606,12 @@ fn emit(io: std.Io, args: *const Args, bytes: []const u8) !u8 {
     return Exit.success;
 }
 
-/// What `--where`, `--where-centroid` and `--where-b` ask for, in that
-/// order.
+/// What `--where`, `--where-centroid`, `--where-copies` and `--where-b`
+/// ask for, in that order.
 fn writePlaces(gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *const Args, w: *std.Io.Writer) !void {
     if (args.where) |selection| try zdepict.where(gpa, loaded, args.options, selection, .atom, w);
     if (args.where_centroid) |selection| try zdepict.where(gpa, loaded, args.options, selection, .residue, w);
+    if (args.where_copies) |selection| try zdepict.where(gpa, loaded, args.options, selection, .chain, w);
     if (args.where_b) |selection| try zdepict.where(gpa, loaded, args.options, selection, .b_factor, w);
 }
 

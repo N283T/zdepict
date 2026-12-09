@@ -168,15 +168,40 @@ pub const Paint = struct {
 };
 
 /// `Options.paints` resolved against one structure: the colour of each
-/// residue that has one.
+/// residue that has one, and of each atom where they name some of a
+/// residue's atoms and not the rest.
 pub const Painted = struct {
-    /// By `Atom.group`.
+    /// By `Atom.group`: the colour of the residue, where a paint names any
+    /// of its atoms.
     groups: []const ?Rgb = &.{},
     /// By polymer chain, then by residue of that chain.
     chains: []const []const ?Rgb = &.{},
+    /// By `Atom.group`: whether its atoms are painted one by one, as the
+    /// paints name some of them and not others, or give them different
+    /// colours.
+    split: []const bool = &.{},
+    /// The colours of the atoms of the split groups, by `atomKey`.
+    atoms: std.AutoHashMapUnmanaged(u64, Rgb) = .empty,
 
     pub fn group(self: Painted, index: u32) ?Rgb {
         return if (index < self.groups.len) self.groups[index] else null;
+    }
+
+    pub fn isSplit(self: Painted, index: u32) bool {
+        return index < self.split.len and self.split[index];
+    }
+
+    /// The colour of atom `a` itself, where it is drawn by itself (as a
+    /// stick, a ball or a sphere): its own where its residue is split,
+    /// else the residue's.
+    pub fn atom(self: Painted, a: structure.Atom) ?Rgb {
+        if (!self.isSplit(a.group)) return self.group(a.group);
+        return self.atoms.get(atomKey(a));
+    }
+
+    /// The key of atom `a` in `atoms`: its group and its name.
+    pub fn atomKey(a: structure.Atom) u64 {
+        return @as(u64, a.group) << 32 | a.name_key;
     }
 
     pub fn residue(self: Painted, chain_index: usize, index: usize) ?Rgb {
@@ -258,6 +283,10 @@ pub const Options = struct {
     /// the list over again past its end; under `chain_colors` but over the
     /// one for `*`.
     ring_colors: []const Rgb = &.{},
+    /// Colours for the chains by the copy of an assembly they belong to,
+    /// the first for copy 1, the list over again past its end; under
+    /// `chain_colors` and `ring_colors` but over the one for `*`.
+    copy_colors: []const Rgb = &.{},
     /// Chains drawn in a style of their own, or hidden.
     chain_styles: []const ChainStyle = &.{},
     /// Side chains are drawn for the residues this many A or nearer to a
@@ -690,6 +719,7 @@ pub const Scheme = struct {
     mark: ?structure.Atom = null,
     chain_colors: []const ChainColor = &.{},
     ring_colors: []const Rgb = &.{},
+    copy_colors: []const Rgb = &.{},
     chain_ids: structure.ChainIds = .label,
     /// Set by whoever draws, from `Options.paints`.
     painted: Painted = .{},
@@ -727,11 +757,11 @@ pub const Scheme = struct {
     /// the group that is marked (and for the polymer residue that is,
     /// where a link shows its side chain).
     pub fn ligand(self: Scheme, a: structure.Atom) Rgb {
-        if (self.one_color) |one| return if (self.marks(a)) highlight else self.painted.group(a.group) orelse one;
+        if (self.one_color) |one| return if (self.marks(a)) highlight else self.painted.atom(a) orelse one;
         if (self.ligandColor(a)) |own| return if (self.marks(a)) mix(own, highlight, 0.7) else own;
         // A water is its oxygen alone, so paint colours the whole of it.
         if (structure.isWater(a)) {
-            if (self.painted.group(a.group)) |chosen| return if (self.marks(a)) mix(chosen, highlight, 0.7) else chosen;
+            if (self.painted.atom(a)) |chosen| return if (self.marks(a)) mix(chosen, highlight, 0.7) else chosen;
         }
         var base = self.elementOf(a);
         if (std.mem.eql(u8, &a.element, "C ")) {
@@ -740,7 +770,7 @@ pub const Scheme = struct {
             }
             // A painted residue drawn as sticks has the colour on its
             // carbon atoms; the others keep telling the elements apart.
-            if (self.painted.group(a.group)) |chosen| base = chosen;
+            if (self.painted.atom(a)) |chosen| base = chosen;
         }
         return if (self.marks(a)) mix(base, highlight, 0.7) else base;
     }
@@ -752,7 +782,7 @@ pub const Scheme = struct {
         const model = self.model orelse return null;
         const id = model.componentId(a.comp_key);
         for (self.ligand_colors) |one| {
-            if (std.ascii.eqlIgnoreCase(one.id, id)) return self.painted.group(a.group) orelse one.rgb;
+            if (std.ascii.eqlIgnoreCase(one.id, id)) return self.painted.atom(a) orelse one.rgb;
         }
         return null;
     }
@@ -769,7 +799,7 @@ pub const Scheme = struct {
     /// `element_colors` gives it, unless the atom's residue is painted,
     /// which is over `element_colors` where they name its element.
     fn elementOf(self: Scheme, a: structure.Atom) Rgb {
-        if (self.painted.group(a.group)) |chosen| {
+        if (self.painted.atom(a)) |chosen| {
             for (self.element_colors) |entry| {
                 if (entry.element[0] == '*' or std.mem.eql(u8, &entry.element, &a.element)) return chosen;
             }
@@ -791,6 +821,7 @@ pub const Scheme = struct {
             .palette = options.palette,
             .chain_colors = options.chain_colors,
             .ring_colors = options.ring_colors,
+            .copy_colors = options.copy_colors,
             .chain_ids = options.chain_ids,
             .ligand_carbon = options.ligand_carbon,
             .ligand_colors = options.ligand_colors,
@@ -814,8 +845,8 @@ pub const Scheme = struct {
 
     /// The colour chosen for this chain by itself, if one was (for its copy
     /// of an assembly alone, `A#2`, before every copy, `A`), else its
-    /// colour by its place in a ring (`ring_colors`), else the one chosen
-    /// for `*`, every chain not named.
+    /// colour by its place in a ring (`ring_colors`), else by its copy
+    /// (`copy_colors`), else the one chosen for `*`, every chain not named.
     fn given(self: Scheme, c: structure.Chain) ?Rgb {
         const copy = if (self.model) |model| model.copyOf(c.ordinal) else 1;
         var rest: ?Rgb = null;
@@ -835,6 +866,7 @@ pub const Scheme = struct {
                     return self.ring_colors[model.ring_rank[c.ordinal] % self.ring_colors.len];
             }
         }
+        if (best == null and self.copy_colors.len > 0) return self.copy_colors[(copy - 1) % self.copy_colors.len];
         return best orelse rest;
     }
 
@@ -845,9 +877,24 @@ pub const Scheme = struct {
 
     /// Colour of residue `index` of chain `c`, the `chain_index`-th chain.
     pub fn residue(self: Scheme, c: structure.Chain, chain_index: usize, index: usize) Rgb {
-        const r = c.residues[index];
-        if (self.marksResidue(c, r.seq)) return highlight;
+        if (self.marksResidue(c, c.residues[index].seq)) return highlight;
         if (self.painted.residue(chain_index, index)) |rgb| return rgb;
+        return self.unpainted(c, chain_index, index);
+    }
+
+    /// The colour of residue `index` of chain `c` where atom `a` of it is:
+    /// the residue's, or where the paint is laid atom by atom on it
+    /// (`Painted.split`), the atom's paint or else the residue's colour
+    /// without paint.
+    pub fn residueAt(self: Scheme, a: structure.Atom, c: structure.Chain, chain_index: usize, index: usize) Rgb {
+        if (!self.painted.isSplit(a.group)) return self.residue(c, chain_index, index);
+        if (self.marksResidue(c, c.residues[index].seq)) return highlight;
+        return self.painted.atom(a) orelse self.unpainted(c, chain_index, index);
+    }
+
+    /// The colour of residue `index` of chain `c` without paint.
+    fn unpainted(self: Scheme, c: structure.Chain, chain_index: usize, index: usize) Rgb {
+        const r = c.residues[index];
         // A colour chosen for the chain is over every colouring.
         if (self.given(c)) |rgb| return rgb;
         return switch (self.by) {
@@ -873,7 +920,7 @@ pub const Scheme = struct {
     /// that colour and every other atom the colour of its element.
     pub fn atom(self: Scheme, a: structure.Atom, s: *const structure.Structure, chain_index: ?usize, residue_index: ?usize) Rgb {
         if (self.marks(a)) return highlight;
-        if (self.one_color) |one| return self.painted.group(a.group) orelse one;
+        if (self.one_color) |one| return self.painted.atom(a) orelse one;
         const by_element = self.by_atom or self.by == .element;
         if (a.hetero or chain_index == null) {
             if (by_element) return self.ligand(a);
@@ -881,9 +928,9 @@ pub const Scheme = struct {
             // A water is the colour of oxygen, and an element given a
             // colour of its own has it, as they have in every style; paint
             // is over both on a water.
-            if (structure.isWater(a)) return self.painted.group(a.group) orelse self.elementOf(a);
+            if (structure.isWater(a)) return self.painted.atom(a) orelse self.elementOf(a);
             if (self.namesElement(a.element)) return self.elementOf(a);
-            const base: Rgb = self.painted.group(a.group) orelse .{ 0xe8, 0x4a, 0x4a };
+            const base: Rgb = self.painted.atom(a) orelse .{ 0xe8, 0x4a, 0x4a };
             if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.25);
             if (isMetalOrHeavy(a.element)) return self.elementOf(a);
             return base;
@@ -891,8 +938,8 @@ pub const Scheme = struct {
         const carbon = std.mem.eql(u8, &a.element, "C ");
         if (by_element and !carbon) return self.elementOf(a);
         const c = s.chains[chain_index.?];
-        const base = self.painted.group(a.group) orelse
-            if (residue_index) |r| self.residue(c, chain_index.?, r) else self.chain(c, chain_index.?);
+        const base = self.painted.atom(a) orelse
+            if (residue_index) |r| self.residueAt(a, c, chain_index.?, r) else self.chain(c, chain_index.?);
         if (by_element) return base;
         if (carbon) return mix(base, .{ 255, 255, 255 }, 0.22);
         return mix(base, .{ 0, 0, 0 }, 0.06);

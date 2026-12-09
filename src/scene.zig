@@ -647,7 +647,7 @@ pub const SideColors = struct {
             color.* = scheme.ligand(atom);
             if (!std.mem.eql(u8, &atom.element, "C ")) continue;
             const chain = cursor.chainOf(s, atom) orelse continue;
-            color.* = if (cursor.residueOf(s, atom)) |r| scheme.residue(s.chains[chain], chain, r) else scheme.painted.group(atom.group) orelse scheme.chain(s.chains[chain], chain);
+            color.* = if (cursor.residueOf(s, atom)) |r| scheme.residueAt(atom, s.chains[chain], chain, r) else scheme.painted.atom(atom) orelse scheme.chain(s.chains[chain], chain);
         }
         return .{ .shown = shown, .colors = colors };
     }
@@ -685,17 +685,41 @@ pub fn painted(scratch: Allocator, s: *const structure.Structure, options: style
         of_chain.* = try scratch.alloc(?style.Rgb, chain.residues.len);
         @memset(of_chain.*, null);
     }
+    // Each atom's own paint, the last that names it.
+    const own = try scratch.alloc(?style.Rgb, s.atoms.len);
+    @memset(own, null);
     for (options.paints) |paint| {
-        const mask = try select.lenient(scratch, s, paint.selection, options.chain_ids);
+        const mask = try select.lenientAtoms(scratch, s, paint.selection, options.chain_ids);
         var cursor: ResidueCursor = .{};
-        for (s.atoms, mask) |atom, chosen| {
+        for (s.atoms, mask, own) |atom, chosen, *rgb| {
             if (!chosen) continue;
+            rgb.* = paint.rgb;
             groups[atom.group] = paint.rgb;
             const chain = cursor.chainOf(s, atom) orelse continue;
             if (cursor.residueOf(s, atom)) |r| chains[chain][r] = paint.rgb;
         }
     }
-    return .{ .groups = groups, .chains = chains };
+    // A residue whose atoms are not all painted alike is painted atom by
+    // atom where its atoms are drawn.
+    const split = try scratch.alloc(bool, groups.len);
+    @memset(split, false);
+    var atoms: std.AutoHashMapUnmanaged(u64, style.Rgb) = .empty;
+    var start: usize = 0;
+    while (start < s.atoms.len) {
+        var end = start + 1;
+        while (end < s.atoms.len and s.atoms[end].group == s.atoms[start].group) end += 1;
+        defer start = end;
+        const first = own[start];
+        const alike = for (own[start + 1 .. end]) |rgb| {
+            if ((rgb == null) != (first == null) or (rgb != null and !std.mem.eql(u8, &rgb.?, &first.?))) break false;
+        } else true;
+        if (alike) continue;
+        split[s.atoms[start].group] = true;
+        for (s.atoms[start..end], own[start..end]) |atom, rgb| {
+            if (rgb) |chosen| try atoms.put(scratch, style.Painted.atomKey(atom), chosen);
+        }
+    }
+    return .{ .groups = groups, .chains = chains, .split = split, .atoms = atoms };
 }
 
 /// Index of the polymer chain with asym ordinal `ordinal`, if any.
@@ -754,7 +778,7 @@ fn drawPass(
                 color.* = if (scheme.by == .element or chain_index == null)
                     scheme.atom(atom, s, chain_index, residue_index)
                 else if (residue_index) |r|
-                    scheme.residue(s.chains[chain_index.?], chain_index.?, r)
+                    scheme.residueAt(atom, s.chains[chain_index.?], chain_index.?, r)
                 else
                     scheme.chain(s.chains[chain_index.?], chain_index.?);
             }

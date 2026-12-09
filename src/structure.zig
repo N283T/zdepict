@@ -17,8 +17,11 @@
 //!   `O` as the guide that sets the ribbon's plane. Otherwise a residue with
 //!   `P` or `C4'` is nucleic and is traced through `P` (or `C4'` where `P` is
 //!   missing, as at a 5' end). A polymer residue with neither is dropped.
-//! - Of a residue's alternate locations only the first `label_alt_id` in file
-//!   order is kept, or the one `Options.altloc` names where it has that.
+//! - Of a residue's alternate locations one is kept: the one
+//!   `Options.altloc` names, or else the first `label_alt_id` of the file.
+//!   A residue without that one keeps its first where it has several, and
+//!   none where it has one other alone (a water or ligand placed only in
+//!   another conformation).
 //! - Water (`HOH`, `DOD`) and hydrogen atoms are dropped everywhere;
 //!   `Options.waters` keeps the water, as hetero atoms of one atom each.
 //! - Every other atom outside a polymer residue is a hetero atom. This
@@ -139,6 +142,8 @@ pub const Atom = struct {
     /// The atom's name (`label_atom_id`), padded with spaces; a longer one
     /// is cut at four letters.
     name: [4]u8 = "    ".*,
+    /// `B_iso_or_equiv`; pLDDT in predicted models.
+    b_factor: f32 = 0,
 
     /// The atom's name without its padding.
     pub fn nameText(self: *const Atom) []const u8 {
@@ -262,8 +267,9 @@ pub const Structure = struct {
     /// Every assembly of the file, in its order, whichever was read.
     assemblies: []Assembly = &.{},
     /// By chain ordinal: the place of the polymer chain round the axis the
-    /// picture looks along, counted from 0 at twelve o'clock clockwise by
-    /// the centre of its trace; `no_rank` for any other ordinal. Set by
+    /// picture looks along, by the centre of its trace, counted clockwise
+    /// from 0 for the chain nearest twelve o'clock (either side of it);
+    /// `no_rank` for any other ordinal. Set by
     /// whoever chooses the view.
     ring_rank: []u32 = &.{},
     /// Of an assembly: the rotations of the operators that made its
@@ -312,7 +318,14 @@ pub const Structure = struct {
                 return by[a] < by[b];
             }
         }.less);
-        for (order, 0..) |chain_index, place| rank[self.chains[chain_index].ordinal] = @intCast(place);
+        // The first is the chain nearest twelve o'clock, either side of it.
+        var start: usize = 0;
+        for (order, 0..) |chain_index, place| {
+            const off = @min(angles[chain_index], 2 * std.math.pi - angles[chain_index]);
+            const best = @min(angles[order[start]], 2 * std.math.pi - angles[order[start]]);
+            if (off < best) start = place;
+        }
+        for (order, 0..) |chain_index, place| rank[self.chains[chain_index].ordinal] = @intCast((place + order.len - start) % order.len);
     }
 
     /// The id of the component with this `comp_key`, or "".
@@ -502,10 +515,29 @@ pub const Options = struct {
     /// Keep the water (`HOH`, `DOD`) of a crystal structure.
     waters: bool = false,
     /// The alternate location (`label_alt_id`, column 17 of a PDB file)
-    /// kept of a residue that has several: this one where the residue has
-    /// it, else its first; `null` keeps the first of each.
+    /// kept: this one where a residue has it, else, of a residue that has
+    /// several others, its first, and of one that has one other alone,
+    /// nothing; `null` is the first of the file.
     altloc: ?[]const u8 = null,
+    /// The alternate location kept of some residues in place of `altloc`,
+    /// by `alternateKey`.
+    altloc_by_residue: ?*const AltlocByResidue = null,
 };
+
+/// Alternate locations by residue, as `alternateKey` names residues.
+pub const AltlocByResidue = std.AutoHashMapUnmanaged(u64, []const u8);
+
+/// A residue's name for `Options.altloc_by_residue`: its chain's
+/// `label_asym_id`, its number and insertion code (`Atom.number`,
+/// `Atom.insertion`) and its component's `nameKey`.
+pub fn alternateKey(asym: []const u8, number: i32, insertion: u8, comp_key: u32) u64 {
+    var hash = std.hash.Wyhash.init(0);
+    hash.update(asym);
+    hash.update(std.mem.asBytes(&number));
+    hash.update(&.{insertion});
+    hash.update(std.mem.asBytes(&comp_key));
+    return hash.final();
+}
 
 const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond, struct_conn, entry, @"struct", chem_comp };
 
@@ -714,11 +746,15 @@ pub const Builder = struct {
     waters: bool = false,
     /// See `Options.altloc`.
     altloc: ?[]const u8 = null,
+    /// See `Options.altloc_by_residue`.
+    altloc_by_residue: ?*const AltlocByResidue = null,
     /// Rows of the current residue at an alternate location other than
     /// `altloc`, kept until the residue ends in case it has none at that
     /// one; and whether it has.
     deferred: std.ArrayList(AtomRow) = .empty,
     altloc_seen: bool = false,
+    /// Set while the rows `deferred` held are placed.
+    settling: bool = false,
     /// Coordinate rows of the first model seen so far.
     rows: usize = 0,
     trace_rows: std.ArrayList(u32) = .empty,
@@ -1008,17 +1044,23 @@ pub const Builder = struct {
     }
 
     /// At the end of a residue: if it had no row at `altloc` it keeps the
-    /// first alternate location it had instead, as without `altloc`.
+    /// first alternate location it had instead where it had several, and
+    /// none where it had one alone: what exists only in another
+    /// conformation is not in this one.
     fn settleAlternates(self: *Builder) Allocator.Error!void {
         defer {
             self.deferred.clearRetainingCapacity();
             self.altloc_seen = false;
         }
         if (self.altloc_seen or self.deferred.items.len == 0) return;
-        const wanted = self.altloc;
-        defer self.altloc = wanted;
-        self.altloc = null;
-        self.kept_alt = self.deferred.items[0].alt;
+        const first = self.deferred.items[0].alt.?;
+        const several = for (self.deferred.items[1..]) |one| {
+            if (!std.mem.eql(u8, one.alt.?, first)) break true;
+        } else false;
+        if (!several) return;
+        self.settling = true;
+        defer self.settling = false;
+        self.kept_alt = first;
         const rows = try self.scratch.dupe(AtomRow, self.deferred.items);
         for (rows) |one| try self.place(one);
     }
@@ -1043,16 +1085,20 @@ pub const Builder = struct {
             if (!entry.found_existing) entry.value_ptr.* = comp;
         }
         if (a.alt) |alt| {
-            if (self.altloc) |wanted| {
+            // Without a letter asked for, the file's first is the one.
+            if (self.altloc == null) self.altloc = alt;
+            if (!self.settling) {
+                const wanted = if (self.altloc_by_residue) |by|
+                    by.get(alternateKey(asym, a.number orelse a.seq orelse 0, a.insertion, nameKey(comp))) orelse self.altloc.?
+                else
+                    self.altloc.?;
                 if (!std.mem.eql(u8, alt, wanted)) {
                     if (!self.altloc_seen) try self.deferred.append(self.scratch, a);
                     return;
                 }
                 self.altloc_seen = true;
                 self.deferred.clearRetainingCapacity();
-            } else if (self.kept_alt) |kept| {
-                if (!std.mem.eql(u8, kept, alt)) return;
-            } else self.kept_alt = alt;
+            } else if (!std.mem.eql(u8, self.kept_alt.?, alt)) return;
         }
         const chain_ordinal = try self.ordinal(&self.asyms, asym);
         if (chain_ordinal == self.auths.items.len) try self.auths.append(self.scratch, a.auth orelse asym);
@@ -1074,6 +1120,7 @@ pub const Builder = struct {
                 .row = @intCast(@min(this_row, std.math.maxInt(u32))),
                 .number = a.number orelse 0,
                 .insertion = a.insertion,
+                .b_factor = a.b_factor,
             });
             self.hetero_count += 1;
             return;
@@ -1101,6 +1148,7 @@ pub const Builder = struct {
             .row = @intCast(@min(this_row, std.math.maxInt(u32))),
             .number = a.number orelse s,
             .insertion = a.insertion,
+            .b_factor = a.b_factor,
         });
         const p = &self.pending.?;
         const slots = [_]struct { []const u8, *?Vec3 }{
@@ -1394,7 +1442,7 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
     defer scratch_arena.deinit();
     const scratch = scratch_arena.allocator();
 
-    var builder: Builder = .{ .scratch = scratch, .heap = gpa, .positions = options.positions, .solvent_names = options.solvent_names, .waters = options.waters, .altloc = options.altloc };
+    var builder: Builder = .{ .scratch = scratch, .heap = gpa, .positions = options.positions, .solvent_names = options.solvent_names, .waters = options.waters, .altloc = options.altloc, .altloc_by_residue = options.altloc_by_residue };
     defer builder.release();
     // Of a large text file the atoms are counted first, so that their list
     // is made once: its lines begin with ATOM or HETATM in both formats.
@@ -1533,6 +1581,36 @@ fn parse(builder: *Builder, source: []const u8) ReadError!void {
 }
 
 /// Turns what a builder collected into a structure.
+/// The chains of `spans`, one a chain: a chain that the file breaks off and
+/// takes up again later (a PDB file whose `TER` ends a stretch of chain A
+/// and whose later stretch is A again) is one chain, its stretches put
+/// together in the file's order, the residues of `residues` moved to match.
+fn joinSpans(scratch: Allocator, spans: []const ChainSpan, residues: []Residue) Allocator.Error![]const ChainSpan {
+    var seen: std.AutoHashMapUnmanaged(u32, void) = .empty;
+    const again = for (spans) |span| {
+        if ((try seen.getOrPut(scratch, span.ordinal)).found_existing) break true;
+    } else false;
+    if (!again) return spans;
+    const copy = try scratch.dupe(Residue, residues);
+    var joined: std.ArrayList(ChainSpan) = .empty;
+    var placed: std.AutoHashMapUnmanaged(u32, void) = .empty;
+    var at: usize = 0;
+    for (spans, 0..) |span, k| {
+        if ((try placed.getOrPut(scratch, span.ordinal)).found_existing) continue;
+        var one = span;
+        one.start = at;
+        one.len = 0;
+        for (spans[k..]) |part| {
+            if (part.ordinal != span.ordinal) continue;
+            @memcpy(residues[at..][0..part.len], copy[part.start..][0..part.len]);
+            at += part.len;
+            one.len += part.len;
+        }
+        try joined.append(scratch, one);
+    }
+    return joined.items;
+}
+
 pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Structure {
     const scratch = builder.scratch;
     try builder.settleAlternates();
@@ -1558,8 +1636,9 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
         result.trace_rows = try builder.trace_rows.toOwnedSlice(heap);
         break :blk result.residue_store;
     } else try arena.dupe(Residue, builder.residues.items);
-    const chains = try arena.alloc(Chain, builder.spans.items.len);
-    for (builder.spans.items, chains) |span, *chain| {
+    const spans = try joinSpans(builder.scratch, builder.spans.items, residues);
+    const chains = try arena.alloc(Chain, spans.len);
+    for (spans, chains) |span, *chain| {
         chain.* = .{
             .asym = try arena.dupe(u8, span.asym),
             .auth = try arena.dupe(u8, builder.auths.items[span.ordinal]),
@@ -1700,7 +1779,7 @@ test "read keeps traces, hetero atoms and helix ranges of the first model" {
     try std.testing.expectEqual(@as(u32, 2), zinc.chain);
 }
 
-test "the alternate location asked for is kept where a residue has it, else the first" {
+test "the alternate location asked for is kept where a residue has it, and what exists only at another is not" {
     const alternates =
         \\data_ALT
         \\loop_
@@ -1718,25 +1797,47 @@ test "the alternate location asked for is kept where a residue has it, else the 
         \\ATOM C CA B ALA A 1 1.0 2.0 0.0
         \\ATOM C CA A GLY A 2 4.0 0.0 0.0
         \\ATOM C CA . GLY A 3 7.0 0.0 0.0
+        \\ATOM C CA C SER A 4 10.0 0.0 0.0
+        \\ATOM C CA D SER A 4 10.0 1.0 0.0
         \\HETATM C C1 A LIG B . 0.0 9.0 0.0
         \\HETATM C C1 B LIG B . 0.0 9.0 3.0
         \\HETATM C C2 A LIG B . 1.0 9.0 0.0
         \\HETATM C C2 B LIG B . 1.0 9.0 3.0
+        \\HETATM O O A HOH C . 5.0 5.0 5.0
+        \\HETATM O O B HOH D . 6.0 5.0 5.0
+        \\HETATM O O . HOH E . 7.0 5.0 5.0
         \\
     ;
-    var first = try read(std.testing.allocator, alternates, .{});
+    var first = try read(std.testing.allocator, alternates, .{ .waters = true });
     defer first.deinit();
-    var second = try read(std.testing.allocator, alternates, .{ .altloc = "B" });
+    var second = try read(std.testing.allocator, alternates, .{ .altloc = "B", .waters = true });
     defer second.deinit();
-    // One position of each atom either way: GLY 2, which has A alone,
-    // keeps it.
-    try std.testing.expectEqual(@as(usize, 5), first.atoms.len);
-    try std.testing.expectEqual(@as(usize, 5), second.atoms.len);
+    // GLY 2 and the first water are at A alone, and are left out at B; the
+    // second water is at B alone, and is left out by default. SER 4, at C
+    // and D, keeps C either way.
+    try std.testing.expectEqual(@as(usize, 8), first.atoms.len);
+    try std.testing.expectEqual(@as(usize, 7), second.atoms.len);
+    try std.testing.expectEqual(@as(usize, 4), first.chains[0].residues.len);
+    try std.testing.expectEqual(@as(usize, 3), second.chains[0].residues.len);
     try std.testing.expectEqual(@as(f32, 0), first.chains[0].residues[0].trace[1]);
     try std.testing.expectEqual(@as(f32, 2), second.chains[0].residues[0].trace[1]);
-    try std.testing.expectEqual(@as(f32, 4), second.chains[0].residues[1].trace[0]);
-    for (first.atoms, second.atoms) |a, b| {
-        if (!a.hetero) continue;
+    try std.testing.expectEqual(@as(f32, 7), second.chains[0].residues[1].trace[0]);
+    try std.testing.expectEqual(@as(f32, 0), second.chains[0].residues[2].trace[1]);
+    var waters = [2][2]f32{ .{ 0, 0 }, .{ 0, 0 } };
+    for ([_]*const Structure{ &first, &second }, &waters) |s, *xs| {
+        var k: usize = 0;
+        for (s.atoms) |a| {
+            if (!isWater(a)) continue;
+            xs[k] = a.pos[0];
+            k += 1;
+        }
+        try std.testing.expectEqual(@as(usize, 2), k);
+    }
+    try std.testing.expectEqual([2]f32{ 5, 7 }, waters[0]);
+    try std.testing.expectEqual([2]f32{ 6, 7 }, waters[1]);
+    // The ligand's two atoms, at A and at B.
+    for (first.atoms[4..6], second.atoms[3..5]) |a, b| {
+        try std.testing.expect(a.hetero and b.hetero and !isWater(a) and !isWater(b));
         try std.testing.expectEqual(@as(f32, 0), a.pos[2]);
         try std.testing.expectEqual(@as(f32, 3), b.pos[2]);
     }

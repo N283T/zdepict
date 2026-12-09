@@ -53,11 +53,17 @@ pub const Options = struct {
     /// it has this one; `null` draws the first of each
     /// (`structure.Options.altloc`).
     altloc: ?[]const u8 = null,
+    /// The alternate location drawn of the residues a selection names, in
+    /// place of `altloc`; a later one is over an earlier one.
+    altloc_where: []const AltlocWhere = &.{},
     /// Look down an axis about which a turn of this part of a circle is a
     /// symmetry (5 for a five-fold axis), instead of taking the automatic
     /// view: one of the assembly's operators (`orient.symmetryAxis`), else
     /// one that relates chains of one entity (`orient.chainAxis`).
     along: ?u32 = null,
+    /// Stand the axis of this order up the picture (`orient.standAxis`),
+    /// found as for `along`; after `along` and `upright`, before `turn`.
+    upright_axis: ?u32 = null,
     /// Turn the view about the axis toward the reader so that the longer
     /// side of the smallest box around the structure in the picture runs
     /// up it, thinner end up (`orient.upright`); after `along`, before
@@ -156,6 +162,8 @@ pub const Options = struct {
     dots_color: ?style.Rgb = null,
     /// See `paint.Options.dot_angle`.
     dots_angle: f32 = 45,
+    /// See `paint.Options.dots_pure`.
+    dots_pure: bool = false,
     /// See `paint.Options.hatch_gap`.
     hatch_gap: ?f32 = null,
     /// See `paint.Options.hatch_scale`.
@@ -164,6 +172,10 @@ pub const Options = struct {
     hatch_color: ?style.Rgb = null,
     /// See `paint.Options.hatch_paper`.
     hatch_paper: ?style.Rgb = null,
+    /// See `paint.Options.hatch_invert`.
+    hatch_invert: bool = false,
+    /// See `paint.Options.hatch_angle`.
+    hatch_angle: f32 = 45,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
     /// With `trim`: the margin instead, there and in fitting the picture.
@@ -233,6 +245,9 @@ pub const Summary = struct {
     /// Of a PNG: the longest distance between the centres of two atoms
     /// drawn, in Angstroms, in three dimensions.
     longest: f32 = 0,
+    /// Of a PNG: where the centres of those two atoms lie in the picture,
+    /// in pixels from its top left corner, as `where` gives them.
+    longest_ends: [2][2]f32 = .{ .{ 0, 0 }, .{ 0, 0 } },
     /// With `--color bfactor` or `plddt`: how the residues were coloured,
     /// and the lowest and highest B-factor of the residues.
     b_by: ?style.ColorBy = null,
@@ -249,6 +264,15 @@ pub const Summary = struct {
 /// the other until that stops growing, which finds the diameter of any
 /// shape a molecule takes.
 pub fn longestDrawn(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!f32 {
+    return (try longestEnds(gpa, loaded, options)).length;
+}
+
+/// The longest extent of `longestDrawn`, and the centres of the two atoms
+/// at its ends.
+pub const Longest = struct { length: f32 = 0, ends: [2]vec.Vec3 = .{ .{ 0, 0, 0 }, .{ 0, 0, 0 } } };
+
+/// As `longestDrawn`, with the atoms at its ends.
+pub fn longestEnds(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Longest {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -268,9 +292,10 @@ pub fn longestDrawn(gpa: std.mem.Allocator, loaded: *const Loaded, options: Opti
     return diameter(points.items);
 }
 
-/// The largest distance between two of `points` (see `longestDrawn`).
-fn diameter(points: []const vec.Vec3) f32 {
-    if (points.len < 2) return 0;
+/// The largest distance between two of `points` (see `longestDrawn`), and
+/// those two.
+fn diameter(points: []const vec.Vec3) Longest {
+    if (points.len < 2) return .{};
     var a: usize = 0;
     var b: usize = 0;
     var best: f32 = 0;
@@ -310,7 +335,7 @@ fn diameter(points: []const vec.Vec3) f32 {
         }
         if (!grew) break;
     }
-    return best;
+    return .{ .length = best, .ends = .{ points[a], points[b] } };
 }
 
 /// Writes `text` on one line of a listing: a tab or a line break in it
@@ -397,7 +422,7 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
 
 /// What `where` writes a line for: each atom, each residue, or each
 /// polymer residue with its B-factor.
-pub const WhereBy = enum { atom, residue, b_factor };
+pub const WhereBy = enum { atom, residue, b_factor, chain };
 
 /// Writes where in the PNG `options` make of `loaded` each atom of
 /// `selection` is drawn, one line an atom: its chain (by the ids
@@ -439,6 +464,9 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
     var scheme = style.Scheme.init(drawn.draw, model, style_drawn);
     scheme.painted = try scene.painted(arena, model, drawn.draw);
 
+    // By chain ordinal (of each copy): the sum of the places of its atoms
+    // and their count, and the order the chains come in.
+    var chain_sums: std.AutoArrayHashMapUnmanaged(u32, [3]f32) = .empty;
     // The residue whose atoms are being summed, with their sum and count.
     var group: ?usize = null;
     var sum: [2]f32 = .{ 0, 0 };
@@ -456,6 +484,11 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
         const at: [2]f32 = .{ (placed.origin_x + p[0] * placed.scale) * cell, (placed.origin_y - p[1] * placed.scale) * cell };
         switch (by) {
             .atom => try wherePlace(w, model, options, atom.*, atom.nameText(), null, at, .{ width, height }, copies),
+            .chain => {
+                const entry = try chain_sums.getOrPut(arena, atom.chain);
+                if (!entry.found_existing) entry.value_ptr.* = .{ 0, 0, 0 };
+                entry.value_ptr.* = .{ entry.value_ptr[0] + at[0], entry.value_ptr[1] + at[1], entry.value_ptr[2] + 1 };
+            },
             .residue, .b_factor => {
                 if (group == null) {
                     group = index;
@@ -468,6 +501,13 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
         }
     }
     if (group) |first| try whereResidue(w, model, options, scheme, &cursor, model.atoms[first], by, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+    for (chain_sums.keys(), chain_sums.values()) |ordinal, total| {
+        const at: [2]f32 = .{ total[0] / total[2], total[1] / total[2] };
+        if (!(at[0] >= 0 and at[0] <= width and at[1] >= 0 and at[1] <= height)) continue;
+        try w.print("{s}\t{d:.1}\t{d:.1}", .{ model.chainId(ordinal, options.draw.chain_ids), at[0], at[1] });
+        if (copies) try w.print("\t{d}", .{ordinal / model.asym_names.len + 1});
+        try w.writeByte('\n');
+    }
 }
 
 /// `where` for a chemical component: the selection is read as of an entry
@@ -476,7 +516,7 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
 /// named by its element and its place among the atoms, such as `C3`. With
 /// `by` `.b_factor` there is no polymer residue and nothing is written.
 fn whereCompound(gpa: std.mem.Allocator, loaded: *const Loaded, c: *const compound.Compound, options: Options, selection: []const u8, by: WhereBy, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
-    if (by == .b_factor) return;
+    if (by == .b_factor or by == .chain) return;
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -577,11 +617,23 @@ pub const Loaded = struct {
     assigned_ss: bool = false,
     /// See `Summary.strands_missing`.
     strands_missing: bool = false,
+    /// Of an entry read at an alternate location asked for: the entry at
+    /// its first, which the view and a kept frame are taken from, so that
+    /// pictures of each alternate location lie over one another.
+    frame: ?structure.Structure = null,
 
     pub fn deinit(self: *Loaded) void {
         switch (self.subject) {
             inline else => |*subject| subject.deinit(),
         }
+        if (self.frame) |*model| model.deinit();
+    }
+
+    /// The entry the view and a kept frame are taken from: `frame` where
+    /// there is one, else the entry drawn.
+    pub fn framing(self: *const Loaded) *const structure.Structure {
+        if (self.frame) |*model| return model;
+        return &self.subject.entry;
     }
 
     pub fn summary(self: *const Loaded) Summary {
@@ -598,6 +650,29 @@ pub const Loaded = struct {
         };
     }
 };
+
+/// An alternate location drawn of the residues a selection names.
+pub const AltlocWhere = struct {
+    selection: []const u8,
+    letter: []const u8,
+};
+
+/// The alternate locations `wheres` give the residues of `model`, as
+/// `structure.Options.altloc_by_residue` takes them.
+fn alternatesByResidue(gpa: std.mem.Allocator, model: *const structure.Structure, wheres: []const AltlocWhere, ids: structure.ChainIds) std.mem.Allocator.Error!structure.AltlocByResidue {
+    var by: structure.AltlocByResidue = .empty;
+    errdefer by.deinit(gpa);
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    for (wheres) |one| {
+        const chosen = try select.lenient(arena.allocator(), model, one.selection, ids);
+        for (model.atoms, chosen) |atom, picked| {
+            if (!picked) continue;
+            try by.put(gpa, structure.alternateKey(model.asymName(atom.chain), atom.number, atom.insertion, atom.comp_key), one.letter);
+        }
+    }
+    return by;
+}
 
 /// Reads an entry (mmCIF or PDB format) or a chemical component.
 pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadError!Loaded {
@@ -621,27 +696,68 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    var model = try structure.read(gpa, source, .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null, .altloc = options.altloc });
-    if (options.waters_within) |reach| model.keepWatersNear(gpa, reach) catch |err| {
-        model.deinit();
-        return err;
-    };
-    var loaded = try adopt(gpa, model, options, null);
+    var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null, .altloc = options.altloc };
+    // The view and the kept frame are those of the first alternate
+    // location, whichever is drawn; it also says which residues a
+    // selection of `altloc_where` names.
+    const alternates = options.altloc != null or options.altloc_where.len > 0;
+    var frame: ?structure.Structure = null;
+    errdefer if (frame) |*one| one.deinit();
+    if (alternates) {
+        var first = reading;
+        first.altloc = null;
+        frame = try readEntry(gpa, source, first, options.waters_within);
+    }
+    var by_residue: structure.AltlocByResidue = .empty;
+    defer by_residue.deinit(gpa);
+    if (options.altloc_where.len > 0) {
+        by_residue = try alternatesByResidue(gpa, &frame.?, options.altloc_where, options.draw.chain_ids);
+        reading.altloc_by_residue = &by_residue;
+    }
+    var loaded = try adopt(gpa, try readEntry(gpa, source, reading, options.waters_within), options, null);
     errdefer loaded.deinit();
+    if (alternates) {
+        loaded.frame = frame;
+        frame = null;
+        const shape = try shapeOf(gpa, loaded.framing(), null);
+        defer gpa.free(shape);
+        loaded.view = orient.principalView(shape);
+        loaded.radius = radiusOf(loaded.view, shape, 4.0);
+    }
     if (options.along) |fold| {
-        const entry = &loaded.subject.entry;
+        const entry = loaded.framing();
         if (fold > orient.max_fold) return error.NoSymmetryAxis;
         const axis = orient.symmetryAxis(entry.rotations, fold) orelse
             (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
         loaded.view = orient.along(loaded.view, axis);
     }
     if (options.upright) {
-        const shape = try shapeOf(gpa, &loaded.subject.entry);
+        const shape = try shapeOf(gpa, loaded.framing(), options.draw);
         defer gpa.free(shape);
         loaded.view = orient.stand(gpa, loaded.view, shape, options.stand);
     }
-    if (options.along != null or options.upright) try loaded.subject.entry.rankRound(loaded.view);
+    if (options.upright_axis) |fold| {
+        const entry = loaded.framing();
+        if (fold > orient.max_fold) return error.NoSymmetryAxis;
+        const axis = orient.symmetryAxis(entry.rotations, fold) orelse
+            (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
+        loaded.view = orient.standAxis(loaded.view, axis);
+    }
+    // The chains of a ring are ranked round it as the picture shows them,
+    // turned.
+    try loaded.subject.entry.rankRound(turned(loaded.view, options.turn));
     return loaded;
+}
+
+/// Reads an entry, with only the waters near the polymer where `waters_within`
+/// asks for that.
+fn readEntry(gpa: std.mem.Allocator, source: []const u8, reading: structure.Options, waters_within: ?f32) LoadError!structure.Structure {
+    var model = try structure.read(gpa, source, reading);
+    if (waters_within) |reach| model.keepWatersNear(gpa, reach) catch |err| {
+        model.deinit();
+        return err;
+    };
+    return model;
 }
 
 /// The orders of the symmetry axes `--along` can look down in what
@@ -652,6 +768,7 @@ pub fn symmetryFolds(gpa: std.mem.Allocator, source: []const u8, options: Option
     var found: orient.Folds = .empty;
     var without = options;
     without.along = null;
+    without.upright_axis = null;
     var loaded = try load(gpa, source, without);
     defer loaded.deinit();
     const entry = switch (loaded.subject) {
@@ -692,25 +809,41 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
         if (!strands_missing) _ = try secondary.assignMissing(gpa, &model);
     } else _ = try secondary.assignMissing(gpa, &model);
 
-    const points = try shapeOf(gpa, &model);
+    const points = try shapeOf(gpa, &model, null);
     defer gpa.free(points);
     const view = orient.principalView(points);
-    try model.rankRound(view);
+    try model.rankRound(turned(view, options.turn));
     return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points, 4.0), .assigned_ss = assigned, .strands_missing = strands_missing };
 }
 
 /// The points the view is fitted to: the backbone and the ligands, which
 /// is what gives a structure its shape; side chains do not change it, nor
-/// does the water, so that `waters` does not turn the view.
-fn shapeOf(gpa: std.mem.Allocator, model: *const structure.Structure) std.mem.Allocator.Error![]vec.Vec3 {
+/// does the water, so that `waters` does not turn the view. With `drawn`,
+/// those of what it draws alone: a hidden chain, or ligand, is no part of
+/// the shape (but where it hides everything, all is).
+fn shapeOf(gpa: std.mem.Allocator, model: *const structure.Structure, drawn: ?style.Options) std.mem.Allocator.Error![]vec.Vec3 {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const passes: ?scene.Passes = if (drawn) |d| try scene.Passes.init(arena_state.allocator(), model, d, solid.resolveStyle(model, d.style)) else null;
     var points: std.ArrayList(vec.Vec3) = .empty;
     errdefer points.deinit(gpa);
     try points.ensureTotalCapacity(gpa, model.residueCount() + model.hetero_count);
-    for (model.chains) |chain| {
+    for (model.chains, 0..) |chain, index| {
+        if (passes) |p| {
+            if (p.per_chain[index] == null) continue;
+        }
         for (chain.residues) |residue| points.appendAssumeCapacity(residue.trace);
     }
     for (model.atoms) |atom| {
-        if (atom.hetero and !structure.isWater(atom)) points.appendAssumeCapacity(atom.pos);
+        if (!atom.hetero or structure.isWater(atom)) continue;
+        if (passes) |p| {
+            if (p.hides(model, atom) or drawn.?.ligands == .none) continue;
+        }
+        points.appendAssumeCapacity(atom.pos);
+    }
+    if (points.items.len == 0 and passes != null) {
+        points.deinit(gpa);
+        return shapeOf(gpa, model, null);
     }
     return points.toOwnedSlice(gpa);
 }
@@ -810,9 +943,15 @@ fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) st
 pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
     const view = turned(loaded.view, options.turn);
     return switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options)),
+        .entry => |*model| solid.extent(framedModel(loaded, options), view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style)),
     };
+}
+
+/// The entry the picture is fitted to: the one drawn, or with `keep_frame`
+/// the one the frame is taken from (`Loaded.framing`).
+fn framedModel(loaded: *const Loaded, options: Options) *const structure.Structure {
+    return if (options.keep_frame) loaded.framing() else &loaded.subject.entry;
 }
 
 /// What `loaded` draws covers of the view plane: `extent` without
@@ -951,7 +1090,7 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
 
 fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style) solid.Box {
     var box: solid.Box = switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, framedStyle(options, chosen), framed(options)),
+        .entry => solid.extent(framedModel(loaded, options), view, framedStyle(options, chosen), framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, chosen),
     };
     if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
@@ -1551,7 +1690,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .fog = options.fog,
         .ink_tint = std.math.clamp(options.ink_tint, 0, 1),
         .detail = options.detail,
-        .contrast = std.math.clamp(options.contrast, 0, 2),
+        .contrast = std.math.clamp(options.contrast, 0, 4),
         .gloss = std.math.clamp(options.gloss, 0, 2),
         .glow = std.math.clamp(options.glow, 0, 8),
         .fill = std.math.clamp(options.fill, 0, 8),
@@ -1560,10 +1699,13 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .dot_scale = options.dots,
         .dot_color = options.dots_color,
         .dot_angle = options.dots_angle,
+        .dots_pure = options.dots_pure,
         .hatch_scale = options.hatch_lines,
         .hatch_gap = hatchGapFor(options),
         .hatch_color = options.hatch_color,
         .hatch_paper = options.hatch_paper,
+        .hatch_invert = options.hatch_invert,
+        .hatch_angle = options.hatch_angle,
         .ink = options.ink,
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
@@ -1695,7 +1837,13 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, o
             summary.drawn = .{ box.max[0] - box.min[0], box.max[1] - box.min[1] };
             summary.drawn_at = .{ image.origin[0] + box.min[0] * image.scale, image.origin[1] - box.max[1] * image.scale };
             summary.body = image.body;
-            summary.longest = try longestDrawn(gpa, loaded, options);
+            const longest = try longestEnds(gpa, loaded, options);
+            summary.longest = longest.length;
+            const view = turned(loaded.view, sized(loaded, options).turn);
+            for (longest.ends, &summary.longest_ends) |end, *at| {
+                const p = view.apply(end);
+                at.* = .{ image.origin[0] + p[0] * image.scale, image.origin[1] - p[1] * image.scale };
+            }
             if (loaded.subject == .entry) {
                 const model = &loaded.subject.entry;
                 const scheme = style.Scheme.init(options.draw, model, image.style);
@@ -2027,6 +2175,59 @@ test "a kept frame is the same whichever waters are shown" {
     const fitted = extent(&all, .{});
     const bare = extent(&dry, .{});
     try std.testing.expect(fitted.max[0] - fitted.min[0] + fitted.max[1] - fitted.min[1] > bare.max[0] - bare.min[0] + bare.max[1] - bare.min[1] + 10);
+}
+
+test "the view and a kept frame are the same at every alternate location" {
+    const gpa = std.testing.allocator;
+    // A ligand whose B position lies far from its A one.
+    const alternates =
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_alt_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA . ALA A 1 0.0 0.0 0.0
+        \\C CA . ALA A 2 3.8 0.0 0.0
+        \\C CA . ALA A 3 7.0 2.0 0.5
+        \\C CA . ALA A 4 10.0 0.0 1.0
+        \\C C1 A LIG B . 3.0 4.0 1.0
+        \\C C2 A LIG B . 4.0 5.0 1.0
+        \\C C1 B LIG B . 3.0 -9.0 6.0
+        \\C C2 B LIG B . 4.0 -10.0 6.0
+        \\
+    ;
+    var first = try load(gpa, alternates, .{});
+    defer first.deinit();
+    var second = try load(gpa, alternates, .{ .altloc = "B" });
+    defer second.deinit();
+    try std.testing.expectEqual(first.view, second.view);
+    const kept = extent(&first, .{ .keep_frame = true });
+    try std.testing.expectEqual(kept, extent(&second, .{ .keep_frame = true }));
+    // What is drawn is the B position all the same.
+    try std.testing.expect(extent(&second, .{}).min[1] < kept.min[1] - 3 or extent(&second, .{}).max[1] > kept.max[1] + 3);
+
+    // B for the ligand alone, by a selection.
+    const ligand_b = [_]AltlocWhere{.{ .selection = ":LIG", .letter = "B" }};
+    var third = try load(gpa, alternates, .{ .altloc_where = &ligand_b });
+    defer third.deinit();
+    try std.testing.expectEqual(first.view, third.view);
+    const model = &third.subject.entry;
+    for (model.atoms) |atom| {
+        if (atom.hetero) try std.testing.expect(atom.pos[1] < -8);
+    }
+    // And A for it again, over B for everything.
+    const ligand_a = [_]AltlocWhere{.{ .selection = ":LIG", .letter = "A" }};
+    var fourth = try load(gpa, alternates, .{ .altloc = "B", .altloc_where = &ligand_a });
+    defer fourth.deinit();
+    for (fourth.subject.entry.atoms) |atom| {
+        if (atom.hetero) try std.testing.expect(atom.pos[1] > 3);
+    }
 }
 
 test "a kept frame puts every atom at the same pixel whatever the style and look" {
@@ -2606,6 +2807,30 @@ test "each copy of a chain in an assembly can be named apart" {
     try std.testing.expect(!ligands[0] and ligands[1]);
 }
 
+test "where gives one centre for each chain of each copy" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, dimer, .{ .assembly = "1" });
+    defer loaded.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const options: Options = .{ .assembly = "1", .width = 400, .height = 300 };
+    try where(gpa, &loaded, options, "protein", .chain, &out.writer);
+    var lines = std.mem.tokenizeScalar(u8, out.written(), '\n');
+    var copy: u8 = '1';
+    var centres: [2][2]f32 = undefined;
+    for (&centres) |*centre| {
+        const line = lines.next().?;
+        var fields = std.mem.splitScalar(u8, line, '\t');
+        try std.testing.expectEqualStrings("A", fields.next().?);
+        centre.* = .{ try std.fmt.parseFloat(f32, fields.next().?), try std.fmt.parseFloat(f32, fields.next().?) };
+        try std.testing.expectEqualStrings(&.{copy}, fields.next().?);
+        copy += 1;
+    }
+    try std.testing.expectEqual(@as(?[]const u8, null), lines.next());
+    // The two copies lie apart.
+    try std.testing.expect(@abs(centres[0][0] - centres[1][0]) > 10 or @abs(centres[0][1] - centres[1][1]) > 10);
+}
+
 test "the chains of a ring take the ring's colours in turn, under a chain's own" {
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, dimer, .{ .assembly = "1", .along = 2 });
@@ -2623,6 +2848,19 @@ test "the chains of a ring take the ring's colours in turn, under a chain's own"
     const over = style.Scheme.init(.{ .ring_colors = &ring, .chain_colors = &own }, model, .cartoon);
     try std.testing.expectEqual(first, over.chain(model.chains[0], 0));
     try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, over.chain(model.chains[1], 1));
+
+    // Turned half round, the picture puts the other chain at the top.
+    var turned_round = try load(gpa, dimer, .{ .assembly = "1", .along = 2, .turn = turnFromDegrees(.{ 0, 0, 180 }) });
+    defer turned_round.deinit();
+    const turned_model = &turned_round.subject.entry;
+    try std.testing.expectEqual(1 - model.ring_rank[model.chains[0].ordinal], turned_model.ring_rank[turned_model.chains[0].ordinal]);
+
+    // By copy: the second copy takes the second colour.
+    const by_copy = style.Scheme.init(.{ .copy_colors = &ring }, model, .cartoon);
+    try std.testing.expectEqual(red, by_copy.chain(model.chains[0], 0));
+    try std.testing.expectEqual(blue, by_copy.chain(model.chains[1], 1));
+    const both = style.Scheme.init(.{ .copy_colors = &ring, .chain_colors = &own }, model, .cartoon);
+    try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, both.chain(model.chains[1], 1));
 }
 
 test "an assembly is looked at along its symmetry axis when asked to" {
@@ -3035,7 +3273,7 @@ test "the longest extent is the largest distance between two atoms drawn" {
     for (points) |a| {
         for (points) |b| best = @max(best, vec.distance(a, b));
     }
-    try std.testing.expectApproxEqAbs(best, diameter(&points), 1e-4);
+    try std.testing.expectApproxEqAbs(best, diameter(&points).length, 1e-4);
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, tiny, .{});
     defer loaded.deinit();
@@ -3044,4 +3282,96 @@ test "the longest extent is the largest distance between two atoms drawn" {
     try std.testing.expectApproxEqAbs(@sqrt(7.0 * 7.0 + 2.0 * 2.0 + 0.5 * 0.5), try longestDrawn(gpa, &loaded, .{}), 1e-3);
     // Without the ligands it is the same: the zinc is at neither end.
     try std.testing.expectApproxEqAbs(@sqrt(7.0 * 7.0 + 2.0 * 2.0 + 0.5 * 0.5), try longestDrawn(gpa, &loaded, .{ .draw = .{ .ligands = .none } }), 1e-3);
+
+    // A PNG says where its ends are, where --where puts those atoms.
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const options: Options = .{ .width = 200, .height = 150, .turn = turnFromDegrees(.{ 0, 0, 30 }) };
+    const summary = try write(gpa, &loaded, &out.writer, options);
+    var places: std.Io.Writer.Allocating = .init(gpa);
+    defer places.deinit();
+    try where(gpa, &loaded, options, ":1,3", .atom, &places.writer);
+    for (summary.longest_ends) |end| {
+        var buffer: [64]u8 = undefined;
+        const text = try std.fmt.bufPrint(&buffer, "\t{d:.1}\t{d:.1}\n", .{ end[0], end[1] });
+        try std.testing.expect(std.mem.indexOf(u8, places.written(), text) != null);
+    }
+}
+
+test "the contrast tells over all its range, in the comic look too" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    for ([_]style.Look{ .comic, .toon }) |look| {
+        var pictures: [2]Image = undefined;
+        for (&pictures, [_]f32{ 2, 4 }) |*picture, contrast| {
+            picture.* = try rasterize(gpa, &loaded, .{ .width = 240, .height = 180, .shadow = false, .contrast = contrast, .colors = 0, .draw = .{ .style = .surface, .look = look } });
+        }
+        defer for (&pictures) |*picture| picture.deinit(gpa);
+        try std.testing.expect(!std.mem.eql(u8, pictures[0].rgba, pictures[1].rgba));
+    }
+}
+
+test "upright and lengthwise stand what is drawn, not a hidden chain" {
+    const gpa = std.testing.allocator;
+    // Chain A runs along x; chain B, longer, along y beside it.
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    try text.writer.writeAll("data_T\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n" ++
+        "_atom_site.label_asym_id\n_atom_site.label_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n");
+    for (0..10) |k| try text.writer.print("C CA ALA A {d} {d:.1} {d:.1} 0.0\n", .{ k + 1, 3.8 * @as(f32, @floatFromInt(k)), if (k % 2 == 0) @as(f32, 0) else 1 });
+    for (0..30) |k| try text.writer.print("C CA ALA B {d} {d:.1} {d:.1} 2.0\n", .{ k + 1, 50 + @as(f32, if (k % 2 == 0) 0 else 1), 3.8 * @as(f32, @floatFromInt(k)) - 40 });
+    const hidden = [_]style.ChainStyle{.{ .asym = "B", .style = null }};
+    for ([_]bool{ false, true }) |lengthwise| {
+        var loaded = try load(gpa, text.written(), .{ .upright = true, .stand = .{ .lengthwise = lengthwise }, .draw = .{ .chain_styles = &hidden } });
+        defer loaded.deinit();
+        const a = loaded.view.apply(.{ 0, 0, 0 });
+        const b = loaded.view.apply(.{ 34.2, 1, 0 });
+        const across = @abs(a[0] - b[0]);
+        const up = @abs(a[1] - b[1]);
+        try std.testing.expect(if (lengthwise) across > 5 * up else up > 5 * across);
+    }
+}
+
+test "paint naming some atoms of a residue colours those atoms alone" {
+    const gpa = std.testing.allocator;
+    const chain =
+        \\data_T
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\ATOM C CA ALA A 1 0.0 0.0 0.0
+        \\ATOM C CB ALA A 1 0.0 1.5 0.0
+        \\ATOM C CA ALA A 2 3.8 0.0 0.0
+        \\HETATM C C1 LIG B . 0.0 9.0 0.0
+        \\HETATM C C2 LIG B . 1.5 9.0 0.0
+        \\
+    ;
+    var loaded = try load(gpa, chain, .{});
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const red: style.Rgb = .{ 255, 0, 0 };
+    for ([_][]const u8{ "@CB | @C1", ":1 | :LIG" }, [_]bool{ true, false }) |selection, apart| {
+        const paints = [_]style.Paint{.{ .selection = selection, .rgb = red }};
+        const draw: style.Options = .{ .paints = &paints, .color = .chain };
+        var scheme = style.Scheme.init(draw, model, .sticks);
+        scheme.painted = try scene.painted(arena, model, draw);
+        const atoms = model.atoms;
+        try std.testing.expectEqual(red, scheme.atom(atoms[1], model, 0, 0));
+        try std.testing.expectEqual(red, scheme.ligand(atoms[3]));
+        try std.testing.expectEqual(!apart, std.mem.eql(u8, &red, &scheme.atom(atoms[0], model, 0, 0)));
+        try std.testing.expectEqual(!apart, std.mem.eql(u8, &red, &scheme.ligand(atoms[4])));
+        // A cartoon colours the whole residue either way.
+        try std.testing.expectEqual(red, scheme.residue(model.chains[0], 0, 0));
+    }
 }
