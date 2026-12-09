@@ -73,7 +73,13 @@ Style has two parts:
 
 - **Structure**: style, helices, bases, ligands, links, pocket, assembly.
 - **Look**: the looks as small pictures, each of the same small protein
-  (crambin) in that look, to choose by.
+  (crambin) in that look, and the sliders (Outline, Detail, Ink tint, Light,
+  Gloss, Shade, Fog) with the drop shadow. Picking a look sets the sliders
+  to its own values, as Preset does again. A slider that does nothing in
+  the look is greyed.
+
+and Colour two more:
+
 - **Colour**: colouring, palette, background (any colour as `custom`) and
   the colour of the ligands' carbon atoms.
 - **Chains**: a colour and a style to pick for each chain (or `hidden`) and
