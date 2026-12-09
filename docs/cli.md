@@ -384,7 +384,7 @@ murky. `--glass-shade 0` leaves all of that out: the glass is its colour
 alone, an even veil with its outline, so that white glass over
 `--background '#0a0a14'` is one clean grey at `--see-through 0.5`;
 `--glass-shade 0.5` keeps half the shading, and 1 (the default) all of
-it. The viewer does not take it.
+it.
 
 `--over <selection>` lifts residues over the glass in the same way, in the
 selection language of `--sticks` and `--paint`: `--over ':CRO'` draws the
@@ -398,7 +398,7 @@ draws all of what `--over` lifts in that one colour, every element alike,
 but where `--paint` names it, which wins. `--over-scale 2` makes those
 sticks twice as thick, from 0.2 to 5; `--ligand-scale` does not apply to
 them, even to a ligand that `--over` names, so the ligands and the lifted
-residues are sized apart. The viewer takes neither.
+residues are sized apart.
 
 `--list` writes what the entry holds, one line for each chain and each
 ligand, with the ids these options take, and draws nothing:

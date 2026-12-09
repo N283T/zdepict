@@ -38,8 +38,14 @@ pub const Initial = struct {
     ligands_over: bool = false,
     /// 0xRRGGBB.
     glass: ?u32 = null,
+    /// With `see_through`: how far the glass is shaded, 0 to 1.
+    glass_shade: f32 = 1,
     /// With `see_through`: a selection drawn over the glass, or empty.
     over: []const u8 = "",
+    /// 0xRRGGBB: one colour for what `over` draws.
+    over_color: ?u32 = null,
+    /// Multiplies the radius of what `over` draws.
+    over_scale: f32 = 1,
     /// With `see_through`: chains whose surface stays opaque.
     solid: []const []const u8 = &.{},
     paints: []const style.Paint = &.{},
@@ -126,6 +132,9 @@ test "a page opens with the ligand and glass settings it was written with" {
         .ligand_scale = 2,
         .over = ":CRO",
         .solid = &.{"A"},
+        .glass_shade = 0,
+        .over_color = 0xff20c0,
+        .over_scale = 2,
     });
     const page = out.written();
     for ([_][]const u8{
@@ -134,6 +143,9 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"ligand_scale\":2",
         "\"over\":\":CRO\"",
         "\"solid\":[\"A\"]",
+        "\"glass_shade\":0",
+        "\"over_color\":16720064",
+        "\"over_scale\":2",
     }) |wanted| {
         try std.testing.expect(std.mem.indexOf(u8, page, wanted) != null);
     }

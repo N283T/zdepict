@@ -384,7 +384,12 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div class="acts"><label class="check" title="Draw the ligands once more over the glass, in their own colours"><input id="over" type="checkbox"> Ligands over</label><span style="flex:1"></span>
       <label class="check" title="One colour for the glass, whatever the chains under it have"><input id="glassOn" type="checkbox"> Glass</label>
       <input id="glass" type="color" value="#ffffff" title="Colour of the glass"></div>
+    <label class="field slide" title="How far the glass is shaded by light, contact shadows and the depth fade; at 0 it is its colour alone"><span>Glass shade</span><input id="glassShade" type="range" min="0" max="1" step="0.05" value="1"><output></output></label>
     <label class="field" title="A selection drawn over the glass as sticks, in its own colours, such as :CRO"><span>Over</span><input id="overSel" type="text" spellcheck="false" placeholder=":CRO"></label>
+    <div class="acts"><span style="flex:1"></span>
+      <label class="check" title="One colour for all that Over draws, every element alike"><input id="overColorOn" type="checkbox"> Over colour</label>
+      <input id="overColor" type="color" value="#ff20c0" title="Colour of what Over draws"></div>
+    <label class="field slide" title="Radius of the sticks Over draws, times this"><span>Over size</span><input id="overScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
     <label class="field" title="Ids of chains whose surface stays opaque under the glass of the others, such as A,B"><span>Solid chains</span><input id="solid" type="text" spellcheck="false" placeholder="A,B"></label>
   </div></details>
   <details open id="lookBox"><summary>Look</summary><div class="body">
@@ -1000,14 +1005,17 @@ function hasThrough() { return Number(document.getElementById("through").value) 
 function throughShow() {
   const range = document.getElementById("through"), on = hasThrough();
   range.parentElement.querySelector("output").textContent = on ? Number(range.value).toFixed(2).replace(/0$/, "") : "off";
-  for (const id of ["within", "over", "glassOn", "glass", "overSel", "solid"]) document.getElementById(id).disabled = !on;
+  for (const id of ["within", "over", "glassOn", "glass", "glassShade", "overSel", "overColorOn", "overColor", "overScale", "solid"]) document.getElementById(id).disabled = !on;
 }
 // A list of ids as typed, such as "so4, PEG", as the command line has it.
 function idList(id) { return document.getElementById(id).value.split(/[\s,]+/).filter(Boolean).join(","); }
 function ligandScale() { return Number(document.getElementById("ligandScale").value); }
 function readouts() {
   idleSliders();
-  document.getElementById("ligandScale").parentElement.querySelector("output").textContent = ligandScale().toFixed(2).replace(/0$/, "");
+  for (const id of ["ligandScale", "glassShade", "overScale"]) {
+    const range = document.getElementById(id);
+    range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(2).replace(/0$/, "");
+  }
   for (const name of SLIDERS) {
     const range = document.getElementById(name);
     range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(name === "outline" ? 1 : 2).replace(/0$/, "");
@@ -1030,6 +1038,8 @@ function describe(quality) {
     ligands_over: document.getElementById("over").checked ? 1 : 0,
     has_glass: document.getElementById("glassOn").checked ? 1 : 0,
     glass: parseInt(document.getElementById("glass").value.slice(1), 16),
+    has_over_color: document.getElementById("overColorOn").checked ? 1 : 0,
+    over_color: parseInt(document.getElementById("overColor").value.slice(1), 16),
   };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
   const m = {
@@ -1047,6 +1057,8 @@ function describe(quality) {
       contrast: slider("contrast"), gloss: slider("gloss"), fill: slider("fill"),
       see_through: Number(document.getElementById("through").value),
       ligand_scale: ligandScale(),
+      glass_shade: Number(document.getElementById("glassShade").value),
+      over_scale: Number(document.getElementById("overScale").value),
     },
   };
   return m;
@@ -1599,7 +1611,12 @@ function commandLine() {
     if (document.getElementById("within").value) add("--within", document.getElementById("within").value);
     if (document.getElementById("over").checked) add("--ligands-over");
     if (document.getElementById("glassOn").checked) add("--glass", document.getElementById("glass").value);
-    if (m.over) add("--over", m.over);
+    if (Math.abs(m.floats.glass_shade - 1) > 1e-6) add("--glass-shade", short(m.floats.glass_shade));
+    if (m.over) {
+      add("--over", m.over);
+      if (document.getElementById("overColorOn").checked) add("--over-color", document.getElementById("overColor").value);
+      if (Math.abs(m.floats.over_scale - 1) > 1e-6) add("--over-scale", short(m.floats.over_scale));
+    }
     if (m.solid) add("--solid", m.solid);
   }
   if (Math.abs(m.floats.ligand_scale - 1) > 1e-6) add("--ligand-scale", short(m.floats.ligand_scale));
@@ -1740,6 +1757,7 @@ style, look, color, palette, helix, nucleic, ligands, links, pocket
 outline, fog, detail, tint, shade, light, gloss, fill and a number; preset
 through <0-1> the surface as glass; through off
 over <selection> · solid <chains>: over / kept under the glass
+glassshade <0-1> · overcolor <colour> · overcolor off · oversize <0.2-5>
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
 A selection is /chain, :number, :from-to or :NAME, @atom, joined as in
@@ -1837,6 +1855,31 @@ async function run(line) {
     refresh();
     return say(value < 1 ? `through: ${value}` : "The surface is opaque.");
   }
+  const later = hasThrough() ? "" : " (once the surface is see-through: through 0.4)";
+  if (control === "glassshade" || control === "oversize" || control === "overscale") {
+    const shade = control === "glassshade";
+    const range = document.getElementById(shade ? "glassShade" : "overScale"), value = Number(rest);
+    const [low, high] = shade ? [0, 1] : [0.2, 5];
+    if (rest === "" || !(value >= low && value <= high)) return say(`${verb} takes a number from ${low} to ${high}.`, true);
+    range.value = value;
+    readouts();
+    refresh();
+    return say(`${shade ? "glass shade" : "over size"}: ${range.value}${later}`);
+  }
+  if (control === "overcolor" || control === "overcolour") {
+    const on = document.getElementById("overColorOn");
+    if (rest.toLowerCase() === "off") {
+      on.checked = false;
+      refresh();
+      return say("Over in its own colours.");
+    }
+    const rgb = colourOf(rest);
+    if (rgb == null) return say(`Not a colour: ${rest}`, true);
+    document.getElementById("overColor").value = "#" + hex6(rgb);
+    on.checked = true;
+    refresh();
+    return say(`over colour: #${hex6(rgb)}${later}`);
+  }
   if (control === "ligandsize" || control === "ligandscale") {
     const range = document.getElementById("ligandScale"), value = Number(rest);
     if (rest === "" || !(value >= 0.2 && value <= 5)) return say(`${verb} takes a number from 0.2 to 5.`, true);
@@ -1845,7 +1888,6 @@ async function run(line) {
     refresh();
     return say(`ligand size: ${range.value}`);
   }
-  const later = hasThrough() ? "" : " (once the surface is see-through: through 0.4)";
   if (control === "hide" || control === "solid") {
     const field = document.getElementById(control === "hide" ? "hideLigands" : "solid");
     field.value = rest.toLowerCase() === "off" ? "" : rest;
@@ -2049,6 +2091,9 @@ async function fetchModel(accession) {
   frameBytes = null;
   frameName = "";
   document.getElementById("assembly").value = "";
+  // A model is coloured by its confidence, unless a colouring was chosen.
+  const color = document.getElementById("color");
+  if (color.value === "auto") color.value = "plddt";
   load();
   return true;
 }
@@ -3381,7 +3426,11 @@ function wire() {
     document.getElementById("over").checked = !!INITIAL.ligands_over;
     document.getElementById("glassOn").checked = INITIAL.glass != null;
     document.getElementById("glass").value = "#" + (INITIAL.glass != null ? hex6(INITIAL.glass) : "ffffff");
+    document.getElementById("glassShade").value = INITIAL.glass_shade != null ? INITIAL.glass_shade : 1;
     document.getElementById("overSel").value = INITIAL.over || "";
+    document.getElementById("overColorOn").checked = INITIAL.over_color != null;
+    document.getElementById("overColor").value = "#" + (INITIAL.over_color != null ? hex6(INITIAL.over_color) : "ff20c0");
+    document.getElementById("overScale").value = INITIAL.over_scale > 0 ? INITIAL.over_scale : 1;
     document.getElementById("solid").value = (INITIAL.solid || []).join(",");
     throughShow();
     document.getElementById("ligandScale").value = INITIAL.ligand_scale > 0 ? INITIAL.ligand_scale : 1;
@@ -3477,12 +3526,15 @@ function wire() {
     }
     refresh();
   });
-  for (const id of ["through", "within", "over", "glassOn", "glass"]) {
-    document.getElementById(id).addEventListener(id === "through" || id === "glass" ? "input" : "change", () => {
+  for (const id of ["through", "within", "over", "glassOn", "glass", "glassShade", "overColorOn", "overColor", "overScale"]) {
+    const live = ["through", "glass", "glassShade", "overColor", "overScale"].includes(id);
+    document.getElementById(id).addEventListener(live ? "input" : "change", () => {
       throughShow();
+      readouts();
       // The moving view gives way to pictures of the glass at once.
       if (hasThrough()) hideGl();
       if (id === "glass") document.getElementById("glassOn").checked = true;
+      if (id === "overColor") document.getElementById("overColorOn").checked = true;
       refresh();
     });
   }
