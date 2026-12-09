@@ -51,7 +51,7 @@ pub const Initial = struct {
     upright: bool = false,
     /// Draw the water.
     waters: bool = false,
-    /// How smooth the surface is, 0.5 to 3.
+    /// How smooth the surface is, 0.5 to 6.
     surface_smooth: f32 = 1,
     /// With `see_through`: a selection drawn over the glass, or empty.
     over: []const u8 = "",

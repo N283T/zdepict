@@ -8,9 +8,11 @@
 //! that density is 1. A lone atom's surface is a sphere of radius `R`;
 //! neighbours merge smoothly and crevices narrower than an atom fill in.
 //! `smooth` divides the sharpness: above 1 each atom's Gaussian reaches
-//! farther, so that the atoms melt into fewer, rounder lobes (at 3 a small
-//! protein is nearly one bead), below 1 the surface follows the atoms more
-//! closely; a lone atom stays a sphere of radius `R` either way.
+//! farther, so that the atoms melt into fewer, rounder lobes (at 3 the
+//! inhibitor 5pti is about eight lumps, at 6 still five or six: the
+//! density grows with the atoms' number, so a protein's large knobs stay),
+//! below 1 the surface follows the atoms more closely; a lone atom stays a
+//! sphere of radius `R` either way. It runs from 0.5 to 6.
 //! What a water molecule cannot pass is closed besides (`closeTunnels`).
 //!
 //! The density is sampled on a grid and the level set is meshed with
@@ -64,7 +66,7 @@ const none = std.math.maxInt(u32);
 /// `finest` Angstroms, or coarser where that would take more than `budget`
 /// grid points. Everything returned is allocated from `arena`.
 pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool, finest: f32, budget: f32, smooth: f32) Allocator.Error!Mesh {
-    const sharp = sharpness / std.math.clamp(smooth, 0.5, 3);
+    const sharp = sharpness / std.math.clamp(smooth, 0.5, 6);
     // Where the Gaussian has fallen to exp(-5), as `reach` is for the
     // usual sharpness.
     const far = reach * @sqrt((1 + 5 / sharp) / (1 + 5 / sharpness));
@@ -468,8 +470,8 @@ test "a smoother surface keeps a lone atom's sphere and fills the neck between t
     const radius = style.vdwRadius("C ".*) + inflate;
     // How far the surface reaches from the axis halfway between two atoms
     // 4.4 A apart, for each smoothness.
-    var necks: [2]f32 = undefined;
-    for ([_]f32{ 1, 3 }, 0..) |smooth, k| {
+    var necks: [3]f32 = undefined;
+    for ([_]f32{ 1, 3, 6 }, 0..) |smooth, k| {
         const lone = [_]structure.Atom{
             .{ .pos = .{ 0, 0, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 },
         };
@@ -488,6 +490,7 @@ test "a smoother surface keeps a lone atom's sphere and fills the neck between t
         necks[k] = neck;
     }
     try std.testing.expect(necks[1] > necks[0] + 0.5);
+    try std.testing.expect(necks[2] > necks[1]);
 }
 
 test "a vertex belongs to the chain that leads there, so that borders do not follow the grid" {
@@ -500,7 +503,7 @@ test "a vertex belongs to the chain that leads there, so that borders do not fol
         const along: f32 = @floatFromInt(k % 3);
         atom.* = .{ .pos = .{ 1.37 * along + 0.31, 1.9 * @as(f32, @floatFromInt(chain)) + 0.17 * along, 0.23 }, .element = "C ".*, .chain = chain, .entity = 0, .hetero = false, .group = @intCast(k) };
     }
-    for ([_]f32{ 1, 3 }) |smooth| {
+    for ([_]f32{ 1, 3, 6 }) |smooth| {
         const mesh = try build(arena_state.allocator(), &atoms, &@as([6]bool, @splat(false)), fine, max_points, smooth);
         var shared: usize = 0;
         for (mesh.margins) |lead| {

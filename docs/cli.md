@@ -370,11 +370,15 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   tones, with ink along its outline and where two chains meet, on a
   coarser grid (1.2 A, more for large structures) to keep the file near
   1 to 2 MB. `--surface-smooth 3` divides the Gaussians' sharpness by 3, so
-  that each atom reaches farther and they melt into fewer, rounder lobes:
-  a small protein becomes nearly one smooth bead, a glass drop with
-  `--see-through` and `--glass-rim`, and the surface swells a little
-  (the picture is fitted to it). `--surface-smooth 0.5` follows the atoms
-  more closely; from 0.5 to 3, and 1 (the default) is the surface above.
+  that each atom reaches farther and they melt into fewer, rounder lobes,
+  a glass drop with `--see-through` and `--glass-rim`, and the surface
+  swells a little (the picture is fitted to it). It does not make one bead
+  of a protein: the density grows with the number of atoms near, so the
+  large knobs stay, and the small inhibitor 5pti is about eight lumps at
+  3 and five or six at 6, the most it takes. `--surface-smooth 0.5`
+  follows the atoms more closely; from 0.5 to 6, and 1 (the default) is
+  the surface above. At 6 the surface of pepsin (4pep, 326 residues) takes
+  no longer or more memory than at 1 (0.3 s, 230 MB at 800 by 600).
   A lone atom stays a sphere of its radius at any setting.
 
 `--chain-style A=surface,C=hidden` draws single chains in a style of their

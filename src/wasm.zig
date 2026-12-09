@@ -702,7 +702,7 @@ fn options(width: u32, height: u32) zdepict.Options {
             .ligand_scale = if (float(.ligand_scale, 0) > 0) std.math.clamp(float(.ligand_scale, 0), 0.2, 5) else 1,
             .hidden_ligands = hidden_ligands.ids.items,
             .backbone_scale = if (float(.backbone_scale, 0) > 0) std.math.clamp(float(.backbone_scale, 0), 0.2, 5) else 1,
-            .surface_smooth = if (float(.surface_smooth, 0) > 0) std.math.clamp(float(.surface_smooth, 0), 0.5, 3) else 1,
+            .surface_smooth = if (float(.surface_smooth, 0) > 0) std.math.clamp(float(.surface_smooth, 0), 0.5, 6) else 1,
         },
         .turn = turn,
         .zoom = float(.zoom, 0),

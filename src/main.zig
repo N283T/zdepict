@@ -65,10 +65,11 @@ const usage =
     \\                          Multiply the radius of the tube of the
     \\                          backbone style (and of --within backbone),
     \\                          such as 0.3 for fine filaments (default: 1)
-    \\      --surface-smooth <0.5-3>
-    \\                          How smooth the surface is: 3 melts a small
-    \\                          protein into nearly one bead, 0.5 follows
-    \\                          the atoms closely (default: 1)
+    \\      --surface-smooth <0.5-6>
+    \\                          How smooth the surface is: higher melts the
+    \\                          atoms into fewer, rounder lobes (a small
+    \\                          protein keeps a handful even at 6), 0.5
+    \\                          follows the atoms closely (default: 1)
     \\      --helix <name>      ribbon or cylinder: how a cartoon draws
     \\                          helices (default: ribbon)
     \\      --nucleic <name>    rods, slabs or rings: how the bases of a
@@ -644,7 +645,7 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.waters_within = v;
     } else if (eql(u8, name, "--surface-smooth")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.5 and v <= 3)) return false;
+        if (!(v >= 0.5 and v <= 6)) return false;
         o.draw.surface_smooth = v;
     } else if (eql(u8, name, "--backbone-scale")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
