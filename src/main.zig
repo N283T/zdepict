@@ -710,7 +710,11 @@ const Batch = struct {
             defer page.deinit();
             const raw: ?[]u8 = if (job.source == null) try std.Io.Dir.cwd().readFileAlloc(self.io, job.path, gpa, .limited(zdepict.input.max_bytes)) else null;
             defer if (raw) |bytes| gpa.free(bytes);
-            try readable(gpa, job.source orelse raw.?, self.options);
+            readable(gpa, job.source orelse raw.?, self.options) catch |err| {
+                if (err != error.NoSymmetryAxis) return err;
+                cannotDraw(self.io, gpa, job.name, job.source orelse raw.?, self.options, err);
+                return error.Reported;
+            };
             try html.write(&page.writer, job.source orelse raw.?, "", initialOf(&self.options, job.name));
             var html_name: [512]u8 = undefined;
             try self.out_dir.writeFile(self.io, .{ .sub_path = try std.fmt.bufPrint(&html_name, "{s}.html", .{job.name}), .data = page.written() });
@@ -1125,6 +1129,10 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
             error.AtomCountMismatch => fail(io, "{s} and its trajectory do not have the same number of atoms", .{inputs[0]}),
             error.OneModel => fail(io, "{s} has one model only", .{inputs[0]}),
             error.FileNotFound => fail(io, "cannot make the movie: FileNotFound (the input, the trajectory, or ffmpeg for mp4 and webm)", .{}),
+            error.NoSymmetryAxis => if (zdepict.input.readFile(gpa, io, inputs[0])) |text| {
+                defer gpa.free(text);
+                noAxis(io, gpa, inputs[0], text, args.options);
+            } else |_| fail(io, "{s}: {s}", .{ inputs[0], reason(err) }),
             else => fail(io, "cannot make the movie from {s}: {s}", .{ inputs[0], @errorName(err) }),
         }
         return Exit.failure;
@@ -1224,7 +1232,7 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
         var one = args.options;
         one.component = null;
         readable(gpa, found.text, one) catch |err| {
-            fail(io, "cannot draw {s}: {s}", .{ path.?, @errorName(err) });
+            cannotDraw(io, gpa, path.?, found.text, one, err);
             return Exit.failure;
         };
         var out: std.Io.Writer.Allocating = .init(gpa);
@@ -1233,7 +1241,7 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
         return emit(io, args, out.written());
     }
     if (path) |p| readable(gpa, data, args.options) catch |err| {
-        fail(io, "cannot draw {s}: {s}", .{ p, @errorName(err) });
+        cannotDraw(io, gpa, p, data, args.options, err);
         return Exit.failure;
     };
 
@@ -1241,6 +1249,15 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
     defer out.deinit();
     try html.write(&out.writer, data, "", initial);
     return emit(io, args, out.written());
+}
+
+/// Says why `raw`, a file as it is on disk, could not be drawn: for a
+/// missing `--along` axis, with the orders there are.
+fn cannotDraw(io: std.Io, gpa: std.mem.Allocator, name: []const u8, raw: []const u8, options: zdepict.Options, err: anyerror) void {
+    if (err != error.NoSymmetryAxis) return fail(io, "cannot draw {s}: {s}", .{ name, @errorName(err) });
+    const text = zdepict.input.decode(gpa, raw) catch return fail(io, "{s}: {s}", .{ name, reason(err) });
+    defer gpa.free(text);
+    noAxis(io, gpa, name, text, options);
 }
 
 fn emit(io: std.Io, args: *const Args, bytes: []const u8) !u8 {

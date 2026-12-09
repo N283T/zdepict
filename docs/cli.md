@@ -691,7 +691,8 @@ zdepict: 2dga.cif.gz: no 6-fold axis; found: 3-fold, 2-fold. A ring of 6 made as
 ```
 
 It applies to PNG, SVG and movies that turn the structure; the viewer
-does not take it.
+does not take it. A movie and `--format html` stop with the same message
+when there is no such axis.
 
 `--scale` sets the picture's scale in pixels per Angstrom instead of
 fitting it, so that pictures of different structures can be laid side by
