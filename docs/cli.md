@@ -663,6 +663,16 @@ enlarges it about the centre and `--pan x,y` moves it by parts of the
 picture's width and height. The viewer's Save panel writes all three for
 the view that is on show.
 
+`--upright` stands the structure up: the longest extent, which the
+automatic view lays across the picture, runs up it instead, for a tower,
+an icicle, a pendant or a filament hung on a page. Of its two ends the
+thinner goes up and the bulk down, as a tower stands on its base (the
+sign of the third moment of the backbone and ligands along that axis);
+`--rotate 0,0,180` turns it over, and `--rotate` applies after it in any
+case. With `--along` the view still looks down the axis and the longest
+extent across it is stood up. A tall picture suits it: `--width 600
+--height 900`.
+
 `--along 5` looks straight down a five-fold symmetry axis, in place of
 the automatic view: `--assembly 1 --along 5` puts the pentamer of a
 virus capsid at the centre of the picture, `--along 3` and `--along 2`

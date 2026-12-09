@@ -54,6 +54,10 @@ pub const Options = struct {
     /// view: one of the assembly's operators (`orient.symmetryAxis`), else
     /// one that relates chains of one entity (`orient.chainAxis`).
     along: ?u32 = null,
+    /// Turn the view about the axis toward the reader so that the longest
+    /// extent in the picture runs up it, thinner end up (`orient.upright`);
+    /// after `along`, before `turn`.
+    upright: bool = false,
     /// Which chemical component of a dictionary file to draw, or `null` for
     /// the first.
     component: ?[]const u8 = null,
@@ -412,7 +416,8 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         errdefer c.deinit();
         try points.ensureTotalCapacity(gpa, c.atoms.len);
         for (c.atoms) |atom| points.appendAssumeCapacity(atom.pos);
-        const view = orient.principalView(points.items);
+        var view = orient.principalView(points.items);
+        if (options.upright) view = orient.upright(view, points.items);
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
@@ -425,6 +430,11 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         const axis = orient.symmetryAxis(entry.rotations, fold) orelse
             (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
         loaded.view = orient.along(loaded.view, axis);
+    }
+    if (options.upright) {
+        const shape = try shapeOf(gpa, &loaded.subject.entry);
+        defer gpa.free(shape);
+        loaded.view = orient.upright(loaded.view, shape);
     }
     return loaded;
 }
@@ -475,10 +485,17 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
         if (!strands_missing) _ = try secondary.assignMissing(gpa, &model);
     } else _ = try secondary.assignMissing(gpa, &model);
 
-    // The view is fitted to the backbone and the ligands, which is what
-    // gives a structure its shape; side chains do not change it.
+    const points = try shapeOf(gpa, &model);
+    defer gpa.free(points);
+    const view = orient.principalView(points);
+    return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points, 4.0), .assigned_ss = assigned, .strands_missing = strands_missing };
+}
+
+/// The points the view is fitted to: the backbone and the ligands, which
+/// is what gives a structure its shape; side chains do not change it.
+fn shapeOf(gpa: std.mem.Allocator, model: *const structure.Structure) std.mem.Allocator.Error![]vec.Vec3 {
     var points: std.ArrayList(vec.Vec3) = .empty;
-    defer points.deinit(gpa);
+    errdefer points.deinit(gpa);
     try points.ensureTotalCapacity(gpa, model.residueCount() + model.hetero_count);
     for (model.chains) |chain| {
         for (chain.residues) |residue| points.appendAssumeCapacity(residue.trace);
@@ -486,8 +503,7 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
     for (model.atoms) |atom| {
         if (atom.hetero) points.appendAssumeCapacity(atom.pos);
     }
-    const view = orient.principalView(points.items);
-    return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points.items, 4.0), .assigned_ss = assigned, .strands_missing = strands_missing };
+    return points.toOwnedSlice(gpa);
 }
 
 fn sameShape(a: *const structure.Structure, b: *const structure.Structure) bool {

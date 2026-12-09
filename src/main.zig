@@ -170,6 +170,9 @@ const usage =
     \\                          for the five-fold axis of a virus, in place
     \\                          of the automatic view: from the --assembly
     \\                          operators, else from chains of one entity
+    \\      --upright           Stand the longest extent up the picture, its
+    \\                          thinner end up, in place of across it; with
+    \\                          --along, the longest extent across the axis
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
@@ -847,6 +850,8 @@ pub fn main(init: std.process.Init) !u8 {
             return Exit.success;
         } else if (eql(u8, arg, "-v") or eql(u8, arg, "--verbose")) {
             args.verbose = true;
+        } else if (eql(u8, arg, "--upright")) {
+            args.options.upright = true;
         } else if (eql(u8, arg, "--reassign-ss")) {
             args.options.reassign_ss = true;
         } else if (eql(u8, arg, "--list")) {
