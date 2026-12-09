@@ -316,7 +316,10 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   ball and stick on it. It is a Gaussian surface: the level set of a sum of
   Gaussians, one per atom, which is a sphere of the van der Waals radius
   plus 0.3 A around a lone atom and fills crevices narrower than an atom.
-  It is not the solvent-excluded surface. The grid it is sampled on is
+  It is not the solvent-excluded surface, but like that it closes what a
+  water molecule (a probe of 1.4 A) cannot pass: a hole an Angstrom or two
+  wide through a loop of chain, which a sum of Gaussians leaves open and
+  which glass (`--see-through`) would show as a hole in it. The grid it is sampled on is
   0.8 A, coarser for very large structures. Each patch has the colour of
   the atom nearest it, so every colouring applies; `element` colours it by
   atom. In an SVG the surface is its faces toward the reader in two
