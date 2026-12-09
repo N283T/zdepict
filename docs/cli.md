@@ -943,6 +943,21 @@ atoms of an entry do not keep their own B-factors once read, so the value
 is the trace atom's, whichever atoms the selection names; the selection
 says which residues are written and where their centre is.
 
+A chemical component (a CCD file such as `4DY.cif`, or a small molecule)
+is one residue of one hetero group: its chain is written `-` and its
+number `1`, its residue name is the component's id (of a small molecule
+file, the molecule's name; `UNL` where there is none), and an atom's name
+is the file's (`chem_comp_atom.atom_id`) or else, in a small molecule
+file, its element and its place among the atoms drawn, such as `C3` for
+the third. `all`, `ligand`, `:4DY` and
+`@C1,C2` select in it as in an entry; `--where-b` writes nothing, there
+being no polymer.
+
+```text
+$ zdepict 4DY.cif --where-centroid all -o 4dy.png
+-	4DY	1	349.5	288.7
+```
+
 All three may be given; the lines of `--where` come first, then those of
 `--where-centroid`, then those of `--where-b`. They take one PNG; with an SVG, a movie, the
 viewer or `--out-dir` they are a usage error.

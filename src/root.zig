@@ -390,11 +390,12 @@ pub const WhereBy = enum { atom, residue, b_factor };
 /// order the assembly's operators make them. Atoms that are hidden (with
 /// their chain, as a ligand left out, or under `--ligands none`) are not
 /// written, nor are those, or centres, that lie outside the picture. A
-/// chemical component has no residues and writes nothing.
+/// chemical component is one residue of one hetero group, with `-` for its
+/// chain and 1 for its number (see `whereCompound`).
 pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, selection: []const u8, by: WhereBy, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     const model = switch (loaded.subject) {
         .entry => |*model| model,
-        .compound => return,
+        .compound => |*c| return whereCompound(gpa, loaded, c, options, selection, by, w),
     };
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
@@ -441,6 +442,55 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
         }
     }
     if (group) |first| try whereResidue(w, model, options, scheme, &cursor, model.atoms[first], by, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+}
+
+/// `where` for a chemical component: the selection is read as of an entry
+/// whose one hetero group is the component, so that `all`, `ligand`,
+/// `:ATP` and `@N1` name its atoms. An atom the file does not name is
+/// named by its element and its place among the atoms, such as `C3`. With
+/// `by` `.b_factor` there is no polymer residue and nothing is written.
+fn whereCompound(gpa: std.mem.Allocator, loaded: *const Loaded, c: *const compound.Compound, options: Options, selection: []const u8, by: WhereBy, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+    if (by == .b_factor) return;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const id = if (c.id.len > 0) c.id else "UNL";
+    const key = structure.nameKey(id);
+    const atoms = try arena.alloc(structure.Atom, c.atoms.len);
+    const names = try arena.alloc([]const u8, c.atoms.len);
+    for (c.atoms, atoms, names, 0..) |*atom, *one, *name, k| {
+        name.* = std.mem.trimEnd(u8, &atom.name, " ");
+        if (name.len == 0) name.* = try std.fmt.allocPrint(arena, "{s}{d}", .{ std.mem.trimEnd(u8, &atom.element, " "), k + 1 });
+        one.* = .{ .pos = atom.pos, .element = atom.element, .chain = 0, .entity = 0, .hetero = true, .group = 0, .comp_key = key, .name_key = structure.nameKey(name.*), .number = 1, .name = structure.packName(name.*) };
+    }
+    const components = [_]structure.Component{.{ .key = key, .id = id }};
+    // Nothing is made in its arena.
+    const model: structure.Structure = .{ .arena = .init(gpa), .atoms = atoms, .hetero_count = atoms.len, .components = @constCast(&components) };
+    const chosen = try select.lenientAtoms(arena, &model, selection, options.draw.chain_ids);
+    const drawn = sized(loaded, options);
+    const view = turned(loaded.view, drawn.turn);
+    const style_drawn = compoundStyle(drawn.draw.style);
+    const placed = place(loaded, drawn, view, style_drawn, resolveLook(drawn.draw.look, style_drawn, true), 1);
+    const cell: f32 = @floatFromInt(placed.cell);
+    const size: [2]f32 = .{ @floatFromInt(drawn.width), @floatFromInt(drawn.height) };
+    var sum: [2]f32 = .{ 0, 0 };
+    var count: f32 = 0;
+    for (atoms, names, chosen) |atom, name, picked| {
+        if (!picked) continue;
+        const p = view.apply(atom.pos);
+        const at: [2]f32 = .{ (placed.origin_x + p[0] * placed.scale) * cell, (placed.origin_y - p[1] * placed.scale) * cell };
+        if (by == .residue) {
+            sum = .{ sum[0] + at[0], sum[1] + at[1] };
+            count += 1;
+            continue;
+        }
+        if (!(at[0] >= 0 and at[0] <= size[0] and at[1] >= 0 and at[1] <= size[1])) continue;
+        try w.print("-\t{s}\t1\t{s}\t{d:.1}\t{d:.1}\n", .{ id, name, at[0], at[1] });
+    }
+    if (count > 0) {
+        const at: [2]f32 = .{ sum[0] / count, sum[1] / count };
+        if (at[0] >= 0 and at[0] <= size[0] and at[1] >= 0 and at[1] <= size[1]) try w.print("-\t{s}\t1\t{d:.1}\t{d:.1}\n", .{ id, at[0], at[1] });
+    }
 }
 
 /// The line of `where` for the residue of `atom`, its first atom, at `at`;
@@ -2683,6 +2733,20 @@ test "a chemical component is drawn in both formats" {
         try std.testing.expectEqual(@as(usize, 3), summary.atoms);
         try std.testing.expect(out.written().len > 100);
     }
+
+    // Where its atoms are: one line each by name, one at their centre.
+    var loaded = try load(gpa, source, .{});
+    defer loaded.deinit();
+    var places: std.Io.Writer.Allocating = .init(gpa);
+    defer places.deinit();
+    try where(gpa, &loaded, .{ .width = 80, .height = 60 }, "all", .atom, &places.writer);
+    try where(gpa, &loaded, .{ .width = 80, .height = 60 }, "@O2", .atom, &places.writer);
+    try where(gpa, &loaded, .{ .width = 80, .height = 60 }, "ligand", .residue, &places.writer);
+    var lines = std.mem.tokenizeScalar(u8, places.written(), '\n');
+    for ([_][]const u8{ "-\tCO2\t1\tC\t40.0\t30.0", "-\tCO2\t1\tO1\t", "-\tCO2\t1\tO2\t", "-\tCO2\t1\tO2\t", "-\tCO2\t1\t40.0\t30.0" }) |start| {
+        try std.testing.expect(std.mem.startsWith(u8, lines.next().?, start));
+    }
+    try std.testing.expect(lines.next() == null);
 }
 
 test "turning the view by a full circle changes nothing" {
