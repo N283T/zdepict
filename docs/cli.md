@@ -349,7 +349,8 @@ with the rest, under the glass of the other surface chains, so that an
 inner shell sits solid inside an outer one of glass. The ids are of the
 kind `--chain-style` takes, and a chain that is not drawn as a surface is
 drawn as it would be anyway. In the `sticker` look the white border
-follows the glass alone, not the solid chains.
+follows the glass alone, not the solid chains, and it is opaque white
+where nothing is under it, over a `--background` as well as without one.
 
 The glass takes the colours of its chains and dims what is under it.
 `--glass '#ffffff'` gives it one colour of its own, so that the chains

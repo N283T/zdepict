@@ -940,7 +940,13 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const sticker = resolveLook(options.draw.look, chosen, false) == .sticker;
     var body: ?Image = null;
     defer if (body) |*drawn| drawn.deinit(gpa);
+    // The border is whole where nothing is under it, which a background
+    // under everything would hide: it is laid under the finished picture
+    // instead.
+    var backdrop: ?style.Rgb = null;
     if (sticker) {
+        if (!options.transparent) backdrop = options.background;
+        below.background = null;
         below.outline = outlineFor(options, .sticker);
         below.scale_lines = false;
         below.draw.look = .toon;
@@ -1038,6 +1044,18 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
                 base[k] = @intFromFloat(@round(std.math.clamp(mixed, 0, 255)));
             }
             base[3] = @intFromFloat(@round(std.math.clamp(a * 255, 0, 255)));
+        }
+    }
+    if (backdrop) |paper| {
+        i = 0;
+        while (i < image.rgba.len) : (i += 4) {
+            const p = image.rgba[i..][0..4];
+            const a = @as(f32, @floatFromInt(p[3])) / 255;
+            for (0..3) |k| {
+                const mixed = @as(f32, @floatFromInt(p[k])) * a + @as(f32, @floatFromInt(paper[k])) * (1 - a);
+                p[k] = @intFromFloat(@round(std.math.clamp(mixed, 0, 255)));
+            }
+            p[3] = 255;
         }
     }
     return image;
@@ -1603,6 +1621,27 @@ test "what over draws takes its own colour and scale, not the ligands'" {
     try std.testing.expect(greens[0] > 0);
     try std.testing.expectEqual(greens[0], greens[1]);
     try std.testing.expect(greens[2] > 2 * greens[0]);
+}
+
+test "the sticker's border stays white over a background, glass or not" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 480, .height = 360, .background = .{ 0x20, 0x40, 0x60 }, .see_through = 0.5, .glass = .{ 255, 171, 46 }, .colors = 0, .draw = .{ .style = .surface, .look = .sticker } };
+    var image = try rasterize(gpa, &loaded, options);
+    defer image.deinit(gpa);
+    var white: usize = 0;
+    for (0..image.rgba.len / 4) |i| {
+        const p = image.rgba[i * 4 ..][0..4];
+        try std.testing.expectEqual(@as(u8, 255), p[3]);
+        if (p[0] == 255 and p[1] == 255 and p[2] == 255) white += 1;
+    }
+    try std.testing.expect(white > 50);
+    // Transparent, it stays so where nothing is drawn.
+    options.transparent = true;
+    var clear = try rasterize(gpa, &loaded, options);
+    defer clear.deinit(gpa);
+    try std.testing.expectEqual(@as(u8, 0), clear.rgba[3]);
 }
 
 test "unshaded glass is one even colour inside its outline" {
