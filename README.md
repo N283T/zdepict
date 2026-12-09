@@ -509,6 +509,10 @@ the line. The `?` at its end lists what the mouse and the keys do, and the
 the residue picked and the trajectory. The corner above the picture says
 only what is going on: a file being read, a picture being made.
 
+The gear beside them opens Settings, which has the theme: the viewer's own
+colours, or ZBioKit's paper, black and orange. Light or dark follows the
+system either way, and the browser remembers the choice.
+
 The arrow at the start of the menu bar, or `H`, puts the menu, the panel
 and the line away so that the picture has the page, and brings them back.
 
