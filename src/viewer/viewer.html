@@ -423,11 +423,16 @@ Copyright (c) Zig contributors, under the MIT License as above.
       <label class="check" title="One colour for the dots of the comic look, over flat colours"><input id="dotsColorOn" type="checkbox"> Dots colour</label>
       <input id="dotsColor" type="color" value="#d0306f" title="Colour of the comic look's dots"></div>
     <div class="acts"><span style="flex:1"></span>
+      <label class="check" title="The comic look in two tones: flat colour and dots of solid ink, without shading or gloss"><input id="dotsPure" type="checkbox"> Pure dots</label></div>
+    <div class="acts"><span style="flex:1"></span>
       <label class="check" title="One colour for the lines of the hatch look; otherwise the ink, tinted as Ink tint says"><input id="hatchColorOn" type="checkbox"> Hatch colour</label>
       <input id="hatchColor" type="color" value="#2f4f8f" title="Colour of the hatch look's lines"></div>
     <div class="acts"><span style="flex:1"></span>
       <label class="check" title="The paper the hatch look prints its shapes on, which their colour tints; otherwise the background"><input id="hatchPaperOn" type="checkbox"> Hatch paper</label>
       <input id="hatchPaper" type="color" value="#ffffff" title="The hatch look's paper"></div>
+    <label class="field slide" title="Angle of the hatch look's first lines; the second crosses them and the third runs 45 degrees below"><span>Hatch angle</span><input id="hatchAngle" type="range" min="-90" max="90" step="1" value="45"><output></output></label>
+    <div class="acts"><span style="flex:1"></span>
+      <label class="check" title="The hatch look's lines laid by the light instead of the shade: light lines on dark paper"><input id="hatchInvert" type="checkbox"> Hatch by light</label></div>
     <div class="acts"><label class="check" title="The shadow the molecule casts on the background"><input id="shadow" type="checkbox" checked> Drop shadow</label><span style="flex:1"></span><button id="preset" title="The sliders back to what the look has by itself">Preset</button></div>
   </div></details>
   </div>
@@ -441,6 +446,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
       <input id="backColor" type="color" value="#ffffff" title="Background colour" hidden></span></div>
     <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a" aria-label="Ligand carbon colour"><span>Ligand carbon</span><button data-clear="ligand" title="Back to grey">reset</button></div>
     <label class="field" title="Colour the chains, of every copy, in turn round the axis the picture looks along (Along axis), clockwise from the top, such as #d04a4a,#c8c8c8; a chain's own colour is over it"><span>Ring colours</span><input id="ringColors" type="text" spellcheck="false" placeholder="#d04a4a,#c8c8c8"></label>
+    <label class="field" title="Colour the chains of an assembly by their copy, the first colour for copy 1, such as #d04a4a,#4a7cd0; a chain's own colour and the ring's are over it"><span>Copy colours</span><input id="copyColors" type="text" spellcheck="false" placeholder="#d04a4a,#4a7cd0"></label>
   </div></details>
   <details open id="chainsBox"><summary>Chains</summary><div class="body">
     <label class="field" title="Chain ids: the file's (label_asym_id) or the authors' (auth_asym_id)"><span>Ids</span><select id="chain_ids"></select></label>
@@ -620,7 +626,7 @@ function setSlots(m) {
   for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
-    m.ligandColors || [], m.hideLigands || "", m.over || "", m.solid || "", m.ringColors || []]);
+    m.ligandColors || [], m.hideLigands || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || []]);
   if (tints === tinted) return;
   tinted = tints;
   wasm.zs_chain_colors_clear();
@@ -629,6 +635,8 @@ function setSlots(m) {
   wasm.zs_ligand_colors_clear();
   wasm.zs_ring_colors_clear();
   for (const rgb of m.ringColors || []) wasm.zs_ring_color(rgb);
+  wasm.zs_copy_colors_clear();
+  for (const rgb of m.copyColors || []) wasm.zs_copy_color(rgb);
   const encoder = new TextEncoder();
   const each = (list, give) => {
     for (const [id, value] of list || []) {
@@ -1054,6 +1062,8 @@ function readouts() {
     const range = document.getElementById(id);
     range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(2).replace(/0$/, "");
   }
+  const angle = document.getElementById("hatchAngle");
+  angle.parentElement.querySelector("output").textContent = angle.value + "°";
   for (const name of SLIDERS) {
     const range = document.getElementById(name);
     range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(name === "outline" ? 1 : 2).replace(/0$/, "");
@@ -1088,12 +1098,14 @@ function describe(quality) {
     hatch_color: parseInt(document.getElementById("hatchColor").value.slice(1), 16),
     has_hatch_paper: document.getElementById("hatchPaperOn").checked ? 1 : 0,
     hatch_paper: parseInt(document.getElementById("hatchPaper").value.slice(1), 16),
+    dots_pure: document.getElementById("dotsPure").checked ? 1 : 0,
+    hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0,
   };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
   const m = {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
-    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, ringColors: ringColors(),
+    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, ringColors: ringColors(), copyColors: copyColors(),
     ligandColors: [...ligandColors], hideLigands: idList("hideLigands").toUpperCase(),
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
@@ -1112,6 +1124,7 @@ function describe(quality) {
       backbone_scale: Number(document.getElementById("backboneScale").value),
       surface_smooth: Number(document.getElementById("surfaceSmooth").value),
       water_scale: waterScale(),
+      hatch_angle: Number(document.getElementById("hatchAngle").value),
     },
   };
   return m;
@@ -1688,6 +1701,9 @@ function commandLine() {
   if (document.getElementById("dotsColorOn").checked) add("--dots-color", document.getElementById("dotsColor").value);
   if (document.getElementById("hatchColorOn").checked) add("--hatch-color", document.getElementById("hatchColor").value);
   if (document.getElementById("hatchPaperOn").checked) add("--hatch-paper", document.getElementById("hatchPaper").value);
+  if (document.getElementById("dotsPure").checked) add("--dots-pure");
+  if (document.getElementById("hatchInvert").checked) add("--hatch-invert");
+  if (m.floats.hatch_angle !== 45) add("--hatch-angle", short(m.floats.hatch_angle));
   if (Math.abs(m.floats.surface_smooth - 1) > 1e-6) add("--surface-smooth", short(m.floats.surface_smooth));
   if (m.hideLigands) add("--hide-ligands", m.hideLigands);
   if (ligandColors.size) add("--ligand-color", [...ligandColors].map(([id, colour]) => id + "=#" + hex6(colour)).join(","));
@@ -1695,6 +1711,7 @@ function commandLine() {
   if (backHex()) add("--background", "#" + backHex());
   if (ligandCarbon) add("--ligand-carbon", "#" + ligandCarbon);
   if (m.ringColors.length) add("--ring-colors", m.ringColors.map(rgb => "#" + hex6(rgb)).join(","));
+  if (m.copyColors.length) add("--copy-colors", m.copyColors.map(rgb => "#" + hex6(rgb)).join(","));
   for (const [id, colour] of tints) add("--chain-color", id + "=#" + hex6(colour));
   for (const [id, name] of shows) add("--chain-style", id + "=" + name);
   if (sticks) add("--sticks", sticks);
@@ -1807,7 +1824,7 @@ function refresh() { clearTimeout(settleTimer); askChains(); request("settled");
 function askChains() {
   if (!hasModel || menu !== "colour" || !document.getElementById("chainsBox").open) return;
   const key = [loadSerial, document.getElementById("palette").value, document.getElementById("color").value,
-    document.getElementById("chain_ids").value, document.getElementById("ringColors").value].join();
+    document.getElementById("chain_ids").value, document.getElementById("ringColors").value, document.getElementById("copyColors").value].join();
   if (key === chainsFor) return;
   chainsFor = key;
   const m = describe("settled");
@@ -1839,6 +1856,8 @@ dotscolor <colour> · hatchcolor <colour> (off): comic's dots, hatch's lines
 hatchpaper <colour> · hatchpaper off: the paper hatch prints on
 watersize <0.2-5> · watersize off · altloc <id> · altloc off
 ringcolors <colour>,<colour>… · ringcolors off: a ring's chains in turn
+copycolors <colour>,<colour>… · copycolors off: an assembly's copies in turn
+dotspure on/off · hatchinvert on/off · hatchangle <-90 to 90>
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
 A selection is /chain, :number, :from-to or :NAME, @atom, joined as in
@@ -1947,6 +1966,7 @@ async function run(line) {
     tubesize: ["backboneScale", 0.2, 5, "tube size", false],
     backbonescale: ["backboneScale", 0.2, 5, "tube size", false],
     dots: ["dots", 0.2, 5, "dots", false],
+    hatchangle: ["hatchAngle", -90, 90, "hatch angle", false],
     smoothness: ["surfaceSmooth", 0.5, 6, "smoothness", false],
     surfacesmooth: ["surfaceSmooth", 0.5, 6, "smoothness", false],
   };
@@ -2021,6 +2041,27 @@ async function run(line) {
     }
     load();
     return say(`${name}: ${wanted}`);
+  }
+  if (control === "dotspure" || control === "hatchinvert") {
+    const wanted = rest.toLowerCase();
+    if (wanted !== "on" && wanted !== "off") return say(`${verb} takes on or off.`, true);
+    document.getElementById(control === "dotspure" ? "dotsPure" : "hatchInvert").checked = wanted === "on";
+    interact();
+    return say(`${control === "dotspure" ? "pure dots" : "hatch by light"}: ${wanted}`);
+  }
+  if (control === "copycolors" || control === "copycolours") {
+    const field = document.getElementById("copyColors");
+    if (rest === "") return say(`${verb} takes colours parted by commas, or off.`, true);
+    if (rest.toLowerCase() === "off") {
+      field.value = "";
+    } else {
+      const parts = rest.split(/[\s,]+/).filter(Boolean);
+      const bad = parts.find(one => colourOf(one) == null);
+      if (bad !== undefined) return say(`Not a colour: ${bad}`, true);
+      field.value = parts.map(one => "#" + hex6(colourOf(one))).join(",");
+    }
+    refresh();
+    return say(field.value ? `copy colours: ${field.value}` : "No copy colours.");
   }
   if (control === "upright" || control === "waters") {
     const wanted = rest.toLowerCase();
@@ -2206,6 +2247,10 @@ function waterScale() {
 // The colours of a ring's chains as numbers, those that are colours.
 function ringColors() {
   return document.getElementById("ringColors").value.split(/[\s,]+/).filter(Boolean).map(colourOf).filter(rgb => rgb != null);
+}
+// The colours of an assembly's copies as numbers, those that are colours.
+function copyColors() {
+  return document.getElementById("copyColors").value.split(/[\s,]+/).filter(Boolean).map(colourOf).filter(rgb => rgb != null);
 }
 
 // The numbers the file is read with; 0 where they are empty or out of range.
@@ -3257,9 +3302,9 @@ function gpuDraw(g) {
   gl.uniform1f(u.uDots, Number(document.getElementById("dots").value));
   const inkOf = (check, field) => [...[1, 3, 5].map(at => parseInt(document.getElementById(field).value.slice(at, at + 2), 16) / 255), document.getElementById(check).checked ? 1 : 0];
   gl.uniform4f(u.uDotsInk, ...inkOf("dotsColorOn", "dotsColor"));
-  gl.uniform1f(u.uDotsPure, 0);
-  gl.uniform1f(u.uHatchInvert, 0);
-  gl.uniform1f(u.uHatchAngle, 45);
+  gl.uniform1f(u.uDotsPure, document.getElementById("dotsPure").checked ? 1 : 0);
+  gl.uniform1f(u.uHatchInvert, document.getElementById("hatchInvert").checked ? 1 : 0);
+  gl.uniform1f(u.uHatchAngle, Number(document.getElementById("hatchAngle").value));
   gl.uniform4f(u.uHatchInk, ...inkOf("hatchColorOn", "hatchColor"));
   gl.uniform4f(u.uHatchPaper, ...inkOf("hatchPaperOn", "hatchPaper"));
   gl.uniform1f(u.uFog, Number(document.getElementById("fog").value));
@@ -3283,7 +3328,7 @@ function meshBase() {
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
     JSON.stringify(paints), sticks, ligandScale(), idList("hideLigands"), JSON.stringify([...ligandColors]),
     document.getElementById("backboneScale").value, document.getElementById("surfaceSmooth").value,
-    waterScale(), ringColors().join("/")].join();
+    waterScale(), ringColors().join("/"), copyColors().join("/")].join();
 }
 
 // What a frame of the moving view costs depends on these. The pace found
@@ -3767,6 +3812,10 @@ function wire() {
     document.getElementById("hatchPaper").value = "#" + (INITIAL.hatch_paper != null ? hex6(INITIAL.hatch_paper) : "ffffff");
     document.getElementById("waterScale").value = INITIAL.water_scale > 0 ? String(INITIAL.water_scale) : "";
     document.getElementById("ringColors").value = (INITIAL.ring_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
+    document.getElementById("copyColors").value = (INITIAL.copy_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
+    document.getElementById("dotsPure").checked = !!INITIAL.dots_pure;
+    document.getElementById("hatchInvert").checked = !!INITIAL.hatch_invert;
+    document.getElementById("hatchAngle").value = INITIAL.hatch_angle != null ? INITIAL.hatch_angle : 45;
     document.getElementById("surfaceSmooth").value = INITIAL.surface_smooth > 0 ? INITIAL.surface_smooth : 1;
     document.getElementById("hideLigands").value = (INITIAL.hidden_ligands || []).join(",");
     ligandColors.clear();
@@ -3873,6 +3922,10 @@ function wire() {
   document.getElementById("altloc").addEventListener("change", load);
   document.getElementById("waterScale").addEventListener("change", refresh);
   document.getElementById("ringColors").addEventListener("change", refresh);
+  document.getElementById("copyColors").addEventListener("change", refresh);
+  document.getElementById("dotsPure").addEventListener("change", interact);
+  document.getElementById("hatchInvert").addEventListener("change", interact);
+  document.getElementById("hatchAngle").addEventListener("input", () => { readouts(); interact(); });
   for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"], ["hatchPaperOn", "hatchPaper"]]) {
     document.getElementById(check).addEventListener("change", interact);
     document.getElementById(field).addEventListener("input", () => { document.getElementById(check).checked = true; interact(); });

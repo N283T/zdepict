@@ -103,16 +103,19 @@ Style has two parts:
 - **Look**: the looks as small pictures, each of the same small protein
   (crambin) in that look, and the sliders (Outline, Detail, Ink tint, Light,
   Gloss, Fill, Shade, Fog, and Dots, `--dots`) with the drop shadow. Dots
-  colour, Hatch colour and Hatch paper are `--dots-color`,
-  `--hatch-color` and `--hatch-paper`. Picking a look sets the sliders
+  colour, Pure dots, Hatch colour, Hatch paper, Hatch angle and Hatch by
+  light are `--dots-color`, `--dots-pure`, `--hatch-color`,
+  `--hatch-paper`, `--hatch-angle` and `--hatch-invert`; the moving view
+  draws them too. Picking a look sets the sliders
   to its own values, as Preset does again. A slider that does nothing in
   the look is greyed.
 
 and Colour two more:
 
 - **Colour**: colouring, palette, background (any colour as `custom`),
-  the colour of the ligands' carbon atoms, and Ring colours
-  (`--ring-colors`, such as `#d04a4a,#c8c8c8`).
+  the colour of the ligands' carbon atoms, Ring colours
+  (`--ring-colors`, such as `#d04a4a,#c8c8c8`) and Copy colours
+  (`--copy-colors`). A page written with `--background` opens on it.
 - **Chains**: a colour and a style to pick for each chain (or `hidden`) and
   a colour for all at once. Ids switches the list, and the chain a click
   names, between the file's ids and the authors' (choices made by id are
@@ -133,7 +136,8 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 (`off`), `waterswithin 3.5`, `along 5` (`off`), `dotscolor #d0306f`,
 `hatchcolor navy` (`off`), `hatchpaper white` (`off`), `watersize 0.5`
 (`off`), `altloc B` (`off`), `ringcolors #d04a4a,#c8c8c8` (`off`),
-`background black`
+`copycolors #d04a4a,#4a7cd0` (`off`), `dotspure on` (`off`),
+`hatchinvert on` (`off`), `hatchangle 30`, `background black`
 (any CSS colour, or `background auto`), `preset` and `help`; the up arrow recalls what was typed and `/` goes to
 the line. The `?` at its end lists what the mouse and the keys do, and the
 `i` beside it says what is open: the file, its chains, residues and atoms,

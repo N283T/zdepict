@@ -95,6 +95,12 @@ pub const Initial = struct {
     ring_colors: Colors = .{},
     /// The colours of the copies of an assembly in turn.
     copy_colors: Colors = .{},
+    /// The comic look in two tones.
+    dots_pure: bool = false,
+    /// The hatch look's lines laid by the light.
+    hatch_invert: bool = false,
+    /// The angle of the hatch look's first lines, in degrees.
+    hatch_angle: f32 = 45,
     /// 0xRRGGBB: the paper the hatch look prints on.
     hatch_paper: ?u32 = null,
     /// 0xRRGGBB: the colour behind the molecule; the look's own, or none,
@@ -203,6 +209,9 @@ test "a page opens with the ligand and glass settings it was written with" {
         .hatch_paper = 0xffffff,
         .copy_colors = .{ .list = &.{.{ 0x4a, 0x7c, 0xd0 }} },
         .background = 0x2a2d34,
+        .dots_pure = true,
+        .hatch_invert = true,
+        .hatch_angle = 30,
     });
     const page = out.written();
     for ([_][]const u8{
@@ -232,6 +241,9 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"hatch_paper\":16777215",
         "\"copy_colors\":[4881616]",
         "\"background\":2764084",
+        "\"dots_pure\":true",
+        "\"hatch_invert\":true",
+        "\"hatch_angle\":30",
     }) |wanted| {
         try std.testing.expect(std.mem.indexOf(u8, page, wanted) != null);
     }
