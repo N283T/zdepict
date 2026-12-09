@@ -964,6 +964,13 @@ that way: `toon`, `flat`, `soft`, `sketch`, `comic`, `neon`, `pixel`,
 --gloss 0 --detail 2` is flat colour with many lines, and `--look soft
 --gloss 2` is shiny.
 
+`--outline-color '#2040ff'` gives the outline one colour of its own in
+every look, untinted, in place of the look's own ink (dark for most,
+light for `blueprint`, a lighter shade of each shape for `chalk` and
+`neon`) and of `--ink-tint`. In `hatch` the lines take it as well unless
+`--hatch-color` is given; under `--see-through`, `--glass-ink` is over it
+for the glass. It applies to PNG.
+
 `sticker` and `silhouette` are the two looks an SVG has as well:
 
 - `--look sticker` puts the same white border, as one path, behind the
@@ -1020,8 +1027,8 @@ than switch on, tone changes smoothly at any spacing, fine
 colour of what it lies on as `--ink-tint` says (`--ink-tint 0` for plain
 dark ink); `--hatch-color` gives them one of their own, such as
 `--hatch-color '#2f4f8f'` for blue ink, and the outlines take it too, as
-one pen draws both (`--ink` still gives the outlines a colour of their
-own). The shapes are printed on the paper, the background, which their
+one pen draws both (`--outline-color` still gives the outlines a colour
+of their own). The shapes are printed on the paper, the background, which their
 own colour tints a fifth of the way; `--hatch-paper '#ffffff'` prints
 them on white over a background of another colour, such as
 `--background '#e8dcc0'` or `none`. On a ribbon narrower than a few
@@ -1081,10 +1088,14 @@ deepest shade and `--contrast 3` covers most of the picture.
 printers turned each colour's screen.
 
 `--dots-pure` prints `comic` in two tones, as a line block does: each
-shape is its flat colour, and every dot is solid ink, exactly the ink's
-colour (`#121216`, or `--ink`, or `--dots-color`), with no second tone
-under the dots, no gloss, no depth fade and no contact shadow on the
-colour; the contact shade is in the dots alone. `--contrast` then sets
+shape is its flat colour, exactly the colour given (`--chain-color
+'*=#ff3fa4'` fills `#ff3fa4`: the boost of saturation the look gives its
+colours otherwise is left out), and every dot is solid ink, exactly the
+ink's colour (`#121216`, or `--outline-color`, or `--dots-color`), with
+no second tone under the dots, no gloss, no depth fade and no contact
+shadow on the colour; the contact shade is in the dots alone. With
+`--dots-color` the outlines take that colour too, so that a red stamp is
+red throughout; `--outline-color` gives them another. `--contrast` then sets
 how far the dots spread, as with `--dots-color`. Only the antialiased
 edges of dots and shapes mix the two.
 

@@ -293,6 +293,10 @@ const usage =
     \\                          is flat shapes. These two apply to SVG too.
     \\      --outline <px>      Ink width; 0 for none (default: the look's own,
     \\                          1.4 for most)
+    \\      --outline-color <hex>
+    \\                          Colour of the outline in every look, untinted
+    \\                          (default: the look's own ink, tinted as
+    \\                          --ink-tint says)
     \\      --detail <0.1-10>   How readily a step in depth is inked: 2 draws
     \\                          lines at half the step, 0.5 at twice it
     \\                          (default: 1)
@@ -322,15 +326,17 @@ const usage =
     \\                          dots spread
     \\      --dots-angle <deg>  Angle of the rows of the comic look's dots
     \\                          (default: 45)
-    \\      --dots-pure         Draw the comic look in two tones: flat colour
-    \\                          and dots of solid ink (or --dots-color),
+    \\      --dots-pure         Draw the comic look in two tones: the colour
+    \\                          as given, and dots of solid ink (or
+    \\                          --dots-color, which then outlines too),
     \\                          without shading, gloss or depth fade
     \\      --hatch-lines <0.2-5>
     \\                          Multiply the spacing of the lines of the
     \\                          hatch look; 0.5 is twice as fine (default: 1)
     \\      --hatch-color <hex> Colour of the lines of the hatch look, and of
-    \\                          its outline unless --ink is given (default:
-    \\                          the ink's, tinted as --ink-tint says)
+    \\                          its outline unless --outline-color is given
+    \\                          (default: the ink's, tinted as --ink-tint
+    \\                          says)
     \\      --hatch-paper <hex> The paper the hatch look's shapes are printed
     \\                          on, which their colour tints (default: the
     \\                          background)
@@ -467,13 +473,13 @@ const valued = [_][]const u8{
     "--trim-margin",  "--where",           "--where-centroid", "--where-copies", "--where-b",        "--glass-shade",    "--glass-rim",
     "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",   "--backbone-scale", "--surface-smooth", "--dots",
     "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
-    "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",    "--style-where",
+    "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",    "--style-where",    "--outline-color",
 };
 
 /// The options whose value is one colour.
 const one_color = [_][]const u8{
     "--background", "--ligand-carbon", "--glass",       "--glass-ink",   "--glass-rim-color",
-    "--over-color", "--dots-color",    "--hatch-color", "--hatch-paper",
+    "--over-color", "--dots-color",    "--hatch-color", "--hatch-paper", "--outline-color",
 };
 
 /// The options whose value is a list of `id=colour` pairs, or of colours.
@@ -861,6 +867,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
         o.outline = v;
+    } else if (eql(u8, name, "--outline-color")) {
+        o.ink = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--ink-tint")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 1)) return false;

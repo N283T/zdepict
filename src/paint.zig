@@ -76,8 +76,9 @@ pub const Options = struct {
     /// Angle of the rows of the dot screen of `comic`, in degrees from the
     /// picture's x axis.
     dot_angle: f32 = 45,
-    /// `comic` in two tones: the flat colour and the dots, which are solid
-    /// ink (or `dot_color`), without shading, gloss or depth fade.
+    /// `comic` in two tones: the flat colour, exactly as given, and the
+    /// dots, which are solid ink (or `dot_color`, which then outlines as
+    /// well), without shading, gloss or depth fade.
     dots_pure: bool = false,
     /// Spacing of the lines of `hatch`, in output pixels; `null` is the
     /// look's own, which follows the picture's width.
@@ -623,7 +624,10 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const dark = isDark(look);
     // What distance fades into: the paper of a dark look, white otherwise.
     const far: [3]f32 = if (dark) paper else .{ 255, 255, 255 };
-    const plain_ink: [3]f32 = if (options.ink) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else switch (look) {
+    // Pure dots of a colour of their own outline in it too: two inks are
+    // not two tones.
+    const own_ink = options.ink orelse if (look == .comic and options.dots_pure) options.dot_color else null;
+    const plain_ink: [3]f32 = if (own_ink) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else switch (look) {
         .sketch, .hatch => .{ 0x3a, 0x36, 0x33 },
         .comic => .{ 0x12, 0x12, 0x16 },
         .blueprint => .{ 0xee, 0xf4, 0xff },
@@ -791,8 +795,11 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 // Saturated flat colour; shade is a screen of
                                 // dots that grow where the surface turns
                                 // from the light: lit faces are clear.
-                                const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
-                                for (0..3) |k| base[k] = std.math.clamp(grey + (base[k] - grey) * 1.30, 0, 255);
+                                // Two tones are the colour given itself.
+                                if (!options.dots_pure) {
+                                    const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
+                                    for (0..3) |k| base[k] = std.math.clamp(grey + (base[k] - grey) * 1.30, 0, 255);
+                                }
                                 // The screen's rows run at `dot_angle`.
                                 const u = xf * dot_cos + yf * dot_sin;
                                 const v = xf * dot_sin - yf * dot_cos;
@@ -1149,6 +1156,26 @@ test "the deepest shade of hatch is solid ink" {
     try std.testing.expectEqual(@as(f32, 1), hatchInk(1));
     try std.testing.expect(hatchWidth(0.8, 0) < 0.5);
     try std.testing.expectEqual(@as(f32, 0), hatchWidth(0.1, 0));
+}
+
+test "pure dots keep the colour given and outline in the dots' own colour" {
+    var target = try Target.init(std.testing.allocator, 600, 600);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 150);
+    const pink: Rgb = .{ 255, 63, 164 };
+    target.sphere(.{ 0, 0, 0 }, 1, pink, 1);
+    const red: Rgb = .{ 255, 0, 0 };
+    const pixels = try finish(std.testing.allocator, &target, .{ .look = .comic, .dots_pure = true, .dot_color = red, .shadow = false });
+    defer std.testing.allocator.free(pixels);
+    // The sphere is 50 pixels in radius about (100, 100): its lit side is
+    // the colour itself, and the outline just past its rim is red.
+    var exact: usize = 0;
+    for (0..pixels.len / 4) |i| {
+        if (std.mem.eql(u8, pixels[i * 4 ..][0..3], &pink)) exact += 1;
+    }
+    try std.testing.expect(exact > 1000);
+    const rim = (100 * 200 + 151) * 4;
+    try std.testing.expect(pixels[rim] > 200 and pixels[rim + 1] < 40 and pixels[rim + 3] > 0);
 }
 
 test "the comic look's dots cover as much of their cells as the tone says" {
