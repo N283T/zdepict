@@ -81,16 +81,17 @@ will be and, for a movie, how many frames and seconds:
 Style has two parts:
 
 - **Structure**: style, helices, bases, ligands, links, pocket, assembly.
-  Ligand size, Tube size and Hide ligands are `--ligand-scale`,
-  `--backbone-scale` and `--hide-ligands` (component ids, such as
-  `SO4,PEG`).
+  Ligand size, Tube size, Smoothness and Hide ligands are `--ligand-scale`,
+  `--backbone-scale`, `--surface-smooth` and `--hide-ligands` (component
+  ids, such as `SO4,PEG`). Upright and Waters are `--upright` and
+  `--waters`; they read the file again, as a new assembly does.
 - **See-through**: the Surface slider draws the chains whose style is
   surface as glass over the rest, as `--see-through` does; at the right it
   is off. Within, Ligands over, Glass, Over and Solid chains are
   `--within`, `--ligands-over`, `--glass`, `--over` and `--solid`, and are
-  greyed while it is off. Glass shade, Glass rim, Glass ink, Over colour
-  and Over size are `--glass-shade`, `--glass-rim`, `--glass-ink`,
-  `--over-color` and `--over-scale`. Glass is several
+  greyed while it is off. Glass shade, Glass rim, Glass ink, Rim colour,
+  Over colour and Over size are `--glass-shade`, `--glass-rim`,
+  `--glass-ink`, `--glass-rim-color`, `--over-color` and `--over-scale`. Glass is several
   pictures laid over one another, so while it is on the moving view is a
   draft.
 - **Look**: the looks as small pictures, each of the same small protein
@@ -117,8 +118,10 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `ligandcolor <id> <colour>` (`--ligand-color`; `ligandcolor HEM off`,
 `ligandcolor off`), `ligandsize`, `hide <ids>`, `over <selection>`,
 `solid <chains>`, `glass white` (`glass off`), `glassshade 0`,
-`glassrim 1`, `glassink white` (`glassink off`), `overcolor #ff20c0`
-(`overcolor off`), `oversize 2`, `tubesize 0.4`, `dots 2`, `background black`
+`glassrim 1`, `glassink white` (`glassink off`), `glassrimcolor white`
+(`glassrimcolor off`), `overcolor #ff20c0` (`overcolor off`), `oversize 2`,
+`tubesize 0.4`, `dots 2`, `smoothness 2`, `upright on`, `waters on`
+(`off`), `background black`
 (any CSS colour, or `background auto`), `preset` and `help`; the up arrow recalls what was typed and `/` goes to
 the line. The `?` at its end lists what the mouse and the keys do, and the
 `i` beside it says what is open: the file, its chains, residues and atoms,

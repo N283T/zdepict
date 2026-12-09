@@ -45,7 +45,14 @@ pub const Initial = struct {
     glass_rim: f32 = 0,
     /// 0xRRGGBB: the colour of the glass's outline.
     glass_ink: ?u32 = null,
+    /// 0xRRGGBB: the colour the glass turns to at its edge.
     glass_rim_color: ?u32 = null,
+    /// Stand the longest extent up the picture.
+    upright: bool = false,
+    /// Draw the water.
+    waters: bool = false,
+    /// How smooth the surface is, 0.5 to 3.
+    surface_smooth: f32 = 1,
     /// With `see_through`: a selection drawn over the glass, or empty.
     over: []const u8 = "",
     /// 0xRRGGBB: one colour for what `over` draws.
@@ -145,6 +152,10 @@ test "a page opens with the ligand and glass settings it was written with" {
         .glass_shade = 0,
         .glass_rim = 0.5,
         .glass_ink = 0xffffff,
+        .glass_rim_color = 0xff8000,
+        .upright = true,
+        .waters = true,
+        .surface_smooth = 2.5,
         .backbone_scale = 0.3,
         .dots = 2,
         .over_color = 0xff20c0,
@@ -160,6 +171,10 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"glass_shade\":0",
         "\"glass_rim\":0.5",
         "\"glass_ink\":16777215",
+        "\"glass_rim_color\":16744448",
+        "\"upright\":true",
+        "\"waters\":true",
+        "\"surface_smooth\":2.5",
         "\"backbone_scale\":0.3",
         "\"dots\":2",
         "\"over_color\":16720064",
