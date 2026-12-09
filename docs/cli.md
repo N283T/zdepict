@@ -527,6 +527,18 @@ only for ligands deposited with no chain.
 stands for every chain that is not named: `--chain-style '*=ligands-only'`
 draws the ligands alone.
 
+So a chain's own ligands go with it, by one rule whatever `--ligands`
+says: a hidden chain hides them (unless it is `ligands-only`), and a chain
+that is drawn draws them, in the style `--ligands` gives (ball and stick
+by default) whatever the chain's own style, so that a ligand inside a
+chain drawn as a surface pokes through it where it reaches the surface.
+`--ligands` chooses how the ligands are drawn, not which: `--ligands
+sticks` does not bring back those of a hidden chain. Of `--assembly 1
+--chain-style '*=hidden,A#2=surface'` the ligands of the second copy of A
+are drawn and those of every other copy are not; `--ligands none`, or
+`--hide-ligands ANP`, leaves out the second copy's too, and `--chain-style
+'*=ligands-only,A#2=surface'` keeps every copy's.
+
 `--style-where '<selection>=<style>'` draws the residues a selection names
 (see Selections) in a style of their own, or not at all with `hidden`,
 whatever their chain is drawn in. The style is after the last `=`, so
