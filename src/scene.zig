@@ -901,7 +901,7 @@ pub fn buildCompound(gpa: Allocator, c: *const compound.Compound, view: orient.V
         }
     }
     for (c.atoms) |atom| {
-        const radius = if (spacefill) style.vdwRadius(atom.element) * 0.92 else style.ballRadius(atom.element);
+        const radius = if (spacefill) style.vdwRadius(atom.element) * 0.92 else if (options.style == .sticks) 0.15 else style.ballRadius(atom.element);
         try b.ball(view.apply(atom.pos), radius, style.compoundColor(atom.element, options));
     }
     const prims = try b.prims.toOwnedSlice(gpa);

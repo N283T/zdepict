@@ -714,8 +714,8 @@ pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: st
     return .{ .min = min, .max = max };
 }
 
-/// Draws a chemical component as balls and sticks, or as van der Waals
-/// spheres for the `atoms` style. Every atom is an object of its own, and so
+/// Draws a chemical component as balls and sticks, as sticks alone for the
+/// `sticks` style, or as van der Waals spheres for the `atoms` style. Every atom is an object of its own, and so
 /// are the first, second and third sticks of all bonds, so ink separates each
 /// ball from its bonds and the sticks of a double bond from each other.
 pub fn drawCompound(target: *Target, c: *const compound.Compound, view: orient.View, options: style.Options) void {
@@ -738,7 +738,8 @@ pub fn drawCompound(target: *Target, c: *const compound.Compound, view: orient.V
         }
     }
     for (c.atoms, 0..) |atom, i| {
-        const radius = if (spacefill) style.vdwRadius(atom.element) else style.ballRadius(atom.element);
+        // As sticks an atom is only the joint its bonds meet in.
+        const radius = if (spacefill) style.vdwRadius(atom.element) else if (options.style == .sticks) 0.15 else style.ballRadius(atom.element);
         target.sphere(view.apply(atom.pos), radius, style.compoundColor(atom.element, options), @intCast(i + 4));
     }
 }

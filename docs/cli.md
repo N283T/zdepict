@@ -101,6 +101,11 @@ Drawing:
       --ligand-carbon <hex>
                           Colour of the ligands' carbon atoms
                           (default: grey)
+      --element-color <E=hex,...>
+                          Colours of elements where atoms are coloured
+                          by element, e.g. 'C=#f4c9a8,O=#ff7a90'; '*'
+                          names every element not listed, so
+                          '*=#ff5fa2' draws a molecule in one colour
       --ligands <name>    auto, sticks, spheres or none
       --links <name>      Bonds between residues, from struct_conn: all,
                           covalent (no metal coordination) or none
@@ -316,6 +321,13 @@ whole residues, whatever atoms the selection names.
 `--palette colorblind` is Okabe and Ito's set. `--chain-color A=#d04a4a`
 gives one chain a colour of its own, over any colouring, and
 `--ligand-carbon` colours the carbon atoms of the ligands.
+
+`--element-color` replaces the colours of elements wherever atoms are
+coloured by element: ligands, sticks and balls, and small molecules.
+`--element-color 'C=#f4c9a8,O=#ff7a90'` names two elements, and `*` names
+every element that is not listed, so `--element-color '*=#ff5fa2'` draws a
+small molecule in one colour. On a small molecule `--ligand-carbon` sets the
+carbon colour, and `--style sticks` draws the bonds alone, without balls.
 
 ## Looks (PNG)
 

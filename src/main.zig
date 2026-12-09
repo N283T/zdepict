@@ -98,6 +98,11 @@ const usage =
     \\      --ligand-carbon <hex>
     \\                          Colour of the ligands' carbon atoms
     \\                          (default: grey)
+    \\      --element-color <E=hex,...>
+    \\                          Colours of elements where atoms are coloured
+    \\                          by element, e.g. 'C=#f4c9a8,O=#ff7a90'; '*'
+    \\                          names every element not listed, so
+    \\                          '*=#ff5fa2' draws a molecule in one colour
     \\      --ligands <name>    auto, sticks, spheres or none
     \\      --links <name>      Bonds between residues, from struct_conn: all,
     \\                          covalent (no metal coordination) or none
@@ -209,6 +214,8 @@ const Args = struct {
     /// What `options.draw.chain_colors` points into.
     chain_colors: [max_chain_colors]zdepict.style.ChainColor = undefined,
     chain_color_count: usize = 0,
+    element_colors: [32]zdepict.style.ElementColor = undefined,
+    element_color_count: usize = 0,
     chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
     chain_style_count: usize = 0,
     paints: [max_chain_colors]zdepict.style.Paint = undefined,
@@ -239,7 +246,7 @@ const valued = [_][]const u8{
     "--fps",         "--first",         "--last",     "--stride",  "--frames",      "--smooth-frames", "--occlusion",
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
-    "--saturation",  "--scale",
+    "--saturation",  "--scale",         "--element-color",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -326,6 +333,16 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             args.chain_color_count += 1;
         }
         o.draw.chain_colors = args.chain_colors[0..args.chain_color_count];
+    } else if (eql(u8, name, "--element-color")) {
+        var pairs = std.mem.tokenizeScalar(u8, value, ',');
+        while (pairs.next()) |pair| {
+            const at = std.mem.indexOfScalar(u8, pair, '=') orelse return false;
+            if (args.element_color_count == args.element_colors.len) return false;
+            const rgb = style.parseColor(pair[at + 1 ..]) orelse return false;
+            args.element_colors[args.element_color_count] = style.ElementColor.parse(pair[0..at], rgb) orelse return false;
+            args.element_color_count += 1;
+        }
+        o.draw.element_colors = args.element_colors[0..args.element_color_count];
     } else if (eql(u8, name, "--helix")) {
         o.draw.helix = std.meta.stringToEnum(style.Helix, value) orelse return false;
     } else if (eql(u8, name, "--sticks")) {
