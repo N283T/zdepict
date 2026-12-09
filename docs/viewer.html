@@ -189,8 +189,9 @@ Copyright (c) Zig contributors, under the MIT License as above.
   @media (max-width: 700px) { body.side-open #sideGrip { display: none; } #side { padding-bottom: 52px; } }
   #side .menu { display: none; }
   body[data-menu=style] #side .menu[data-menu=style], body[data-menu=colour] #side .menu[data-menu=colour],
-  body[data-menu=save] #side .menu[data-menu=save], body[data-menu=settings] #side .menu[data-menu=settings] { display: block; }
-  body[data-menu=save] #side .foot, body[data-menu=settings] #side .foot { display: none; }
+  body[data-menu=save] #side .menu[data-menu=save], body[data-menu=settings] #side .menu[data-menu=settings],
+  body[data-menu=open] #side .menu[data-menu=open] { display: block; }
+  body[data-menu=save] #side .foot, body[data-menu=settings] #side .foot, body[data-menu=open] #side .foot { display: none; }
   #side .menu > .body { padding-top: 14px; }
   #side .field[hidden] { display: none; }
   #side .note { margin: 0; color: var(--dim); }
@@ -321,10 +322,10 @@ Copyright (c) Zig contributors, under the MIT License as above.
 <canvas id="view"></canvas>
 <canvas id="gl"></canvas>
 <div id="frame"></div>
-<div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or GRO, or a small molecule: a chemical component, SDF, MOL, MOL2 or XYZ<br>optionally .gz or .zst<br>then, or together with it, a trajectory: XTC, TRR or DCD</div>
+<div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or GRO, or a small molecule: a chemical component, SDF, MOL, MOL2 or XYZ<br>optionally .gz or .zst<br>then, or together with it, a trajectory: XTC, TRR or DCD<br>or, under Open, an entry of the PDB by its ID</div>
 <div id="panel" role="toolbar" aria-label="Menu">
   <button id="fold" title="Put the menu and the rest away (H)" aria-label="Put the menu away" aria-expanded="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
-  <button id="open" class="tool" data-tool="open" data-group="file" title="Open a structure file, and a trajectory with it or after it"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
+  <button id="open" class="tool" data-tool="open" data-group="file" data-menu="open" aria-pressed="false" title="Open a structure file, a trajectory with it or after it, or an entry of the PDB by its ID"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
   <button class="tool" data-tool="save" data-group="file" data-menu="save" aria-pressed="false" title="Save a picture or an animation: choose the format, the size and the background"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg><span>Save</span></button>
   <button id="snap" class="tool" data-tool="snap" data-group="file" title="Snapshot: the picture as it is now, saved as Settings has it (a PNG to begin with)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Snapshot</span></button>
   <button class="tool" data-tool="style" data-group="look" data-menu="style" aria-pressed="false" title="Style: how the structure is drawn, and the look of the picture"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="4"/><circle cx="17" cy="17" r="3"/><path d="M11 11l3.8 3.8"/></svg><span>Style</span></button>
@@ -382,6 +383,13 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div id="chainRows"></div>
   </div></details>
   </div>
+  <div class="menu" data-menu="open"><div class="body">
+    <div class="acts"><button id="openFile" class="go">Choose files…</button></div>
+    <p class="note">A structure, and a trajectory with it or after it. Dropping the files on the page does the same.</p>
+    <label class="field" title="The four characters of an entry of the Protein Data Bank, such as 4hhb"><span>PDB ID</span><input id="pdbId" type="text" placeholder="4hhb" maxlength="12" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+    <div class="acts"><button id="pdbGo" class="go">Fetch</button></div>
+    <p class="note">The entry comes from files.rcsb.org: that needs the network, and tells that server which entry is asked for. Nothing else leaves this page.</p>
+  </div></div>
   <div class="menu" data-menu="save"><div class="body">
     <label class="field" title="What the file is called, without its ending; empty for the name of what is open"><span>Name</span><input id="saveName" type="text" spellcheck="false" autocomplete="off"></label>
     <div class="field" title="The shape of the file's picture: the page's, a ratio of width to height, or a width and a height of your own. Of another shape than the page's it takes the middle of the picture, as the frame shows."><span>Shape</span><span class="pair"><select id="saveShape" aria-label="Shape">
@@ -1678,7 +1686,8 @@ function askChains() {
 }
 
 // Commands: a line typed under the picture.
-const HELP = `paint <selection> <colour>   colour residues: paint /A:10-20 orange
+const HELP = `fetch <id>                   an entry of the PDB: fetch 4hhb
+paint <selection> <colour>   colour residues: paint /A:10-20 orange
 sticks <selection>           side chains: sticks within 4 of ligand
 paint off · sticks off · clear
 style, look, color, palette, helix, nucleic, ligands, links, pocket
@@ -1727,6 +1736,12 @@ async function run(line) {
   const verb = (space < 0 ? text : text.slice(0, space)).toLowerCase();
   const rest = space < 0 ? "" : text.slice(space).trim();
   if (verb === "help" || verb === "?") return say(HELP);
+  if (verb === "fetch" || verb === "open") {
+    if (!rest) return say("Which entry? fetch 4hhb", true);
+    say("");
+    await fetchEntry(rest);
+    return;
+  }
   if (verb === "clear") {
     paints = [];
     sticks = "";
@@ -1867,6 +1882,36 @@ function step(by) {
 const trajectoryName = /\.(xtc|trr|dcd)$/i;
 
 // A structure, a trajectory of the structure that is up, or both at once.
+// An entry of the PDB by its ID, from the archive: the one thing the page
+// asks the network for, and only when it is told to.
+let fetching = false;
+async function fetchEntry(given) {
+  const id = String(given || "").trim().toLowerCase().replace(/^pdb_0000(?=[0-9][a-z0-9]{3}$)/, "");
+  if (!/^[0-9][a-z0-9]{3}$/.test(id)) { notice = "a PDB ID is a digit and three letters or digits, such as 4hhb"; setStatus(null); return false; }
+  if (fetching) return false;
+  fetching = true;
+  setStatus(`fetching ${id}…`);
+  let bytes = null;
+  try {
+    const answer = await fetch(`https://files.rcsb.org/download/${id}.cif.gz`);
+    if (answer.ok) bytes = new Uint8Array(await answer.arrayBuffer());
+    else notice = answer.status === 404 ? `there is no entry ${id} in the PDB` : `cannot fetch ${id}: the archive answered ${answer.status}`;
+  } catch {
+    notice = `cannot fetch ${id}: no answer from files.rcsb.org (is the network there?)`;
+  }
+  fetching = false;
+  if (!bytes) { setStatus(null); return false; }
+  fileBytes = bytes;
+  fileName = id + ".cif.gz";
+  component = "";
+  tints.clear();
+  shows.clear();
+  frameBytes = null;
+  frameName = "";
+  document.getElementById("assembly").value = "";
+  load();
+  return true;
+}
 async function openFiles(files) {
   const list = [...files];
   const structure = list.find(file => !trajectoryName.test(file.name));
@@ -3163,7 +3208,9 @@ function wire() {
     else if ((event.key === "h" || event.key === "H") && !event.ctrlKey && !event.metaKey && !event.altKey) setBare(!document.body.classList.contains("bare"));
     else if (event.key === "/") { event.preventDefault(); setBare(false); document.getElementById("command").focus(); }
   });
-  document.getElementById("open").addEventListener("click", () => document.getElementById("file").click());
+  document.getElementById("openFile").addEventListener("click", () => document.getElementById("file").click());
+  document.getElementById("pdbGo").addEventListener("click", () => fetchEntry(document.getElementById("pdbId").value));
+  document.getElementById("pdbId").addEventListener("keydown", event => { if (event.key === "Enter") fetchEntry(event.target.value); });
   document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
   document.getElementById("snap").addEventListener("click", () => {
     saveBase = "";
@@ -3420,7 +3467,8 @@ function wire() {
   };
   document.getElementById("fold").addEventListener("click", () => setBare(!document.body.classList.contains("bare")));
   const start = document.getElementById("startMenu").value;
-  showMenu(start === "none" ? "" : start || (innerWidth >= 860 ? "style" : ""));
+  // A page with nothing in it starts at Open.
+  showMenu(start === "none" ? "" : start || (DATA_BASE64.length === 0 ? "open" : innerWidth >= 860 ? "style" : ""));
   document.getElementById("chainsBox").addEventListener("toggle", askChains);
   document.getElementById("ligandCarbon").addEventListener("input", event => { ligandCarbon = event.target.value.slice(1); interact(); });
   document.getElementById("allChains").addEventListener("input", event => {
