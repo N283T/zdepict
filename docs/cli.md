@@ -1067,12 +1067,18 @@ third runs at -15 (45 degrees below the first); the default, 45, gives
 the first rising to the right, the second falling, and the third level.
 `--hatch-invert` lays the lines by the light instead of the shade, as
 scraperboard does: none where the surface faces from the light, and
-more, crossing, where it faces into it, closing to solid where the light
-falls square on, and fewer into the distance, which fades into the paper
-as before. It is made for light lines on dark paper, such as
-`--hatch-invert --background '#1d1b1a' --hatch-color '#f2ead8'`; with the
-usual dark ink on cream it reads as a negative. `--contrast` scales it
-the same way.
+more, crossing, where it faces into it, and fewer into the distance,
+which fades into the paper as before. It is made for light lines on dark
+paper, such as `--hatch-invert --background '#1d1b1a' --hatch-color
+'#f2ead8'`; with the usual dark ink on cream it reads as a negative.
+`--contrast` scales it the same way, but the light lines never close up:
+however high it is, they stop at the width they have at a shade of 0.9,
+three crossing sets with the paper showing between them, so that the most
+brightly lit faces are a fine lattice and not solid blobs of light. The
+outline around the shapes keeps the light ink; a crease within a shape,
+where one fold of the surface lies over another, is cut in the paper's
+colour instead, as a groove in the board, so that it shows as a dark line
+across the light lines rather than a thin light crack.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's

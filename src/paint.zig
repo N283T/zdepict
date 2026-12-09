@@ -878,8 +878,11 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 // at its floor of 0.25, and fewer into
                                 // the distance, which fades into the
                                 // paper as before.
+                                // Light lines never close up into solid
+                                // light: past `hatch_close` they stay
+                                // apart, however high the contrast.
                                 const shade = if (options.hatch_invert)
-                                    std.math.clamp((lighted - 0.25 - 0.5 * fog) / 0.75 * options.contrast, 0, 1)
+                                    std.math.clamp((lighted - 0.25 - 0.5 * fog) / 0.75 * options.contrast, 0, hatch_close)
                                 else
                                     std.math.clamp((1 - tone) * options.contrast, 0, 1);
                                 for (0..3) |k| base[k] = hatch_paper[k] + (base[k] - hatch_paper[k]) * @min(0.20 * strength, 1);
@@ -921,12 +924,16 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             InkColor.of(look, plain_ink, albedo, options.ink_tint, tinted)
                         else
                             plain_ink;
+                        // Inverted, a crease within a shape is cut in the
+                        // paper's shade, as a scraperboard's lines are
+                        // grooves: the light ink outlines the shapes alone.
+                        const crease = if (look == .hatch and options.hatch_invert and options.ink == null) hatch_paper else ink_here;
                         for (0..3) |k| {
                             c[k] = base[k] * lit * shaded;
                             c[k] += (255 - c[k]) * highlight;
                             c[k] += (far[k] - c[k]) * fog;
                             if (lines > 0) c[k] += (line_ink[k] - c[k]) * lines;
-                            const faded = ink_here[k] + (far[k] - ink_here[k]) * fog * 0.8;
+                            const faded = crease[k] + (far[k] - crease[k]) * fog * 0.8;
                             rgb[k] = c[k] + (faded - c[k]) * e;
                         }
                         alpha = 1;
@@ -1176,6 +1183,34 @@ test "pure dots keep the colour given and outline in the dots' own colour" {
     try std.testing.expect(exact > 1000);
     const rim = (100 * 200 + 151) * 4;
     try std.testing.expect(pixels[rim] > 200 and pixels[rim + 1] < 40 and pixels[rim + 3] > 0);
+}
+
+test "inverted hatch keeps its light lines apart however high the contrast" {
+    var target = try Target.init(std.testing.allocator, 600, 600);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 150);
+    target.sphere(.{ 0, 0, 0 }, 1, .{ 120, 120, 120 }, 1);
+    const black: Rgb = .{ 0, 0, 0 };
+    const pixels = try finish(std.testing.allocator, &target, .{
+        .look = .hatch,
+        .hatch_invert = true,
+        .hatch_color = .{ 255, 255, 255 },
+        .hatch_paper = black,
+        .background = black,
+        .contrast = 4,
+        .occlusion = 0,
+        .shadow = false,
+    });
+    defer std.testing.allocator.free(pixels);
+    // Where the light falls square on, up and left of the middle, the
+    // lines are many but the paper still shows between them.
+    var lit: usize = 0;
+    for (70..90) |y| {
+        for (70..90) |x| {
+            if (pixels[(y * 200 + x) * 4] > 200) lit += 1;
+        }
+    }
+    try std.testing.expect(lit > 100 and lit < 360);
 }
 
 test "the comic look's dots cover as much of their cells as the tone says" {
