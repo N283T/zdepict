@@ -1422,9 +1422,23 @@ A	SER	2	73.2	247.1	55.72	#3e65d8	-
 ```
 
 Ligands, ions and residues that could not be traced have no line. The
-atoms of an entry do not keep their own B-factors once read, so the value
-is the trace atom's, whichever atoms the selection names; the selection
-says which residues are written and where their centre is.
+value is the trace atom's, whichever atoms the selection names; the
+selection says which residues are written and where their centre is.
+
+`--where-depth` ends every line of each of the four with two more
+fields, after the copy where there is one: the B-factor, and the depth in
+Angstroms toward the reader from the middle of the structure, positive
+in front of it and negative behind, both of the atom the line places or
+the mean of the atoms of its residue or chain copy. So a script can tell
+a label on the near face of a molecule from one whose atoms are behind
+it, and leave out or dim the latter, and get a ligand's or a chain's
+B-factor as well as its place. Of a chemical component it adds nothing.
+
+```text
+$ zdepict 1udt.cif.gz --where-centroid ':VIA,817' --where-depth -o 1udt.png
+A	GLN	817	548.4	282.2	24.73	-4.3
+D	VIA	1000	528.1	269.2	36.47	1.0
+```
 
 A chemical component (a CCD file such as `4DY.cif`, or a small molecule)
 is one residue of one hetero group: its chain is written `-` and its

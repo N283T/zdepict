@@ -392,6 +392,11 @@ const usage =
     \\                          CA (or P) after y (the pLDDT of a predicted
     \\                          model), its colour as #rrggbb and its
     \\                          secondary structure, H, E or -
+    \\      --where-depth       End each line of the --where options with
+    \\                          the B-factor and the depth toward the
+    \\                          reader in Angstrom from the middle of the
+    \\                          structure, of the atom or the mean of the
+    \\                          atoms the line places
     \\      --list              Write the entry's title, chains, ligands and
     \\                          assemblies, with the ids the options take,
     \\                          and no picture
@@ -1234,6 +1239,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.list = true;
         } else if (eql(u8, arg, "--ligands-over")) {
             args.options.ligands_over = true;
+        } else if (eql(u8, arg, "--where-depth")) {
+            args.options.where_depth = true;
         } else if (eql(u8, arg, "--keep-frame")) {
             args.options.keep_frame = true;
         } else if (eql(u8, arg, "--trim")) {

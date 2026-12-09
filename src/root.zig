@@ -95,6 +95,9 @@ pub const Options = struct {
     /// picture's centre, before `pan`, at any zoom; "" for none. Of an
     /// entry only.
     center_on: []const u8 = "",
+    /// Whether each line of `where` ends with the B-factor and the depth
+    /// of what it places (`--where-depth`).
+    where_depth: bool = false,
     /// That centre, in the structure's coordinates, once found
     /// (`centered`).
     center: ?vec.Vec3 = null,
@@ -474,15 +477,16 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options, sele
 
     // By chain ordinal (of each copy): the sum of the places of its atoms
     // and their count, and the order the chains come in.
-    var chain_sums: std.AutoArrayHashMapUnmanaged(u32, [3]f32) = .empty;
-    // The residue whose atoms are being summed, with their sum and count.
+    var chain_sums: std.AutoArrayHashMapUnmanaged(u32, @Vector(5, f32)) = .empty;
+    // The residue whose atoms are being summed, with the sum of their
+    // places, B-factors and depths, and their count.
     var group: ?usize = null;
-    var sum: [2]f32 = .{ 0, 0 };
+    var sum: @Vector(4, f32) = .{ 0, 0, 0, 0 };
     var count: f32 = 0;
     var cursor: scene.ResidueCursor = .{};
     for (model.atoms, chosen, 0..) |*atom, picked, index| {
         if (by != .atom and group != null and model.atoms[group.?].group != atom.group) {
-            try whereResidue(w, model, options, scheme, &cursor, model.atoms[group.?], by, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+            try whereResidue(w, model, options, scheme, &cursor, model.atoms[group.?], by, .{ sum[0] / count, sum[1] / count }, .{ sum[2] / count, sum[3] / count }, .{ width, height }, copies);
             group = null;
         }
         if (!picked) continue;
@@ -491,29 +495,30 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options, sele
         const p = view.apply(atom.pos);
         const at: [2]f32 = .{ (placed.origin_x + p[0] * placed.scale) * cell, (placed.origin_y - p[1] * placed.scale) * cell };
         switch (by) {
-            .atom => try wherePlace(w, model, options, atom.*, atom.nameText(), null, at, .{ width, height }, copies),
+            .atom => try wherePlace(w, model, options, atom.*, atom.nameText(), null, at, .{ atom.b_factor, p[2] }, .{ width, height }, copies),
             .chain => {
                 const entry = try chain_sums.getOrPut(arena, atom.chain);
-                if (!entry.found_existing) entry.value_ptr.* = .{ 0, 0, 0 };
-                entry.value_ptr.* = .{ entry.value_ptr[0] + at[0], entry.value_ptr[1] + at[1], entry.value_ptr[2] + 1 };
+                if (!entry.found_existing) entry.value_ptr.* = .{ 0, 0, 0, 0, 0 };
+                entry.value_ptr.* += @Vector(5, f32){ at[0], at[1], atom.b_factor, p[2], 1 };
             },
             .residue, .b_factor => {
                 if (group == null) {
                     group = index;
-                    sum = .{ 0, 0 };
+                    sum = .{ 0, 0, 0, 0 };
                     count = 0;
                 }
-                sum = .{ sum[0] + at[0], sum[1] + at[1] };
+                sum += @Vector(4, f32){ at[0], at[1], atom.b_factor, p[2] };
                 count += 1;
             },
         }
     }
-    if (group) |first| try whereResidue(w, model, options, scheme, &cursor, model.atoms[first], by, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+    if (group) |first| try whereResidue(w, model, options, scheme, &cursor, model.atoms[first], by, .{ sum[0] / count, sum[1] / count }, .{ sum[2] / count, sum[3] / count }, .{ width, height }, copies);
     for (chain_sums.keys(), chain_sums.values()) |ordinal, total| {
-        const at: [2]f32 = .{ total[0] / total[2], total[1] / total[2] };
+        const at: [2]f32 = .{ total[0] / total[4], total[1] / total[4] };
         if (!(at[0] >= 0 and at[0] <= width and at[1] >= 0 and at[1] <= height)) continue;
         try w.print("{s}\t{d:.1}\t{d:.1}", .{ model.chainId(ordinal, options.draw.chain_ids), at[0], at[1] });
         if (copies) try w.print("\t{d}", .{ordinal / model.asym_names.len + 1});
+        if (options.where_depth) try w.print("\t{d:.2}\t{d:.1}", .{ total[2] / total[4], total[3] / total[4] });
         try w.writeByte('\n');
     }
 }
@@ -583,7 +588,7 @@ fn whereCompound(gpa: std.mem.Allocator, loaded: *const Loaded, c: *const compou
 /// The line of `where` for the residue of `atom`, its first atom, at `at`;
 /// with `by` `.b_factor`, none for a residue that is not in a polymer
 /// chain.
-fn whereResidue(w: *std.Io.Writer, model: *const structure.Structure, options: Options, scheme: style.Scheme, cursor: *scene.ResidueCursor, atom: structure.Atom, by: WhereBy, at: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
+fn whereResidue(w: *std.Io.Writer, model: *const structure.Structure, options: Options, scheme: style.Scheme, cursor: *scene.ResidueCursor, atom: structure.Atom, by: WhereBy, at: [2]f32, b_depth: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
     var scored: ?Scored = null;
     if (by == .b_factor) {
         const residue = cursor.residueOf(model, atom) orelse return;
@@ -600,14 +605,16 @@ fn whereResidue(w: *std.Io.Writer, model: *const structure.Structure, options: O
             },
         };
     }
-    try wherePlace(w, model, options, atom, null, scored, at, size, copies);
+    try wherePlace(w, model, options, atom, null, scored, at, b_depth, size, copies);
 }
 
 /// The fields `--where-b` adds to a residue's line.
 const Scored = struct { b_factor: f32, rgb: style.Rgb, ss: u8 };
 
-/// One line of `where`, unless `at` lies outside a picture of `size`.
-fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Options, atom: structure.Atom, name: ?[]const u8, scored: ?Scored, at: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
+/// One line of `where`, unless `at` lies outside a picture of `size`;
+/// `b_depth` is the B-factor and the depth it ends with under
+/// `where_depth`.
+fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Options, atom: structure.Atom, name: ?[]const u8, scored: ?Scored, at: [2]f32, b_depth: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
     if (!(at[0] >= 0 and at[0] <= size[0] and at[1] >= 0 and at[1] <= size[1])) return;
     try w.print("{s}\t{s}\t{d}", .{ model.chainId(atom.chain, options.draw.chain_ids), model.componentId(atom.comp_key), atom.number });
     // Two residues of one number differ by their insertion codes: 56, 56A.
@@ -617,6 +624,7 @@ fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Opt
     try w.print("{d:.1}\t{d:.1}", .{ at[0], at[1] });
     if (scored) |b| try w.print("\t{d:.2}\t#{x:0>2}{x:0>2}{x:0>2}\t{c}", .{ b.b_factor, b.rgb[0], b.rgb[1], b.rgb[2], b.ss });
     if (copies) try w.print("\t{d}", .{atom.chain / model.asym_names.len + 1});
+    if (options.where_depth) try w.print("\t{d:.2}\t{d:.1}", .{ b_depth[0], b_depth[1] });
     try w.writeByte('\n');
 }
 
@@ -3141,6 +3149,37 @@ test "where an atom is said to be is the middle of its sphere in the picture" {
     const y = try std.fmt.parseFloat(f64, fields.next().?);
     try std.testing.expectApproxEqAbs(sum[0] / sum[2], x, 0.1);
     try std.testing.expectApproxEqAbs(sum[1] / sum[2], y, 0.1);
+}
+
+test "where with depth ends each line with the B-factor and the depth of the atoms it places" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const options: Options = .{ .width = 400, .height = 300, .where_depth = true };
+    const atoms = loaded.subject.entry.atoms;
+    const z_of = struct {
+        fn at(view: orient.View, p: vec.Vec3) f32 {
+            return view.apply(p)[2];
+        }
+    }.at;
+    const zinc = z_of(loaded.view, atoms[3].pos);
+    const chain = (z_of(loaded.view, atoms[0].pos) + z_of(loaded.view, atoms[1].pos) + z_of(loaded.view, atoms[2].pos)) / 3;
+    for ([_]struct { by: WhereBy, selection: []const u8, fields: usize, z: f32 }{
+        .{ .by = .atom, .selection = ":ZN", .fields = 8, .z = zinc },
+        .{ .by = .residue, .selection = ":ZN", .fields = 7, .z = zinc },
+        .{ .by = .chain, .selection = "/A", .fields = 5, .z = chain },
+    }) |one| {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        try where(gpa, &loaded, options, one.selection, one.by, &out.writer);
+        var fields: std.ArrayList([]const u8) = .empty;
+        defer fields.deinit(gpa);
+        var split = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\t');
+        while (split.next()) |field| try fields.append(gpa, field);
+        try std.testing.expectEqual(one.fields, fields.items.len);
+        try std.testing.expectEqualStrings("0.00", fields.items[one.fields - 2]);
+        try std.testing.expectApproxEqAbs(one.z, try std.fmt.parseFloat(f32, fields.items[one.fields - 1]), 0.051);
+    }
 }
 
 test "a selection centred on is at the middle of the picture at any zoom, and pan moves it from there" {
