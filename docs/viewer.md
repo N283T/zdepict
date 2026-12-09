@@ -20,7 +20,10 @@ it.
 
 The bar at the top is a menu, each entry a picture over its name. It keeps
 to one row: what does not fit goes under the dots at its end. Open
-opens another file (dropping one on the page does too), Snapshot saves
+opens another file (dropping one on the page does too) or fetches an entry
+of the PDB by its ID from files.rcsb.org, which is the one thing the page
+uses the network for (`fetch 4hhb` on the command line of the page does
+the same), Snapshot saves
 the picture as it is (a PNG unless Settings says otherwise), Pick names what the pointer is on, Spin turns the
 view, Reset puts it back (as a double-click on the picture does), and Clear
 undoes what was done by hand: painted colours, side chains, the picked
