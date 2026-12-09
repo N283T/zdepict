@@ -2815,7 +2815,10 @@ void main() {
         weightSum += weight;
       }
       float tone = weightSum > 0.0 ? toneSum / weightSum : 0.0;
+      // With a colour of their own the dots spread with the contrast;
+      // without, they darken up to black and spread above 2 as well.
       if (uDotsInk.w > 0.5) tone = clamp(tone * uContrast, 0.0, 1.0);
+      else if (uContrast > 2.0) tone = clamp(tone * uContrast / 2.0, 0.0, 1.0);
       // Under the dots, faces turned from the light are a shade darker.
       lit = 0.88 + 0.12 * smooth_(0.24, 0.30, lambert);
       if (tone > 0.02 && tone > comicSpot(du, dv)) { if (uDotsInk.w > 0.5) { base = uDotsInk.rgb; lit = 1.0; } else lit = 0.60; }

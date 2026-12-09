@@ -51,7 +51,8 @@ pub const Options = struct {
     /// twice it.
     detail: f32 = 1,
     /// How far the shading by light departs from flat colour, where the
-    /// look shades that way: 0 is flat, 1 the look's own, 2 twice as deep.
+    /// look shades that way: 0 is flat, 1 the look's own, 2 twice as deep,
+    /// up to 4.
     contrast: f32 = 1,
     /// Multiplies the look's highlight; 0 is matt.
     gloss: f32 = 1,
@@ -741,7 +742,15 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 // dot and bumps smaller than a cell make no
                                 // spots; the dot's area follows it.
                                 var tone_here = comic_tone[i];
-                                if (dot_ink != null) tone_here = std.math.clamp(tone_here * options.contrast, 0, 1);
+                                // With a colour of their own the dots
+                                // spread with the contrast; without, they
+                                // darken with it up to black, near 2.5,
+                                // and spread above 2 as well, so that 4
+                                // is still more than 2.
+                                if (dot_ink != null)
+                                    tone_here = std.math.clamp(tone_here * options.contrast, 0, 1)
+                                else if (options.contrast > 2)
+                                    tone_here = std.math.clamp(tone_here * options.contrast / 2, 0, 1);
                                 // Under the dots, faces turned from the
                                 // light are a shade darker, as a colourist
                                 // lays a flat second tone: the form of what

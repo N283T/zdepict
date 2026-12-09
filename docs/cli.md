@@ -922,7 +922,12 @@ coarser `--hatch-lines` or a lower `--contrast` thins it there.
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's
 faces twice as bright; `--fill 0.5` thins them. In `comic`, the dark of the
 dots is what `--contrast` sets: `--contrast 0.4` keeps the colours close
-to flat. Their size is `--dots`: `--dots 2.5` makes the screen's cell, and
+to flat, and the dots are black from about 2.5. Above 2 they spread as
+well, the tone multiplied by half the contrast, so that 3 and 4 lay more
+of the screen than 2 (4 twice the tone of 2) and the whole range from 0
+to 4 tells. In the looks shaded in tones (`toon`, `sticker`, `pixel`)
+the darkest tone is black from about 3, and higher values darken the
+middle tones further. Their size is `--dots`: `--dots 2.5` makes the screen's cell, and
 each dot in it, two and a half times as large, from 0.2 to 5, whatever the
 contrast; 1 (the default) is the screen described above.
 

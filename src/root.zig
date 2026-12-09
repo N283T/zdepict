@@ -1604,7 +1604,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .fog = options.fog,
         .ink_tint = std.math.clamp(options.ink_tint, 0, 1),
         .detail = options.detail,
-        .contrast = std.math.clamp(options.contrast, 0, 2),
+        .contrast = std.math.clamp(options.contrast, 0, 4),
         .gloss = std.math.clamp(options.gloss, 0, 2),
         .glow = std.math.clamp(options.glow, 0, 8),
         .fill = std.math.clamp(options.fill, 0, 8),
@@ -3133,6 +3133,20 @@ test "the longest extent is the largest distance between two atoms drawn" {
     try std.testing.expectApproxEqAbs(@sqrt(7.0 * 7.0 + 2.0 * 2.0 + 0.5 * 0.5), try longestDrawn(gpa, &loaded, .{}), 1e-3);
     // Without the ligands it is the same: the zinc is at neither end.
     try std.testing.expectApproxEqAbs(@sqrt(7.0 * 7.0 + 2.0 * 2.0 + 0.5 * 0.5), try longestDrawn(gpa, &loaded, .{ .draw = .{ .ligands = .none } }), 1e-3);
+}
+
+test "the contrast tells over all its range, in the comic look too" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    for ([_]style.Look{ .comic, .toon }) |look| {
+        var pictures: [2]Image = undefined;
+        for (&pictures, [_]f32{ 2, 4 }) |*picture, contrast| {
+            picture.* = try rasterize(gpa, &loaded, .{ .width = 240, .height = 180, .shadow = false, .contrast = contrast, .colors = 0, .draw = .{ .style = .surface, .look = look } });
+        }
+        defer for (&pictures) |*picture| picture.deinit(gpa);
+        try std.testing.expect(!std.mem.eql(u8, pictures[0].rgba, pictures[1].rgba));
+    }
 }
 
 test "upright and lengthwise stand what is drawn, not a hidden chain" {
