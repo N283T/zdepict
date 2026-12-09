@@ -297,6 +297,68 @@ pub const Structure = struct {
         self.arena.deinit();
     }
 
+    /// Leaves out the waters (`isWater`) farther than `reach` A from every
+    /// polymer atom, keeping those buried in the structure and its first
+    /// shell; the links of the rest are kept, between the same atoms.
+    /// `scratch` is for the search.
+    pub fn keepWatersNear(self: *Structure, scratch: Allocator, reach: f32) Allocator.Error!void {
+        const Cell = [3]i32;
+        const size = @max(reach, 0.5);
+        const cellOf = struct {
+            fn f(p: Vec3, side: f32) Cell {
+                return .{ vec.cell(p[0] / side), vec.cell(p[1] / side), vec.cell(p[2] / side) };
+            }
+        }.f;
+        var cells: std.AutoHashMapUnmanaged(Cell, std.ArrayList(Vec3)) = .empty;
+        defer {
+            var lists = cells.valueIterator();
+            while (lists.next()) |list| list.deinit(scratch);
+            cells.deinit(scratch);
+        }
+        for (self.atoms) |atom| {
+            if (atom.hetero) continue;
+            const entry = try cells.getOrPut(scratch, cellOf(atom.pos, size));
+            if (!entry.found_existing) entry.value_ptr.* = .empty;
+            try entry.value_ptr.append(scratch, atom.pos);
+        }
+        // Where each atom goes, or `null` if it is left out.
+        const moved = try scratch.alloc(?u32, self.atoms.len);
+        defer scratch.free(moved);
+        var kept: usize = 0;
+        for (self.atoms, moved) |atom, *to| {
+            const keep = !isWater(atom) or near: {
+                const at = cellOf(atom.pos, size);
+                for (0..27) |k| {
+                    const offset: Cell = .{ @as(i32, @intCast(k % 3)) - 1, @as(i32, @intCast(k / 3 % 3)) - 1, @as(i32, @intCast(k / 9)) - 1 };
+                    const list = cells.get(.{ at[0] +% offset[0], at[1] +% offset[1], at[2] +% offset[2] }) orelse continue;
+                    for (list.items) |p| {
+                        if (vec.distance(p, atom.pos) <= reach) break :near true;
+                    }
+                }
+                break :near false;
+            };
+            to.* = if (keep) @intCast(kept) else null;
+            if (keep) kept += 1;
+        }
+        if (kept == self.atoms.len) return;
+        const owner = self.heap orelse self.arena.allocator();
+        const atoms = try owner.alloc(Atom, kept);
+        for (self.atoms, moved) |atom, to| {
+            if (to) |index| atoms[index] = atom;
+        }
+        self.hetero_count -= self.atoms.len - kept;
+        if (self.heap) |heap| heap.free(self.atoms);
+        self.atoms = atoms;
+        var links: usize = 0;
+        for (self.links) |link| {
+            const a = moved[link.a] orelse continue;
+            const b = moved[link.b] orelse continue;
+            self.links[links] = .{ .a = a, .b = b, .kind = link.kind, .order = link.order };
+            links += 1;
+        }
+        self.links = self.links[0..links];
+    }
+
     /// The recorded bonds of the component with this `comp_key`, if any.
     pub fn componentBonds(self: *const Structure, comp: u32) []const ComponentBond {
         const all = self.component_bonds;
@@ -1519,6 +1581,18 @@ test "the water is kept when asked for, as a hetero atom of its own" {
     }
     try std.testing.expectEqual(@as(usize, 1), waters);
     try std.testing.expect(!isWater(s.atoms[0]));
+}
+
+test "only the waters near the polymer are kept when asked for" {
+    // The water is 7.07 A from the nearest polymer atom, the P of DA.
+    var s = try read(std.testing.allocator, demo, .{ .waters = true });
+    defer s.deinit();
+    try s.keepWatersNear(std.testing.allocator, 7.2);
+    try std.testing.expectEqual(@as(usize, 9), s.atoms.len);
+    try s.keepWatersNear(std.testing.allocator, 7.0);
+    try std.testing.expectEqual(@as(usize, 8), s.atoms.len);
+    try std.testing.expectEqual(@as(usize, 1), s.hetero_count);
+    try std.testing.expectEqualStrings("ZN", &s.atoms[7].element);
 }
 
 test "a chain has the authors' id beside the file's own" {

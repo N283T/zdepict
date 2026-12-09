@@ -62,6 +62,9 @@ pub const Options = struct {
     /// Keep the water of the entry and draw it with the ligands, each
     /// oxygen a small ball.
     waters: bool = false,
+    /// Keep only the waters this many Angstroms or nearer to a polymer
+    /// atom (`structure.Structure.keepWatersNear`); implies `waters`.
+    waters_within: ?f32 = null,
     /// Which chemical component of a dictionary file to draw, or `null` for
     /// the first.
     component: ?[]const u8 = null,
@@ -539,7 +542,11 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    const model = try structure.read(gpa, source, .{ .assembly = options.assembly, .waters = options.waters });
+    var model = try structure.read(gpa, source, .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null });
+    if (options.waters_within) |reach| model.keepWatersNear(gpa, reach) catch |err| {
+        model.deinit();
+        return err;
+    };
     var loaded = try adopt(gpa, model, options, null);
     errdefer loaded.deinit();
     if (options.along) |fold| {

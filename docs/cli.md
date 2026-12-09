@@ -428,6 +428,20 @@ but the picture is fitted to it. `3zoj --waters --style surface
 --see-through 0.3 --ligands-over` shows the line of waters in the pore of
 an aquaporin. Off by default.
 
+`--waters-within 3.5` keeps only the waters 3.5 A or nearer to an atom of
+the polymer (of any chain, drawn or hidden), and implies `--waters`: those
+buried in the protein and its first shell, without the bulk of the
+crystal's solvent, which hides the surface it lies on. 3.5 A is about a
+hydrogen bond's reach; 2.5 keeps fewer, 5 the second shell too. The other
+ligands do not count, so a water bound only to a haem is left out. A
+water's link to what is left out is left out with it.
+
+In a selection the waters are `:HOH`, and ions are their own word:
+`ligand` names the hetero groups of several atoms, `ion` those of one, and
+a water is one of those. So `--where-centroid ligand` leaves out the ions
+and the waters; `--where-centroid 'ion | ligand'` gives them all, and
+`--where-centroid 'ligand | (ion & ~:HOH)'` all but the waters.
+
 `--see-through 0.35` draws the surface that opaque over the rest of the
 picture, so that a ligand it buries shows through it. It applies to the
 chains whose style is `surface`, the picture's or a chain's own, and

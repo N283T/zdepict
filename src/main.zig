@@ -170,6 +170,9 @@ const usage =
     \\                          bold dots (default: 1)
     \\      --waters            Draw the water of a crystal structure (HOH),
     \\                          each oxygen a small ball, as a ligand
+    \\      --waters-within <A> Draw only the waters this near a polymer atom,
+    \\                          such as 3.5 for those buried and in the first
+    \\                          shell, without the bulk (implies --waters)
     \\      --hide-ligands <ids>
     \\                          Do not draw the ligands with these chemical
     \\                          component ids, such as 'OLA,PEG,SO4'
@@ -374,7 +377,7 @@ const valued = [_][]const u8{
     "--saturation",   "--scale",          "--element-color",  "--see-through",    "--within",       "--fill",          "--glass",
     "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
     "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
-    "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",
+    "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -577,6 +580,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.draw.ligand_scale = v;
+    } else if (eql(u8, name, "--waters-within")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v > 0 and v <= 100)) return false;
+        o.waters_within = v;
     } else if (eql(u8, name, "--surface-smooth")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.5 and v <= 3)) return false;
