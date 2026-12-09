@@ -83,14 +83,17 @@ const usage =
     \\      --chain-color <id>=<hex>
     \\                          Give a chain a colour of its own, such as
     \\                          'A=#d04a4a'. Several may be given, also as
-    \\                          'A=#d04a4a,B=#4a7cd0', and the id '*' is
-    \\                          every chain not named.
+    \\                          'A=#d04a4a,B=#4a7cd0' or 'A,B=#d04a4a' (also
+    \\                          'A+B=#d04a4a'), and the id '*' is every
+    \\                          chain not named.
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or
-    \\                          'A=sticks,C=hidden'. 'ligands-only' hides
-    \\                          a chain but not its ligands, and the id '*'
-    \\                          is every chain not named.
+    \\                          'A=sticks,C=hidden'; 'E,H=surface' (or
+    \\                          'E+H=surface') gives two chains one style.
+    \\                          'ligands-only' hides a chain but not its
+    \\                          ligands, and the id '*' is every chain not
+    \\                          named.
     \\      --see-through <0..1>
     \\                          Draw the surface this opaque over the rest,
     \\                          so that what it hides shows through, such
@@ -403,6 +406,38 @@ fn isSelection(text: []const u8) bool {
     return zdepict.select.valid(fixed.allocator(), text);
 }
 
+/// Calls `context.add(id, value)` for each id of a list of pairs such as
+/// `A=surface,B=hidden`, where several ids may share one value: as
+/// `A+B=surface`, or as `A,B=surface`, an id without a value taking that of
+/// the next pair. False if `add` is, or if the list ends with ids and no
+/// value, or a pair names no id.
+fn forEachPair(value: []const u8, context: anytype) bool {
+    var waiting: [256][]const u8 = undefined;
+    var count: usize = 0;
+    var items = std.mem.tokenizeScalar(u8, value, ',');
+    while (items.next()) |item| {
+        const at = std.mem.indexOfScalar(u8, item, '=') orelse {
+            if (count == waiting.len) return false;
+            waiting[count] = item;
+            count += 1;
+            continue;
+        };
+        const given = item[at + 1 ..];
+        for (waiting[0..count]) |id| {
+            if (!context.add(id, given)) return false;
+        }
+        count = 0;
+        var ids = std.mem.tokenizeScalar(u8, item[0..at], '+');
+        var any = false;
+        while (ids.next()) |id| {
+            any = true;
+            if (!context.add(id, given)) return false;
+        }
+        if (!any) return false;
+    }
+    return count == 0;
+}
+
 /// Applies one option that takes a value; false if the value is invalid.
 fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     const eql = std.mem.eql;
@@ -463,34 +498,44 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--palette")) {
         o.draw.palette = std.meta.stringToEnum(style.Palette, value) orelse return false;
     } else if (eql(u8, name, "--chain-color")) {
-        var pairs = std.mem.tokenizeScalar(u8, value, ',');
-        while (pairs.next()) |pair| {
-            const at = std.mem.indexOfScalar(u8, pair, '=') orelse return false;
-            if (at == 0 or args.chain_color_count == max_chain_colors) return false;
-            const rgb = style.parseColor(pair[at + 1 ..]) orelse return false;
-            args.chain_colors[args.chain_color_count] = .{ .asym = pair[0..at], .rgb = rgb };
-            args.chain_color_count += 1;
-        }
+        const Add = struct {
+            args: *Args,
+            fn add(self: @This(), id: []const u8, given: []const u8) bool {
+                const a = self.args;
+                if (a.chain_color_count == max_chain_colors) return false;
+                a.chain_colors[a.chain_color_count] = .{ .asym = id, .rgb = style.parseColor(given) orelse return false };
+                a.chain_color_count += 1;
+                return true;
+            }
+        };
+        if (!forEachPair(value, Add{ .args = args })) return false;
         o.draw.chain_colors = args.chain_colors[0..args.chain_color_count];
     } else if (eql(u8, name, "--ligand-color")) {
-        var pairs = std.mem.tokenizeScalar(u8, value, ',');
-        while (pairs.next()) |pair| {
-            const at = std.mem.indexOfScalar(u8, pair, '=') orelse return false;
-            if (at == 0 or args.ligand_color_count == args.ligand_colors.len) return false;
-            const rgb = style.parseColor(pair[at + 1 ..]) orelse return false;
-            args.ligand_colors[args.ligand_color_count] = .{ .id = pair[0..at], .rgb = rgb };
-            args.ligand_color_count += 1;
-        }
+        const Add = struct {
+            args: *Args,
+            fn add(self: @This(), id: []const u8, given: []const u8) bool {
+                const a = self.args;
+                if (a.ligand_color_count == a.ligand_colors.len) return false;
+                a.ligand_colors[a.ligand_color_count] = .{ .id = id, .rgb = style.parseColor(given) orelse return false };
+                a.ligand_color_count += 1;
+                return true;
+            }
+        };
+        if (!forEachPair(value, Add{ .args = args })) return false;
         o.draw.ligand_colors = args.ligand_colors[0..args.ligand_color_count];
     } else if (eql(u8, name, "--element-color")) {
-        var pairs = std.mem.tokenizeScalar(u8, value, ',');
-        while (pairs.next()) |pair| {
-            const at = std.mem.indexOfScalar(u8, pair, '=') orelse return false;
-            if (args.element_color_count == args.element_colors.len) return false;
-            const rgb = style.parseColor(pair[at + 1 ..]) orelse return false;
-            args.element_colors[args.element_color_count] = style.ElementColor.parse(pair[0..at], rgb) orelse return false;
-            args.element_color_count += 1;
-        }
+        const Add = struct {
+            args: *Args,
+            fn add(self: @This(), id: []const u8, given: []const u8) bool {
+                const a = self.args;
+                if (a.element_color_count == a.element_colors.len) return false;
+                const rgb = style.parseColor(given) orelse return false;
+                a.element_colors[a.element_color_count] = style.ElementColor.parse(id, rgb) orelse return false;
+                a.element_color_count += 1;
+                return true;
+            }
+        };
+        if (!forEachPair(value, Add{ .args = args })) return false;
         o.draw.element_colors = args.element_colors[0..args.element_color_count];
     } else if (eql(u8, name, "--helix")) {
         o.draw.helix = std.meta.stringToEnum(style.Helix, value) orelse return false;
@@ -513,16 +558,19 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--nucleic")) {
         o.draw.nucleic = std.meta.stringToEnum(style.Nucleic, value) orelse return false;
     } else if (eql(u8, name, "--chain-style")) {
-        var pairs = std.mem.tokenizeScalar(u8, value, ',');
-        while (pairs.next()) |pair| {
-            const at = std.mem.indexOfScalar(u8, pair, '=') orelse return false;
-            if (at == 0 or args.chain_style_count == max_chain_colors) return false;
-            const wanted = pair[at + 1 ..];
-            const ligands_only = eql(u8, wanted, "ligands-only");
-            const chosen: ?style.Style = if (eql(u8, wanted, "hidden") or ligands_only) null else std.meta.stringToEnum(style.Style, wanted) orelse return false;
-            args.chain_styles[args.chain_style_count] = .{ .asym = pair[0..at], .style = chosen, .ligands = ligands_only };
-            args.chain_style_count += 1;
-        }
+        const Add = struct {
+            args: *Args,
+            fn add(self: @This(), id: []const u8, wanted: []const u8) bool {
+                const a = self.args;
+                if (a.chain_style_count == max_chain_colors) return false;
+                const ligands_only = std.mem.eql(u8, wanted, "ligands-only");
+                const chosen: ?style.Style = if (std.mem.eql(u8, wanted, "hidden") or ligands_only) null else std.meta.stringToEnum(style.Style, wanted) orelse return false;
+                a.chain_styles[a.chain_style_count] = .{ .asym = id, .style = chosen, .ligands = ligands_only };
+                a.chain_style_count += 1;
+                return true;
+            }
+        };
+        if (!forEachPair(value, Add{ .args = args })) return false;
         o.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
     } else if (eql(u8, name, "--see-through")) {
         const opacity = std.fmt.parseFloat(f32, value) catch return false;
@@ -1424,6 +1472,21 @@ fn parseSize(text: []const u8) ?u32 {
     const value = std.fmt.parseInt(u32, text, 10) catch return null;
     if (value == 0 or value > 8192) return null;
     return value;
+}
+
+test "several chains may share one style or colour" {
+    var args: Args = .{};
+    try std.testing.expect(apply(&args, "--chain-style", "E,H=surface,A+B=hidden,C=cartoon"));
+    const styles = args.options.draw.chain_styles;
+    try std.testing.expectEqual(@as(usize, 5), styles.len);
+    for (styles, [_][]const u8{ "E", "H", "A", "B", "C" }) |one, id| try std.testing.expectEqualStrings(id, one.asym);
+    try std.testing.expectEqual(@as(?zdepict.style.Style, .surface), styles[1].style);
+    try std.testing.expectEqual(@as(?zdepict.style.Style, null), styles[3].style);
+    try std.testing.expect(apply(&args, "--chain-color", "A,B=#ff0000"));
+    try std.testing.expectEqual(@as(usize, 2), args.options.draw.chain_colors.len);
+    // An id with nothing after it, and a value with no id, are refused.
+    try std.testing.expect(!apply(&args, "--chain-style", "A=surface,B"));
+    try std.testing.expect(!apply(&args, "--chain-color", "=#ff0000"));
 }
 
 test "an option's value may follow it after an equals sign" {

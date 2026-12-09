@@ -378,7 +378,12 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   A lone atom stays a sphere of its radius at any setting.
 
 `--chain-style A=surface,C=hidden` draws single chains in a style of their
-own, or leaves them out; the rest keep `--style`. Ligands are drawn as
+own, or leaves them out; the rest keep `--style`. Several chains share one
+style as `E,H=surface` or `E+H=surface`: an id with no `=` after it takes
+the style of the next pair, so `E,H=surface,A=hidden` is E and H as a
+surface and A hidden. `--chain-color`, `--ligand-color` and
+`--element-color` read their lists the same way (`A,B=#d04a4a`,
+`HEM+BCL=#ff3030`). Ligands are drawn as
 before. A hidden chain takes the ligands deposited with it along: those
 that share its `auth_asym_id`, such as the haem of a haemoglobin chain.
 A ligand goes by the chain it was deposited with, so `'*=hidden,A=cartoon'`
