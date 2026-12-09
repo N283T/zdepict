@@ -500,8 +500,13 @@ The line at the bottom takes commands: `paint <selection> <colour>` (any CSS
 colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
 control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `preset` and `help`; the up arrow recalls what was typed and `/` goes to
-the line. The `?` at its end lists what the mouse and the keys do; what
-is open is named in the corner above the picture.
+the line. The `?` at its end lists what the mouse and the keys do, and the
+`i` beside it says what is open: the file, its chains, residues and atoms,
+the residue picked and the trajectory. The corner above the picture says
+only what is going on: a file being read, a picture being made.
+
+The arrow at the start of the menu bar, or `H`, puts the menu, the panel
+and the line away so that the picture has the page, and brings them back.
 
 - While the view moves (dragging, zooming, spinning, playing) the picture
   is drawn by the graphics processor with WebGL 2, at full size and in the
