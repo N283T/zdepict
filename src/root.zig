@@ -72,12 +72,19 @@ pub const Options = struct {
     /// With `upright`: the thicker end up, or the extent laid across the
     /// picture (`orient.Stand`).
     stand: orient.Stand = .{},
+    /// With `upright_axis`: put the end of the axis where the structure
+    /// trails off up (false) or its bulk (true), in place of the end
+    /// nearer the picture's top before it is stood up (null).
+    axis_end: ?bool = null,
     /// Keep the water of the entry and draw it with the ligands, each
     /// oxygen a small ball.
     waters: bool = false,
     /// Keep only the waters this many Angstroms or nearer to a polymer
     /// atom (`structure.Structure.keepWatersNear`); implies `waters`.
     waters_within: ?f32 = null,
+    /// Of the waters, keep only those a selection selects, such as
+    /// `within 5 of :HEM`; "" for every one. Implies `waters`.
+    waters_where: []const u8 = "",
     /// Which chemical component of a dictionary file to draw, or `null` for
     /// the first.
     component: ?[]const u8 = null,
@@ -91,6 +98,16 @@ pub const Options = struct {
     /// Moves the picture right and down, after the zoom, by these fractions
     /// of its width and height.
     pan: [2]f32 = .{ 0, 0 },
+    /// A selection (see `select.zig`) whose atoms' centre is put at the
+    /// picture's centre, before `pan`, at any zoom; "" for none. Of an
+    /// entry only.
+    center_on: []const u8 = "",
+    /// Whether each line of `where` ends with the B-factor and the depth
+    /// of what it places (`--where-depth`).
+    where_depth: bool = false,
+    /// That centre, in the structure's coordinates, once found
+    /// (`centered`).
+    center: ?vec.Vec3 = null,
     /// Fit the picture to the sphere around the structure instead of to its
     /// outline, so that the scale does not change as the view turns, nor as
     /// the outline, the shadow or the look changes.
@@ -248,6 +265,10 @@ pub const Summary = struct {
     /// Of a PNG: where the centres of those two atoms lie in the picture,
     /// in pixels from its top left corner, as `where` gives them.
     longest_ends: [2][2]f32 = .{ .{ 0, 0 }, .{ 0, 0 } },
+    /// Those two atoms named as `--where` names an atom, its fields apart
+    /// by spaces: chain, residue name, number and atom name (and of an
+    /// assembly, the copy after a `#`), or of a component its atom's name.
+    longest_atoms: [2]AtomName = .{ .{}, .{} },
     /// With `--color bfactor` or `plddt`: how the residues were coloured,
     /// and the lowest and highest B-factor of the residues.
     b_by: ?style.ColorBy = null,
@@ -255,6 +276,35 @@ pub const Summary = struct {
     /// With `--color bfactor`: the B-factors drawn blue and red, the ends
     /// of the scale (`style.bRange`).
     b_scale: [2]f32 = .{ 0, 0 },
+};
+
+/// A short text naming an atom, kept in place so that a `Summary` owns
+/// nothing.
+pub const AtomName = struct {
+    bytes: [48]u8 = undefined,
+    len: usize = 0,
+
+    pub fn text(self: *const AtomName) []const u8 {
+        return self.bytes[0..self.len];
+    }
+
+    /// The name of atom `index` of `loaded`, with chain ids by `ids`.
+    pub fn of(loaded: *const Loaded, index: usize, ids: structure.ChainIds, copies: bool) AtomName {
+        var out: AtomName = .{};
+        const written = switch (loaded.subject) {
+            .compound => |*c| std.fmt.bufPrint(&out.bytes, "{s}", .{std.mem.trimEnd(u8, &c.atoms[index].name, " ")}),
+            .entry => |*model| name: {
+                const atom = model.atoms[index];
+                const insertion: []const u8 = if (atom.insertion > ' ') &.{atom.insertion} else "";
+                const head = std.fmt.bufPrint(&out.bytes, "{s} {s} {d}{s} {s}", .{ model.chainId(atom.chain, ids), model.componentId(atom.comp_key), atom.number, insertion, atom.nameText() }) catch break :name out.bytes[0..0];
+                if (!copies or model.asym_names.len == 0) break :name head;
+                const tail = std.fmt.bufPrint(out.bytes[head.len..], " #{d}", .{atom.chain / model.asym_names.len + 1}) catch break :name head;
+                break :name out.bytes[0 .. head.len + tail.len];
+            },
+        } catch out.bytes[0..0];
+        out.len = written.len;
+        return out;
+    }
 };
 
 /// The longest distance between the centres of two atoms of `loaded` that
@@ -269,7 +319,9 @@ pub fn longestDrawn(gpa: std.mem.Allocator, loaded: *const Loaded, options: Opti
 
 /// The longest extent of `longestDrawn`, and the centres of the two atoms
 /// at its ends.
-pub const Longest = struct { length: f32 = 0, ends: [2]vec.Vec3 = .{ .{ 0, 0, 0 }, .{ 0, 0, 0 } } };
+/// `at` is the two atoms' places among the atoms of the entry or the
+/// component, once `longestEnds` has them.
+pub const Longest = struct { length: f32 = 0, ends: [2]vec.Vec3 = .{ .{ 0, 0, 0 }, .{ 0, 0, 0 } }, at: [2]usize = .{ 0, 0 } };
 
 /// As `longestDrawn`, with the atoms at its ends.
 pub fn longestEnds(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Longest {
@@ -277,8 +329,12 @@ pub fn longestEnds(gpa: std.mem.Allocator, loaded: *const Loaded, options: Optio
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var points: std.ArrayList(vec.Vec3) = .empty;
+    var indices: std.ArrayList(usize) = .empty;
     switch (loaded.subject) {
-        .compound => |*c| for (c.atoms) |atom| try points.append(arena, atom.pos),
+        .compound => |*c| for (c.atoms, 0..) |atom, index| {
+            try points.append(arena, atom.pos);
+            try indices.append(arena, index);
+        },
         .entry => |*model| {
             const chosen = solid.resolveStyle(model, options.draw.style);
             const passes = try scene.Passes.init(arena, model, options.draw, chosen);
@@ -286,10 +342,13 @@ pub fn longestEnds(gpa: std.mem.Allocator, loaded: *const Loaded, options: Optio
                 if (passes.hides(model, index)) continue;
                 if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
                 try points.append(arena, atom.pos);
+                try indices.append(arena, index);
             }
         },
     }
-    return diameter(points.items);
+    var longest = diameter(points.items);
+    if (points.items.len >= 2) longest.at = .{ indices.items[longest.at[0]], indices.items[longest.at[1]] };
+    return longest;
 }
 
 /// The largest distance between two of `points` (see `longestDrawn`), and
@@ -335,7 +394,7 @@ fn diameter(points: []const vec.Vec3) Longest {
         }
         if (!grew) break;
     }
-    return .{ .length = best, .ends = .{ points[a], points[b] } };
+    return .{ .length = best, .ends = .{ points[a], points[b] }, .at = .{ a, b } };
 }
 
 /// Writes `text` on one line of a listing: a tab or a line break in it
@@ -379,7 +438,17 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
         }
         const kind = if (protein * 2 >= chain.residues.len) "protein" else "nucleic";
         const copy: Copy = .{ .number = if (copied) s.copyOf(chain.ordinal) else 0 };
-        try w.print("chain\t{s}{f}\tauth {s}{f}\t{s}\t{d} residues\n", .{ chain.asym, copy, chain.id(.auth), copy, kind, chain.residues.len });
+        try w.print("chain\t{s}{f}\tauth {s}{f}\t{s}\t{d} residues", .{ chain.asym, copy, chain.id(.auth), copy, kind, chain.residues.len });
+        // Its residues with alternate locations, and their letters.
+        var letters: Letters = .{};
+        var residues: usize = 0;
+        for (s.alternates) |*one| {
+            if (!one.polymer or !std.mem.eql(u8, one.asym, chain.asym)) continue;
+            residues += 1;
+            letters.add(one);
+        }
+        if (residues > 0) try w.print("\taltlocs {f} in {d} residues", .{ letters, residues });
+        try w.writeByte('\n');
     }
     // Hetero atoms of one residue are consecutive, and so are the residues
     // of one chain id.
@@ -408,16 +477,87 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
         });
         if (copies > 1) try w.print(" in {d} residues", .{copies});
         const name = s.componentName(first.comp_key);
-        if (name.len > 0) {
+        var letters: Letters = .{};
+        for (s.alternates) |*one| {
+            if (one.polymer or !std.mem.eql(u8, one.asym, s.chainId(first.chain, .label))) continue;
+            if (structure.nameKey(one.comp) != first.comp_key) continue;
+            letters.add(one);
+        }
+        if (name.len > 0 or letters.count > 0) {
             try w.writeByte('\t');
             try writeField(w, name);
         }
+        if (letters.count > 0) try w.print("\taltlocs {f}", .{letters});
         try w.writeByte('\n');
     }
-    if (waters > 0) try w.print("waters\t{d}\n", .{waters});
+    // The ligands at another alternate location alone, which are not
+    // drawn at this one: by residue, as they are in the file.
+    // Waters are counted alone.
+    var other_waters: usize = 0;
+    for (s.alternates) |*one| {
+        if (one.polymer or isDrawn(s, one)) continue;
+        if (std.mem.eql(u8, one.comp, "HOH") or std.mem.eql(u8, one.comp, "DOD")) {
+            other_waters += 1;
+            continue;
+        }
+        const kept = one.all()[0];
+        try w.print("ligand\t{s}\tchain {s}\tauth {s}\t{d} atoms\t", .{ one.comp, one.asym, one.auth, kept.atoms });
+        try writeField(w, s.componentName(structure.nameKey(one.comp)));
+        var letters: Letters = .{};
+        letters.add(one);
+        try w.print("\tonly at altloc {f}\n", .{letters});
+    }
+    if (waters > 0 or other_waters > 0) {
+        try w.print("waters\t{d}", .{waters});
+        if (other_waters > 0) try w.print("\t{d} more only at another altloc", .{other_waters});
+        try w.writeByte('\n');
+    }
     for (s.assemblies) |assembly| {
         try w.print("assembly\t{s}\t{d} {s}\n", .{ assembly.id, assembly.copies, if (assembly.copies == 1) "copy" else "copies" });
     }
+}
+
+/// The alternate locations of some residues, in the order first seen,
+/// each with the mean occupancy of its atoms over them where the file
+/// gives occupancies: `A 0.60,B 0.40`, or `A,B` without.
+const Letters = struct {
+    letters: [8]structure.Alternate.Letter = undefined,
+    count: usize = 0,
+
+    fn add(self: *Letters, residue: *const structure.Alternate) void {
+        for (residue.all()) |one| {
+            const same = for (self.letters[0..self.count]) |*known| {
+                if (std.mem.eql(u8, known.text(), one.text())) break known;
+            } else blk: {
+                if (self.count == self.letters.len) continue;
+                self.letters[self.count] = .{ .bytes = one.bytes, .len = one.len };
+                self.count += 1;
+                break :blk &self.letters[self.count - 1];
+            };
+            same.atoms += one.atoms;
+            same.occupancy_sum += one.occupancy_sum;
+            same.occupied += one.occupied;
+        }
+    }
+
+    pub fn format(self: Letters, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        for (self.letters[0..self.count], 0..) |*one, k| {
+            if (k > 0) try w.writeByte(',');
+            try w.writeAll(one.text());
+            if (one.occupancy()) |occupancy| try w.print(" {d:.2}", .{occupancy});
+        }
+    }
+};
+
+/// Whether an atom of `residue`, a residue with alternate locations, is
+/// among the atoms of `s`.
+fn isDrawn(s: *const structure.Structure, residue: *const structure.Alternate) bool {
+    const comp = structure.nameKey(residue.comp);
+    for (s.atoms) |atom| {
+        if (atom.comp_key != comp or atom.number != residue.number or atom.insertion != residue.insertion) continue;
+        if (std.mem.eql(u8, s.chainId(atom.chain, .label), residue.asym)) return true;
+    }
+    return false;
 }
 
 /// What `where` writes a line for: each atom, each residue, or each
@@ -443,7 +583,8 @@ pub const WhereBy = enum { atom, residue, b_factor, chain };
 /// written, nor are those, or centres, that lie outside the picture. A
 /// chemical component is one residue of one hetero group, with `-` for its
 /// chain and 1 for its number (see `whereCompound`).
-pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, selection: []const u8, by: WhereBy, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options, selection: []const u8, by: WhereBy, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+    const options = try centered(gpa, loaded, given);
     const model = switch (loaded.subject) {
         .entry => |*model| model,
         .compound => |*c| return whereCompound(gpa, loaded, c, options, selection, by, w),
@@ -466,15 +607,16 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
 
     // By chain ordinal (of each copy): the sum of the places of its atoms
     // and their count, and the order the chains come in.
-    var chain_sums: std.AutoArrayHashMapUnmanaged(u32, [3]f32) = .empty;
-    // The residue whose atoms are being summed, with their sum and count.
+    var chain_sums: std.AutoArrayHashMapUnmanaged(u32, @Vector(5, f32)) = .empty;
+    // The residue whose atoms are being summed, with the sum of their
+    // places, B-factors and depths, and their count.
     var group: ?usize = null;
-    var sum: [2]f32 = .{ 0, 0 };
+    var sum: @Vector(4, f32) = .{ 0, 0, 0, 0 };
     var count: f32 = 0;
     var cursor: scene.ResidueCursor = .{};
     for (model.atoms, chosen, 0..) |*atom, picked, index| {
         if (by != .atom and group != null and model.atoms[group.?].group != atom.group) {
-            try whereResidue(w, model, options, scheme, &cursor, model.atoms[group.?], by, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+            try whereResidue(w, model, options, scheme, &cursor, model.atoms[group.?], by, .{ sum[0] / count, sum[1] / count }, .{ sum[2] / count, sum[3] / count }, .{ width, height }, copies);
             group = null;
         }
         if (!picked) continue;
@@ -483,31 +625,45 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
         const p = view.apply(atom.pos);
         const at: [2]f32 = .{ (placed.origin_x + p[0] * placed.scale) * cell, (placed.origin_y - p[1] * placed.scale) * cell };
         switch (by) {
-            .atom => try wherePlace(w, model, options, atom.*, atom.nameText(), null, at, .{ width, height }, copies),
+            .atom => try wherePlace(w, model, options, atom.*, atom.nameText(), null, at, .{ atom.b_factor, p[2] }, .{ width, height }, copies),
             .chain => {
                 const entry = try chain_sums.getOrPut(arena, atom.chain);
-                if (!entry.found_existing) entry.value_ptr.* = .{ 0, 0, 0 };
-                entry.value_ptr.* = .{ entry.value_ptr[0] + at[0], entry.value_ptr[1] + at[1], entry.value_ptr[2] + 1 };
+                if (!entry.found_existing) entry.value_ptr.* = .{ 0, 0, 0, 0, 0 };
+                entry.value_ptr.* += @Vector(5, f32){ at[0], at[1], atom.b_factor, p[2], 1 };
             },
             .residue, .b_factor => {
                 if (group == null) {
                     group = index;
-                    sum = .{ 0, 0 };
+                    sum = .{ 0, 0, 0, 0 };
                     count = 0;
                 }
-                sum = .{ sum[0] + at[0], sum[1] + at[1] };
+                sum += @Vector(4, f32){ at[0], at[1], atom.b_factor, p[2] };
                 count += 1;
             },
         }
     }
-    if (group) |first| try whereResidue(w, model, options, scheme, &cursor, model.atoms[first], by, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+    if (group) |first| try whereResidue(w, model, options, scheme, &cursor, model.atoms[first], by, .{ sum[0] / count, sum[1] / count }, .{ sum[2] / count, sum[3] / count }, .{ width, height }, copies);
     for (chain_sums.keys(), chain_sums.values()) |ordinal, total| {
-        const at: [2]f32 = .{ total[0] / total[2], total[1] / total[2] };
+        const at: [2]f32 = .{ total[0] / total[4], total[1] / total[4] };
         if (!(at[0] >= 0 and at[0] <= width and at[1] >= 0 and at[1] <= height)) continue;
         try w.print("{s}\t{d:.1}\t{d:.1}", .{ model.chainId(ordinal, options.draw.chain_ids), at[0], at[1] });
         if (copies) try w.print("\t{d}", .{ordinal / model.asym_names.len + 1});
+        if (options.where_depth) try w.print("\t{d:.2}\t{d:.1}", .{ total[2] / total[4], total[3] / total[4] });
         try w.writeByte('\n');
     }
+}
+
+/// Whether `selection` selects no atom of `loaded`, an entry; of a
+/// chemical component, always false.
+pub fn selectsNothing(gpa: std.mem.Allocator, loaded: *const Loaded, selection: []const u8, ids: structure.ChainIds) std.mem.Allocator.Error!bool {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return false,
+    };
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const chosen = try select.lenientAtoms(arena.allocator(), model, selection, ids);
+    return std.mem.indexOfScalar(bool, chosen, true) == null;
 }
 
 /// `where` for a chemical component: the selection is read as of an entry
@@ -562,7 +718,7 @@ fn whereCompound(gpa: std.mem.Allocator, loaded: *const Loaded, c: *const compou
 /// The line of `where` for the residue of `atom`, its first atom, at `at`;
 /// with `by` `.b_factor`, none for a residue that is not in a polymer
 /// chain.
-fn whereResidue(w: *std.Io.Writer, model: *const structure.Structure, options: Options, scheme: style.Scheme, cursor: *scene.ResidueCursor, atom: structure.Atom, by: WhereBy, at: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
+fn whereResidue(w: *std.Io.Writer, model: *const structure.Structure, options: Options, scheme: style.Scheme, cursor: *scene.ResidueCursor, atom: structure.Atom, by: WhereBy, at: [2]f32, b_depth: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
     var scored: ?Scored = null;
     if (by == .b_factor) {
         const residue = cursor.residueOf(model, atom) orelse return;
@@ -579,14 +735,16 @@ fn whereResidue(w: *std.Io.Writer, model: *const structure.Structure, options: O
             },
         };
     }
-    try wherePlace(w, model, options, atom, null, scored, at, size, copies);
+    try wherePlace(w, model, options, atom, null, scored, at, b_depth, size, copies);
 }
 
 /// The fields `--where-b` adds to a residue's line.
 const Scored = struct { b_factor: f32, rgb: style.Rgb, ss: u8 };
 
-/// One line of `where`, unless `at` lies outside a picture of `size`.
-fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Options, atom: structure.Atom, name: ?[]const u8, scored: ?Scored, at: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
+/// One line of `where`, unless `at` lies outside a picture of `size`;
+/// `b_depth` is the B-factor and the depth it ends with under
+/// `where_depth`.
+fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Options, atom: structure.Atom, name: ?[]const u8, scored: ?Scored, at: [2]f32, b_depth: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
     if (!(at[0] >= 0 and at[0] <= size[0] and at[1] >= 0 and at[1] <= size[1])) return;
     try w.print("{s}\t{s}\t{d}", .{ model.chainId(atom.chain, options.draw.chain_ids), model.componentId(atom.comp_key), atom.number });
     // Two residues of one number differ by their insertion codes: 56, 56A.
@@ -596,6 +754,7 @@ fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Opt
     try w.print("{d:.1}\t{d:.1}", .{ at[0], at[1] });
     if (scored) |b| try w.print("\t{d:.2}\t#{x:0>2}{x:0>2}{x:0>2}\t{c}", .{ b.b_factor, b.rgb[0], b.rgb[1], b.rgb[2], b.ss });
     if (copies) try w.print("\t{d}", .{atom.chain / model.asym_names.len + 1});
+    if (options.where_depth) try w.print("\t{d:.2}\t{d:.1}", .{ b_depth[0], b_depth[1] });
     try w.writeByte('\n');
 }
 
@@ -696,7 +855,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null, .altloc = options.altloc };
+    var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null or options.waters_where.len > 0, .altloc = options.altloc };
     // The view and the kept frame are those of the first alternate
     // location, whichever is drawn; it also says which residues a
     // selection of `altloc_where` names.
@@ -706,7 +865,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     if (alternates) {
         var first = reading;
         first.altloc = null;
-        frame = try readEntry(gpa, source, first, options.waters_within);
+        frame = try readEntry(gpa, source, first, options);
     }
     var by_residue: structure.AltlocByResidue = .empty;
     defer by_residue.deinit(gpa);
@@ -714,7 +873,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         by_residue = try alternatesByResidue(gpa, &frame.?, options.altloc_where, options.draw.chain_ids);
         reading.altloc_by_residue = &by_residue;
     }
-    var loaded = try adopt(gpa, try readEntry(gpa, source, reading, options.waters_within), options, null);
+    var loaded = try adopt(gpa, try readEntry(gpa, source, reading, options), options, null);
     errdefer loaded.deinit();
     if (alternates) {
         loaded.frame = frame;
@@ -724,12 +883,18 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         loaded.view = orient.principalView(shape);
         loaded.radius = radiusOf(loaded.view, shape, 4.0);
     }
+    // The axis the chains of a ring are ranked about, and whether it is
+    // the one looked down.
+    var ring_axis: ?vec.Vec3 = null;
+    var looked_down = false;
     if (options.along) |fold| {
         const entry = loaded.framing();
         if (fold > orient.max_fold) return error.NoSymmetryAxis;
         const axis = orient.symmetryAxis(entry.rotations, fold) orelse
             (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
         loaded.view = orient.along(loaded.view, axis);
+        ring_axis = axis;
+        looked_down = true;
     }
     if (options.upright) {
         const shape = try shapeOf(gpa, loaded.framing(), options.draw);
@@ -741,22 +906,66 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         if (fold > orient.max_fold) return error.NoSymmetryAxis;
         const axis = orient.symmetryAxis(entry.rotations, fold) orelse
             (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
-        loaded.view = orient.standAxis(loaded.view, axis);
+        var up = axis;
+        if (options.axis_end) |thick_up| {
+            const shape = try shapeOf(gpa, loaded.framing(), options.draw);
+            defer gpa.free(shape);
+            up = orient.thinEnd(loaded.view.center, axis, shape);
+            if (thick_up) up = vec.scale(up, -1);
+        }
+        loaded.view = orient.standAxis(loaded.view, up);
+        if (options.axis_end != null) loaded.view = orient.facingUp(loaded.view, up);
+        if (ring_axis == null) ring_axis = axis;
     }
-    // The chains of a ring are ranked round it as the picture shows them,
-    // turned.
-    try loaded.subject.entry.rankRound(turned(loaded.view, options.turn));
+    // The chains of a ring are ranked round its axis, seen down it, as the
+    // finished picture turns it; without an axis, round the picture's
+    // middle as it shows them.
+    const finished = turned(loaded.view, options.turn);
+    try loaded.subject.entry.rankRound(if (ring_axis) |axis| ringView(finished, axis, looked_down) else finished);
     return loaded;
+}
+
+/// The view the chains of a ring about `axis` are ranked in
+/// (`structure.Structure.rankRound`): seen down the axis, from its end
+/// toward the reader where the picture looks down it (`looked_down`, as
+/// `--along` does) and else from its upper end, with twelve o'clock up the
+/// picture where the picture looks down it and else toward the reader. A
+/// side view of a ring then starts from the chain nearest the reader and
+/// goes on clockwise as seen from above. Where the axis lies nearly along
+/// the direction twelve o'clock would take, the other one stands in.
+pub fn ringView(view: orient.View, axis: vec.Vec3, looked_down: bool) orient.View {
+    const toward: vec.Vec3 = .{ 0, 0, 1 };
+    const up: vec.Vec3 = .{ 0, 1, 0 };
+    // The end the ring is seen from, and twelve o'clock, in the picture.
+    const first = if (looked_down) toward else up;
+    const second = if (looked_down) up else toward;
+    var a = vec.normalizeOr(vec.apply(view.rotation, axis), toward);
+    const lead = vec.dot(a, first);
+    if ((if (@abs(lead) >= 0.3) lead else vec.dot(a, second)) < 0) a = vec.scale(a, -1);
+    var noon = vec.sub(second, vec.scale(a, vec.dot(second, a)));
+    if (vec.length(noon) < 0.3) noon = vec.sub(first, vec.scale(a, vec.dot(first, a)));
+    noon = vec.normalizeOr(noon, up);
+    const three = vec.cross(noon, a);
+    // Back from the picture's axes to the model's.
+    const rows = [3]vec.Vec3{ three, noon, a };
+    var rotation: vec.Mat3 = undefined;
+    for (rows, &rotation) |row, *out| {
+        out.* = vec.add(vec.add(vec.scale(view.rotation[0], row[0]), vec.scale(view.rotation[1], row[1])), vec.scale(view.rotation[2], row[2]));
+    }
+    return .{ .center = view.center, .rotation = rotation };
 }
 
 /// Reads an entry, with only the waters near the polymer where `waters_within`
 /// asks for that.
-fn readEntry(gpa: std.mem.Allocator, source: []const u8, reading: structure.Options, waters_within: ?f32) LoadError!structure.Structure {
+fn readEntry(gpa: std.mem.Allocator, source: []const u8, reading: structure.Options, options: Options) LoadError!structure.Structure {
     var model = try structure.read(gpa, source, reading);
-    if (waters_within) |reach| model.keepWatersNear(gpa, reach) catch |err| {
-        model.deinit();
-        return err;
-    };
+    errdefer model.deinit();
+    if (options.waters_within) |reach| try model.keepWatersNear(gpa, reach);
+    if (options.waters_where.len > 0) {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        try model.keepWaters(gpa, try select.lenientAtoms(arena.allocator(), &model, options.waters_where, options.draw.chain_ids));
+    }
     return model;
 }
 
@@ -1126,8 +1335,37 @@ fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: sty
         out.origin_y = 0.5 * h + (out.origin_y - 0.5 * h) * zoom;
         out.scale *= zoom;
     }
+    if (options.center) |at| {
+        const p = view.apply(at);
+        out.origin_x = 0.5 * w - p[0] * out.scale;
+        out.origin_y = 0.5 * h + p[1] * out.scale;
+    }
     out.origin_x += options.pan[0] * w;
     out.origin_y += options.pan[1] * h;
+    return out;
+}
+
+/// `options` with `center` found from `center_on`: the mean of the
+/// positions of the atoms it selects, where it selects any.
+pub fn centered(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Options {
+    if (options.center_on.len == 0 or options.center != null) return options;
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return options,
+    };
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const chosen = try select.lenientAtoms(arena.allocator(), model, options.center_on, options.draw.chain_ids);
+    var sum: vec.Vec3 = .{ 0, 0, 0 };
+    var count: f32 = 0;
+    for (model.atoms, chosen) |atom, picked| {
+        if (!picked) continue;
+        sum = vec.add(sum, atom.pos);
+        count += 1;
+    }
+    if (count == 0) return options;
+    var out = options;
+    out.center = vec.scale(sum, 1 / count);
     return out;
 }
 
@@ -1499,6 +1737,12 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         last.draw.one_color = options.over_color;
         lifts[1] = last;
     }
+    // Both are one layer over the glass, drawn each in its own way and
+    // then laid together by depth, so that what is nearer covers what is
+    // farther whichever it is.
+    var lifted_drawn: ?Drawn = null;
+    defer if (lifted_drawn) |*drawn| drawn.deinit(gpa);
+    var lifted_options: Options = one;
     for (lifts) |lift| {
         var last = lift orelse continue;
         last.transparent = true;
@@ -1510,11 +1754,15 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
             last.draw.look = .toon;
             last.room_of = .sticker;
         }
-        var ligands = paint: {
-            var drawn = try drawOnce(gpa, loaded, last);
+        var drawn = try drawOnce(gpa, loaded, last);
+        lifted_options = last;
+        if (lifted_drawn) |*first| {
             defer drawn.deinit(gpa);
-            break :paint try paintOnce(gpa, &drawn, last, depth);
-        };
+            first.target.layOver(&drawn.target);
+        } else lifted_drawn = drawn;
+    }
+    if (lifted_drawn) |*drawn| {
+        var ligands = try paintOnce(gpa, drawn, lifted_options, depth);
         defer ligands.deinit(gpa);
         i = 0;
         while (i < image.rgba.len) : (i += 4) {
@@ -1783,7 +2031,8 @@ fn bodyUnion(a: ?[4]u32, b: ?[4]u32) ?[4]u32 {
 }
 
 /// Writes `loaded` as an image in `options.format`.
-pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, options: Options) (std.mem.Allocator.Error || std.Io.Writer.Error)!Summary {
+pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, given: Options) (std.mem.Allocator.Error || std.Io.Writer.Error)!Summary {
+    const options = try centered(gpa, loaded, given);
     var summary = loaded.summary();
     switch (options.format) {
         .svg => {
@@ -1861,9 +2110,10 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, o
             const longest = try longestEnds(gpa, loaded, options);
             summary.longest = longest.length;
             const view = turned(loaded.view, sized(loaded, options).turn);
-            for (longest.ends, &summary.longest_ends) |end, *at| {
+            for (longest.ends, longest.at, &summary.longest_ends, &summary.longest_atoms) |end, index, *at, *named| {
                 const p = view.apply(end);
                 at.* = .{ image.origin[0] + p[0] * image.scale, image.origin[1] - p[1] * image.scale };
+                if (longest.length > 0) named.* = .of(loaded, index, options.draw.chain_ids, options.assembly != null);
             }
             if (loaded.subject == .entry) {
                 const model = &loaded.subject.entry;
@@ -2198,6 +2448,34 @@ test "a kept frame is the same whichever waters are shown" {
     try std.testing.expect(fitted.max[0] - fitted.min[0] + fitted.max[1] - fitted.min[1] > bare.max[0] - bare.min[0] + bare.max[1] - bare.min[1] + 10);
 }
 
+test "waters where a selection selects them are kept, the rest left out" {
+    const gpa = std.testing.allocator;
+    // Each water a residue of its own, as in a file, here by chain.
+    const wet = tiny ++
+        \\O O HOH D . 40.0 0.0 0.0
+        \\O O HOH C . 3.0 2.0 0.0
+        \\
+    ;
+    for ([_]struct { selection: []const u8, waters: usize }{
+        .{ .selection = "within 3 of :ZN", .waters = 1 },
+        .{ .selection = "/C,D", .waters = 2 },
+        .{ .selection = "protein", .waters = 0 },
+    }) |one| {
+        var loaded = try load(gpa, wet, .{ .waters_where = one.selection });
+        defer loaded.deinit();
+        var waters: usize = 0;
+        for (loaded.subject.entry.atoms) |atom| {
+            if (structure.isWater(atom)) {
+                waters += 1;
+                try std.testing.expect(one.waters == 2 or atom.pos[0] < 20);
+            }
+        }
+        try std.testing.expectEqual(one.waters, waters);
+        // The rest stay.
+        try std.testing.expectEqual(@as(usize, 4 + one.waters), loaded.subject.entry.atoms.len);
+    }
+}
+
 test "the view and a kept frame are the same at every alternate location" {
     const gpa = std.testing.allocator;
     // A ligand whose B position lies far from its A one.
@@ -2526,6 +2804,44 @@ test "a rim colour colours the glass where it turns away and not face-on" {
     }
     try std.testing.expect(whiter > 20);
     try std.testing.expect(same > 20);
+}
+
+test "the listing gives the alternate locations of chains and ligands, and the ligands of another alone" {
+    const gpa = std.testing.allocator;
+    const file =
+        \\data_ALT
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_alt_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\_atom_site.occupancy
+        \\ATOM C CA A ALA A 1 1.0 0.0 0.0 0.6
+        \\ATOM C CA B ALA A 1 1.0 2.0 0.0 0.4
+        \\ATOM C CA . GLY A 2 4.0 0.0 0.0 1.0
+        \\ATOM C CA . GLY A 3 7.0 0.0 0.0 1.0
+        \\HETATM C C1 A LIG B . 0.0 9.0 0.0 0.5
+        \\HETATM C C1 B LIG B . 0.0 9.0 3.0 0.5
+        \\HETATM S S B SO4 C . 5.0 9.0 0.0 0.3
+        \\HETATM O O1 B SO4 C . 6.0 9.0 0.0 0.3
+        \\HETATM O O B HOH D . 6.0 5.0 5.0 0.5
+        \\
+    ;
+    var loaded = try load(gpa, file, .{ .waters = true });
+    defer loaded.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try list(&loaded, &out.writer);
+    try std.testing.expectEqualStrings("chain\tA\tauth A\tprotein\t3 residues\taltlocs A 0.60,B 0.40 in 1 residues\n" ++
+        "ligand\tLIG\tchain B\tauth B\t1 atoms\t\taltlocs A 0.50,B 0.50\n" ++
+        "ligand\tSO4\tchain C\tauth C\t2 atoms\t\tonly at altloc B 0.30\n" ++
+        "waters\t0\t1 more only at another altloc\n", out.written());
 }
 
 test "the listing names each chain and ligand by the ids the options take" {
@@ -2884,6 +3200,31 @@ test "the chains of a ring take the ring's colours in turn, under a chain's own"
     try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, both.chain(model.chains[1], 1));
 }
 
+test "a ring stood up is ranked round its axis from the chain nearest the reader, clockwise from above" {
+    // Four chains round the picture's y axis: in front, to the right,
+    // behind and to the left.
+    var residues: [4][1]structure.Residue = undefined;
+    var chains: [4]structure.Chain = undefined;
+    const places = [_]vec.Vec3{ .{ 0, 0, 5 }, .{ 5, 0, 0 }, .{ 0, 0, -5 }, .{ -5, 0, 0 } };
+    for (&residues, &chains, places, 0..) |*one, *chain, at, i| {
+        one[0] = .{ .seq = 1, .kind = .protein, .trace = at, .guide = null };
+        chain.* = .{ .asym = "A", .entity = 0, .ordinal = @intCast(i), .residues = one };
+    }
+    var s: structure.Structure = .{ .arena = .init(std.testing.allocator), .chains = &chains };
+    defer s.deinit();
+    const view: orient.View = .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity };
+    // The picture alone cannot tell front from back.
+    try s.rankRound(ringView(view, .{ 0, 1, 0 }, false));
+    // Front, then left, behind, right: clockwise seen from above.
+    try std.testing.expectEqualSlices(u32, &.{ 0, 3, 2, 1 }, s.ring_rank[0..4]);
+    // Looked down, the axis toward the reader, the picture's rule.
+    try s.rankRound(ringView(view, .{ 0, 0, 1 }, true));
+    var plain: structure.Structure = .{ .arena = .init(std.testing.allocator), .chains = &chains };
+    defer plain.deinit();
+    try plain.rankRound(view);
+    try std.testing.expectEqualSlices(u32, plain.ring_rank[0..4], s.ring_rank[0..4]);
+}
+
 test "an assembly is looked at along its symmetry axis when asked to" {
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, dimer, .{ .assembly = "1", .along = 2 });
@@ -3016,6 +3357,53 @@ test "where an atom is said to be is the middle of its sphere in the picture" {
     const y = try std.fmt.parseFloat(f64, fields.next().?);
     try std.testing.expectApproxEqAbs(sum[0] / sum[2], x, 0.1);
     try std.testing.expectApproxEqAbs(sum[1] / sum[2], y, 0.1);
+}
+
+test "where with depth ends each line with the B-factor and the depth of the atoms it places" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const options: Options = .{ .width = 400, .height = 300, .where_depth = true };
+    const atoms = loaded.subject.entry.atoms;
+    const z_of = struct {
+        fn at(view: orient.View, p: vec.Vec3) f32 {
+            return view.apply(p)[2];
+        }
+    }.at;
+    const zinc = z_of(loaded.view, atoms[3].pos);
+    const chain = (z_of(loaded.view, atoms[0].pos) + z_of(loaded.view, atoms[1].pos) + z_of(loaded.view, atoms[2].pos)) / 3;
+    for ([_]struct { by: WhereBy, selection: []const u8, fields: usize, z: f32 }{
+        .{ .by = .atom, .selection = ":ZN", .fields = 8, .z = zinc },
+        .{ .by = .residue, .selection = ":ZN", .fields = 7, .z = zinc },
+        .{ .by = .chain, .selection = "/A", .fields = 5, .z = chain },
+    }) |one| {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        try where(gpa, &loaded, options, one.selection, one.by, &out.writer);
+        var fields: std.ArrayList([]const u8) = .empty;
+        defer fields.deinit(gpa);
+        var split = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\t');
+        while (split.next()) |field| try fields.append(gpa, field);
+        try std.testing.expectEqual(one.fields, fields.items.len);
+        try std.testing.expectEqualStrings("0.00", fields.items[one.fields - 2]);
+        try std.testing.expectApproxEqAbs(one.z, try std.fmt.parseFloat(f32, fields.items[one.fields - 1]), 0.051);
+    }
+}
+
+test "a selection centred on is at the middle of the picture at any zoom, and pan moves it from there" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    for ([_]f32{ 1, 3 }) |zoom| {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        const options: Options = .{ .width = 200, .height = 100, .zoom = zoom, .center_on = ":ZN", .pan = .{ 0.1, 0 } };
+        try where(gpa, &loaded, options, ":ZN", .atom, &out.writer);
+        var fields = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\t');
+        for (0..4) |_| _ = fields.next();
+        try std.testing.expectApproxEqAbs(@as(f32, 120), try std.fmt.parseFloat(f32, fields.next().?), 0.05);
+        try std.testing.expectApproxEqAbs(@as(f32, 50), try std.fmt.parseFloat(f32, fields.next().?), 0.05);
+    }
 }
 
 test "where leaves out hidden atoms and writes a residue's centre when asked to" {
@@ -3317,6 +3705,15 @@ test "the longest extent is the largest distance between two atoms drawn" {
         const text = try std.fmt.bufPrint(&buffer, "\t{d:.1}\t{d:.1}\n", .{ end[0], end[1] });
         try std.testing.expect(std.mem.indexOf(u8, places.written(), text) != null);
     }
+    // And names them.
+    var names = [_][]const u8{ summary.longest_atoms[0].text(), summary.longest_atoms[1].text() };
+    std.mem.sort([]const u8, &names, {}, struct {
+        fn less(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.lessThan(u8, a, b);
+        }
+    }.less);
+    try std.testing.expectEqualStrings("A ALA 1 CA", names[0]);
+    try std.testing.expectEqualStrings("A ALA 3 CA", names[1]);
 }
 
 test "the contrast tells over all its range, in the comic look too" {
@@ -3394,6 +3791,55 @@ test "paint naming some atoms of a residue colours those atoms alone" {
         try std.testing.expectEqual(!apart, std.mem.eql(u8, &red, &scheme.ligand(atoms[4])));
         // A cartoon colours the whole residue either way.
         try std.testing.expectEqual(red, scheme.residue(model.chains[0], 0, 0));
+    }
+}
+
+test "paint that names atoms colours them whatever their element, and paint of residues their carbon alone" {
+    const gpa = std.testing.allocator;
+    const chain =
+        \\data_T
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\ATOM N N SER A 1 -1.0 0.0 0.0
+        \\ATOM C CA SER A 1 0.0 0.0 0.0
+        \\ATOM O OG SER A 1 0.0 1.5 0.0
+        \\ATOM C CA SER A 2 3.8 0.0 0.0
+        \\HETATM C C1 LIG B . 0.0 9.0 0.0
+        \\HETATM O O1 LIG B . 1.5 9.0 0.0
+        \\
+    ;
+    var loaded = try load(gpa, chain, .{});
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const red: style.Rgb = .{ 255, 0, 0 };
+    const blue: style.Rgb = .{ 0, 0, 255 };
+    const atoms = model.atoms;
+    const cases = [_]struct { paints: []const style.Paint, og: ?style.Rgb, o1: ?style.Rgb }{
+        // By name or element: the oxygens themselves.
+        .{ .paints = &.{.{ .selection = "@OG | :LIG & element O", .rgb = red }}, .og = red, .o1 = red },
+        // By residue: the carbons, the oxygens keep their element.
+        .{ .paints = &.{.{ .selection = ":1 | :LIG", .rgb = red }}, .og = null, .o1 = null },
+        // A later paint of the whole residue is over the atom's.
+        .{ .paints = &.{ .{ .selection = "@O*", .rgb = red }, .{ .selection = ":1", .rgb = blue } }, .og = null, .o1 = red },
+    };
+    const oxygen = style.Scheme.init(.{ .color = .chain }, model, .sticks).ligand(atoms[5]);
+    for (cases) |one| {
+        const draw: style.Options = .{ .paints = one.paints, .color = .chain };
+        var scheme = style.Scheme.init(draw, model, .sticks);
+        scheme.painted = try scene.painted(arena, model, draw);
+        try std.testing.expectEqual(one.og orelse oxygen, scheme.atom(atoms[2], model, 0, 0));
+        try std.testing.expectEqual(one.o1 orelse oxygen, scheme.ligand(atoms[5]));
     }
 }
 

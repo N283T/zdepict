@@ -842,12 +842,17 @@ pub fn painted(scratch: Allocator, s: *const structure.Structure, options: style
     // Each atom's own paint, the last that names it.
     const own = try scratch.alloc(?style.Rgb, s.atoms.len);
     @memset(own, null);
+    // The atoms a paint names by name or element take it whatever their
+    // element; a later paint of whole residues gives them back theirs.
+    var exact: std.AutoHashMapUnmanaged(u64, style.Rgb) = .empty;
     for (options.paints) |paint| {
         const mask = try select.lenientAtoms(scratch, s, paint.selection, options.chain_ids);
+        const by_atom = select.namesAtoms(scratch, paint.selection);
         var cursor: ResidueCursor = .{};
         for (s.atoms, mask, own) |atom, chosen, *rgb| {
             if (!chosen) continue;
             rgb.* = paint.rgb;
+            if (by_atom) try exact.put(scratch, style.Painted.atomKey(atom), paint.rgb) else _ = exact.remove(style.Painted.atomKey(atom));
             groups[atom.group] = paint.rgb;
             const chain = cursor.chainOf(s, atom) orelse continue;
             if (cursor.residueOf(s, atom)) |r| chains[chain][r] = paint.rgb;
@@ -873,7 +878,7 @@ pub fn painted(scratch: Allocator, s: *const structure.Structure, options: style
             if (rgb) |chosen| try atoms.put(scratch, style.Painted.atomKey(atom), chosen);
         }
     }
-    return .{ .groups = groups, .chains = chains, .split = split, .atoms = atoms };
+    return .{ .groups = groups, .chains = chains, .split = split, .atoms = atoms, .exact = exact };
 }
 
 /// Index of the polymer chain with asym ordinal `ordinal`, if any.

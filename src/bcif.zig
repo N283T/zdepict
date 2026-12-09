@@ -548,6 +548,7 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Error!void {
         const entity = try category.column("label_entity_id");
         const model = try category.column("pdbx_PDB_model_num");
         const b_factor = try category.column("B_iso_or_equiv");
+        const occupancy = try category.column("occupancy");
         const insertion = try category.column("pdbx_PDB_ins_code");
         builder.expectAtoms(category.rows);
         // Ids repeat for long runs of rows; write each run's text once.
@@ -580,6 +581,7 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Error!void {
                 .entity = entity_text,
                 .model = if (model.int(row)) |m| intKey(m) else null,
                 .b_factor = b_factor.float(row) orelse 0,
+                .occupancy = occupancy.float(row),
                 .number = auth_seq.int(row),
                 .insertion = structure.insertionOf(try insertion.str(row)),
             });

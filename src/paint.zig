@@ -76,8 +76,9 @@ pub const Options = struct {
     /// Angle of the rows of the dot screen of `comic`, in degrees from the
     /// picture's x axis.
     dot_angle: f32 = 45,
-    /// `comic` in two tones: the flat colour and the dots, which are solid
-    /// ink (or `dot_color`), without shading, gloss or depth fade.
+    /// `comic` in two tones: the flat colour, exactly as given, and the
+    /// dots, which are solid ink (or `dot_color`, which then outlines as
+    /// well), without shading, gloss or depth fade.
     dots_pure: bool = false,
     /// Spacing of the lines of `hatch`, in output pixels; `null` is the
     /// look's own, which follows the picture's width.
@@ -623,7 +624,10 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const dark = isDark(look);
     // What distance fades into: the paper of a dark look, white otherwise.
     const far: [3]f32 = if (dark) paper else .{ 255, 255, 255 };
-    const plain_ink: [3]f32 = if (options.ink) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else switch (look) {
+    // Pure dots of a colour of their own outline in it too: two inks are
+    // not two tones.
+    const own_ink = options.ink orelse if (look == .comic and options.dots_pure) options.dot_color else null;
+    const plain_ink: [3]f32 = if (own_ink) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else switch (look) {
         .sketch, .hatch => .{ 0x3a, 0x36, 0x33 },
         .comic => .{ 0x12, 0x12, 0x16 },
         .blueprint => .{ 0xee, 0xf4, 0xff },
@@ -791,8 +795,11 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 // Saturated flat colour; shade is a screen of
                                 // dots that grow where the surface turns
                                 // from the light: lit faces are clear.
-                                const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
-                                for (0..3) |k| base[k] = std.math.clamp(grey + (base[k] - grey) * 1.30, 0, 255);
+                                // Two tones are the colour given itself.
+                                if (!options.dots_pure) {
+                                    const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
+                                    for (0..3) |k| base[k] = std.math.clamp(grey + (base[k] - grey) * 1.30, 0, 255);
+                                }
                                 // The screen's rows run at `dot_angle`.
                                 const u = xf * dot_cos + yf * dot_sin;
                                 const v = xf * dot_sin - yf * dot_cos;
@@ -871,8 +878,11 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 // at its floor of 0.25, and fewer into
                                 // the distance, which fades into the
                                 // paper as before.
+                                // Light lines never close up into solid
+                                // light: past `hatch_close` they stay
+                                // apart, however high the contrast.
                                 const shade = if (options.hatch_invert)
-                                    std.math.clamp((lighted - 0.25 - 0.5 * fog) / 0.75 * options.contrast, 0, 1)
+                                    std.math.clamp((lighted - 0.25 - 0.5 * fog) / 0.75 * options.contrast, 0, hatch_close)
                                 else
                                     std.math.clamp((1 - tone) * options.contrast, 0, 1);
                                 for (0..3) |k| base[k] = hatch_paper[k] + (base[k] - hatch_paper[k]) * @min(0.20 * strength, 1);
@@ -914,12 +924,16 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             InkColor.of(look, plain_ink, albedo, options.ink_tint, tinted)
                         else
                             plain_ink;
+                        // Inverted, a crease within a shape is cut in the
+                        // paper's shade, as a scraperboard's lines are
+                        // grooves: the light ink outlines the shapes alone.
+                        const crease = if (look == .hatch and options.hatch_invert and options.ink == null) hatch_paper else ink_here;
                         for (0..3) |k| {
                             c[k] = base[k] * lit * shaded;
                             c[k] += (255 - c[k]) * highlight;
                             c[k] += (far[k] - c[k]) * fog;
                             if (lines > 0) c[k] += (line_ink[k] - c[k]) * lines;
-                            const faded = ink_here[k] + (far[k] - ink_here[k]) * fog * 0.8;
+                            const faded = crease[k] + (far[k] - crease[k]) * fog * 0.8;
                             rgb[k] = c[k] + (faded - c[k]) * e;
                         }
                         alpha = 1;
@@ -1149,6 +1163,54 @@ test "the deepest shade of hatch is solid ink" {
     try std.testing.expectEqual(@as(f32, 1), hatchInk(1));
     try std.testing.expect(hatchWidth(0.8, 0) < 0.5);
     try std.testing.expectEqual(@as(f32, 0), hatchWidth(0.1, 0));
+}
+
+test "pure dots keep the colour given and outline in the dots' own colour" {
+    var target = try Target.init(std.testing.allocator, 600, 600);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 150);
+    const pink: Rgb = .{ 255, 63, 164 };
+    target.sphere(.{ 0, 0, 0 }, 1, pink, 1);
+    const red: Rgb = .{ 255, 0, 0 };
+    const pixels = try finish(std.testing.allocator, &target, .{ .look = .comic, .dots_pure = true, .dot_color = red, .shadow = false });
+    defer std.testing.allocator.free(pixels);
+    // The sphere is 50 pixels in radius about (100, 100): its lit side is
+    // the colour itself, and the outline just past its rim is red.
+    var exact: usize = 0;
+    for (0..pixels.len / 4) |i| {
+        if (std.mem.eql(u8, pixels[i * 4 ..][0..3], &pink)) exact += 1;
+    }
+    try std.testing.expect(exact > 1000);
+    const rim = (100 * 200 + 151) * 4;
+    try std.testing.expect(pixels[rim] > 200 and pixels[rim + 1] < 40 and pixels[rim + 3] > 0);
+}
+
+test "inverted hatch keeps its light lines apart however high the contrast" {
+    var target = try Target.init(std.testing.allocator, 600, 600);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 150);
+    target.sphere(.{ 0, 0, 0 }, 1, .{ 120, 120, 120 }, 1);
+    const black: Rgb = .{ 0, 0, 0 };
+    const pixels = try finish(std.testing.allocator, &target, .{
+        .look = .hatch,
+        .hatch_invert = true,
+        .hatch_color = .{ 255, 255, 255 },
+        .hatch_paper = black,
+        .background = black,
+        .contrast = 4,
+        .occlusion = 0,
+        .shadow = false,
+    });
+    defer std.testing.allocator.free(pixels);
+    // Where the light falls square on, up and left of the middle, the
+    // lines are many but the paper still shows between them.
+    var lit: usize = 0;
+    for (70..90) |y| {
+        for (70..90) |x| {
+            if (pixels[(y * 200 + x) * 4] > 200) lit += 1;
+        }
+    }
+    try std.testing.expect(lit > 100 and lit < 360);
 }
 
 test "the comic look's dots cover as much of their cells as the tone says" {

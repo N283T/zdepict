@@ -182,6 +182,10 @@ pub const Painted = struct {
     split: []const bool = &.{},
     /// The colours of the atoms of the split groups, by `atomKey`.
     atoms: std.AutoHashMapUnmanaged(u64, Rgb) = .empty,
+    /// By `atomKey`, the atoms a paint names by name or by element
+    /// (`select.namesAtoms`), and its colour: those take it whatever
+    /// their element, not on their carbon alone.
+    exact: std.AutoHashMapUnmanaged(u64, Rgb) = .empty,
 
     pub fn group(self: Painted, index: u32) ?Rgb {
         return if (index < self.groups.len) self.groups[index] else null;
@@ -202,6 +206,12 @@ pub const Painted = struct {
     /// The key of atom `a` in `atoms`: its group and its name.
     pub fn atomKey(a: structure.Atom) u64 {
         return @as(u64, a.group) << 32 | a.name_key;
+    }
+
+    /// The colour of atom `a` where a paint names it by name or element.
+    pub fn exactAtom(self: Painted, a: structure.Atom) ?Rgb {
+        if (self.exact.count() == 0) return null;
+        return self.exact.get(atomKey(a));
     }
 
     pub fn residue(self: Painted, chain_index: usize, index: usize) ?Rgb {
@@ -875,6 +885,7 @@ pub const Scheme = struct {
     /// `element_colors` gives it, unless the atom's residue is painted,
     /// which is over `element_colors` where they name its element.
     fn elementOf(self: Scheme, a: structure.Atom) Rgb {
+        if (self.painted.exactAtom(a)) |chosen| return chosen;
         if (self.painted.atom(a)) |chosen| {
             for (self.element_colors) |entry| {
                 if (entry.element[0] == '*' or std.mem.eql(u8, &entry.element, &a.element)) return chosen;

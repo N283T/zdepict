@@ -10,6 +10,10 @@
 //!   `:HEM` or `:ALA,GLY`: residues by component id. A word made of digits
 //!   is a number.
 //! - `@CA` or `@N,CA,C`: atoms by name.
+//! - In a name, of a residue or of an atom, `*` stands for any letters
+//!   and `?` for any one: `@O*` is every atom whose name starts with O,
+//!   `:?A?` every residue of a three-letter name with A in the middle.
+//! - `element O` or `element FE,ZN` (also `elem`): atoms by element.
 //! - The three may follow each other, each narrowing the one before:
 //!   `/A:10-20@CA`.
 //! - Words: `all`, `protein`, `nucleic`, `polymer` (both), `ligand` (a
@@ -113,6 +117,40 @@ pub fn suggest(buffer: []u8, text: []const u8) ?[]const u8 {
     return null;
 }
 
+/// Whether a name in a selection holds a wildcard, `*` or `?`.
+fn isPattern(name: []const u8) bool {
+    return std.mem.indexOfAny(u8, name, "*?") != null;
+}
+
+/// Whether `text` fits `pattern`, letter case aside: `*` stands for any
+/// letters, none included, and `?` for any one.
+pub fn matches(pattern: []const u8, text: []const u8) bool {
+    if (pattern.len == 0) return text.len == 0;
+    if (pattern[0] == '*') {
+        for (0..text.len + 1) |skipped| {
+            if (matches(pattern[1..], text[skipped..])) return true;
+        }
+        return false;
+    }
+    if (text.len == 0) return false;
+    if (pattern[0] != '?' and std.ascii.toUpper(pattern[0]) != std.ascii.toUpper(text[0])) return false;
+    return matches(pattern[1..], text[1..]);
+}
+
+/// Whether `text`, a selection, names atoms rather than residues alone:
+/// by name (`@`) or by element (`element`). A selection that is not one
+/// names none.
+pub fn namesAtoms(gpa: Allocator, text: []const u8) bool {
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    var empty: structure.Structure = .{ .arena = undefined };
+    var parser: Parser = .{ .arena = arena.allocator(), .s = &empty, .text = text, .ids = .label };
+    parser.skip();
+    if (parser.at == text.len) return false;
+    _ = parser.either() catch return false;
+    return parser.names_atoms;
+}
+
 fn wholeGroups(atoms: []const Atom, mask: []bool) void {
     var start: usize = 0;
     while (start < atoms.len) {
@@ -134,6 +172,8 @@ const Parser = struct {
     at: usize = 0,
     /// How deep `one` is in itself: a selection is not nested without end.
     depth: usize = 0,
+    /// Whether the selection names atoms: by name (`@`) or by element.
+    names_atoms: bool = false,
 
     fn skip(self: *Parser) void {
         while (self.at < self.text.len and std.ascii.isWhitespace(self.text[self.at])) self.at += 1;
@@ -209,6 +249,7 @@ const Parser = struct {
             return out;
         }
         if (self.take("b")) return self.byB();
+        if (self.take("element") or self.take("elem")) return self.byElement();
         const next = self.peek() orelse return error.BadSelection;
         if (next == '/' or next == ':' or next == '@') return self.address();
         inline for (comptime std.enums.values(Word)) |word| {
@@ -284,6 +325,22 @@ const Parser = struct {
         return out;
     }
 
+    /// The atoms of the elements a list names, such as `O` or `FE,ZN`.
+    fn byElement(self: *Parser) Error![]bool {
+        self.names_atoms = true;
+        self.skip();
+        const out = try self.mask(false);
+        while (true) {
+            const name = self.item();
+            if (name.len == 0 or name.len > 2) return error.BadSelection;
+            for (self.s.atoms, out) |atom, *chosen| {
+                if (std.ascii.eqlIgnoreCase(std.mem.trimEnd(u8, &atom.element, " "), name)) chosen.* = true;
+            }
+            if (!self.comma()) break;
+        }
+        return out;
+    }
+
     /// One item of a list: up to a comma or whatever ends the list.
     fn item(self: *Parser) []const u8 {
         const start = self.at;
@@ -331,10 +388,19 @@ const Parser = struct {
                     self.at = start;
                     const name = self.item();
                     if (name.len == 0 or name.len > 16) return error.BadSelection;
-                    var buffer: [16]u8 = undefined;
-                    const key = structure.nameKey(std.ascii.upperString(&buffer, name));
-                    for (s.atoms, keep) |atom, *k| {
-                        if (atom.comp_key == key) k.* = true;
+                    if (isPattern(name)) {
+                        for (s.components) |component| {
+                            if (!matches(name, component.id)) continue;
+                            for (s.atoms, keep) |atom, *k| {
+                                if (atom.comp_key == component.key) k.* = true;
+                            }
+                        }
+                    } else {
+                        var buffer: [16]u8 = undefined;
+                        const key = structure.nameKey(std.ascii.upperString(&buffer, name));
+                        for (s.atoms, keep) |atom, *k| {
+                            if (atom.comp_key == key) k.* = true;
+                        }
                     }
                 }
                 if (!self.comma()) break;
@@ -343,14 +409,21 @@ const Parser = struct {
         }
         if (self.at < self.text.len and self.text[self.at] == '@') {
             self.at += 1;
+            self.names_atoms = true;
             const keep = try self.mask(false);
             while (true) {
                 const name = self.item();
                 if (name.len == 0 or name.len > 16) return error.BadSelection;
-                var buffer: [16]u8 = undefined;
-                const key = structure.nameKey(std.ascii.upperString(&buffer, name));
-                for (s.atoms, keep) |atom, *k| {
-                    if (atom.name_key == key) k.* = true;
+                if (isPattern(name)) {
+                    for (s.atoms, keep) |*atom, *k| {
+                        if (matches(name, atom.nameText())) k.* = true;
+                    }
+                } else {
+                    var buffer: [16]u8 = undefined;
+                    const key = structure.nameKey(std.ascii.upperString(&buffer, name));
+                    for (s.atoms, keep) |atom, *k| {
+                        if (atom.name_key == key) k.* = true;
+                    }
                 }
                 if (!self.comma()) break;
             }
@@ -483,6 +556,24 @@ test "selections name chains, residues, atoms and kinds" {
     try expectSelected(&s, "within 3.5 of ligand", .label, "1110000110");
     try expectSelected(&s, "within 3.5 of ligand & protein", .label, "1110000000");
     try expectSelected(&s, "within 3 of ion", .label, "0000011001");
+}
+
+test "names take wildcards, and atoms are selected by element" {
+    var s = try structure.read(std.testing.allocator, demo, .{});
+    defer s.deinit();
+    try expectSelected(&s, "@C*", .label, "0111101100");
+    try expectSelected(&s, "@?", .label, "1000010000");
+    try expectSelected(&s, ":?L?", .label, "1111000000");
+    try expectSelected(&s, ":l*,ZN", .label, "0000000111");
+    try expectSelected(&s, "element C", .label, "0111101100");
+    try expectSelected(&s, "elem O,zn", .label, "0000000011");
+    try expectSelected(&s, "protein & ~element C", .label, "1000000000");
+    try std.testing.expect(!valid(std.testing.allocator, "element"));
+    try std.testing.expect(namesAtoms(std.testing.allocator, "/A & element N"));
+    try std.testing.expect(namesAtoms(std.testing.allocator, ":10@CA"));
+    try std.testing.expect(!namesAtoms(std.testing.allocator, "/A:10-20 | ligand"));
+    try std.testing.expect(matches("*", ""));
+    try std.testing.expect(!matches("O?", "O"));
 }
 
 test "atoms are selected by their B-factor, which is pLDDT in a predicted model" {

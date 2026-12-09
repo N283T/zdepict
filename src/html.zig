@@ -105,6 +105,8 @@ pub const Initial = struct {
     hatch_angle: f32 = 45,
     /// 0xRRGGBB: the paper the hatch look prints on.
     hatch_paper: ?u32 = null,
+    /// 0xRRGGBB: the ink of every look's outline.
+    outline_color: ?u32 = null,
     /// 0xRRGGBB: the colour behind the molecule; the look's own, or none,
     /// when `null`.
     background: ?u32 = null,
@@ -209,6 +211,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         .altloc = "B",
         .ring_colors = .{ .list = &.{ .{ 0xd0, 0x4a, 0x4a }, .{ 0xc8, 0xc8, 0xc8 } } },
         .hatch_paper = 0xffffff,
+        .outline_color = 0x102040,
         .copy_colors = .{ .list = &.{.{ 0x4a, 0x7c, 0xd0 }} },
         .background = 0x2a2d34,
         .dots_pure = true,
@@ -241,6 +244,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"altloc\":\"B\"",
         "\"ring_colors\":[13650506,13158600]",
         "\"hatch_paper\":16777215",
+        "\"outline_color\":1056832",
         "\"copy_colors\":[4881616]",
         "\"background\":2764084",
         "\"dots_pure\":true",

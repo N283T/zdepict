@@ -61,12 +61,17 @@ const usage =
     \\
     \\Drawing:
     \\      --style <name>      auto, cartoon, backbone, putty, sticks, balls,
-    \\                          atoms, residues or surface (default: auto;
+    \\                          atoms, residues, surface or hidden (default:
+    \\                          auto;
     \\                          auto draws very large structures coarser).
     \\                          backbone is one tube per chain, putty the
     \\                          same tube made thicker where B-factors are
     \\                          higher, sticks and balls draw every atom's
     \\                          bonds, surface the molecular surface.
+    \\                          hidden draws no chain but what
+    \\                          --style-where and --chain-style name, and
+    \\                          the ligands, such as --style hidden
+    \\                          --style-where ':94,96,119=sticks'.
     \\      --backbone-scale <0.2-5>
     \\                          Multiply the radius of the tube of the
     \\                          backbone style (and of --within backbone),
@@ -97,11 +102,13 @@ const usage =
     \\                          them), in --chain-style and --solid too.
     \\      --ring-colors <hex,...>
     \\                          Colour the chains, of every copy, by their
-    \\                          order round the axis the picture looks
-    \\                          along (as --along gives it), clockwise from
-    \\                          the top, the list over again past its end,
-    \\                          such as '#d04a4a,#c8c8c8'; --chain-color is
-    \\                          over it
+    \\                          order round the axis of --along or
+    \\                          --upright-axis (else the one the picture
+    \\                          looks along), seen down it, clockwise from
+    \\                          the top (standing up: from the chain
+    \\                          nearest the viewer, clockwise from above),
+    \\                          the list over again past its end, such as
+    \\                          '#d04a4a,#c8c8c8'; --chain-color is over it
     \\      --copy-colors <hex,...>
     \\                          Colour the chains of an assembly by their
     \\                          copy, the first colour for copy 1 (--list
@@ -172,17 +179,23 @@ const usage =
     \\      --paint <selection>=<hex>
     \\                          Colour these atoms, over any colouring,
     \\                          such as '/A:10-20=#d04a4a' (a ribbon or
-    \\                          tube takes it for the whole residue). May
-    \\                          be given several times; a later one is
-    \\                          over an earlier one.
+    \\                          tube takes it for the whole residue). A
+    \\                          selection with an atom or element term
+    \\                          paints exactly those atoms; one of whole
+    \\                          residues, their carbon atoms. May be given
+    \\                          several times; a later one is over an
+    \\                          earlier one.
     \\                          A selection is /chain, :number, :from-to or
     \\                          :NAME, @atom, joined as in '/A:10-20@CA';
     \\                          all, protein, nucleic, polymer, ligand, ion
-    \\                          or hetero; 'within <A> of <selection>'; and
-    \\                          ~ (not), & (and), | (or) with parentheses,
-    \\                          as in 'protein & @CA'. /A is the label
-    \\                          chain id (unless --chain-ids auth), :30-280
-    \\                          the author's residue numbers.
+    \\                          or hetero; 'element O'; 'within <A> of
+    \\                          <selection>'; and ~ (not), & (and), | (or)
+    \\                          with parentheses, as in 'protein & @CA'.
+    \\                          Names take wildcards, * and ?, as '@O*'. /A
+    \\                          is the label chain id (unless --chain-ids
+    \\                          auth), :30-280 the author's residue numbers.
+    \\                          A selection that selects nothing is warned
+    \\                          of on standard error.
     \\      --ligand-carbon <hex>
     \\                          Colour of the ligands' carbon atoms
     \\                          (default: grey)
@@ -211,6 +224,11 @@ const usage =
     \\      --waters-within <A> Draw only the waters this near a polymer atom,
     \\                          such as 3.5 for those buried and in the first
     \\                          shell, without the bulk (implies --waters)
+    \\      --waters-where <selection>
+    \\                          Draw only the waters a selection selects,
+    \\                          such as 'within 5 of :HEM' or
+    \\                          ':2001-2010' (implies --waters; not in the
+    \\                          viewer)
     \\      --hide-ligands <ids>
     \\                          Do not draw the ligands with these chemical
     \\                          component ids, such as 'OLA,PEG,SO4'
@@ -231,10 +249,13 @@ const usage =
     \\                          thinner end up, in place of across it; with
     \\                          --along, the longest extent across the axis
     \\      --upright-axis <n>  Stand an n-fold symmetry axis up the picture,
-    \\                          found as for --along; with --along, the
-    \\                          picture is only turned about its centre
+    \\                          found as for --along; with --along of
+    \\                          another order, the picture is only turned
+    \\                          about its centre (of the same order, it is
+    \\                          an error)
     \\      --upright-end <end> thin or thick: the end that --upright puts
-    \\                          up (implies it; default: thin)
+    \\                          up (implies it; default: thin); with
+    \\                          --upright-axis, the end of the axis
     \\      --lengthwise        Lay the longest extent across the picture,
     \\                          the end --upright-end names to the right
     \\                          (implies --upright)
@@ -242,8 +263,15 @@ const usage =
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
     \\      --pan <x,y>         Move the picture right and down by these parts
-    \\                          of its width and height, such as 0.1,-0.05
+    \\                          of its width and height, such as 0.1,-0.05,
+    \\                          after --zoom: in parts of the picture as it
+    \\                          is written, not of the unzoomed one
     \\                          (default: 0,0)
+    \\      --center-on <selection>
+    \\                          Put the centre of the atoms of a selection
+    \\                          at the middle of the picture, at any
+    \\                          --zoom, such as ':HEM' (--pan then moves
+    \\                          it from there; PNG)
     \\      --scale <px/A>      Draw at this many pixels per Angstrom instead
     \\                          of fitting the picture: pictures drawn with
     \\                          one scale can be laid side by side (to lay
@@ -251,7 +279,9 @@ const usage =
     \\                          --keep-frame)
     \\      --keep-frame        Fit the picture to the whole entry, whatever
     \\                          is hidden, so that pictures of its parts
-    \\                          lie over one another
+    \\                          lie over one another; it leaves the room
+    \\                          every look needs, so a shot of the whole is
+    \\                          a few per cent smaller than without it
     \\      --trim              Make a PNG only as large as what is drawn and
     \\                          its margin; --width and --height are then
     \\                          the most it may be
@@ -289,6 +319,10 @@ const usage =
     \\                          is flat shapes. These two apply to SVG too.
     \\      --outline <px>      Ink width; 0 for none (default: the look's own,
     \\                          1.4 for most)
+    \\      --outline-color <hex>
+    \\                          Colour of the outline in every look, untinted
+    \\                          (default: the look's own ink, tinted as
+    \\                          --ink-tint says)
     \\      --detail <0.1-10>   How readily a step in depth is inked: 2 draws
     \\                          lines at half the step, 0.5 at twice it
     \\                          (default: 1)
@@ -318,15 +352,17 @@ const usage =
     \\                          dots spread
     \\      --dots-angle <deg>  Angle of the rows of the comic look's dots
     \\                          (default: 45)
-    \\      --dots-pure         Draw the comic look in two tones: flat colour
-    \\                          and dots of solid ink (or --dots-color),
+    \\      --dots-pure         Draw the comic look in two tones: the colour
+    \\                          as given, and dots of solid ink (or
+    \\                          --dots-color, which then outlines too),
     \\                          without shading, gloss or depth fade
     \\      --hatch-lines <0.2-5>
     \\                          Multiply the spacing of the lines of the
     \\                          hatch look; 0.5 is twice as fine (default: 1)
     \\      --hatch-color <hex> Colour of the lines of the hatch look, and of
-    \\                          its outline unless --ink is given (default:
-    \\                          the ink's, tinted as --ink-tint says)
+    \\                          its outline unless --outline-color is given
+    \\                          (default: the ink's, tinted as --ink-tint
+    \\                          says)
     \\      --hatch-paper <hex> The paper the hatch look's shapes are printed
     \\                          on, which their colour tints (default: the
     \\                          background)
@@ -367,6 +403,11 @@ const usage =
     \\                          CA (or P) after y (the pLDDT of a predicted
     \\                          model), its colour as #rrggbb and its
     \\                          secondary structure, H, E or -
+    \\      --where-depth       End each line of the --where options with
+    \\                          the B-factor and the depth toward the
+    \\                          reader in Angstrom from the middle of the
+    \\                          structure, of the atom or the mean of the
+    \\                          atoms the line places
     \\      --list              Write the entry's title, chains, ligands and
     \\                          assemblies, with the ids the options take,
     \\                          and no picture
@@ -418,6 +459,12 @@ const Args = struct {
     element_color_count: usize = 0,
     chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
     chain_style_count: usize = 0,
+    /// `--style hidden`: every chain not named in `--chain-style` is
+    /// `ligands-only` (see `settle`).
+    style_hidden: bool = false,
+    /// `--upright-end` was given: it implies `--upright`, unless
+    /// `--upright-axis` is given, which it then turns (see `settle`).
+    upright_end: bool = false,
     /// What `options.draw.style_where` points into.
     style_where: [256]zdepict.style.StyleWhere = undefined,
     style_where_count: usize = 0,
@@ -463,13 +510,14 @@ const valued = [_][]const u8{
     "--trim-margin",  "--where",           "--where-centroid", "--where-copies", "--where-b",        "--glass-shade",    "--glass-rim",
     "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",   "--backbone-scale", "--surface-smooth", "--dots",
     "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
-    "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",    "--style-where",
+    "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",    "--style-where",    "--outline-color",
+    "--center-on",    "--waters-where",
 };
 
 /// The options whose value is one colour.
 const one_color = [_][]const u8{
     "--background", "--ligand-carbon", "--glass",       "--glass-ink",   "--glass-rim-color",
-    "--over-color", "--dots-color",    "--hatch-color", "--hatch-paper",
+    "--over-color", "--dots-color",    "--hatch-color", "--hatch-paper", "--outline-color",
 };
 
 /// The options whose value is a list of `id=colour` pairs, or of colours.
@@ -612,7 +660,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             o.transparent = false;
         }
     } else if (eql(u8, name, "--style")) {
-        o.draw.style = std.meta.stringToEnum(style.Style, value) orelse return false;
+        args.style_hidden = eql(u8, value, "hidden");
+        if (!args.style_hidden) o.draw.style = std.meta.stringToEnum(style.Style, value) orelse return false;
     } else if (eql(u8, name, "--color")) {
         o.draw.color = std.meta.stringToEnum(style.ColorBy, value) orelse return false;
     } else if (eql(u8, name, "--palette")) {
@@ -714,6 +763,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--where-copies")) {
         if (!isSelection(value)) return false;
         args.where_copies = value;
+    } else if (eql(u8, name, "--center-on")) {
+        if (!isSelection(value)) return false;
+        o.center_on = value;
     } else if (eql(u8, name, "--over")) {
         if (!isSelection(value)) return false;
         o.over = value;
@@ -759,7 +811,7 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.ligand_scale = v;
     } else if (eql(u8, name, "--upright-end")) {
         if (eql(u8, value, "thick")) o.stand.thick_up = true else if (eql(u8, value, "thin")) o.stand.thick_up = false else return false;
-        o.upright = true;
+        args.upright_end = true;
     } else if (eql(u8, name, "--water-scale")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -768,6 +820,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v > 0 and v <= 100)) return false;
         o.waters_within = v;
+    } else if (eql(u8, name, "--waters-where")) {
+        if (!isSelection(value)) return false;
+        o.waters_where = value;
     } else if (eql(u8, name, "--surface-smooth")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.5 and v <= 6)) return false;
@@ -857,6 +912,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
         o.outline = v;
+    } else if (eql(u8, name, "--outline-color")) {
+        o.ink = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--ink-tint")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 1)) return false;
@@ -1017,11 +1074,15 @@ const Batch = struct {
 
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        const summary = zdepict.render(gpa, source, &out.writer, self.options) catch |err| {
+        var loaded = zdepict.load(gpa, source, self.options) catch |err| {
             if (err != error.NoSymmetryAxis) return err;
             noAxis(self.io, gpa, job.name, source, self.options);
             return error.Reported;
         };
+        defer loaded.deinit();
+        var summary = try zdepict.write(gpa, &loaded, &out.writer, self.options);
+        summary.component = null;
+        warnEmpty(self.io, gpa, job.name, &loaded, self.options, &.{});
 
         var name_buffer: [512]u8 = undefined;
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
@@ -1080,7 +1141,32 @@ fn writeFolds(w: *std.Io.Writer, fold: u32, found: zdepict.orient.Folds, assembl
     if (part) |p| try w.print(". A ring of {d} made as {d} rings of {d} has no {d}-fold axis; if this is one, --along {d} looks down its axis", .{ fold, fold / p, p, fold, p });
 }
 
-/// what size would.
+/// Says on standard error, one line each, which of the selections the
+/// options give select nothing in `loaded`: those of `--paint`,
+/// `--style-where`, `--over` and `--sticks`, and `wheres`, those of the
+/// `--where` options. The exit status is not changed by it.
+fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *const zdepict.Loaded, options: zdepict.Options, wheres: []const struct { []const u8, ?[]const u8 }) void {
+    const ids = options.draw.chain_ids;
+    const Check = struct {
+        fn one(i: std.Io, g: std.mem.Allocator, n: []const u8, l: *const zdepict.Loaded, chain_ids: zdepict.structure.ChainIds, option: []const u8, text: []const u8) void {
+            if (text.len == 0) return;
+            if (zdepict.selectsNothing(g, l, text, chain_ids) catch false)
+                fail(i, "{s}: warning: {s} '{s}' selects nothing", .{ n, option, text });
+        }
+    };
+    for (options.draw.paints) |paint| Check.one(io, gpa, name, loaded, ids, "--paint", paint.selection);
+    for (options.draw.style_where) |one| Check.one(io, gpa, name, loaded, ids, "--style-where", one.selection);
+    Check.one(io, gpa, name, loaded, ids, "--over", options.over);
+    Check.one(io, gpa, name, loaded, ids, "--center-on", options.center_on);
+    Check.one(io, gpa, name, loaded, ids, "--waters-where", options.waters_where);
+    Check.one(io, gpa, name, loaded, ids, "--sticks", options.draw.sticks);
+    for (wheres) |where_| {
+        if (where_[1]) |text| Check.one(io, gpa, name, loaded, ids, where_[0], text);
+    }
+}
+
+/// Says where `--trim` cut what is drawn to the width and height given, and
+/// what size would hold it.
 fn warnCut(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     const needs = summary.cut orelse return;
     fail(io, "{s}: warning: --trim cut the picture to {d} x {d} pixels, and what is drawn is cut off; at this scale all of it needs {d} x {d} (--width {d} --height {d})", .{
@@ -1122,6 +1208,8 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     }
     fail(io, "{s}: its longest extent is {d:.1} Angstrom, between the centres of the atoms farthest apart", .{ name, summary.longest });
     const ends = summary.longest_ends;
+    const atoms = &summary.longest_atoms;
+    if (atoms[0].len > 0) fail(io, "{s}: those atoms are {s} and {s}", .{ name, atoms[0].text(), atoms[1].text() });
     fail(io, "{s}: those centres lie at {d:.1},{d:.1} and {d:.1},{d:.1} pixels from the top left corner, {d:.1} pixels apart in the picture", .{
         name, ends[0][0], ends[0][1], ends[1][0], ends[1][1], std.math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]),
     });
@@ -1175,6 +1263,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.list = true;
         } else if (eql(u8, arg, "--ligands-over")) {
             args.options.ligands_over = true;
+        } else if (eql(u8, arg, "--where-depth")) {
+            args.options.where_depth = true;
         } else if (eql(u8, arg, "--keep-frame")) {
             args.options.keep_frame = true;
         } else if (eql(u8, arg, "--trim")) {
@@ -1218,6 +1308,14 @@ pub fn main(init: std.process.Init) !u8 {
         } else {
             try args.inputs.append(arena, arg);
         }
+    }
+    if (!settle(&args)) {
+        fail(io, "too many --chain-style entries", .{});
+        return Exit.usage_error;
+    }
+    if (args.options.along != null and args.options.along == args.options.upright_axis) {
+        fail(io, "--along {d} and --upright-axis {d} name one axis, which cannot both point at the viewer and stand up the picture: give one of them", .{ args.options.along.?, args.options.along.? });
+        return Exit.usage_error;
     }
     // `view` writes the viewer to a page of its own and opens it.
     if (args.view) {
@@ -1523,6 +1621,7 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .hatch_invert = options.hatch_invert,
         .hatch_angle = options.hatch_angle,
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
+        .outline_color = if (options.ink) |rgb| zdepict.style.pack(rgb) else null,
         .over = options.over,
         .over_color = if (options.over_color) |rgb| zdepict.style.pack(rgb) else null,
         .over_scale = options.over_scale,
@@ -1633,6 +1732,11 @@ fn writePlaces(gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *con
     if (args.where_b) |selection| try zdepict.where(gpa, loaded, args.options, selection, .b_factor, w);
 }
 
+/// The selections of the `--where` options, by option, for `warnEmpty`.
+fn wheresOf(args: *const Args) [4]struct { []const u8, ?[]const u8 } {
+    return .{ .{ "--where", args.where }, .{ "--where-centroid", args.where_centroid }, .{ "--where-copies", args.where_copies }, .{ "--where-b", args.where_b } };
+}
+
 /// One input to one output file or to standard output.
 fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     const path = args.inputs.items[0];
@@ -1668,6 +1772,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         defer loaded.deinit();
         summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
         try writePlaces(gpa, &loaded, args, &places.writer);
+        warnEmpty(io, gpa, stem(path), &loaded, args.options, &wheresOf(args));
     } else {
         const source = zdepict.input.readFile(gpa, io, path) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
@@ -1682,6 +1787,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
         summary.component = null;
         try writePlaces(gpa, &loaded, args, &places.writer);
+        warnEmpty(io, gpa, stem(path), &loaded, args.options, &wheresOf(args));
     }
 
     if (args.output) |output| {
@@ -1696,6 +1802,56 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     if (args.verbose) report(io, stem(path), summary, out.written().len);
     if (places.written().len > 0) try std.Io.File.stdout().writeStreamingAll(io, places.written());
     return Exit.success;
+}
+
+/// Completes `args` once every option is read: `--upright-end` stands
+/// the axis of `--upright-axis` end up where that is given without
+/// `--upright`, and else implies `--upright`; `--style hidden` becomes
+/// `--chain-style '*=ligands-only'` after the chains given, so that a `*`
+/// of theirs comes first. False where there is no room for it.
+fn settle(args: *Args) bool {
+    const o = &args.options;
+    if (args.upright_end) {
+        if (o.upright_axis != null and !o.upright) o.axis_end = o.stand.thick_up else o.upright = true;
+    }
+    if (!args.style_hidden) return true;
+    if (args.chain_style_count == max_chain_colors) return false;
+    args.chain_styles[args.chain_style_count] = .{ .asym = "*", .style = null, .ligands = true };
+    args.chain_style_count += 1;
+    args.options.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
+    return true;
+}
+
+test "upright end turns an upright axis, and else stands the structure up" {
+    var alone: Args = .{};
+    try std.testing.expect(apply(&alone, "--upright-end", "thick"));
+    try std.testing.expect(settle(&alone));
+    try std.testing.expect(alone.options.upright and alone.options.stand.thick_up);
+    try std.testing.expectEqual(@as(?bool, null), alone.options.axis_end);
+    var axis: Args = .{};
+    try std.testing.expect(apply(&axis, "--upright-end", "thick"));
+    try std.testing.expect(apply(&axis, "--upright-axis", "8"));
+    try std.testing.expect(settle(&axis));
+    try std.testing.expect(!axis.options.upright);
+    try std.testing.expectEqual(@as(?bool, true), axis.options.axis_end);
+}
+
+test "style hidden leaves the chains to --chain-style and --style-where, and the ligands drawn" {
+    var args: Args = .{};
+    try std.testing.expect(apply(&args, "--style", "hidden"));
+    try std.testing.expect(apply(&args, "--chain-style", "A=cartoon"));
+    try std.testing.expect(settle(&args));
+    const draw = args.options.draw;
+    try std.testing.expectEqual(@as(?zdepict.style.Style, .cartoon), draw.chainEntry("A", 1).?.style);
+    const other = draw.chainEntry("B", 1).?;
+    try std.testing.expectEqual(@as(?zdepict.style.Style, null), other.style);
+    try std.testing.expect(other.ligands);
+    // A `*` given is over it.
+    var own: Args = .{};
+    try std.testing.expect(apply(&own, "--style", "hidden"));
+    try std.testing.expect(apply(&own, "--chain-style", "*=hidden"));
+    try std.testing.expect(settle(&own));
+    try std.testing.expect(!own.options.draw.chainEntry("B", 1).?.ligands);
 }
 
 fn parseSize(text: []const u8) ?u32 {
