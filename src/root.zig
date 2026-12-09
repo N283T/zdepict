@@ -82,6 +82,10 @@ pub const Options = struct {
     /// With `see_through`: the style the chains of the surface are also
     /// drawn in, under it.
     within: ?style.Style = null,
+    /// With `see_through`: draw the ligands over the glass, untinted.
+    ligands_over: bool = false,
+    /// With `see_through`: one colour for the glass, whatever the chains'.
+    glass: ?style.Rgb = null,
     /// Leave the drop shadow's room but draw none.
     shadowless: bool = false,
     /// Leave the room of this look around the picture, not of its own.
@@ -675,6 +679,8 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const given = options.draw.chain_styles;
     const under = try arena.alloc(style.ChainStyle, model.chains.len + given.len);
     const over = try arena.alloc(style.ChainStyle, model.chains.len + 1);
+    const alone = try arena.alloc(style.ChainStyle, model.chains.len + given.len);
+    const tinted = try arena.alloc(style.ChainColor, model.chains.len);
     var any = false;
     for (model.chains, 0..) |chain, i| {
         const id = chain.id(options.draw.chain_ids);
@@ -686,9 +692,12 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         else
             .{ .asym = id, .style = own, .ligands = !options.draw.hidesLigandsOf(id) };
         over[i] = .{ .asym = id, .style = if (is_surface) .surface else null };
+        alone[i] = .{ .asym = id, .style = null, .ligands = !options.draw.hidesLigandsOf(id) };
+        tinted[i] = .{ .asym = id, .rgb = options.glass orelse .{ 0, 0, 0 } };
     }
     if (!any) return rasterizeOnce(gpa, loaded, options);
     @memcpy(under[model.chains.len..], given);
+    @memcpy(alone[model.chains.len..], given);
     over[model.chains.len] = .{ .asym = "*", .style = null };
 
     var one = options;
@@ -703,6 +712,10 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     above.draw.ligands = .none;
     above.transparent = true;
     above.background = null;
+    if (options.glass != null) {
+        above.draw.chain_colors = tinted;
+        above.draw.paints = &.{};
+    }
 
     // A sticker has one border, around everything: the surface's. What
     // is under it is drawn without one, and a third picture, of the
@@ -751,6 +764,36 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
             base[k] = @intFromFloat(@round(std.math.clamp(mixed, 0, 255)));
         }
         base[3] = @intFromFloat(@round(std.math.clamp(a * 255, 0, 255)));
+    }
+    if (options.ligands_over and options.draw.ligands != .none) {
+        // The ligands once more, alone, over the glass.
+        var last = one;
+        last.draw.chain_styles = alone;
+        last.transparent = true;
+        last.background = null;
+        last.shadowless = true;
+        if (sticker) {
+            last.outline = below.outline;
+            last.scale_lines = false;
+            last.draw.look = .toon;
+            last.room_of = .sticker;
+        }
+        var ligands = try rasterizeOnce(gpa, loaded, last);
+        defer ligands.deinit(gpa);
+        i = 0;
+        while (i < image.rgba.len) : (i += 4) {
+            const top = ligands.rgba[i..][0..4];
+            const base = image.rgba[i..][0..4];
+            const a_top = @as(f32, @floatFromInt(top[3])) / 255;
+            if (a_top <= 0) continue;
+            const a_base = @as(f32, @floatFromInt(base[3])) / 255 * (1 - a_top);
+            const a = a_top + a_base;
+            for (0..3) |k| {
+                const mixed = (@as(f32, @floatFromInt(top[k])) * a_top + @as(f32, @floatFromInt(base[k])) * a_base) / a;
+                base[k] = @intFromFloat(@round(std.math.clamp(mixed, 0, 255)));
+            }
+            base[3] = @intFromFloat(@round(std.math.clamp(a * 255, 0, 255)));
+        }
     }
     return image;
 }
@@ -1052,6 +1095,51 @@ test "chalk fills more heavily when asked to" {
         for (image.rgba) |byte| sum.* += byte;
     }
     try std.testing.expect(sums[1] > sums[0]);
+}
+
+test "hiding every other chain leaves a chain the ligands deposited with it" {
+    const gpa = std.testing.allocator;
+    const with_auth =
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.auth_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ALA A A 1 0.0 0.0 0.0
+        \\C CA ALA A A 2 3.8 0.0 0.0
+        \\C CA ALA A A 3 7.0 2.0 0.5
+        \\ZN ZN ZN B A . 3.0 4.0 1.0
+        \\
+    ;
+    var loaded = try load(gpa, with_auth, .{});
+    defer loaded.deinit();
+    // The ligand has an id of its own, B, and the authors' id of chain A.
+    const kept = [_]style.ChainStyle{ .{ .asym = "*", .style = null }, .{ .asym = "A", .style = .cartoon } };
+    const alone = [_]style.ChainStyle{.{ .asym = "A", .style = .cartoon }};
+    var with_star = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .draw = .{ .chain_styles = &kept } });
+    defer with_star.deinit(gpa);
+    var without = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .draw = .{ .chain_styles = &alone } });
+    defer without.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, without.rgba, with_star.rgba);
+}
+
+test "ligands drawn over a see-through surface are not dimmed by it" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 120, .height = 90, .shadow = false, .see_through = 0.5, .glass = .{ 255, 255, 255 }, .draw = .{ .style = .surface, .ligands = .spheres } };
+    var under = try rasterize(gpa, &loaded, options);
+    defer under.deinit(gpa);
+    options.ligands_over = true;
+    var over = try rasterize(gpa, &loaded, options);
+    defer over.deinit(gpa);
+    try std.testing.expect(opaqueCount(&over) > opaqueCount(&under));
 }
 
 test "render writes a deterministic SVG" {

@@ -133,14 +133,23 @@ const Builder = struct {
 pub fn heteroHiddenBy(s: *const structure.Structure, options: style.Options, default: style.Style, ordinal: u32) bool {
     if (options.chain_styles.len == 0) return false;
     _ = default;
-    if (options.hidesLigandsOf(s.chainId(ordinal, options.chain_ids))) return true;
-    const auth = s.chainId(ordinal, .auth);
-    if (auth.len == 0) return false;
-    for (s.chains) |chain| {
-        if (!std.mem.eql(u8, chain.auth, auth)) continue;
-        if (options.hidesLigandsOf(chain.id(options.chain_ids))) return true;
+    // What is said of the ligand's own id by name comes first; then the
+    // chain it was deposited with; `*` speaks for a ligand only when it
+    // was deposited with no chain.
+    const own = s.chainId(ordinal, options.chain_ids);
+    for (options.chain_styles) |one| {
+        if (std.mem.eql(u8, one.asym, own)) return one.style == null and !one.ligands;
     }
-    return false;
+    const auth = s.chainId(ordinal, .auth);
+    var with_chain = false;
+    if (auth.len > 0) {
+        for (s.chains) |chain| {
+            if (!std.mem.eql(u8, chain.auth, auth)) continue;
+            with_chain = true;
+            if (options.hidesLigandsOf(chain.id(options.chain_ids))) return true;
+        }
+    }
+    return if (with_chain) false else options.hidesLigandsOf(own);
 }
 
 /// The styles a picture is drawn in. Chains may each have their own, so a
@@ -603,7 +612,7 @@ pub const SideColors = struct {
             color.* = scheme.ligand(atom);
             if (!std.mem.eql(u8, &atom.element, "C ")) continue;
             const chain = cursor.chainOf(s, atom) orelse continue;
-            color.* = if (cursor.residueOf(s, atom)) |r| scheme.residue(s.chains[chain], chain, r) else scheme.chain(s.chains[chain], chain);
+            color.* = if (cursor.residueOf(s, atom)) |r| scheme.residue(s.chains[chain], chain, r) else scheme.painted.group(atom.group) orelse scheme.chain(s.chains[chain], chain);
         }
         return .{ .shown = shown, .colors = colors };
     }
