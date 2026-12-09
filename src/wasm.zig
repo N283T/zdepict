@@ -47,6 +47,13 @@ const Slot = enum(usize) {
     /// 0xRRGGBB.
     ligand_carbon,
     chain_ids,
+    has_see_through,
+    /// 0 for nothing; otherwise one more than the style's number.
+    within,
+    ligands_over,
+    has_glass,
+    /// 0xRRGGBB.
+    glass,
     /// f32 from here on.
     outline,
     fog,
@@ -56,6 +63,8 @@ const Slot = enum(usize) {
     detail,
     contrast,
     gloss,
+    see_through,
+    fill,
     zoom,
     pan_x,
     pan_y,
@@ -445,14 +454,15 @@ export fn zs_chain_styles_clear() void {
 }
 
 /// Draws the chains with this `label_asym_id` in the style numbered
-/// `chosen` (as `zs_names` numbers them), or not at all when it is
-/// negative, in the pictures that follow. Returns 1 on success.
+/// `chosen` (as `zs_names` numbers them) in the pictures that follow; -1
+/// draws nothing of them, -2 only their ligands. Returns 1 on success.
 export fn zs_chain_style(ptr: [*]const u8, len: usize, chosen: i32) u32 {
     const styles = std.enums.values(zdepict.style.Style);
     const asym = gpa.dupe(u8, ptr[0..len]) catch return 0;
     chain_styles.append(gpa, .{
         .asym = asym,
         .style = if (chosen < 0) null else styles[@min(@as(usize, @intCast(chosen)), styles.len - 1)],
+        .ligands = chosen == -2,
     }) catch {
         gpa.free(asym);
         return 0;
@@ -575,6 +585,7 @@ fn options(width: u32, height: u32) zdepict.Options {
         for (0..3) |j| turn[i][j] = float(.turn, i * 3 + j);
     }
     const bg = int(.background);
+    const styles = std.enums.values(zdepict.style.Style);
     return .{
         .draw = .{
             .style = enumOf(zdepict.style.Style, .style),
@@ -610,6 +621,11 @@ fn options(width: u32, height: u32) zdepict.Options {
         .detail = float(.detail, 0),
         .contrast = float(.contrast, 0),
         .gloss = float(.gloss, 0),
+        .fill = float(.fill, 0),
+        .see_through = if (int(.has_see_through) != 0) float(.see_through, 0) else null,
+        .within = if (int(.within) > 0) styles[@min(int(.within), styles.len) - 1] else null,
+        .ligands_over = int(.ligands_over) != 0,
+        .glass = if (int(.has_glass) != 0) rgbOf(int(.glass)) else null,
         .supersample = std.math.clamp(int(.supersample), 1, 4),
     };
 }
