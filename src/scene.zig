@@ -132,12 +132,13 @@ const Builder = struct {
 /// `Passes`).
 pub fn heteroHiddenBy(s: *const structure.Structure, options: style.Options, default: style.Style, ordinal: u32) bool {
     if (options.chain_styles.len == 0) return false;
-    if (options.chainStyle(s.chainId(ordinal, options.chain_ids), default) == null) return true;
+    _ = default;
+    if (options.hidesLigandsOf(s.chainId(ordinal, options.chain_ids))) return true;
     const auth = s.chainId(ordinal, .auth);
     if (auth.len == 0) return false;
     for (s.chains) |chain| {
         if (!std.mem.eql(u8, chain.auth, auth)) continue;
-        if (options.chainStyle(chain.id(options.chain_ids), default) == null) return true;
+        if (options.hidesLigandsOf(chain.id(options.chain_ids))) return true;
     }
     return false;
 }
@@ -147,7 +148,8 @@ pub fn heteroHiddenBy(s: *const structure.Structure, options: style.Options, def
 /// style. Atoms that belong to no chain, and all hetero atoms, go with the
 /// picture's own style. A hetero atom is hidden when its own chain id is,
 /// and with the hidden chain whose author id it shares: the chain a ligand
-/// was deposited with.
+/// was deposited with. A chain may be hidden with its ligands left drawn
+/// (`style.ChainStyle.ligands`).
 pub const Passes = struct {
     default: style.Style,
     /// Per chain; `null` for a hidden one.

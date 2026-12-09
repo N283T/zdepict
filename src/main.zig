@@ -76,7 +76,16 @@ const usage =
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or
-    \\                          'A=sticks,C=hidden'
+    \\                          'A=sticks,C=hidden'. 'ligands-only' hides
+    \\                          a chain but not its ligands, and the id '*'
+    \\                          is every chain not named.
+    \\      --see-through <0..1>
+    \\                          Draw the surface this opaque over the rest,
+    \\                          so that what it hides shows through, such
+    \\                          as 0.35 (PNG)
+    \\      --within <style>    With --see-through: also draw the chains of
+    \\                          the surface in this style under it, such as
+    \\                          cartoon
     \\      --chain-ids <name>  label or auth: which id those two and a
     \\                          selection name a chain by, the file's own
     \\                          (label_asym_id, the default) or the authors'
@@ -122,6 +131,9 @@ const usage =
     \\      --scale <px/A>      Draw at this many pixels per Angstrom instead
     \\                          of fitting the picture: pictures drawn with
     \\                          one scale can be laid side by side
+    \\      --keep-frame        Fit the picture to the whole entry, whatever
+    \\                          is hidden, so that pictures of its parts
+    \\                          lie over one another
     \\      --trim              Make a PNG only as large as what is drawn and
     \\                          its margin; --width and --height are then
     \\                          the most it may be
@@ -246,7 +258,7 @@ const valued = [_][]const u8{
     "--fps",         "--first",         "--last",     "--stride",  "--frames",      "--smooth-frames", "--occlusion",
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
-    "--saturation",  "--scale",         "--element-color",
+    "--saturation",  "--scale",         "--element-color", "--see-through", "--within",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -369,11 +381,20 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             const at = std.mem.indexOfScalar(u8, pair, '=') orelse return false;
             if (at == 0 or args.chain_style_count == max_chain_colors) return false;
             const wanted = pair[at + 1 ..];
-            const chosen: ?style.Style = if (eql(u8, wanted, "hidden")) null else std.meta.stringToEnum(style.Style, wanted) orelse return false;
-            args.chain_styles[args.chain_style_count] = .{ .asym = pair[0..at], .style = chosen };
+            const ligands_only = eql(u8, wanted, "ligands-only");
+            const chosen: ?style.Style = if (eql(u8, wanted, "hidden") or ligands_only) null else std.meta.stringToEnum(style.Style, wanted) orelse return false;
+            args.chain_styles[args.chain_style_count] = .{ .asym = pair[0..at], .style = chosen, .ligands = ligands_only };
             args.chain_style_count += 1;
         }
         o.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
+    } else if (eql(u8, name, "--see-through")) {
+        const opacity = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(opacity >= 0 and opacity <= 1)) return false;
+        o.see_through = opacity;
+    } else if (eql(u8, name, "--within")) {
+        const chosen = std.meta.stringToEnum(style.Style, value) orelse return false;
+        if (chosen == .surface or chosen == .auto) return false;
+        o.within = chosen;
     } else if (eql(u8, name, "--ligand-carbon")) {
         o.draw.ligand_carbon = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--links")) {
@@ -577,6 +598,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.verbose = true;
         } else if (eql(u8, arg, "--reassign-ss")) {
             args.options.reassign_ss = true;
+        } else if (eql(u8, arg, "--keep-frame")) {
+            args.options.keep_frame = true;
         } else if (eql(u8, arg, "--trim")) {
             args.options.trim = true;
         } else if (eql(u8, arg, "--scale-lines")) {
