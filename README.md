@@ -435,8 +435,8 @@ Drag turns the picture, shift-drag rolls it, right-drag (or Control-drag, or
 two fingers) moves it, the wheel zooms, and a click names the residue under
 it.
 
-The bar at the top is a menu, each entry a picture over its name; where
-the names do not fit on one row they go and the pictures stay. Open
+The bar at the top is a menu, each entry a picture over its name. It keeps
+to one row: what does not fit goes under the dots at its end. Open
 opens another file (dropping one on the page does too), Snapshot saves
 the picture as it is (a PNG unless Settings says otherwise), Pick names what the pointer is on, Spin turns the
 view, Reset puts it back (as a double-click on the picture does), and Clear
@@ -524,6 +524,7 @@ The gear beside them opens Settings, which the browser remembers:
 - **Spin**: how fast and which way Spin turns the view.
 - **Mouse**: `zmolsnap` (drag turns, right-drag moves) or `3-button`, as in
   ChimeraX and PyMOL (drag turns, middle-drag moves, right-drag zooms).
+- **Menu bar**: which entries are on the bar, and in which order.
 - **Moving view**: `auto` gives up smoothness or frames where the graphics
   processor cannot keep pace; `full` never does.
 

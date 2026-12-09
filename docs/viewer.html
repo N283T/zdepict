@@ -80,15 +80,30 @@
   #pace:not(.slowed) { min-width: 0; padding: 5px 8px; }
   #pace:not(.slowed) span { display: none; }
   #pace:not(.slowed) .icon { color: var(--dim); }
-  /* The bar keeps to one row: where it does not fit, the names go and the
-     pictures stay; narrower still, it scrolls sideways. The names keep
-     their height, so the bar is as tall either way. */
+  /* The bar keeps to one row: what does not fit on it goes under the dots
+     at its end, in the same order. */
   #panel::-webkit-scrollbar { display: none; }
-  #panel.tight .tool { min-width: 0; }
+  #panel .tool[hidden], #more[hidden], #panel .rule[hidden] { display: none; }
+  #more { align-self: stretch; padding: 0 6px; border: 0; color: var(--dim); }
+  #more[aria-expanded=true] { background: var(--tint); color: var(--accent); }
+  #moreMenu { position: fixed; display: none; flex-direction: column; gap: 2px; padding: 4px; background: var(--solid);
+    border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); z-index: 5; }
+  #moreMenu.open { display: flex; }
+  #moreMenu .tool { display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 8px; border: 1px solid transparent;
+    background: transparent; color: var(--text); cursor: pointer; white-space: nowrap; font-size: 12px; }
+  #moreMenu .tool[hidden] { display: none; }
+  #moreMenu .tool .icon { width: 18px; height: 18px; stroke-width: 1.7; }
+  #moreMenu .tool:hover { background: var(--fill-strong); }
+  #moreMenu .tool[aria-pressed=true], #moreMenu .tool:has(input:checked) { background: var(--tint); color: var(--accent); }
   /* On a narrow window the panel lies over the picture: the bar keeps to
      what is left beside it. */
   @media (max-width: 700px) { body.side-open #panel { max-width: max(120px, calc(100% - var(--side-width, 300px) - 20px)); } }
-  #panel.tight .tool span { width: 0; overflow: hidden; visibility: hidden; }
+  /* The list under Settings of what is on the bar, and in which order. */
+  #barList { display: flex; flex-direction: column; gap: 2px; }
+  #barList .item { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+  #barList .item label { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; }
+  #barList .item button { padding: 0 7px; line-height: 20px; color: var(--dim); }
+  #barList .item button:disabled { opacity: 0.3; }
 
   #side { position: fixed; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; width: var(--side-width, 300px); max-width: 100%;
     box-sizing: border-box; overflow-y: auto; background: var(--solid); border-left: 1px solid var(--line); }
@@ -197,12 +212,8 @@
   #fold { align-self: stretch; padding: 0 3px; border: 0; border-radius: 0; color: var(--dim); }
   #fold .icon { width: 14px; height: 14px; }
   body.bare #panel > :not(#fold) { display: none; }
-  /* Put away, the bar is as tall as it was: one tool stays, unseen and of
-     no width, to hold the height. */
-  body.bare #panel > #open { display: flex; visibility: hidden; width: 0; min-width: 0; padding-left: 0; padding-right: 0;
-    border-left: 0; border-right: 0; margin-left: -2px; overflow: hidden; }
   body.bare #fold .icon { transform: scaleX(-1); }
-  body.bare #bar, body.bare #hints, body.bare #about, body.bare #player { display: none; }
+  body.bare #bar, body.bare #hints, body.bare #about, body.bare #player, body.bare #moreMenu { display: none; }
   .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
     stroke-linejoin: round; flex: none; }
   #player button { display: inline-flex; align-items: center; gap: 5px; }
@@ -241,21 +252,21 @@
 <div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or GRO, or a small molecule: a chemical component, SDF, MOL, MOL2 or XYZ<br>optionally .gz or .zst<br>then, or together with it, a trajectory: XTC, TRR or DCD</div>
 <div id="panel" role="toolbar" aria-label="Menu">
   <button id="fold" title="Put the menu and the rest away (H)" aria-label="Put the menu away" aria-expanded="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
-  <button id="open" class="tool" title="Open a structure file, and a trajectory with it or after it"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
-  <button class="tool" data-menu="save" aria-pressed="false" title="Save a picture or an animation: choose the format, the size and the background"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg><span>Save</span></button>
-  <button id="snap" class="tool" title="Snapshot: the picture as it is now, saved as Settings has it (a PNG to begin with)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Snapshot</span></button>
-  <span class="rule"></span>
-  <button class="tool" data-menu="style" aria-pressed="false" title="Style: how the structure is drawn, and the look of the picture"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="4"/><circle cx="17" cy="17" r="3"/><path d="M11 11l3.8 3.8"/></svg><span>Style</span></button>
-  <button class="tool" data-menu="colour" aria-pressed="false" title="Colour: the colouring, the background and the chains"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.2 6 10.5a6 6 0 0 1-12 0C6 9.2 12 3 12 3z"/></svg><span>Colour</span></button>
-  <span class="rule"></span>
-  <button id="pick" class="tool" title="Pick: point at a residue to see which it is, click to pick it out (P)" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Pick</span></button>
-  <label class="tool" title="Spin"><input id="spin" type="checkbox" hidden aria-label="Spin"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg><span>Spin</span></label>
-  <button id="reset" class="tool" title="Reset the view (double-click the picture)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg><span>Reset</span></button>
-  <button id="clear" class="tool" title="Clear what was done by hand: painted colours, side chains, the picked residue, and the chains' own colours and styles"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h11M5.6 13.4l7.8-7.8a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20H8.6l-3-3a2.5 2.5 0 0 1 0-3.6zM10 9l6 6"/></svg><span>Clear</span></button>
-  <span class="rule"></span>
+  <button id="open" class="tool" data-tool="open" data-group="file" title="Open a structure file, and a trajectory with it or after it"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
+  <button class="tool" data-tool="save" data-group="file" data-menu="save" aria-pressed="false" title="Save a picture or an animation: choose the format, the size and the background"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg><span>Save</span></button>
+  <button id="snap" class="tool" data-tool="snap" data-group="file" title="Snapshot: the picture as it is now, saved as Settings has it (a PNG to begin with)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Snapshot</span></button>
+  <button class="tool" data-tool="style" data-group="look" data-menu="style" aria-pressed="false" title="Style: how the structure is drawn, and the look of the picture"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="4"/><circle cx="17" cy="17" r="3"/><path d="M11 11l3.8 3.8"/></svg><span>Style</span></button>
+  <button class="tool" data-tool="colour" data-group="look" data-menu="colour" aria-pressed="false" title="Colour: the colouring, the background and the chains"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.2 6 10.5a6 6 0 0 1-12 0C6 9.2 12 3 12 3z"/></svg><span>Colour</span></button>
+  <button id="pick" class="tool" data-tool="pick" data-group="view" title="Pick: point at a residue to see which it is, click to pick it out (P)" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Pick</span></button>
+  <label class="tool" data-tool="spin" data-group="view" title="Spin"><input id="spin" type="checkbox" hidden aria-label="Spin"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg><span>Spin</span></label>
+  <button id="reset" class="tool" data-tool="reset" data-group="view" title="Reset the view (double-click the picture)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg><span>Reset</span></button>
+  <button id="clear" class="tool" data-tool="clear" data-group="view" title="Clear what was done by hand: painted colours, side chains, the picked residue, and the chains' own colours and styles"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h11M5.6 13.4l7.8-7.8a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20H8.6l-3-3a2.5 2.5 0 0 1 0-3.6zM10 9l6 6"/></svg><span>Clear</span></button>
+  <button id="more" title="More: what does not fit on the bar" aria-label="More" aria-expanded="false" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></svg></button>
+  <span class="rule" id="paceRule"></span>
   <button id="pace" class="tool" title="Refresh: draw the moving view at full speed again"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.5L20 9M20 4v5h-5M20 13a8 8 0 0 1-14 4.5L4 15M4 20v-5h5"/></svg><span>Refresh</span></button>
   <input id="file" type="file" multiple hidden>
 </div>
+<div id="moreMenu" role="menu" aria-label="More"></div>
 <aside id="side">
   <div class="top"><span id="sideTitle">Style</span><button id="sideClose" title="Hide this panel">×</button></div>
   <div class="menu" data-menu="style">
@@ -369,6 +380,9 @@
       <option value="">zmolsnap</option><option value="three">3-button</option></select></label>
     <label class="field" title="The view while it moves: auto gives up smoothness or frames where the graphics processor cannot keep pace; full never does, however slow it gets"><span>Moving view</span><select id="pace2">
       <option value="">auto</option><option value="full">full</option></select></label>
+  </div></details>
+  <details open><summary>Menu bar</summary><div class="body">
+    <div id="barList" title="What is on the menu bar, and in which order"></div>
   </div></details>
   <div class="body"><p class="note">Settings, and what was last chosen under Save, are kept in this browser.</p>
     <div class="acts"><button id="settingsReset" title="Every setting here, and the choices under Save, back to what they are at first">Reset settings</button></div></div>
@@ -719,12 +733,45 @@ let hasModel = false, info = null, picked = null;
 let frameName = "", notice = "", making = false;
 let setBare = () => {};
 // The menu bar on one row: with the names where they fit, without where not.
+// What is on it and in which order is set under Settings; a line parts
+// one group from the next. What does not fit goes under the dots.
+const barFirst = ["open", "save", "snap", "style", "colour", "pick", "spin", "reset", "clear"];
+let barOrder = barFirst.map(id => ({ id, on: true }));
 function fitBar() {
-  const bar = document.getElementById("panel");
-  // Put away, it stays as tall as it was.
+  const bar = document.getElementById("panel"), more = document.getElementById("more"), box = document.getElementById("moreMenu");
+  // Put away, it stays as it was.
   if (document.body.classList.contains("bare")) return;
-  bar.classList.remove("tight");
-  if (bar.scrollWidth > bar.clientWidth + 0.5) bar.classList.add("tight");
+  for (const rule of bar.querySelectorAll(".rule.auto")) rule.remove();
+  const shown = [];
+  let group = "";
+  for (const { id, on } of barOrder) {
+    const tool = document.querySelector(`[data-tool=${id}]`);
+    tool.hidden = !on;
+    if (on && group && tool.dataset.group !== group) {
+      const rule = document.createElement("span");
+      rule.className = "rule auto";
+      bar.insertBefore(rule, more);
+    }
+    bar.insertBefore(tool, more);
+    if (on) { shown.push(tool); group = tool.dataset.group; }
+  }
+  more.hidden = true;
+  if (bar.scrollWidth <= bar.clientWidth + 0.5) { showMore(false); return; }
+  more.hidden = false;
+  while (shown.length > 1 && bar.scrollWidth > bar.clientWidth + 0.5) {
+    box.prepend(shown.pop());
+    while (more.previousElementSibling && more.previousElementSibling.classList.contains("rule")) more.previousElementSibling.remove();
+  }
+  if (box.classList.contains("open")) showMore(true);
+}
+function showMore(open) {
+  const more = document.getElementById("more"), box = document.getElementById("moreMenu");
+  box.classList.toggle("open", open);
+  more.setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  const at = more.getBoundingClientRect();
+  box.style.top = at.bottom + 8 + "px";
+  box.style.left = Math.max(10, Math.min(at.left, innerWidth - box.offsetWidth - 10)) + "px";
 }
 // From Settings: how fast and which way Spin turns, whether the moving view
 // may slow itself, and which mouse buttons do what.
@@ -3015,7 +3062,50 @@ function wire() {
   // are the file's and do not.
   for (const name of ["saveFormat", "filmFormat", "saveFrame", "saveShape", "saveWide", "saveHigh", "saveSize", "saveWidth", "saveSamples",
     "saveMotion", "gifSize", "saveSeconds", "saveSwing", "saveFps", "saveBack", "saveBackColor", "saveTrim"]) remember(name);
+  // The bar's own list: each entry on or off, and moved up or down.
+  const barNames = { open: "Open", save: "Save", snap: "Snapshot", style: "Style", colour: "Colour", pick: "Pick", spin: "Spin", reset: "Reset", clear: "Clear" };
+  const listBar = keep => {
+    if (keep) { try { localStorage.setItem("zmolsnap.bar", JSON.stringify(barOrder)); } catch { /* no storage here */ } }
+    const list = document.getElementById("barList");
+    list.textContent = "";
+    barOrder.forEach((entry, index) => {
+      const item = document.createElement("div"), label = document.createElement("label"), box = document.createElement("input");
+      item.className = "item";
+      box.type = "checkbox";
+      box.checked = entry.on;
+      box.addEventListener("change", () => { entry.on = box.checked; listBar(true); });
+      label.append(box, barNames[entry.id]);
+      item.append(label);
+      for (const [text, step, title] of [["↑", -1, "Earlier on the bar"], ["↓", 1, "Later on the bar"]]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = text;
+        button.title = title;
+        button.setAttribute("aria-label", `${barNames[entry.id]}: ${title.toLowerCase()}`);
+        button.disabled = index + step < 0 || index + step >= barOrder.length;
+        button.addEventListener("click", () => {
+          barOrder.splice(index, 1);
+          barOrder.splice(index + step, 0, entry);
+          listBar(true);
+        });
+        item.append(button);
+      }
+      list.append(item);
+    });
+    fitBar();
+  };
+  try {
+    // What was stored counts where it names every entry once.
+    const was = JSON.parse(localStorage.getItem("zmolsnap.bar") || "null");
+    if (Array.isArray(was) && was.length === barFirst.length && barFirst.every(id => was.filter(entry => entry && entry.id === id).length === 1)) {
+      barOrder = was.map(entry => ({ id: entry.id, on: entry.on !== false }));
+    }
+  } catch { /* no storage here, or not a list */ }
+  listBar(false);
   document.getElementById("settingsReset").addEventListener("click", () => {
+    barOrder = barFirst.map(id => ({ id, on: true }));
+    try { localStorage.removeItem("zmolsnap.bar"); } catch { /* no storage here */ }
+    listBar(false);
     for (const [name, box, first] of kept) {
       if (box.type === "checkbox") box.checked = first; else box.value = first;
       try { localStorage.removeItem("zmolsnap." + name); } catch { /* no storage here */ }
@@ -3067,11 +3157,20 @@ function wire() {
   addEventListener("pointerdown", event => {
     if (!cards.some(([button, card]) => card.contains(event.target) || event.target === button)) showCard(null, false);
   });
+  // The dots at the end of the bar, and what is under them.
+  const more = document.getElementById("more"), moreMenu = document.getElementById("moreMenu");
+  more.addEventListener("click", event => { event.stopPropagation(); showMore(!moreMenu.classList.contains("open")); });
+  moreMenu.addEventListener("click", () => showMore(false));
+  addEventListener("pointerdown", event => { if (!moreMenu.contains(event.target) && !more.contains(event.target)) showMore(false); });
   // Put away, the picture has the page; the panel that was open comes back
   // with the rest.
   let keptMenu = "";
   setBare = bare => {
     if (bare === document.body.classList.contains("bare")) return;
+    // Put away, the bar is as tall as it was.
+    const bar = document.getElementById("panel");
+    bar.style.height = bare ? bar.offsetHeight + "px" : "";
+    showMore(false);
     document.body.classList.toggle("bare", bare);
     const fold = document.getElementById("fold");
     fold.setAttribute("aria-expanded", String(!bare));
