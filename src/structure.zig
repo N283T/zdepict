@@ -20,8 +20,10 @@
 //! - Of a residue's alternate locations one is kept: the one
 //!   `Options.altloc` names, or else the first `label_alt_id` of the file.
 //!   A residue without that one keeps its first where it has several, and
-//!   none where it has one other alone (a water or ligand placed only in
-//!   another conformation).
+//!   of one that has one other alone a polymer residue keeps it, so that its
+//!   chain does not break, and a water or ligand none (it is placed only in
+//!   another conformation). Every residue with alternate locations is
+//!   recorded in `Structure.alternates`, whichever is kept.
 //! - Water (`HOH`, `DOD`) and hydrogen atoms are dropped everywhere;
 //!   `Options.waters` keeps the water, as hetero atoms of one atom each.
 //! - Every other atom outside a polymer residue is a hetero atom. This
@@ -224,6 +226,11 @@ pub fn isWater(atom: Atom) bool {
     return atom.hetero and (atom.comp_key == water or atom.comp_key == heavy);
 }
 
+/// Whether `comp` is the component id of a water.
+fn isWaterName(comp: []const u8) bool {
+    return std.mem.eql(u8, comp, "HOH") or std.mem.eql(u8, comp, "DOD");
+}
+
 pub fn nameKey(text: []const u8) u32 {
     return @truncate(std.hash.Wyhash.hash(0x6e616d65, text));
 }
@@ -231,8 +238,50 @@ pub fn nameKey(text: []const u8) u32 {
 /// `Structure.ring_rank` of what is not a polymer chain.
 pub const no_rank = std.math.maxInt(u32);
 
+/// A residue of the file with alternate locations (`label_alt_id`), in
+/// the asymmetric unit, whichever of them is kept.
+pub const Alternate = struct {
+    asym: []const u8,
+    auth: []const u8,
+    comp: []const u8,
+    /// `Atom.number` and `Atom.insertion`.
+    number: i32,
+    insertion: u8 = ' ',
+    /// In a polymer chain, not a ligand or a water.
+    polymer: bool,
+    /// Its alternate locations, in the order of the file (at most eight).
+    letters: [8]Letter = undefined,
+    letter_count: u8 = 0,
+
+    pub const Letter = struct {
+        bytes: [4]u8 = undefined,
+        len: u8 = 0,
+        /// Its rows, those of hydrogen aside.
+        atoms: u32 = 0,
+        /// The sum of their occupancies, of those that give one.
+        occupancy_sum: f32 = 0,
+        occupied: u32 = 0,
+
+        pub fn text(self: *const Letter) []const u8 {
+            return self.bytes[0..self.len];
+        }
+
+        /// The mean occupancy of its atoms, where the file gives one.
+        pub fn occupancy(self: Letter) ?f32 {
+            if (self.occupied == 0) return null;
+            return self.occupancy_sum / @as(f32, @floatFromInt(self.occupied));
+        }
+    };
+
+    pub fn all(self: *const Alternate) []const Letter {
+        return self.letters[0..self.letter_count];
+    }
+};
+
 pub const Structure = struct {
     arena: std.heap.ArenaAllocator,
+    /// The residues of the file with alternate locations.
+    alternates: []Alternate = &.{},
     /// Set when `atoms`, `residue_store` and `trace_rows` are not the
     /// arena's but this allocator's, each a block of its own.
     heap: ?Allocator = null,
@@ -530,7 +579,8 @@ pub const Options = struct {
     /// The alternate location (`label_alt_id`, column 17 of a PDB file)
     /// kept: this one where a residue has it, else, of a residue that has
     /// several others, its first, and of one that has one other alone,
-    /// nothing; `null` is the first of the file.
+    /// that one in a polymer and nothing outside one; `null` is the first
+    /// of the file.
     altloc: ?[]const u8 = null,
     /// The alternate location kept of some residues in place of `altloc`,
     /// by `alternateKey`.
@@ -568,6 +618,7 @@ const AtomField = enum {
     label_entity_id,
     auth_seq_id,
     B_iso_or_equiv,
+    occupancy,
     label_alt_id,
     pdbx_PDB_ins_code,
 };
@@ -696,6 +747,8 @@ pub const AtomRow = struct {
     /// Anything that differs between two models.
     model: ?u64 = null,
     b_factor: f32 = 0,
+    /// `occupancy`, where the file gives it.
+    occupancy: ?f32 = null,
     /// `auth_seq_id`, when the format has one apart from `seq`.
     number: ?i32 = null,
     /// See `Atom.insertion`.
@@ -768,6 +821,9 @@ pub const Builder = struct {
     altloc_seen: bool = false,
     /// Set while the rows `deferred` held are placed.
     settling: bool = false,
+    /// The residues with alternate locations, and where each is in it.
+    alternates: std.ArrayList(Alternate) = .empty,
+    alternate_at: std.AutoHashMapUnmanaged(u64, u32) = .empty,
     /// Coordinate rows of the first model seen so far.
     rows: usize = 0,
     trace_rows: std.ArrayList(u32) = .empty,
@@ -1009,6 +1065,7 @@ pub const Builder = struct {
             .entity = get(values, AtomField.label_entity_id),
             .model = if (get(values, AtomField.pdbx_PDB_model_num)) |model| key(model) else null,
             .b_factor = std.fmt.parseFloat(f32, get(values, AtomField.B_iso_or_equiv) orelse "0") catch 0,
+            .occupancy = if (get(values, AtomField.occupancy)) |text| std.fmt.parseFloat(f32, text) catch null else null,
             .number = if (get(values, AtomField.auth_seq_id)) |text| std.fmt.parseInt(i32, text, 10) catch null else null,
             .insertion = insertionOf(get(values, AtomField.pdbx_PDB_ins_code)),
         });
@@ -1057,9 +1114,10 @@ pub const Builder = struct {
     }
 
     /// At the end of a residue: if it had no row at `altloc` it keeps the
-    /// first alternate location it had instead where it had several, and
-    /// none where it had one alone: what exists only in another
-    /// conformation is not in this one.
+    /// first alternate location it had instead where it had several, or
+    /// where it had one alone and is a polymer residue, and else none: a
+    /// ligand or water that exists only in another conformation is not in
+    /// this one.
     fn settleAlternates(self: *Builder) Allocator.Error!void {
         defer {
             self.deferred.clearRetainingCapacity();
@@ -1070,12 +1128,53 @@ pub const Builder = struct {
         const several = for (self.deferred.items[1..]) |one| {
             if (!std.mem.eql(u8, one.alt.?, first)) break true;
         } else false;
-        if (!several) return;
+        // A polymer residue in another conformation alone is still a link
+        // of its chain.
+        const polymer = self.deferred.items[0].seq != null and !isWaterName(self.deferred.items[0].comp);
+        if (!several and !polymer) return;
         self.settling = true;
         defer self.settling = false;
         self.kept_alt = first;
         const rows = try self.scratch.dupe(AtomRow, self.deferred.items);
         for (rows) |one| try self.place(one);
+    }
+
+    /// Counts the row `a`, at alternate location `alt`, in its residue's
+    /// `Alternate`.
+    fn noteAlternate(self: *Builder, a: AtomRow, alt: []const u8) Allocator.Error!void {
+        var hasher = std.hash.Wyhash.init(0);
+        hasher.update(a.asym);
+        hasher.update(std.mem.asBytes(&a.residue_key));
+        hasher.update(a.comp);
+        const entry = try self.alternate_at.getOrPut(self.scratch, hasher.final());
+        if (!entry.found_existing) {
+            entry.value_ptr.* = @intCast(self.alternates.items.len);
+            try self.alternates.append(self.scratch, .{
+                .asym = a.asym,
+                .auth = a.auth orelse a.asym,
+                .comp = a.comp,
+                .number = a.number orelse a.seq orelse 0,
+                .insertion = a.insertion,
+                .polymer = a.seq != null and !isWaterName(a.comp),
+            });
+        }
+        const record = &self.alternates.items[entry.value_ptr.*];
+        const letter = for (record.letters[0..record.letter_count]) |*one| {
+            if (std.mem.eql(u8, one.text(), alt)) break one;
+        } else add: {
+            if (record.letter_count == record.letters.len or alt.len > 4) return;
+            const one = &record.letters[record.letter_count];
+            one.* = .{};
+            @memcpy(one.bytes[0..alt.len], alt);
+            one.len = @intCast(alt.len);
+            record.letter_count += 1;
+            break :add one;
+        };
+        letter.atoms += 1;
+        if (a.occupancy) |occupancy| {
+            letter.occupancy_sum += occupancy;
+            letter.occupied += 1;
+        }
     }
 
     /// Adds an atom that is to be drawn, but for its alternate location.
@@ -1100,6 +1199,7 @@ pub const Builder = struct {
         if (a.alt) |alt| {
             // Without a letter asked for, the file's first is the one.
             if (self.altloc == null) self.altloc = alt;
+            if (!self.settling) try self.noteAlternate(a, alt);
             if (!self.settling) {
                 const wanted = if (self.altloc_by_residue) |by|
                     by.get(alternateKey(asym, a.number orelse a.seq orelse 0, a.insertion, nameKey(comp))) orelse self.altloc.?
@@ -1673,6 +1773,13 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
         }
     }
     result.chains = chains;
+    const alternates = try arena.dupe(Alternate, builder.alternates.items);
+    for (alternates) |*one| {
+        one.asym = try arena.dupe(u8, one.asym);
+        one.auth = try arena.dupe(u8, one.auth);
+        one.comp = try arena.dupe(u8, one.comp);
+    }
+    result.alternates = alternates;
     if (!handed) result.atoms = try arena.dupe(Atom, builder.atoms.items);
     result.hetero_count = builder.hetero_count;
     result.recorded_ss = builder.ranges.items.len > 0;
@@ -1825,17 +1932,19 @@ test "the alternate location asked for is kept where a residue has it, and what 
     defer first.deinit();
     var second = try read(std.testing.allocator, alternates, .{ .altloc = "B", .waters = true });
     defer second.deinit();
-    // GLY 2 and the first water are at A alone, and are left out at B; the
-    // second water is at B alone, and is left out by default. SER 4, at C
-    // and D, keeps C either way.
+    // The first water is at A alone, and is left out at B; the second
+    // water is at B alone, and is left out by default. GLY 2, at A alone,
+    // is kept at B too, being in the chain, so that the chain does not
+    // break. SER 4, at C and D, keeps C either way.
     try std.testing.expectEqual(@as(usize, 8), first.atoms.len);
-    try std.testing.expectEqual(@as(usize, 7), second.atoms.len);
+    try std.testing.expectEqual(@as(usize, 8), second.atoms.len);
     try std.testing.expectEqual(@as(usize, 4), first.chains[0].residues.len);
-    try std.testing.expectEqual(@as(usize, 3), second.chains[0].residues.len);
+    try std.testing.expectEqual(@as(usize, 4), second.chains[0].residues.len);
     try std.testing.expectEqual(@as(f32, 0), first.chains[0].residues[0].trace[1]);
     try std.testing.expectEqual(@as(f32, 2), second.chains[0].residues[0].trace[1]);
-    try std.testing.expectEqual(@as(f32, 7), second.chains[0].residues[1].trace[0]);
-    try std.testing.expectEqual(@as(f32, 0), second.chains[0].residues[2].trace[1]);
+    try std.testing.expectEqual(@as(f32, 4), second.chains[0].residues[1].trace[0]);
+    try std.testing.expectEqual(@as(f32, 7), second.chains[0].residues[2].trace[0]);
+    try std.testing.expectEqual(@as(f32, 0), second.chains[0].residues[3].trace[1]);
     var waters = [2][2]f32{ .{ 0, 0 }, .{ 0, 0 } };
     for ([_]*const Structure{ &first, &second }, &waters) |s, *xs| {
         var k: usize = 0;
@@ -1849,11 +1958,54 @@ test "the alternate location asked for is kept where a residue has it, and what 
     try std.testing.expectEqual([2]f32{ 5, 7 }, waters[0]);
     try std.testing.expectEqual([2]f32{ 6, 7 }, waters[1]);
     // The ligand's two atoms, at A and at B.
-    for (first.atoms[4..6], second.atoms[3..5]) |a, b| {
+    for (first.atoms[4..6], second.atoms[4..6]) |a, b| {
         try std.testing.expect(a.hetero and b.hetero and !isWater(a) and !isWater(b));
         try std.testing.expectEqual(@as(f32, 0), a.pos[2]);
         try std.testing.expectEqual(@as(f32, 3), b.pos[2]);
     }
+    // Every residue with alternates is recorded, whichever was kept.
+    for ([_]*const Structure{ &first, &second }) |s| {
+        try std.testing.expectEqual(@as(usize, 6), s.alternates.len);
+        const ser = s.alternates[2];
+        try std.testing.expectEqualStrings("SER", ser.comp);
+        try std.testing.expect(ser.polymer);
+        try std.testing.expectEqual(@as(usize, 2), ser.all().len);
+        try std.testing.expectEqualStrings("D", ser.all()[1].text());
+        const lig = s.alternates[3];
+        try std.testing.expect(!lig.polymer);
+        try std.testing.expectEqual(@as(u32, 2), lig.all()[0].atoms);
+        try std.testing.expectEqual(@as(?f32, null), lig.all()[0].occupancy());
+    }
+}
+
+test "alternates record their occupancies" {
+    const file =
+        \\data_OCC
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_alt_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\_atom_site.occupancy
+        \\ATOM C CA . ALA A 1 1.0 0.0 0.0 1.00
+        \\HETATM S S B SO4 B . 0.0 9.0 0.0 0.40
+        \\HETATM O O1 B SO4 B . 1.0 9.0 0.0 0.30
+        \\
+    ;
+    var s = try read(std.testing.allocator, file, .{ .altloc = "A" });
+    defer s.deinit();
+    // The sulphate is at B alone, and not drawn at A, but recorded.
+    try std.testing.expectEqual(@as(usize, 1), s.atoms.len);
+    try std.testing.expectEqual(@as(usize, 1), s.alternates.len);
+    const letter = s.alternates[0].all()[0];
+    try std.testing.expectEqualStrings("B", letter.text());
+    try std.testing.expectApproxEqAbs(@as(f32, 0.35), letter.occupancy().?, 1e-5);
 }
 
 test "the water is kept when asked for, as a hetero atom of its own" {

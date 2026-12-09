@@ -438,7 +438,17 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
         }
         const kind = if (protein * 2 >= chain.residues.len) "protein" else "nucleic";
         const copy: Copy = .{ .number = if (copied) s.copyOf(chain.ordinal) else 0 };
-        try w.print("chain\t{s}{f}\tauth {s}{f}\t{s}\t{d} residues\n", .{ chain.asym, copy, chain.id(.auth), copy, kind, chain.residues.len });
+        try w.print("chain\t{s}{f}\tauth {s}{f}\t{s}\t{d} residues", .{ chain.asym, copy, chain.id(.auth), copy, kind, chain.residues.len });
+        // Its residues with alternate locations, and their letters.
+        var letters: Letters = .{};
+        var residues: usize = 0;
+        for (s.alternates) |*one| {
+            if (!one.polymer or !std.mem.eql(u8, one.asym, chain.asym)) continue;
+            residues += 1;
+            letters.add(one);
+        }
+        if (residues > 0) try w.print("\taltlocs {f} in {d} residues", .{ letters, residues });
+        try w.writeByte('\n');
     }
     // Hetero atoms of one residue are consecutive, and so are the residues
     // of one chain id.
@@ -467,16 +477,87 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
         });
         if (copies > 1) try w.print(" in {d} residues", .{copies});
         const name = s.componentName(first.comp_key);
-        if (name.len > 0) {
+        var letters: Letters = .{};
+        for (s.alternates) |*one| {
+            if (one.polymer or !std.mem.eql(u8, one.asym, s.chainId(first.chain, .label))) continue;
+            if (structure.nameKey(one.comp) != first.comp_key) continue;
+            letters.add(one);
+        }
+        if (name.len > 0 or letters.count > 0) {
             try w.writeByte('\t');
             try writeField(w, name);
         }
+        if (letters.count > 0) try w.print("\taltlocs {f}", .{letters});
         try w.writeByte('\n');
     }
-    if (waters > 0) try w.print("waters\t{d}\n", .{waters});
+    // The ligands at another alternate location alone, which are not
+    // drawn at this one: by residue, as they are in the file.
+    // Waters are counted alone.
+    var other_waters: usize = 0;
+    for (s.alternates) |*one| {
+        if (one.polymer or isDrawn(s, one)) continue;
+        if (std.mem.eql(u8, one.comp, "HOH") or std.mem.eql(u8, one.comp, "DOD")) {
+            other_waters += 1;
+            continue;
+        }
+        const kept = one.all()[0];
+        try w.print("ligand\t{s}\tchain {s}\tauth {s}\t{d} atoms\t", .{ one.comp, one.asym, one.auth, kept.atoms });
+        try writeField(w, s.componentName(structure.nameKey(one.comp)));
+        var letters: Letters = .{};
+        letters.add(one);
+        try w.print("\tonly at altloc {f}\n", .{letters});
+    }
+    if (waters > 0 or other_waters > 0) {
+        try w.print("waters\t{d}", .{waters});
+        if (other_waters > 0) try w.print("\t{d} more only at another altloc", .{other_waters});
+        try w.writeByte('\n');
+    }
     for (s.assemblies) |assembly| {
         try w.print("assembly\t{s}\t{d} {s}\n", .{ assembly.id, assembly.copies, if (assembly.copies == 1) "copy" else "copies" });
     }
+}
+
+/// The alternate locations of some residues, in the order first seen,
+/// each with the mean occupancy of its atoms over them where the file
+/// gives occupancies: `A 0.60,B 0.40`, or `A,B` without.
+const Letters = struct {
+    letters: [8]structure.Alternate.Letter = undefined,
+    count: usize = 0,
+
+    fn add(self: *Letters, residue: *const structure.Alternate) void {
+        for (residue.all()) |one| {
+            const same = for (self.letters[0..self.count]) |*known| {
+                if (std.mem.eql(u8, known.text(), one.text())) break known;
+            } else blk: {
+                if (self.count == self.letters.len) continue;
+                self.letters[self.count] = .{ .bytes = one.bytes, .len = one.len };
+                self.count += 1;
+                break :blk &self.letters[self.count - 1];
+            };
+            same.atoms += one.atoms;
+            same.occupancy_sum += one.occupancy_sum;
+            same.occupied += one.occupied;
+        }
+    }
+
+    pub fn format(self: Letters, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        for (self.letters[0..self.count], 0..) |*one, k| {
+            if (k > 0) try w.writeByte(',');
+            try w.writeAll(one.text());
+            if (one.occupancy()) |occupancy| try w.print(" {d:.2}", .{occupancy});
+        }
+    }
+};
+
+/// Whether an atom of `residue`, a residue with alternate locations, is
+/// among the atoms of `s`.
+fn isDrawn(s: *const structure.Structure, residue: *const structure.Alternate) bool {
+    const comp = structure.nameKey(residue.comp);
+    for (s.atoms) |atom| {
+        if (atom.comp_key != comp or atom.number != residue.number or atom.insertion != residue.insertion) continue;
+        if (std.mem.eql(u8, s.chainId(atom.chain, .label), residue.asym)) return true;
+    }
+    return false;
 }
 
 /// What `where` writes a line for: each atom, each residue, or each
@@ -2723,6 +2804,44 @@ test "a rim colour colours the glass where it turns away and not face-on" {
     }
     try std.testing.expect(whiter > 20);
     try std.testing.expect(same > 20);
+}
+
+test "the listing gives the alternate locations of chains and ligands, and the ligands of another alone" {
+    const gpa = std.testing.allocator;
+    const file =
+        \\data_ALT
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_alt_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\_atom_site.occupancy
+        \\ATOM C CA A ALA A 1 1.0 0.0 0.0 0.6
+        \\ATOM C CA B ALA A 1 1.0 2.0 0.0 0.4
+        \\ATOM C CA . GLY A 2 4.0 0.0 0.0 1.0
+        \\ATOM C CA . GLY A 3 7.0 0.0 0.0 1.0
+        \\HETATM C C1 A LIG B . 0.0 9.0 0.0 0.5
+        \\HETATM C C1 B LIG B . 0.0 9.0 3.0 0.5
+        \\HETATM S S B SO4 C . 5.0 9.0 0.0 0.3
+        \\HETATM O O1 B SO4 C . 6.0 9.0 0.0 0.3
+        \\HETATM O O B HOH D . 6.0 5.0 5.0 0.5
+        \\
+    ;
+    var loaded = try load(gpa, file, .{ .waters = true });
+    defer loaded.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try list(&loaded, &out.writer);
+    try std.testing.expectEqualStrings("chain\tA\tauth A\tprotein\t3 residues\taltlocs A 0.60,B 0.40 in 1 residues\n" ++
+        "ligand\tLIG\tchain B\tauth B\t1 atoms\t\taltlocs A 0.50,B 0.50\n" ++
+        "ligand\tSO4\tchain C\tauth C\t2 atoms\t\tonly at altloc B 0.30\n" ++
+        "waters\t0\t1 more only at another altloc\n", out.written());
 }
 
 test "the listing names each chain and ligand by the ids the options take" {

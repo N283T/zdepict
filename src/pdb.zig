@@ -192,6 +192,7 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Allocator.Error!vo
                     .alt = if (alt[0] == ' ') null else alt,
                     .model = model,
                     .b_factor = number(line, 60, 66) orelse 0,
+                    .occupancy = number(line, 54, 60),
                     .number = integer(line, 22, 26),
                     .insertion = if (line.len > 26) line[26] else ' ',
                 });

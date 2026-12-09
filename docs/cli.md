@@ -398,13 +398,17 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   `--altloc B` turns it over. Every picture and `--where` show the same
   atoms. There is no way to draw all of them at once: the bonds and the
   trace would join one position to the other.
-- What exists at one alternate location alone, such as a water placed
-  only in conformation A, belongs to that conformation and is left out of
-  the others: `1m1q --waters` has 251 waters without a letter, 21 at `A`
-  alone and 23 at `B` alone, and draws 272 by default and with `--altloc
-  A`, 274 with `--altloc B`. A residue whose alternates are all at other
-  letters than the one asked for (`C` and `D` where `B` is asked for)
-  keeps its first, as before.
+- A ligand or a water that exists at one alternate location alone, such
+  as a water placed only in conformation A, belongs to that conformation
+  and is left out of the others: `1m1q --waters` has 251 waters without a
+  letter, 21 at `A` alone and 23 at `B` alone, and draws 272 by default
+  and with `--altloc A`, 274 with `--altloc B`. A polymer residue is never
+  left out so: one at `A` alone is drawn at `A` with `--altloc B` too, so
+  that its chain does not break into two where the other conformation was
+  not modelled. A residue whose alternates are all at other letters than
+  the one asked for (`C` and `D` where `B` is asked for) keeps its first,
+  as before. `--list` says which ligands and how many waters are left out
+  so, and which letters the chains have (see `--list`).
 - The view, its centre and the frame of `--keep-frame` are those of the
   entry at its first alternate location whatever `--altloc` says, so that
   `--keep-frame` shots at `A` and at `B` lie exactly over one another:
@@ -768,6 +772,28 @@ applied to the deposited chains to make it, so 60 for a whole icosahedral
 capsid and 1 for the deposited coordinates or a part of them. (The
 operators of every `pdbx_struct_assembly_gen` row of the assembly are
 counted, rows with the same expression once; it is not a count of chains.)
+
+Alternate locations are listed too. A `chain` line of a chain with
+residues at alternate locations ends with their letters, each with the
+mean occupancy of its atoms where the file gives occupancies, and the
+count of those residues; a `ligand` line, of a ligand with alternates,
+ends with its letters so (after its name, which is then written even
+where it is empty). A ligand at one letter alone that is not drawn at the
+letter `--altloc` asks for has a line of its own, at the end of the
+ligands, one for each residue, saying so, and the `waters` line counts
+the waters left out so:
+
+```text
+$ zdepict 3nir.cif.gz --list --altloc C
+chain	A	auth A	protein	46 residues	altlocs A 0.65,B 0.32,C 0.28 in 17 residues
+ligand	EOH	chain C	auth A	3 atoms	ETHANOL	altlocs A 0.50,B 0.50
+ligand	SO4	chain F	auth A	5 atoms	SULFATE ION	only at altloc B 0.40
+waters	89	9 more only at another altloc
+```
+
+(The `SO4` line is an example of its kind; 3nir has none.) The letters
+are those of the file in the asymmetric unit, as it was read, whatever
+`--assembly` makes of it.
 
 With `--assembly` the copies of a chain share its id, and `A` names every
 copy of A. `A#2` names the second copy alone, counted from 1 in the order
