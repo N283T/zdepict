@@ -25,6 +25,9 @@ choose how it is drawn, and save pictures or the command that makes
 them. Without an input the viewer waits for a file to be dropped on
 it. The options that say how to draw are where it starts from.
 
+An option's value follows it as the next argument or after '=':
+--rotate 10,20,30 and --rotate=10,20,30 are the same.
+
 Output:
   -o, --output <file>     Write the image here (default: standard output)
       --out-dir <dir>     Write one image per input into this directory,
@@ -68,10 +71,11 @@ Drawing:
                           Multiply the radius of the tube of the
                           backbone style (and of --within backbone),
                           such as 0.3 for fine filaments (default: 1)
-      --surface-smooth <0.5-3>
-                          How smooth the surface is: 3 melts a small
-                          protein into nearly one bead, 0.5 follows
-                          the atoms closely (default: 1)
+      --surface-smooth <0.5-6>
+                          How smooth the surface is: higher melts the
+                          atoms into fewer, rounder lobes (a small
+                          protein keeps a handful even at 6), 0.5
+                          follows the atoms closely (default: 1)
       --helix <name>      ribbon or cylinder: how a cartoon draws
                           helices (default: ribbon)
       --nucleic <name>    rods, slabs or rings: how the bases of a
@@ -86,14 +90,17 @@ Drawing:
       --chain-color <id>=<hex>
                           Give a chain a colour of its own, such as
                           'A=#d04a4a'. Several may be given, also as
-                          'A=#d04a4a,B=#4a7cd0', and the id '*' is
-                          every chain not named.
+                          'A=#d04a4a,B=#4a7cd0' or 'A,B=#d04a4a' (also
+                          'A+B=#d04a4a'), and the id '*' is every
+                          chain not named.
       --chain-style <id>=<name>
                           Draw a chain in a style of its own, or not at
                           all with 'hidden', such as 'A=surface' or
-                          'A=sticks,C=hidden'. 'ligands-only' hides
-                          a chain but not its ligands, and the id '*'
-                          is every chain not named.
+                          'A=sticks,C=hidden'; 'E,H=surface' (or
+                          'E+H=surface') gives two chains one style.
+                          'ligands-only' hides a chain but not its
+                          ligands, and the id '*' is every chain not
+                          named.
       --see-through <0..1>
                           Draw the surface this opaque over the rest,
                           so that what it hides shows through, such
@@ -173,6 +180,9 @@ Drawing:
                           bold dots (default: 1)
       --waters            Draw the water of a crystal structure (HOH),
                           each oxygen a small ball, as a ligand
+      --waters-within <A> Draw only the waters this near a polymer atom,
+                          such as 3.5 for those buried and in the first
+                          shell, without the bulk (implies --waters)
       --hide-ligands <ids>
                           Do not draw the ligands with these chemical
                           component ids, such as 'OLA,PEG,SO4'
@@ -244,11 +254,12 @@ PNG only:
       --detail <0.1-10>   How readily a step in depth is inked: 2 draws
                           lines at half the step, 0.5 at twice it
                           (default: 1)
-      --ink-tint <0-1>    How much an outline takes the colour of what
-                          it outlines; 0 is plain dark ink (default:
-                          0.45)
+      --ink-tint <0-1>    How much an outline, and a line of hatch,
+                          takes the colour of what it lies on; 0 is
+                          plain dark ink (default: 0.45)
       --contrast <0-4>    Depth of the shading by light: 0 is flat
-                          colour, 1 the look's own (default: 1)
+                          colour (and no lines of hatch), 1 the look's
+                          own (default: 1)
       --gloss <0-5>       Strength of the highlight; 0 is matt
                           (default: 1)
       --saturation <0-5>  Strength of the colours: 1 is the look's own.
@@ -263,9 +274,17 @@ PNG only:
                           (default: 1); 2 is clearly brighter
       --dots <0.2-5>      Multiply the size of the dots of the comic
                           look, apart from --contrast (default: 1)
+      --dots-color <hex>  Colour of the dots of the comic look
+                          (default: a darker shade of what they lie
+                          on)
+      --dots-angle <deg>  Angle of the rows of the comic look's dots
+                          (default: 45)
       --hatch-lines <0.2-5>
                           Multiply the spacing of the lines of the
                           hatch look; 0.5 is twice as fine (default: 1)
+      --hatch-color <hex> Colour of the lines of the hatch look
+                          (default: the ink's, tinted as --ink-tint
+                          says)
       --glow <0-8>        Reach of the glow of the neon look, as a
                           multiple of its own; 0 is none (default: 1)
       --no-shadow         No drop shadow
