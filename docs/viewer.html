@@ -81,10 +81,14 @@
   #pace:not(.slowed) span { display: none; }
   #pace:not(.slowed) .icon { color: var(--dim); }
   /* The bar keeps to one row: where it does not fit, the names go and the
-     pictures stay; narrower still, it scrolls sideways. */
+     pictures stay; narrower still, it scrolls sideways. The names keep
+     their height, so the bar is as tall either way. */
   #panel::-webkit-scrollbar { display: none; }
-  #panel.tight .tool { min-width: 0; padding: 6px; }
-  #panel.tight .tool span { display: none; }
+  #panel.tight .tool { min-width: 0; }
+  /* On a narrow window the panel lies over the picture: the bar keeps to
+     what is left beside it. */
+  @media (max-width: 700px) { body.side-open #panel { max-width: max(120px, calc(100% - var(--side-width, 300px) - 20px)); } }
+  #panel.tight .tool span { width: 0; overflow: hidden; visibility: hidden; }
 
   #side { position: fixed; top: 0; right: 0; bottom: 0; display: none; flex-direction: column; width: var(--side-width, 300px); max-width: 100%;
     box-sizing: border-box; overflow-y: auto; background: var(--solid); border-left: 1px solid var(--line); }
