@@ -48,9 +48,10 @@ pub const Options = struct {
     reassign_ss: bool = false,
     /// Biological assembly to draw, or `null` for the deposited coordinates.
     assembly: ?[]const u8 = null,
-    /// Look down an axis of the assembly about which a turn of this part
-    /// of a circle is a symmetry (5 for a five-fold axis), instead of
-    /// taking the automatic view. See `orient.symmetryAxis`.
+    /// Look down an axis about which a turn of this part of a circle is a
+    /// symmetry (5 for a five-fold axis), instead of taking the automatic
+    /// view: one of the assembly's operators (`orient.symmetryAxis`), else
+    /// one that relates chains of one entity (`orient.chainAxis`).
     along: ?u32 = null,
     /// Which chemical component of a dictionary file to draw, or `null` for
     /// the first.
@@ -329,7 +330,9 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     var loaded = try adopt(gpa, model, options, null);
     errdefer loaded.deinit();
     if (options.along) |fold| {
-        const axis = orient.symmetryAxis(loaded.subject.entry.rotations, fold) orelse return error.NoSymmetryAxis;
+        const entry = &loaded.subject.entry;
+        const axis = orient.symmetryAxis(entry.rotations, fold) orelse
+            (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
         loaded.view = orient.along(loaded.view, axis);
     }
     return loaded;
@@ -1603,6 +1606,20 @@ test "an assembly is looked at along its symmetry axis when asked to" {
     try std.testing.expectApproxEqAbs(@as(f32, 1), @abs(loaded.view.rotation[2][0]), 1e-5);
     try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .assembly = "1", .along = 3 }));
     try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .along = 2 }));
+
+    // The same, with one operator to a row.
+    const split = comptime dimer[0..std.mem.indexOf(u8, dimer, "_pdbx_struct_assembly_gen").?] ++
+        \\loop_
+        \\_pdbx_struct_assembly_gen.assembly_id
+        \\_pdbx_struct_assembly_gen.oper_expression
+        \\_pdbx_struct_assembly_gen.asym_id_list
+        \\1 1 A,B
+        \\1 2 A,B
+        \\
+    ;
+    var rows = try load(gpa, split, .{ .assembly = "1", .along = 2 });
+    defer rows.deinit();
+    try std.testing.expectApproxEqAbs(@as(f32, 1), @abs(rows.view.rotation[2][0]), 1e-5);
 }
 
 test "chalk fills more heavily when asked to" {

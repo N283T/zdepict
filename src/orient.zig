@@ -8,6 +8,8 @@
 
 const std = @import("std");
 const vec = @import("vec.zig");
+const fit = @import("fit.zig");
+const structure = @import("structure.zig");
 
 const Vec3 = vec.Vec3;
 const Mat3 = vec.Mat3;
@@ -69,7 +71,6 @@ pub fn principalView(points: []const Vec3) View {
 /// taken.
 pub fn symmetryAxis(rotations: []const Mat3, fold: u32) ?Vec3 {
     if (fold < 2 or rotations.len < 2) return null;
-    const wanted = 2 * std.math.pi / @as(f32, @floatFromInt(fold));
     const first = rotations[0];
     for (rotations[1..]) |rotation| {
         // The rotation times the transpose of the first.
@@ -77,21 +78,94 @@ pub fn symmetryAxis(rotations: []const Mat3, fold: u32) ?Vec3 {
         for (0..3) |i| {
             for (0..3) |j| m[i][j] = vec.dot(rotation[i], first[j]);
         }
-        const cosine = std.math.clamp((m[0][0] + m[1][1] + m[2][2] - 1) / 2, -1, 1);
-        if (@abs(std.math.acos(cosine) - wanted) > std.math.degreesToRadians(1.0)) continue;
-        var axis: Vec3 = .{ m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1] };
-        if (fold == 2) {
-            // A half turn has no antisymmetric part; with the identity
-            // added it is twice the axis times itself.
-            var k: usize = 0;
-            for (1..3) |other| {
-                if (m[other][other] > m[k][k]) k = other;
-            }
-            axis = m[k];
-            axis[k] += 1;
+        if (turnAxis(m, fold, 1)) |axis| return axis;
+    }
+    return null;
+}
+
+/// The axis of `m`, a rotation, as a unit vector, if it turns by a
+/// `fold`-th of a turn give or take `tolerance` degrees; else `null`. The
+/// angle is read from the trace and the axis from the antisymmetric part.
+pub fn turnAxis(m: Mat3, fold: u32, tolerance: f32) ?Vec3 {
+    if (fold < 2) return null;
+    const wanted = 2 * std.math.pi / @as(f32, @floatFromInt(fold));
+    const cosine = std.math.clamp((m[0][0] + m[1][1] + m[2][2] - 1) / 2, -1, 1);
+    if (@abs(std.math.acos(cosine) - wanted) > std.math.degreesToRadians(tolerance)) return null;
+    var axis: Vec3 = .{ m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1] };
+    // Near a half turn the antisymmetric part vanishes; with the identity
+    // added the rotation is then twice the axis times itself.
+    if (fold == 2 or vec.length(axis) < 0.2) {
+        var k: usize = 0;
+        for (1..3) |other| {
+            if (m[other][other] > m[k][k]) k = other;
         }
-        const len = vec.length(axis);
-        if (len > 1e-4) return vec.scale(axis, 1 / len);
+        var column_axis = m[k];
+        column_axis[k] += 1;
+        // Keep the sense the antisymmetric part gives, where it gives one.
+        if (vec.dot(column_axis, axis) < 0) column_axis = vec.scale(column_axis, -1);
+        axis = column_axis;
+    }
+    const len = vec.length(axis);
+    return if (len > 1e-4) vec.scale(axis, 1 / len) else null;
+}
+
+/// The axis of an `fold`-fold symmetry among the deposited chains of
+/// `model` (or the chains of an assembly), as a unit vector, or `null`
+/// when there is none. The first chain of each entity is superposed, by
+/// the trace atoms of the residues with the same number in both, onto
+/// each later chain of that entity; a superposition that turns by a
+/// `fold`-th of a turn, within three degrees, fits closely (2 A RMSD) and
+/// barely moves along its axis (2 A) is a symmetry, and the first found
+/// in the chains' order is taken. Chains with fewer than ten residues in
+/// common are not compared.
+pub fn chainAxis(gpa: std.mem.Allocator, model: *const structure.Structure, fold: u32) std.mem.Allocator.Error!?Vec3 {
+    if (fold < 2) return null;
+    var reference: std.ArrayList(Vec3) = .empty;
+    defer reference.deinit(gpa);
+    var mobile: std.ArrayList(Vec3) = .empty;
+    defer mobile.deinit(gpa);
+    for (model.chains, 0..) |first, index| {
+        // Only the first chain of its entity.
+        const earlier = for (model.chains[0..index]) |chain| {
+            if (chain.entity == first.entity) break true;
+        } else false;
+        if (earlier) continue;
+        for (model.chains[index + 1 ..]) |other| {
+            if (other.entity != first.entity) continue;
+            reference.clearRetainingCapacity();
+            mobile.clearRetainingCapacity();
+            // Residues run in order of number: walk both chains together.
+            var i: usize = 0;
+            var j: usize = 0;
+            while (i < first.residues.len and j < other.residues.len) {
+                const a = first.residues[i];
+                const b = other.residues[j];
+                if (a.seq < b.seq) {
+                    i += 1;
+                } else if (a.seq > b.seq) {
+                    j += 1;
+                } else {
+                    try mobile.append(gpa, a.trace);
+                    try reference.append(gpa, b.trace);
+                    i += 1;
+                    j += 1;
+                }
+            }
+            if (reference.items.len < 10) continue;
+            const motion = fit.superpose(reference.items, mobile.items);
+            var squares: f32 = 0;
+            for (reference.items, mobile.items) |r, p| {
+                const d = vec.sub(motion.apply(p), r);
+                squares += vec.dot(d, d);
+            }
+            if (squares / @as(f32, @floatFromInt(reference.items.len)) > 2 * 2) continue;
+            const axis = turnAxis(motion.rotation, fold, 3) orelse continue;
+            // What is left of the motion once the turn is taken out: its
+            // part along the axis is the slide of a screw.
+            const shift = vec.sub(motion.to, vec.apply(motion.rotation, motion.from));
+            if (@abs(vec.dot(shift, axis)) > 2) continue;
+            return axis;
+        }
     }
     return null;
 }
@@ -144,6 +218,35 @@ test "the axis of a five-fold assembly is found, and no three-fold one" {
     try std.testing.expectEqual(Vec3{ 0, -0.6, 0.8 }, turned.rotation[2]);
     try std.testing.expectEqual(Vec3{ 1, 0, 0 }, turned.rotation[0]);
     try std.testing.expectApproxEqAbs(@as(f32, 1), vec.dot(vec.cross(turned.rotation[0], turned.rotation[1]), turned.rotation[2]), 1e-5);
+}
+
+test "the axis of a ring of deposited chains is found by superposing them" {
+    const gpa = std.testing.allocator;
+    // Five copies of a crooked chain of twelve residues, each a fifth of a
+    // turn about z from the last, and one chain of another entity.
+    var store: [6][12]structure.Residue = undefined;
+    var chains: [6]structure.Chain = undefined;
+    for (&store, &chains, 0..) |*residues, *chain, copy| {
+        const angle = 2 * std.math.pi * @as(f32, @floatFromInt(copy)) / 5;
+        for (residues, 0..) |*residue, k| {
+            const t: f32 = @floatFromInt(k);
+            const p: Vec3 = .{ 20 + 3 * @sin(t), 1.5 * t, 2 * @cos(1.3 * t) };
+            residue.* = .{
+                .seq = @intCast(k + 1),
+                .kind = .protein,
+                .trace = .{ p[0] * @cos(angle) - p[1] * @sin(angle), p[0] * @sin(angle) + p[1] * @cos(angle), p[2] },
+                .guide = null,
+            };
+        }
+        chain.* = .{ .asym = "", .entity = if (copy == 5) 1 else 0, .ordinal = @intCast(copy), .residues = residues };
+    }
+    var model: structure.Structure = .{ .arena = .init(gpa), .chains = &chains };
+    defer model.arena.deinit();
+    const axis = (try chainAxis(gpa, &model, 5)).?;
+    try std.testing.expectApproxEqAbs(@as(f32, 1), @abs(axis[2]), 1e-3);
+    try std.testing.expect(try chainAxis(gpa, &model, 3) == null);
+    // A fifth of a turn is not a sixth.
+    try std.testing.expect(try chainAxis(gpa, &model, 6) == null);
 }
 
 fn column(m: [3][3]f64, j: usize) Vec3 {

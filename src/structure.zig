@@ -245,8 +245,9 @@ pub const Structure = struct {
     /// Every assembly of the file, in its order, whichever was read.
     assemblies: []Assembly = &.{},
     /// Of an assembly: the rotations of the operators that made its
-    /// copies, those of the `pdbx_struct_assembly_gen` row with the most.
-    /// Two of them differ by a symmetry of the assembly.
+    /// copies of one set of chains: those of all the
+    /// `pdbx_struct_assembly_gen` rows that list the same chains, of the
+    /// set with the most. Two of them differ by a symmetry of the assembly.
     rotations: []vec.Mat3 = &.{},
 
     /// The id of the component with this `comp_key`, or "".
@@ -1074,7 +1075,8 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
     var next_group: u32 = 0;
     var hetero_count: usize = 0;
     var links: std.ArrayList(Link) = .empty;
-    var rotations: []vec.Mat3 = &.{};
+    // The rotations of the rows, gathered by the chains they list.
+    var sets: std.ArrayList(struct { asyms: []const u8, rotations: std.ArrayList(vec.Mat3) }) = .empty;
     // Where each deposited atom went in the copy being made.
     const moved = try scratch.alloc(u32, s.atoms.len);
 
@@ -1087,10 +1089,14 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
         if (!std.mem.eql(u8, gen.assembly, assembly)) continue;
         found = true;
         const transforms = try expandExpression(scratch, builder.opers.items, gen.expression);
-        if (transforms.len > rotations.len) {
-            rotations = try arena.alloc(vec.Mat3, transforms.len);
-            for (rotations, transforms) |*rotation, transform| rotation.* = transform.m;
-        }
+        const asyms = std.mem.trim(u8, gen.asyms, " ");
+        const set = for (sets.items) |*set| {
+            if (std.mem.eql(u8, set.asyms, asyms)) break set;
+        } else added: {
+            try sets.append(scratch, .{ .asyms = asyms, .rotations = .empty });
+            break :added &sets.items[sets.items.len - 1];
+        };
+        for (transforms) |transform| try set.rotations.append(scratch, transform.m);
         // Which asym ordinals this row covers.
         const selected = try scratch.alloc(bool, asym_names.len);
         for (asym_names, selected) |name, *flag| flag.* = inList(gen.asyms, name);
@@ -1143,7 +1149,11 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
     s.atoms = try arena.dupe(Atom, atoms.items);
     s.hetero_count = hetero_count;
     s.links = try arena.dupe(Link, links.items);
-    s.rotations = rotations;
+    var most: []const vec.Mat3 = &.{};
+    for (sets.items) |set| {
+        if (set.rotations.items.len > most.len) most = set.rotations.items;
+    }
+    s.rotations = try arena.dupe(vec.Mat3, most);
 }
 
 /// The assemblies a builder was told of, in the order of their first rows.

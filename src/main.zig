@@ -145,10 +145,10 @@ const usage =
     \\      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
     \\      --reassign-ss       Assign helices and strands from geometry even
     \\                          when the entry records them
-    \\      --along <n>         With --assembly: look down an n-fold symmetry
-    \\                          axis of the assembly, such as 5 for the
-    \\                          five-fold axis of a virus, in place of the
-    \\                          automatic view
+    \\      --along <n>         Look down an n-fold symmetry axis, such as 5
+    \\                          for the five-fold axis of a virus, in place
+    \\                          of the automatic view: from the --assembly
+    \\                          operators, else from chains of one entity
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
@@ -668,7 +668,7 @@ const Batch = struct {
 /// name does not say it.
 fn reason(err: anyerror) []const u8 {
     return switch (err) {
-        error.NoSymmetryAxis => "the assembly has no symmetry axis of the order --along asks for",
+        error.NoSymmetryAxis => "no symmetry axis of the order --along asks for: no two operators of the assembly, nor two chains of one entity, differ by that turn",
         else => @errorName(err),
     };
 }
@@ -816,10 +816,6 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
                 if (std.ascii.endsWithIgnoreCase(output, "." ++ extension)) args.movie = @field(movie.Kind, extension);
             }
         }
-    }
-    if (args.options.along != null and args.options.assembly == null) {
-        fail(io, "--along needs --assembly", .{});
-        return Exit.usage_error;
     }
     if (args.where != null and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
         (args.format orelse .png) != .png or std.ascii.endsWithIgnoreCase(args.output.?, ".svg")))
