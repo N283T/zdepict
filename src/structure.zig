@@ -182,6 +182,11 @@ pub fn nameKey(text: []const u8) u32 {
 
 pub const Structure = struct {
     arena: std.heap.ArenaAllocator,
+    /// Set when `atoms`, `residue_store` and `trace_rows` are not the
+    /// arena's but this allocator's, each a block of its own.
+    heap: ?Allocator = null,
+    /// The residues of every chain, which `chains` slices, when `heap` is set.
+    residue_store: []Residue = &.{},
     chains: []Chain = &.{},
     /// Every heavy atom that is not water, in file order.
     atoms: []Atom = &.{},
@@ -222,6 +227,11 @@ pub const Structure = struct {
     }
 
     pub fn deinit(self: *Structure) void {
+        if (self.heap) |heap| {
+            heap.free(self.atoms);
+            heap.free(self.residue_store);
+            heap.free(self.trace_rows);
+        }
         self.arena.deinit();
     }
 
@@ -468,6 +478,12 @@ const ChainSpan = struct { asym: []const u8, entity: u32, ordinal: u32, start: u
 
 pub const Builder = struct {
     scratch: Allocator,
+    /// Where the atoms, the residues and their rows are kept while they
+    /// are read, when it is not `scratch`: an arena cannot give back what a
+    /// growing list has outgrown, and of an entry of millions of atoms that
+    /// is several times the atoms themselves. `finish` then hands these
+    /// lists to the structure instead of copying them.
+    heap: ?Allocator = null,
     /// Two residues with the same chain and sequence number are still two
     /// residues when their keys differ (PDB insertion codes), and a polymer
     /// residue that cannot be traced becomes a hetero group (a ligand
@@ -629,6 +645,24 @@ pub const Builder = struct {
         });
     }
 
+    fn big(self: *const Builder) Allocator {
+        return self.heap orelse self.scratch;
+    }
+
+    /// Room for this many atoms, when a reader can tell beforehand.
+    pub fn expectAtoms(self: *Builder, count: usize) void {
+        if (self.heap == null) return;
+        self.atoms.ensureTotalCapacityPrecise(self.big(), count) catch {};
+    }
+
+    /// Frees what `finish` did not hand on.
+    pub fn release(self: *Builder) void {
+        const heap = self.heap orelse return;
+        self.atoms.deinit(heap);
+        self.residues.deinit(heap);
+        self.trace_rows.deinit(heap);
+    }
+
     fn noteSite(self: *Builder, a: AtomRow) void {
         if (self.sites.count() == 0) return;
         const slot = self.sites.getPtr(siteKey(a.asym, a.residue_key, a.comp, a.name)) orelse return;
@@ -752,7 +786,7 @@ pub const Builder = struct {
         const s = a.seq orelse {
             try self.flush();
             self.noteSite(a);
-            try self.atoms.append(self.scratch, .{
+            try self.atoms.append(self.big(), .{
                 .pos = a.pos,
                 .element = a.element,
                 .chain = chain_ordinal,
@@ -776,7 +810,7 @@ pub const Builder = struct {
             self.pending_ordinal = chain_ordinal;
         }
         self.noteSite(a);
-        try self.atoms.append(self.scratch, .{
+        try self.atoms.append(self.big(), .{
             .pos = a.pos,
             .element = a.element,
             .chain = chain_ordinal,
@@ -856,8 +890,8 @@ pub const Builder = struct {
                 .len = 1,
             });
         }
-        try self.residues.append(self.scratch, residue);
-        try self.trace_rows.append(self.scratch, if (p.ca != null) p.ca_row else if (p.p != null) p.p_row else p.c4_row);
+        try self.residues.append(self.big(), residue);
+        try self.trace_rows.append(self.big(), if (p.ca != null) p.ca_row else if (p.p != null) p.p_row else p.c4_row);
     }
 };
 
@@ -1040,7 +1074,19 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
     defer scratch_arena.deinit();
     const scratch = scratch_arena.allocator();
 
-    var builder: Builder = .{ .scratch = scratch, .positions = options.positions, .solvent_names = options.solvent_names };
+    var builder: Builder = .{ .scratch = scratch, .heap = gpa, .positions = options.positions, .solvent_names = options.solvent_names };
+    defer builder.release();
+    // Of a large text file the atoms are counted first, so that their list
+    // is made once: its lines begin with ATOM or HETATM in both formats.
+    if (source.len > 64 << 20 and !bcif.looksLike(source)) {
+        var count: usize = 0;
+        var at: usize = 0;
+        while (std.mem.indexOfScalarPos(u8, source, at, '\n')) |line| {
+            at = line + 1;
+            if (std.mem.startsWith(u8, source[at..], "ATOM") or std.mem.startsWith(u8, source[at..], "HETATM")) count += 1;
+        }
+        builder.expectAtoms(count);
+    }
     if (bcif.looksLike(source))
         try bcif.parse(&builder, source)
     else if (pdb.looksLike(source))
@@ -1180,7 +1226,17 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     errdefer result.deinit();
     const arena = result.arena.allocator();
 
-    const residues = try arena.dupe(Residue, builder.residues.items);
+    // The large lists become the structure's as they are, where they were
+    // read into blocks of their own; an assembly makes its own copies.
+    const handed = builder.heap != null and options.assembly == null;
+    const residues = if (handed) blk: {
+        const heap = builder.heap.?;
+        result.heap = heap;
+        result.atoms = try builder.atoms.toOwnedSlice(heap);
+        result.residue_store = try builder.residues.toOwnedSlice(heap);
+        result.trace_rows = try builder.trace_rows.toOwnedSlice(heap);
+        break :blk result.residue_store;
+    } else try arena.dupe(Residue, builder.residues.items);
     const chains = try arena.alloc(Chain, builder.spans.items.len);
     for (builder.spans.items, chains) |span, *chain| {
         chain.* = .{
@@ -1204,10 +1260,10 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
         }
     }
     result.chains = chains;
-    result.atoms = try arena.dupe(Atom, builder.atoms.items);
+    if (!handed) result.atoms = try arena.dupe(Atom, builder.atoms.items);
     result.hetero_count = builder.hetero_count;
     result.recorded_ss = builder.ranges.items.len > 0;
-    if (options.assembly == null) result.trace_rows = try arena.dupe(u32, builder.trace_rows.items);
+    if (!handed and options.assembly == null) result.trace_rows = try arena.dupe(u32, builder.trace_rows.items);
     const component_bonds = try arena.dupe(ComponentBond, builder.comp_bonds.items);
     std.mem.sort(ComponentBond, component_bonds, {}, struct {
         fn less(_: void, x: ComponentBond, y: ComponentBond) bool {
