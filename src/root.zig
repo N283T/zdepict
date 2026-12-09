@@ -95,6 +95,10 @@ pub const Options = struct {
     over: []const u8 = "",
     /// With `see_through`: one colour for the glass, whatever the chains'.
     glass: ?style.Rgb = null,
+    /// With `see_through`: how far the glass is shaded, 0 to 1: 1 as a
+    /// solid surface is, by light, contact shadows and the depth cue; 0
+    /// not at all, in its colour alone and its outline.
+    glass_shade: f32 = 1,
     /// With `see_through`: ids (see `style.Options.chain_ids`) of the
     /// chains whose surface stays opaque, under the glass of the others.
     solid: []const []const u8 = &.{},
@@ -913,6 +917,11 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     above.draw.ligands = .none;
     above.transparent = true;
     above.background = null;
+    const shade = std.math.clamp(options.glass_shade, 0, 1);
+    above.contrast *= shade;
+    above.gloss *= shade;
+    above.occlusion *= shade;
+    above.fog *= shade;
     if (options.glass != null) {
         above.draw.chain_colors = tinted;
         above.draw.paints = &.{};
@@ -1556,6 +1565,31 @@ test "a glass of one colour has no ink where two chains meet" {
         }
     }
     try std.testing.expect(inked[1] < inked[0]);
+}
+
+test "unshaded glass is one even colour inside its outline" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 160, .height = 120, .shadow = false, .see_through = 1, .glass = .{ 160, 200, 255 }, .draw = .{ .style = .surface, .ligands = .none } };
+    var tones = [2]usize{ 0, 0 };
+    for ([_]f32{ 1, 0 }, &tones) |shade, *count| {
+        options.glass_shade = shade;
+        var image = try rasterize(gpa, &loaded, options);
+        defer image.deinit(gpa);
+        // The pale shades: the glass, not its ink.
+        var seen: std.AutoHashMapUnmanaged(u32, void) = .empty;
+        defer seen.deinit(gpa);
+        for (0..image.rgba.len / 4) |i| {
+            const p = image.rgba[i * 4 ..][0..4];
+            if (p[3] == 255 and p[2] > 200) try seen.put(gpa, std.mem.readInt(u32, p, .little), {});
+        }
+        count.* = seen.count();
+    }
+    // Shaded, hundreds of tones; unshaded, one and the few the outline's
+    // smoothed edge mixes.
+    try std.testing.expect(tones[0] > 100);
+    try std.testing.expect(tones[1] < 10);
 }
 
 test "the listing names each chain and ligand by the ids the options take" {

@@ -86,6 +86,9 @@ const usage =
     \\                          as 0.35 (PNG)
     \\      --glass <hex>       With --see-through: the surface in this one
     \\                          colour, whatever the chains under it have
+    \\      --glass-shade <0-1> With --see-through: how far the surface is
+    \\                          shaded; 0 is its colour alone, an even veil
+    \\                          with its outline (default: 1)
     \\      --ligands-over      With --see-through: draw the ligands over the
     \\                          surface, in their own colours undimmed
     \\      --over <selection>  With --see-through: draw these residues over
@@ -321,7 +324,7 @@ const valued = [_][]const u8{
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
     "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over", "--trim-margin", "--where",
-    "--where-centroid",
+    "--where-centroid", "--glass-shade",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -475,6 +478,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.over = value;
     } else if (eql(u8, name, "--glass")) {
         o.glass = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--glass-shade")) {
+        const shade = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(shade >= 0 and shade <= 1)) return false;
+        o.glass_shade = shade;
     } else if (eql(u8, name, "--solid")) {
         var ids = std.mem.tokenizeScalar(u8, value, ',');
         while (ids.next()) |id| {

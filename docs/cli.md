@@ -362,6 +362,14 @@ over the glass than beside it. The pale looks stay pale there too:
 `sketch` and `hatch` keep a fifth of the colour (`--saturation 3` keeps
 more), and `neon` draws every body as a glowing rim on a dark face.
 
+The glass is shaded as a solid surface would be, by light, contact
+shadows and the depth fade, which over a dark `--background` makes it
+murky. `--glass-shade 0` leaves all of that out: the glass is its colour
+alone, an even veil with its outline, so that white glass over
+`--background '#0a0a14'` is one clean grey at `--see-through 0.5`;
+`--glass-shade 0.5` keeps half the shading, and 1 (the default) all of
+it.
+
 `--over <selection>` lifts residues over the glass in the same way, in the
 selection language of `--sticks` and `--paint`: `--over ':CRO'` draws the
 chromophore of a fluorescent protein, which is part of its chain, as
