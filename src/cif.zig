@@ -1,6 +1,6 @@
 //! Minimal CIF tokenizer for the drawing path.
 //!
-//! zmolsnap reads three categories of a PDBx/mmCIF entry (`atom_site`,
+//! zdepict reads three categories of a PDBx/mmCIF entry (`atom_site`,
 //! `struct_conf`, `struct_sheet_range`) and skips everything else, so this is
 //! a tokenizer over one in-memory buffer and nothing more: no dictionary, no
 //! save frames, no typed values. Tokens are slices of the input.

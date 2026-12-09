@@ -1,11 +1,11 @@
 const std = @import("std");
-const zmolsnap = @import("zmolsnap");
+const zdepict = @import("zdepict");
 const build_options = @import("build_options");
 const html = @import("html.zig");
 const movie = @import("movie.zig");
 
 const usage =
-    \\Usage: zmolsnap [options] <input>...
+    \\Usage: zdepict [options] <input>...
     \\
     \\Draws biomolecular structures and small molecules as 2D images.
     \\Input is PDBx/mmCIF, BinaryCIF, PDB format or GROMACS .gro for a
@@ -175,17 +175,17 @@ const Args = struct {
     out_dir: ?[]const u8 = null,
     input_list: ?[]const u8 = null,
     jobs: ?usize = null,
-    format: ?zmolsnap.Format = null,
+    format: ?zdepict.Format = null,
     html: bool = false,
     verbose: bool = false,
     all_components: bool = false,
-    options: zmolsnap.Options = .{},
+    options: zdepict.Options = .{},
     /// What `options.draw.chain_colors` points into.
-    chain_colors: [max_chain_colors]zmolsnap.style.ChainColor = undefined,
+    chain_colors: [max_chain_colors]zdepict.style.ChainColor = undefined,
     chain_color_count: usize = 0,
-    chain_styles: [max_chain_colors]zmolsnap.style.ChainStyle = undefined,
+    chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
     chain_style_count: usize = 0,
-    paints: [max_chain_colors]zmolsnap.style.Paint = undefined,
+    paints: [max_chain_colors]zdepict.style.Paint = undefined,
     paint_count: usize = 0,
     movie: ?movie.Kind = null,
     trajectory: ?[]const u8 = null,
@@ -201,7 +201,7 @@ const Args = struct {
 
 fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
     var buffer: [1024]u8 = undefined;
-    const text = std.fmt.bufPrint(&buffer, "zmolsnap: " ++ format ++ "\n", args) catch "zmolsnap: error\n";
+    const text = std.fmt.bufPrint(&buffer, "zdepict: " ++ format ++ "\n", args) catch "zdepict: error\n";
     std.Io.File.stderr().writeStreamingAll(io, text) catch {};
 }
 
@@ -228,12 +228,12 @@ fn isSelection(text: []const u8) bool {
     if (std.mem.trim(u8, text, " \t").len == 0) return false;
     var buffer: [4096]u8 = undefined;
     var fixed: std.heap.FixedBufferAllocator = .init(&buffer);
-    return zmolsnap.select.valid(fixed.allocator(), text);
+    return zdepict.select.valid(fixed.allocator(), text);
 }
 
 fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     const eql = std.mem.eql;
-    const style = zmolsnap.style;
+    const style = zdepict.style;
     const o = &args.options;
     if (eql(u8, name, "-o") or eql(u8, name, "--output")) {
         args.output = value;
@@ -269,7 +269,7 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             if (kind == .frames) return false;
             args.movie = kind;
         } else {
-            args.format = std.meta.stringToEnum(zmolsnap.Format, value) orelse return false;
+            args.format = std.meta.stringToEnum(zdepict.Format, value) orelse return false;
         }
     } else if (eql(u8, name, "--width")) {
         o.width = parseSize(value) orelse return false;
@@ -310,7 +310,7 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         if (!(reach >= 0 and reach <= 20)) return false;
         o.draw.pocket = reach;
     } else if (eql(u8, name, "--chain-ids")) {
-        o.draw.chain_ids = std.meta.stringToEnum(zmolsnap.structure.ChainIds, value) orelse return false;
+        o.draw.chain_ids = std.meta.stringToEnum(zdepict.structure.ChainIds, value) orelse return false;
     } else if (eql(u8, name, "--nucleic")) {
         o.draw.nucleic = std.meta.stringToEnum(style.Nucleic, value) orelse return false;
     } else if (eql(u8, name, "--chain-style")) {
@@ -327,7 +327,7 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--ligand-carbon")) {
         o.draw.ligand_carbon = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--links")) {
-        o.draw.links = std.meta.stringToEnum(zmolsnap.bonds.Links, value) orelse return false;
+        o.draw.links = std.meta.stringToEnum(zdepict.bonds.Links, value) orelse return false;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
     } else if (eql(u8, name, "--colors")) {
@@ -347,7 +347,7 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             if (!std.math.isFinite(d.*)) return false;
         }
         if (parts.next() != null) return false;
-        o.turn = zmolsnap.turnFromDegrees(degrees);
+        o.turn = zdepict.turnFromDegrees(degrees);
     } else if (eql(u8, name, "--zoom")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.1 and v <= 20)) return false;
@@ -421,7 +421,7 @@ const Batch = struct {
     io: std.Io,
     gpa: std.mem.Allocator,
     jobs: []const Job,
-    options: zmolsnap.Options,
+    options: zdepict.Options,
     out_dir: std.Io.Dir,
     verbose: bool,
     html: bool = false,
@@ -444,20 +444,20 @@ const Batch = struct {
         if (self.html) {
             var page: std.Io.Writer.Allocating = .init(gpa);
             defer page.deinit();
-            const raw: ?[]u8 = if (job.source == null) try std.Io.Dir.cwd().readFileAlloc(self.io, job.path, gpa, .limited(zmolsnap.input.max_bytes)) else null;
+            const raw: ?[]u8 = if (job.source == null) try std.Io.Dir.cwd().readFileAlloc(self.io, job.path, gpa, .limited(zdepict.input.max_bytes)) else null;
             defer if (raw) |bytes| gpa.free(bytes);
             try html.write(&page.writer, job.source orelse raw.?, "", initialOf(&self.options, job.name));
             var html_name: [512]u8 = undefined;
             try self.out_dir.writeFile(self.io, .{ .sub_path = try std.fmt.bufPrint(&html_name, "{s}.html", .{job.name}), .data = page.written() });
             return;
         }
-        const owned: ?[]u8 = if (job.source == null) try zmolsnap.input.readFile(gpa, self.io, job.path) else null;
+        const owned: ?[]u8 = if (job.source == null) try zdepict.input.readFile(gpa, self.io, job.path) else null;
         defer if (owned) |bytes| gpa.free(bytes);
         const source = job.source orelse owned.?;
 
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        const summary = try zmolsnap.render(gpa, source, &out.writer, self.options);
+        const summary = try zdepict.render(gpa, source, &out.writer, self.options);
 
         var name_buffer: [512]u8 = undefined;
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
@@ -466,7 +466,7 @@ const Batch = struct {
     }
 };
 
-fn report(io: std.Io, name: []const u8, summary: zmolsnap.Summary, bytes: usize) void {
+fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) void {
     if (summary.chains == 0 and summary.residues == 0 and summary.hetero_atoms == 0) {
         fail(io, "{s}: component, {d} atoms, style {s}, look {s}, {d} bytes", .{
             name, summary.atoms, @tagName(summary.style), @tagName(summary.look), bytes,
@@ -498,7 +498,7 @@ pub fn main(init: std.process.Init) !u8 {
             try std.Io.File.stdout().writeStreamingAll(io, usage);
             return Exit.success;
         } else if (eql(u8, arg, "-V") or eql(u8, arg, "--version")) {
-            try std.Io.File.stdout().writeStreamingAll(io, "zmolsnap " ++ build_options.version ++ "\n");
+            try std.Io.File.stdout().writeStreamingAll(io, "zdepict " ++ build_options.version ++ "\n");
             return Exit.success;
         } else if (eql(u8, arg, "-v") or eql(u8, arg, "--verbose")) {
             args.verbose = true;
@@ -595,11 +595,11 @@ pub fn main(init: std.process.Init) !u8 {
 
     var jobs: std.ArrayList(Job) = .empty;
     if (args.all_components) {
-        const text = zmolsnap.input.readFile(arena, io, inputs[0]) catch |err| {
+        const text = zdepict.input.readFile(arena, io, inputs[0]) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ inputs[0], @errorName(err) });
             return Exit.failure;
         };
-        var blocks = zmolsnap.compound.BlockIterator.init(text);
+        var blocks = zdepict.compound.BlockIterator.init(text);
         while (blocks.next()) |block| {
             if (block.id.len == 0 or std.mem.indexOfAny(u8, block.id, "/\\") != null) continue;
             try jobs.append(arena, .{ .path = inputs[0], .source = block.text, .name = block.id });
@@ -724,7 +724,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     return Exit.success;
 }
 
-fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
+fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
     return .{
         .name = name,
         .style = @tagName(options.draw.style),
@@ -750,7 +750,7 @@ fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
         .component = options.component orelse "",
         .chain_colors = options.draw.chain_colors,
         .chain_styles = options.draw.chain_styles,
-        .ligand_carbon = if (options.draw.ligand_carbon) |rgb| zmolsnap.style.pack(rgb) else null,
+        .ligand_carbon = if (options.draw.ligand_carbon) |rgb| zdepict.style.pack(rgb) else null,
     };
 }
 
@@ -758,7 +758,7 @@ fn initialOf(options: *const zmolsnap.Options, name: []const u8) html.Initial {
 fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const u8) !u8 {
     // The file goes in as it is on disk; the viewer decompresses it.
     const data: []u8 = if (path) |p|
-        std.Io.Dir.cwd().readFileAlloc(io, p, gpa, .limited(zmolsnap.input.max_bytes)) catch |err| {
+        std.Io.Dir.cwd().readFileAlloc(io, p, gpa, .limited(zdepict.input.max_bytes)) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ p, @errorName(err) });
             return Exit.failure;
         }
@@ -772,12 +772,12 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
     defer if (block_text) |text| gpa.free(text);
     var initial = initialOf(&args.options, if (path) |p| std.fs.path.basename(p) else "");
     if (args.options.component) |id| {
-        const text = zmolsnap.input.decode(gpa, data) catch |err| {
+        const text = zdepict.input.decode(gpa, data) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ path.?, @errorName(err) });
             return Exit.failure;
         };
         block_text = text;
-        var blocks = zmolsnap.compound.BlockIterator.init(text);
+        var blocks = zdepict.compound.BlockIterator.init(text);
         const found = while (blocks.next()) |block| {
             if (std.ascii.eqlIgnoreCase(block.id, id)) break block;
         } else {
@@ -815,7 +815,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     const path = args.inputs.items[0];
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    var summary: zmolsnap.Summary = undefined;
+    var summary: zdepict.Summary = undefined;
     if (movie.isForeign(path)) {
         // A format ztraj reads for us.
         var loaded = movie.loadStill(io, gpa, path, args.options) catch |err| {
@@ -823,14 +823,14 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
             return Exit.failure;
         };
         defer loaded.deinit();
-        summary = try zmolsnap.write(gpa, &loaded, &out.writer, args.options);
+        summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
     } else {
-        const source = zmolsnap.input.readFile(gpa, io, path) catch |err| {
+        const source = zdepict.input.readFile(gpa, io, path) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
             return Exit.failure;
         };
         defer gpa.free(source);
-        summary = zmolsnap.render(gpa, source, &out.writer, args.options) catch |err| {
+        summary = zdepict.render(gpa, source, &out.writer, args.options) catch |err| {
             fail(io, "cannot draw {s}: {s}", .{ path, @errorName(err) });
             return Exit.failure;
         };

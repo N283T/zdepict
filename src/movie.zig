@@ -10,7 +10,7 @@
 //!   `.dcd`, AMBER NetCDF `.nc`) gives their positions, frame after frame.
 //!   Atom n of a frame is coordinate row n of the input, so both have to
 //!   hold the same atoms in the same order, solvent included.
-//! - The input is anything zmolsnap reads (PDB format, mmCIF, BinaryCIF),
+//! - The input is anything zdepict reads (PDB format, mmCIF, BinaryCIF),
 //!   or GROMACS `.gro` or AMBER `.prmtop`/`.parm7`, which ztraj reads.
 //!   Those two say neither what is a polymer nor where chains end: a
 //!   residue with a `CA`, `P` or `C4'` is traced, everything else is drawn
@@ -34,12 +34,12 @@
 //!   has to be on the PATH; GIF and APNG are written here.
 
 const std = @import("std");
-const zmolsnap = @import("zmolsnap");
+const zdepict = @import("zdepict");
 const ztraj = @import("ztraj-io");
 
 const Allocator = std.mem.Allocator;
-const structure = zmolsnap.structure;
-const vec = zmolsnap.vec;
+const structure = zdepict.structure;
+const vec = zdepict.vec;
 
 pub const Kind = enum { gif, apng, mp4, webm, frames };
 
@@ -55,7 +55,7 @@ pub const Request = struct {
     /// What numbered frames are called.
     name: []const u8 = "frame",
     kind: Kind,
-    options: zmolsnap.Options,
+    options: zdepict.Options,
     frames_per_second: f32 = 20,
     /// First and last frame of the trajectory to draw, counted from 1.
     first: usize = 1,
@@ -92,7 +92,7 @@ const Trajectory = union(enum) {
     /// The trajectory the request names, or the models of its input.
     fn of(io: std.Io, gpa: Allocator, request: *const Request) !Trajectory {
         if (request.trajectory) |path| return open(io, gpa, path);
-        const text = try zmolsnap.input.readFile(gpa, io, request.input);
+        const text = try zdepict.input.readFile(gpa, io, request.input);
         defer gpa.free(text);
         var all = try structure.ensemble(gpa, text);
         if (all.count < 2) {
@@ -134,13 +134,13 @@ const Trajectory = union(enum) {
 
 /// What the atoms are, apart from where they are.
 const Topology = union(enum) {
-    /// Text of a file zmolsnap reads itself.
+    /// Text of a file zdepict reads itself.
     own: []u8,
     foreign: ztraj.types.Topology,
 
     fn open(io: std.Io, gpa: Allocator, path: []const u8) !Topology {
         const ends = std.ascii.endsWithIgnoreCase;
-        const text = try zmolsnap.input.readFile(gpa, io, path);
+        const text = try zdepict.input.readFile(gpa, io, path);
         errdefer gpa.free(text);
         if (ends(path, ".gro")) {
             var parsed = try ztraj.gro.parse(gpa, text);
@@ -199,15 +199,15 @@ pub fn isForeign(path: []const u8) bool {
 }
 
 /// Reads a GROMACS `.gro` file as a still structure.
-pub fn loadStill(io: std.Io, gpa: Allocator, path: []const u8, options: zmolsnap.Options) !zmolsnap.Loaded {
+pub fn loadStill(io: std.Io, gpa: Allocator, path: []const u8, options: zdepict.Options) !zdepict.Loaded {
     if (!std.ascii.endsWithIgnoreCase(path, ".gro")) return error.NoCoordinates;
-    const text = try zmolsnap.input.readFile(gpa, io, path);
+    const text = try zdepict.input.readFile(gpa, io, path);
     defer gpa.free(text);
     var parsed = try ztraj.gro.parse(gpa, text);
     defer parsed.deinit();
     const topology: Topology = .{ .foreign = parsed.topology };
     const model = try topology.build(gpa, .{ .x = parsed.frame.x, .y = parsed.frame.y, .z = parsed.frame.z });
-    return zmolsnap.adopt(gpa, model, options, null);
+    return zdepict.adopt(gpa, model, options, null);
 }
 
 /// A trajectory made ready for the HTML viewer.
@@ -235,7 +235,7 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
     var trajectory = try Trajectory.of(io, gpa, request);
     defer trajectory.deinit();
 
-    var reference: ?zmolsnap.Loaded = null;
+    var reference: ?zdepict.Loaded = null;
     defer if (reference) |*loaded| loaded.deinit();
     var rows: []u32 = &.{};
     defer gpa.free(rows);
@@ -261,10 +261,10 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
         }
         if ((index - request.first) % @max(request.stride, 1) != 0) continue;
 
-        var motion: zmolsnap.fit.Motion = .{};
+        var motion: zdepict.fit.Motion = .{};
         if (reference == null) {
             const model = try topology.build(gpa, .{ .x = frame.x, .y = frame.y, .z = frame.z });
-            reference = try zmolsnap.adopt(gpa, model, request.options, null);
+            reference = try zdepict.adopt(gpa, model, request.options, null);
             const entry = &reference.?.subject.entry;
             rows_total = frame.x.len;
             rows = try gpa.alloc(u32, entry.atoms.len);
@@ -287,7 +287,7 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
             if (frame.x.len != rows_total) return error.AtomCountMismatch;
             if (fixed.len > 0) {
                 for (reference.?.subject.entry.trace_rows, moving) |row, *point| point.* = .{ frame.x[row], frame.y[row], frame.z[row] };
-                motion = zmolsnap.fit.superpose(fixed, moving);
+                motion = zdepict.fit.superpose(fixed, moving);
             }
         }
         for (rows, 0..) |row, i| {
@@ -307,7 +307,7 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
     // that are drawn, in the order of `rows`.
     var data: []u8 = undefined;
     switch (topology) {
-        .own => data = try std.Io.Dir.cwd().readFileAlloc(io, request.input, gpa, .limited(zmolsnap.input.max_bytes)),
+        .own => data = try std.Io.Dir.cwd().readFileAlloc(io, request.input, gpa, .limited(zdepict.input.max_bytes)),
         .foreign => |*foreign| {
             var text: std.Io.Writer.Allocating = .init(gpa);
             defer text.deinit();
@@ -430,9 +430,9 @@ const Smoother = struct {
 const Studio = struct {
     gpa: Allocator,
     kind: Kind,
-    options: zmolsnap.Options,
+    options: zdepict.Options,
     topology: ?*const Topology,
-    reference: *const zmolsnap.Loaded,
+    reference: *const zdepict.Loaded,
     shots: []Shot = &.{},
     next: std.atomic.Value(usize) = .init(0),
 
@@ -448,11 +448,11 @@ const Studio = struct {
 
     fn one(self: *Studio, shot: *Shot) !void {
         const gpa = self.gpa;
-        var built: ?zmolsnap.Loaded = null;
+        var built: ?zdepict.Loaded = null;
         defer if (built) |*loaded| loaded.deinit();
-        const loaded: *const zmolsnap.Loaded = if (shot.still) self.reference else blk: {
+        const loaded: *const zdepict.Loaded = if (shot.still) self.reference else blk: {
             const model = try self.topology.?.build(gpa, .{ .x = shot.x, .y = shot.y, .z = shot.z });
-            built = try zmolsnap.adopt(gpa, model, self.options, self.reference);
+            built = try zdepict.adopt(gpa, model, self.options, self.reference);
             break :blk &built.?;
         };
         var options = self.options;
@@ -461,19 +461,19 @@ const Studio = struct {
         if (self.kind == .frames) {
             var out: std.Io.Writer.Allocating = .init(gpa);
             defer out.deinit();
-            _ = try zmolsnap.write(gpa, loaded, &out.writer, options);
+            _ = try zdepict.write(gpa, loaded, &out.writer, options);
             shot.bytes = try gpa.dupe(u8, out.written());
             return;
         }
-        var image = try zmolsnap.rasterize(gpa, loaded, options);
+        var image = try zdepict.rasterize(gpa, loaded, options);
         defer image.deinit(gpa);
         if (self.kind == .apng) {
-            shot.bytes = try zmolsnap.png.packFrame(gpa, image.width, image.height, image.rgba);
+            shot.bytes = try zdepict.png.packFrame(gpa, image.width, image.height, image.rgba);
             return;
         }
-        zmolsnap.flatten(image.rgba, options.background orelse .{ 255, 255, 255 });
+        zdepict.flatten(image.rgba, options.background orelse .{ 255, 255, 255 });
         if (self.kind == .gif) {
-            const reduced = try zmolsnap.quantize.reduce(gpa, image.rgba, 256);
+            const reduced = try zdepict.quantize.reduce(gpa, image.rgba, 256);
             shot.bytes = reduced.indices;
             shot.palette = reduced.palette;
         } else {
@@ -513,8 +513,8 @@ const Sink = struct {
     width: u32,
     height: u32,
     out: std.Io.Writer.Allocating,
-    gif: ?zmolsnap.gif.Encoder = null,
-    apng: ?zmolsnap.png.Animation = null,
+    gif: ?zdepict.gif.Encoder = null,
+    apng: ?zdepict.png.Animation = null,
     child: ?std.process.Child = null,
     frames: usize = 0,
     bytes: usize = 0,
@@ -630,16 +630,16 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
 
     if (request.trajectory == null and !request.models) {
         // A turntable.
-        const source = try zmolsnap.input.readFile(gpa, io, request.input);
+        const source = try zdepict.input.readFile(gpa, io, request.input);
         defer gpa.free(source);
-        var loaded = try zmolsnap.load(gpa, source, options);
+        var loaded = try zdepict.load(gpa, source, options);
         defer loaded.deinit();
         // Fit to everything the turn sweeps through.
-        var sweep = zmolsnap.extent(&loaded, options);
+        var sweep = zdepict.extent(&loaded, options);
         for (1..36) |step| {
             var turned_options = options;
-            turned_options.turn = product(zmolsnap.turnFromDegrees(.{ 0, 10 * @as(f32, @floatFromInt(step)), 0 }), request.options.turn);
-            const box = zmolsnap.extent(&loaded, turned_options);
+            turned_options.turn = product(zdepict.turnFromDegrees(.{ 0, 10 * @as(f32, @floatFromInt(step)), 0 }), request.options.turn);
+            const box = zdepict.extent(&loaded, turned_options);
             for (0..2) |k| {
                 sweep.min[k] = @min(sweep.min[k], box.min[k]);
                 sweep.max[k] = @max(sweep.max[k], box.max[k]);
@@ -654,7 +654,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
             const n = @min(batch, count - done);
             for (0..n) |k| {
                 const angle = 360.0 * @as(f32, @floatFromInt(done + k)) / @as(f32, @floatFromInt(count));
-                try shots.append(gpa, .{ .still = true, .turn = product(zmolsnap.turnFromDegrees(.{ 0, angle, 0 }), request.options.turn) });
+                try shots.append(gpa, .{ .still = true, .turn = product(zdepict.turnFromDegrees(.{ 0, angle, 0 }), request.options.turn) });
             }
             studio.develop(shots.items, workers, threads);
             for (shots.items) |*shot| {
@@ -674,7 +674,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
     var trajectory = try Trajectory.of(io, gpa, request);
     defer trajectory.deinit();
 
-    var reference: ?zmolsnap.Loaded = null;
+    var reference: ?zdepict.Loaded = null;
     defer if (reference) |*loaded| loaded.deinit();
     var studio: ?Studio = null;
     // Trace atoms of the reference, and room for a frame's.
@@ -712,9 +712,9 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
             shot.z = try gpa.dupe(f32, frame.z);
             if (reference == null) {
                 const model = try topology.build(gpa, .{ .x = shot.x, .y = shot.y, .z = shot.z });
-                reference = try zmolsnap.adopt(gpa, model, options, null);
+                reference = try zdepict.adopt(gpa, model, options, null);
                 // A fixed frame around the first picture, with room to move.
-                const box = zmolsnap.extent(&reference.?, options);
+                const box = zdepict.extent(&reference.?, options);
                 const pad = 0.1 * @max(box.max[0] - box.min[0], box.max[1] - box.min[1]);
                 options.box = .{
                     .min = .{ box.min[0] - pad, box.min[1] - pad },
@@ -732,7 +732,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
             } else if (fixed.len > 0) {
                 if (shot.x.len != frame.x.len or frame.x.len <= std.mem.max(u32, reference.?.subject.entry.trace_rows)) return error.AtomCountMismatch;
                 for (reference.?.subject.entry.trace_rows, moving) |row, *point| point.* = .{ shot.x[row], shot.y[row], shot.z[row] };
-                const motion = zmolsnap.fit.superpose(fixed, moving);
+                const motion = zdepict.fit.superpose(fixed, moving);
                 for (shot.x, shot.y, shot.z) |*x, *y, *z| {
                     const moved = motion.apply(.{ x.*, y.*, z.* });
                     x.* = moved[0];

@@ -1,8 +1,8 @@
 //! The self-contained HTML viewer: one file holding the page, the
-//! WebAssembly build of zmolsnap and, optionally, a structure to show.
+//! WebAssembly build of zdepict and, optionally, a structure to show.
 
 const std = @import("std");
-const style = @import("zmolsnap").style;
+const style = @import("zdepict").style;
 
 const template = @embedFile("viewer/viewer.html");
 const wasm = @embedFile("viewer.wasm");

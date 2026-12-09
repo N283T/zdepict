@@ -6,7 +6,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const mod = b.addModule("zmolsnap", .{
+    const mod = b.addModule("zdepict", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
@@ -25,7 +25,7 @@ pub fn build(b: *std.Build) void {
         .cpu_features_add = std.Target.wasm.featureSet(&.{ .simd128, .bulk_memory, .nontrapping_fptoint, .sign_ext }),
     });
     const wasm = b.addExecutable(.{
-        .name = "zmolsnap",
+        .name = "zdepict",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/wasm.zig"),
             .target = wasm_target,
@@ -46,13 +46,13 @@ pub fn build(b: *std.Build) void {
     const ztraj = b.dependency("ztraj", .{ .target = target, .io_only = true });
 
     const exe = b.addExecutable(.{
-        .name = "zmolsnap",
+        .name = "zdepict",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/main.zig"),
             .target = target,
             .optimize = optimize,
             .imports = &.{
-                .{ .name = "zmolsnap", .module = mod },
+                .{ .name = "zdepict", .module = mod },
                 .{ .name = "build_options", .module = options.createModule() },
                 .{ .name = "ztraj-io", .module = ztraj.module("ztraj-io") },
             },
@@ -63,7 +63,7 @@ pub fn build(b: *std.Build) void {
 
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
-    b.step("run", "Run zmolsnap").dependOn(&run_cmd.step);
+    b.step("run", "Run zdepict").dependOn(&run_cmd.step);
 
     const tests = b.addTest(.{ .root_module = mod });
     const test_step = b.step("test", "Run unit tests");

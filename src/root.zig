@@ -1,4 +1,4 @@
-//! zmolsnap: still images of biomolecular structures.
+//! zdepict: still images of biomolecular structures.
 //!
 //! `load` reads an entry (`structure`, `pdb`) or a chemical component
 //! (`compound`) and `orient.principalView` picks the view. From there the two painters part:

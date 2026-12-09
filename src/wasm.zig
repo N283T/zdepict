@@ -1,4 +1,4 @@
-//! The WebAssembly face of zmolsnap, for the HTML viewer.
+//! The WebAssembly face of zdepict, for the HTML viewer.
 //!
 //! The page hands over a file's bytes once (`zs_load`) and then asks for
 //! pictures of it from any direction (`zs_render`). Options live in a block
@@ -17,7 +17,7 @@
 //! nothing). Rows that are not kept are atoms the reader drops anyway.
 
 const std = @import("std");
-const zmolsnap = @import("root.zig");
+const zdepict = @import("root.zig");
 const ztraj = @import("ztraj-io");
 
 const gpa = std.heap.wasm_allocator;
@@ -65,7 +65,7 @@ const Slot = enum(usize) {
 const slot_count = @backingInt(Slot.turn) + 9;
 
 var slots: [slot_count]u32 = @splat(0);
-var loaded: ?zmolsnap.Loaded = null;
+var loaded: ?zdepict.Loaded = null;
 /// Text of the loaded file, for rebuilding it in another frame.
 var source: []u8 = &.{};
 
@@ -91,7 +91,7 @@ const Frames = struct {
 var frames: ?Frames = null;
 /// The first frame, whose view, scale and secondary structure the others
 /// take.
-var reference: ?zmolsnap.Loaded = null;
+var reference: ?zdepict.Loaded = null;
 
 fn dropFrames() void {
     if (frames) |*old| old.deinit();
@@ -100,7 +100,7 @@ fn dropFrames() void {
     reference = null;
 }
 
-fn buildFrame(index: usize) !zmolsnap.Loaded {
+fn buildFrame(index: usize) !zdepict.Loaded {
     const f = &frames.?;
     const base = index * f.rows.len * 3;
     for (f.rows, 0..) |row, i| {
@@ -108,15 +108,15 @@ fn buildFrame(index: usize) !zmolsnap.Loaded {
         f.y[row] = f.origin[1] + f.step * @as(f32, @floatFromInt(f.steps[base + i * 3 + 1]));
         f.z[row] = f.origin[2] + f.step * @as(f32, @floatFromInt(f.steps[base + i * 3 + 2]));
     }
-    const model = try zmolsnap.structure.read(gpa, source, .{
+    const model = try zdepict.structure.read(gpa, source, .{
         .positions = .{ .x = f.x, .y = f.y, .z = f.z },
         .solvent_names = true,
     });
-    return zmolsnap.adopt(gpa, model, .{}, if (reference) |*first| first else null);
+    return zdepict.adopt(gpa, model, .{}, if (reference) |*first| first else null);
 }
 
 fn readFrames(bytes: []const u8) !void {
-    const text = try zmolsnap.input.decode(gpa, bytes);
+    const text = try zdepict.input.decode(gpa, bytes);
     defer gpa.free(text);
     if (text.len < 32 or !std.mem.eql(u8, text[0..4], "ZSF1")) return error.BadFrames;
     const rows_total = std.mem.readInt(u32, text[4..8], .little);
@@ -254,7 +254,7 @@ fn readTrajectory(bytes: []const u8) !void {
 
 /// The models of the loaded file, one after another.
 const Models = struct {
-    all: zmolsnap.structure.Ensemble,
+    all: zdepict.structure.Ensemble,
     at: usize = 0,
     atoms: usize,
     x: []const f32 = &.{},
@@ -273,7 +273,7 @@ const Models = struct {
 };
 
 fn readModels() !void {
-    var all = try zmolsnap.structure.ensemble(gpa, source);
+    var all = try zdepict.structure.ensemble(gpa, source);
     defer all.deinit(gpa);
     if (all.count < 2) return error.OneModel;
     var models: Models = .{ .all = all, .atoms = all.rows };
@@ -282,14 +282,14 @@ fn readModels() !void {
 
 /// Makes the frames `reader` gives the trajectory of the loaded file.
 fn play(reader: anytype) !void {
-    const vec = zmolsnap.vec;
+    const vec = zdepict.vec;
     if (!try reader.next()) return error.NoFrames;
 
-    const model = try zmolsnap.structure.read(gpa, source, .{
+    const model = try zdepict.structure.read(gpa, source, .{
         .positions = .{ .x = reader.x, .y = reader.y, .z = reader.z },
         .solvent_names = true,
     });
-    var first = try zmolsnap.adopt(gpa, model, .{}, null);
+    var first = try zdepict.adopt(gpa, model, .{}, null);
     // Until the globals take them over.
     var handed = false;
     errdefer if (!handed) first.deinit();
@@ -320,10 +320,10 @@ fn play(reader: anytype) !void {
     var steps: std.ArrayList(i16) = .empty;
     defer steps.deinit(gpa);
     while (true) {
-        var motion: zmolsnap.fit.Motion = .{};
+        var motion: zdepict.fit.Motion = .{};
         if (f.count > 0 and fixed.len > 0) {
             for (entry.trace_rows, moving) |row, *point| point.* = .{ reader.x[row], reader.y[row], reader.z[row] };
-            motion = zmolsnap.fit.superpose(fixed, moving);
+            motion = zdepict.fit.superpose(fixed, moving);
         }
         try steps.ensureUnusedCapacity(gpa, f.rows.len * 3);
         for (f.rows) |row| {
@@ -408,12 +408,12 @@ fn enumOf(comptime T: type, slot: Slot) T {
     return values[@min(int(slot), values.len - 1)];
 }
 
-fn rgbOf(packed_rgb: u32) zmolsnap.style.Rgb {
+fn rgbOf(packed_rgb: u32) zdepict.style.Rgb {
     return .{ @truncate(packed_rgb >> 16), @truncate(packed_rgb >> 8), @truncate(packed_rgb) };
 }
 
 /// Colours the page chose for single chains. The ids are copies.
-var chain_colors: std.ArrayList(zmolsnap.style.ChainColor) = .empty;
+var chain_colors: std.ArrayList(zdepict.style.ChainColor) = .empty;
 
 /// Forgets every chain's own colour.
 export fn zs_chain_colors_clear() void {
@@ -433,7 +433,7 @@ export fn zs_chain_color(ptr: [*]const u8, len: usize, rgb: u32) u32 {
 }
 
 /// Styles the page chose for single chains. The ids are copies.
-var chain_styles: std.ArrayList(zmolsnap.style.ChainStyle) = .empty;
+var chain_styles: std.ArrayList(zdepict.style.ChainStyle) = .empty;
 
 /// Forgets every chain's own style.
 export fn zs_chain_styles_clear() void {
@@ -445,7 +445,7 @@ export fn zs_chain_styles_clear() void {
 /// `chosen` (as `zs_names` numbers them), or not at all when it is
 /// negative, in the pictures that follow. Returns 1 on success.
 export fn zs_chain_style(ptr: [*]const u8, len: usize, chosen: i32) u32 {
-    const styles = std.enums.values(zmolsnap.style.Style);
+    const styles = std.enums.values(zdepict.style.Style);
     const asym = gpa.dupe(u8, ptr[0..len]) catch return 0;
     chain_styles.append(gpa, .{
         .asym = asym,
@@ -459,7 +459,7 @@ export fn zs_chain_style(ptr: [*]const u8, len: usize, chosen: i32) u32 {
 
 /// Colours the page gave to selections, and the selection whose side
 /// chains are drawn. The texts are copies.
-var paints: std.ArrayList(zmolsnap.style.Paint) = .empty;
+var paints: std.ArrayList(zdepict.style.Paint) = .empty;
 var sticks: []u8 = &.{};
 
 export fn zs_paints_clear() void {
@@ -493,14 +493,14 @@ export fn zs_selected(ptr: [*]const u8, len: usize) i32 {
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const text = ptr[0..len];
-    if (!zmolsnap.select.valid(gpa, text)) return -1;
+    if (!zdepict.select.valid(gpa, text)) return -1;
     const subject = &(loaded orelse return 0);
     const model = switch (subject.subject) {
         .entry => |*entry| entry,
         .compound => return 0,
     };
-    const ids = enumOf(zmolsnap.structure.ChainIds, .chain_ids);
-    const mask = zmolsnap.select.residues(arena.allocator(), model, text, ids) catch return -1;
+    const ids = enumOf(zdepict.structure.ChainIds, .chain_ids);
+    const mask = zdepict.select.residues(arena.allocator(), model, text, ids) catch return -1;
     var count: i32 = 0;
     for (mask) |chosen| count += @intFromBool(chosen);
     return count;
@@ -535,7 +535,7 @@ fn writeChains() !void {
     var draw = options(16, 16).draw;
     draw.chain_colors = &.{};
     draw.mark = null;
-    const scheme = zmolsnap.style.Scheme.init(draw, model, .cartoon);
+    const scheme = zdepict.style.Scheme.init(draw, model, .cartoon);
     var seen: std.StringHashMapUnmanaged(usize) = .empty;
     defer seen.deinit(gpa);
     var counts: std.ArrayList(usize) = .empty;
@@ -566,22 +566,22 @@ fn writeChains() !void {
     try chains_text.append(gpa, ']');
 }
 
-fn options(width: u32, height: u32) zmolsnap.Options {
-    var turn: zmolsnap.vec.Mat3 = undefined;
+fn options(width: u32, height: u32) zdepict.Options {
+    var turn: zdepict.vec.Mat3 = undefined;
     for (0..3) |i| {
         for (0..3) |j| turn[i][j] = float(.turn, i * 3 + j);
     }
     const bg = int(.background);
     return .{
         .draw = .{
-            .style = enumOf(zmolsnap.style.Style, .style),
-            .look = enumOf(zmolsnap.style.Look, .look),
-            .color = enumOf(zmolsnap.style.ColorBy, .color),
-            .palette = enumOf(zmolsnap.style.Palette, .palette),
-            .ligands = enumOf(zmolsnap.style.Ligands, .ligands),
-            .links = enumOf(zmolsnap.bonds.Links, .links),
-            .helix = enumOf(zmolsnap.style.Helix, .helix),
-            .nucleic = enumOf(zmolsnap.style.Nucleic, .nucleic),
+            .style = enumOf(zdepict.style.Style, .style),
+            .look = enumOf(zdepict.style.Look, .look),
+            .color = enumOf(zdepict.style.ColorBy, .color),
+            .palette = enumOf(zdepict.style.Palette, .palette),
+            .ligands = enumOf(zdepict.style.Ligands, .ligands),
+            .links = enumOf(zdepict.bonds.Links, .links),
+            .helix = enumOf(zdepict.style.Helix, .helix),
+            .nucleic = enumOf(zdepict.style.Nucleic, .nucleic),
             .loop_smoothing = @intCast(@min(int(.smooth), 8)),
             .mark = mark,
             .chain_colors = chain_colors.items,
@@ -589,7 +589,7 @@ fn options(width: u32, height: u32) zmolsnap.Options {
             .pocket = float(.pocket, 0),
             .sticks = sticks,
             .paints = paints.items,
-            .chain_ids = enumOf(zmolsnap.structure.ChainIds, .chain_ids),
+            .chain_ids = enumOf(zdepict.structure.ChainIds, .chain_ids),
             .ligand_carbon = if (int(.has_ligand_carbon) != 0) rgbOf(int(.ligand_carbon)) else null,
         },
         .turn = turn,
@@ -644,12 +644,12 @@ export fn zs_load(
     dropFrames();
     gpa.free(source);
     source = &.{};
-    const text = zmolsnap.input.decode(gpa, ptr[0..len]) catch |err| {
+    const text = zdepict.input.decode(gpa, ptr[0..len]) catch |err| {
         message = @errorName(err);
         return 0;
     };
     source = text;
-    loaded = zmolsnap.load(gpa, text, .{
+    loaded = zdepict.load(gpa, text, .{
         .assembly = if (assembly_len > 0) assembly_ptr[0..assembly_len] else null,
         .component = if (component_len > 0) component_ptr[0..component_len] else null,
         .hydrogens = int(.hydrogens) != 0,
@@ -675,7 +675,7 @@ export fn zs_render(width: u32, height: u32) ?[*]const u8 {
     const subject = &(loaded orelse return null);
     gpa.free(image);
     image = &.{};
-    var drawn = zmolsnap.rasterize(gpa, subject, options(width, height)) catch {
+    var drawn = zdepict.rasterize(gpa, subject, options(width, height)) catch {
         message = "OutOfMemory";
         return null;
     };
@@ -700,7 +700,7 @@ export fn zs_svg(width: u32, height: u32) usize {
     var chosen = options(width, height);
     chosen.format = .svg;
     chosen.steady = false;
-    _ = zmolsnap.write(gpa, subject, &svg_out.?.writer, chosen) catch {
+    _ = zdepict.write(gpa, subject, &svg_out.?.writer, chosen) catch {
         message = "OutOfMemory";
         return 0;
     };
@@ -711,10 +711,10 @@ export fn zs_svg_bytes() [*]const u8 {
     return if (svg_out) |*out| out.written().ptr else &info_buffer;
 }
 
-var geometry: ?zmolsnap.Solid = null;
+var geometry: ?zdepict.Solid = null;
 var geometry_info: [7]u32 = @splat(0);
 /// The turn the geometry was made with.
-var geometry_turn: zmolsnap.vec.Mat3 = zmolsnap.vec.identity;
+var geometry_turn: zdepict.vec.Mat3 = zdepict.vec.identity;
 
 /// Makes the solid geometry of what is loaded, as the options now in the
 /// slots draw it and in the space of their view, for the page to draw with
@@ -728,7 +728,7 @@ export fn zs_mesh() ?[*]const u32 {
     zs_mesh_free();
     const asked = options(16, 16);
     geometry_turn = asked.turn;
-    geometry = zmolsnap.solidOf(gpa, subject, asked) catch {
+    geometry = zdepict.solidOf(gpa, subject, asked) catch {
         message = "OutOfMemory";
         return null;
     };
@@ -765,7 +765,7 @@ export fn zs_pick(x: f32, y: f32, width: u32, height: u32, fresh: u32, hover: u3
         // The highlight is colour alone: the geometry is the same without.
         if (zs_mesh() == null) return 0;
     }
-    const found = zmolsnap.pickOn(subject, options(width, height), &geometry.?.mesh, geometry_turn, x, y) orelse return 0;
+    const found = zdepict.pickOn(subject, options(width, height), &geometry.?.mesh, geometry_turn, x, y) orelse return 0;
     if (hover == 0) mark = found.atom;
     const text = std.fmt.bufPrint(&pick_buffer, "{{\"component\":\"{s}\",\"number\":{d},\"chain\":\"{s}\",\"hetero\":{},\"at\":[{d:.1},{d:.1}],\"reach\":{d:.1}}}", .{
         found.component, found.number, found.chain, found.hetero, found.at[0], found.at[1], found.reach,
@@ -779,9 +779,9 @@ export fn zs_pick_text() [*]const u8 {
 }
 
 var gif_out: ?std.Io.Writer.Allocating = null;
-var gif_encoder: zmolsnap.gif.Encoder = undefined;
+var gif_encoder: zdepict.gif.Encoder = undefined;
 var gif_size: [2]u32 = .{ 0, 0 };
-var gif_flat: zmolsnap.style.Rgb = .{ 255, 255, 255 };
+var gif_flat: zdepict.style.Rgb = .{ 255, 255, 255 };
 
 /// Starts an animated GIF of `width` by `height` pixels. `flat` (0xRRGGBB)
 /// goes behind pictures that have no background of their own. Returns 1
@@ -791,7 +791,7 @@ export fn zs_gif_begin(width: u32, height: u32, frames_per_second: f32, flat: u3
     gif_out = .init(gpa);
     gif_size = .{ width, height };
     gif_flat = .{ @truncate(flat >> 16), @truncate(flat >> 8), @truncate(flat) };
-    gif_encoder = zmolsnap.gif.Encoder.begin(&gif_out.?.writer, width, height, frames_per_second) catch {
+    gif_encoder = zdepict.gif.Encoder.begin(&gif_out.?.writer, width, height, frames_per_second) catch {
         message = "OutOfMemory";
         return 0;
     };
@@ -800,11 +800,11 @@ export fn zs_gif_begin(width: u32, height: u32, frames_per_second: f32, flat: u3
 
 fn gifFrame() !void {
     const subject = &(loaded orelse return error.NothingLoaded);
-    var drawn = try zmolsnap.rasterize(gpa, subject, options(gif_size[0], gif_size[1]));
+    var drawn = try zdepict.rasterize(gpa, subject, options(gif_size[0], gif_size[1]));
     defer drawn.deinit(gpa);
     if (drawn.width != gif_size[0] or drawn.height != gif_size[1]) return error.BadSize;
-    zmolsnap.flatten(drawn.rgba, gif_flat);
-    var reduced = try zmolsnap.quantize.reduce(gpa, drawn.rgba, 256);
+    zdepict.flatten(drawn.rgba, gif_flat);
+    var reduced = try zdepict.quantize.reduce(gpa, drawn.rgba, 256);
     defer reduced.deinit(gpa);
     try gif_encoder.frame(reduced.indices, reduced.palette);
 }
@@ -835,15 +835,15 @@ export fn zs_gif_bytes() [*]const u8 {
 const names = blk: {
     var text: []const u8 = "{";
     const lists = .{
-        .{ "style", zmolsnap.style.Style },
-        .{ "look", zmolsnap.style.Look },
-        .{ "color", zmolsnap.style.ColorBy },
-        .{ "palette", zmolsnap.style.Palette },
-        .{ "ligands", zmolsnap.style.Ligands },
-        .{ "links", zmolsnap.bonds.Links },
-        .{ "helix", zmolsnap.style.Helix },
-        .{ "nucleic", zmolsnap.style.Nucleic },
-        .{ "chain_ids", zmolsnap.structure.ChainIds },
+        .{ "style", zdepict.style.Style },
+        .{ "look", zdepict.style.Look },
+        .{ "color", zdepict.style.ColorBy },
+        .{ "palette", zdepict.style.Palette },
+        .{ "ligands", zdepict.style.Ligands },
+        .{ "links", zdepict.bonds.Links },
+        .{ "helix", zdepict.style.Helix },
+        .{ "nucleic", zdepict.style.Nucleic },
+        .{ "chain_ids", zdepict.structure.ChainIds },
         .{ "slot", Slot },
     };
     for (lists, 0..) |list, i| {
