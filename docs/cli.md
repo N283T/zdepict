@@ -1281,6 +1281,16 @@ the picture at once: that is a usage error (exit status 2) naming both.
 Of an entry that holds two rings, such as `3anz`
 without `--assembly`, the axis is that of the first ring.
 
+`--upright-end thin` or `thick` chooses the end of the axis that goes up,
+as it does the end of the longest extent with `--upright`: the end where
+the structure trails off, by the third moment of its atoms along the
+axis, or its bulk. `1uun --assembly 1 --upright-axis 8 --upright-end
+thin` stands the goblet of MspA on its cup with the stem up, and `thick`
+the cup up, whichever way the automatic view had it. With
+`--upright-axis`, `--upright-end` no longer implies `--upright`; given
+with `--upright` too, it is the end `--upright` stands up, as before, and
+the axis keeps the end nearer the top.
+
 `--scale` sets the picture's scale in pixels per Angstrom instead of
 fitting it, so that pictures of different structures can be laid side by
 side at one scale; what does not fit in `--width` and `--height` is cut

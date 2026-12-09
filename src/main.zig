@@ -254,7 +254,8 @@ const usage =
     \\                          about its centre (of the same order, it is
     \\                          an error)
     \\      --upright-end <end> thin or thick: the end that --upright puts
-    \\                          up (implies it; default: thin)
+    \\                          up (implies it; default: thin); with
+    \\                          --upright-axis, the end of the axis
     \\      --lengthwise        Lay the longest extent across the picture,
     \\                          the end --upright-end names to the right
     \\                          (implies --upright)
@@ -461,6 +462,9 @@ const Args = struct {
     /// `--style hidden`: every chain not named in `--chain-style` is
     /// `ligands-only` (see `settle`).
     style_hidden: bool = false,
+    /// `--upright-end` was given: it implies `--upright`, unless
+    /// `--upright-axis` is given, which it then turns (see `settle`).
+    upright_end: bool = false,
     /// What `options.draw.style_where` points into.
     style_where: [256]zdepict.style.StyleWhere = undefined,
     style_where_count: usize = 0,
@@ -807,7 +811,7 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.ligand_scale = v;
     } else if (eql(u8, name, "--upright-end")) {
         if (eql(u8, value, "thick")) o.stand.thick_up = true else if (eql(u8, value, "thin")) o.stand.thick_up = false else return false;
-        o.upright = true;
+        args.upright_end = true;
     } else if (eql(u8, name, "--water-scale")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -1799,16 +1803,36 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     return Exit.success;
 }
 
-/// Completes `args` once every option is read: `--style hidden` becomes
+/// Completes `args` once every option is read: `--upright-end` stands
+/// the axis of `--upright-axis` end up where that is given without
+/// `--upright`, and else implies `--upright`; `--style hidden` becomes
 /// `--chain-style '*=ligands-only'` after the chains given, so that a `*`
 /// of theirs comes first. False where there is no room for it.
 fn settle(args: *Args) bool {
+    const o = &args.options;
+    if (args.upright_end) {
+        if (o.upright_axis != null and !o.upright) o.axis_end = o.stand.thick_up else o.upright = true;
+    }
     if (!args.style_hidden) return true;
     if (args.chain_style_count == max_chain_colors) return false;
     args.chain_styles[args.chain_style_count] = .{ .asym = "*", .style = null, .ligands = true };
     args.chain_style_count += 1;
     args.options.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
     return true;
+}
+
+test "upright end turns an upright axis, and else stands the structure up" {
+    var alone: Args = .{};
+    try std.testing.expect(apply(&alone, "--upright-end", "thick"));
+    try std.testing.expect(settle(&alone));
+    try std.testing.expect(alone.options.upright and alone.options.stand.thick_up);
+    try std.testing.expectEqual(@as(?bool, null), alone.options.axis_end);
+    var axis: Args = .{};
+    try std.testing.expect(apply(&axis, "--upright-end", "thick"));
+    try std.testing.expect(apply(&axis, "--upright-axis", "8"));
+    try std.testing.expect(settle(&axis));
+    try std.testing.expect(!axis.options.upright);
+    try std.testing.expectEqual(@as(?bool, true), axis.options.axis_end);
 }
 
 test "style hidden leaves the chains to --chain-style and --style-where, and the ligands drawn" {

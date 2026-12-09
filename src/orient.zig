@@ -240,6 +240,26 @@ pub fn standAxis(view: View, axis: Vec3) View {
     return .{ .center = view.center, .rotation = .{ vec.cross(y, z), y, z } };
 }
 
+/// `axis` or its opposite, whichever points to the end of `points` along
+/// it where they trail off, the thinner one, from `center`: the sign is
+/// that of their third moment along it, as `stand` takes it.
+pub fn thinEnd(center: Vec3, axis: Vec3, points: []const Vec3) Vec3 {
+    var moment: f64 = 0;
+    for (points) |p| {
+        const d: f64 = vec.dot(vec.sub(p, center), axis);
+        moment += d * d * d;
+    }
+    return if (moment < 0) vec.scale(axis, -1) else axis;
+}
+
+/// `view`, stood up by `standAxis` about `up`, turned half round the
+/// direction toward the reader where `up` itself points down the picture,
+/// so that it is `up` and not its opposite that points up.
+pub fn facingUp(view: View, up: Vec3) View {
+    if (vec.dot(view.rotation[1], up) >= 0) return view;
+    return .{ .center = view.center, .rotation = .{ vec.scale(view.rotation[0], -1), vec.scale(view.rotation[1], -1), view.rotation[2] } };
+}
+
 /// `view` turned about the axis toward the reader so that the longer side
 /// of the smallest box around `points` in the picture runs up it (of the
 /// boxes about as small, the most drawn out): the
@@ -381,6 +401,17 @@ fn convexHull(points: [][2]f32, hull: [][2]f32) []const [2]f32 {
         count += 1;
     }
     return hull[0 .. count - 1];
+}
+
+test "the thin end of an axis is where the points trail off, and facing up puts it up" {
+    // A cone: a broad base at y = -1, a point at y = 3.
+    const points = [_]Vec3{ .{ -2, -1, 0 }, .{ 2, -1, 0 }, .{ 0, -1, 2 }, .{ 0, -1, -2 }, .{ 0, 3, 0 } };
+    const center: Vec3 = .{ 0, 0, 0 };
+    try std.testing.expectEqual(Vec3{ 0, 1, 0 }, thinEnd(center, .{ 0, 1, 0 }, &points));
+    try std.testing.expectEqual(Vec3{ 0, 1, 0 }, thinEnd(center, .{ 0, -1, 0 }, &points));
+    const view: View = .{ .center = center, .rotation = vec.identity };
+    const stood = facingUp(standAxis(view, .{ 0, -1, 0 }), .{ 0, -1, 0 });
+    try std.testing.expect(stood.apply(.{ 0, -1, 0 })[1] > 0.99);
 }
 
 test "upright stands the longest extent up the picture with its bulk down" {

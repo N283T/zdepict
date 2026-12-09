@@ -72,6 +72,10 @@ pub const Options = struct {
     /// With `upright`: the thicker end up, or the extent laid across the
     /// picture (`orient.Stand`).
     stand: orient.Stand = .{},
+    /// With `upright_axis`: put the end of the axis where the structure
+    /// trails off up (false) or its bulk (true), in place of the end
+    /// nearer the picture's top before it is stood up (null).
+    axis_end: ?bool = null,
     /// Keep the water of the entry and draw it with the ligands, each
     /// oxygen a small ball.
     waters: bool = false,
@@ -821,7 +825,15 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         if (fold > orient.max_fold) return error.NoSymmetryAxis;
         const axis = orient.symmetryAxis(entry.rotations, fold) orelse
             (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
-        loaded.view = orient.standAxis(loaded.view, axis);
+        var up = axis;
+        if (options.axis_end) |thick_up| {
+            const shape = try shapeOf(gpa, loaded.framing(), options.draw);
+            defer gpa.free(shape);
+            up = orient.thinEnd(loaded.view.center, axis, shape);
+            if (thick_up) up = vec.scale(up, -1);
+        }
+        loaded.view = orient.standAxis(loaded.view, up);
+        if (options.axis_end != null) loaded.view = orient.facingUp(loaded.view, up);
         if (ring_axis == null) ring_axis = axis;
     }
     // The chains of a ring are ranked round its axis, seen down it, as the
