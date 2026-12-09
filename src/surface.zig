@@ -237,8 +237,7 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
                     origin[2] + (@as(f32, @floatFromInt(z)) + local[2]) * spacing,
                 });
                 try normals.append(arena, vec.normalizeOr(vec.scale(gradient, -1), .{ 0, 0, 1 }));
-                const mine = owner[((z + c[2]) * ny + (y + c[1])) * nx + (x + c[0])];
-                try owners.append(arena, mine);
+                var mine = owner[((z + c[2]) * ny + (y + c[1])) * nx + (x + c[0])];
                 // The lead of the owner's chain at the vertex itself, from
                 // the cell's corners: a corner another chain leads counts
                 // against.
@@ -251,6 +250,24 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
                     const ahead = @min(@log(most[i] / @max(rival[i], 1e-12)), 8);
                     lead += weight * (if (atoms[owner[i]].chain == atoms[mine].chain) ahead else -ahead);
                 }
+                // The densest corner's chain may not be the one that leads
+                // at the vertex. The vertex then belongs to the chain that
+                // does, or the border, which runs where the lead changes
+                // sign, would follow the grid's cells in steps.
+                if (lead < 0 and mine != none) {
+                    var rival_best: ?usize = null;
+                    for (corners, 0..) |corner, k| {
+                        const i = ((z + corner[2]) * ny + (y + corner[1])) * nx + (x + corner[0]);
+                        if (owner[i] == none or atoms[owner[i]].chain == atoms[mine].chain) continue;
+                        if (rival_best == null or values[k] > values[rival_best.?]) rival_best = k;
+                    }
+                    if (rival_best) |k| {
+                        const corner = corners[k];
+                        mine = owner[((z + corner[2]) * ny + (y + corner[1])) * nx + (x + corner[0])];
+                        lead = -lead;
+                    }
+                }
+                try owners.append(arena, mine);
                 try margins.append(arena, lead);
             }
         }
@@ -471,4 +488,26 @@ test "a smoother surface keeps a lone atom's sphere and fills the neck between t
         necks[k] = neck;
     }
     try std.testing.expect(necks[1] > necks[0] + 0.5);
+}
+
+test "a vertex belongs to the chain that leads there, so that borders do not follow the grid" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    // Two chains of three atoms side by side, off the grid's lines.
+    var atoms: [6]structure.Atom = undefined;
+    for (&atoms, 0..) |*atom, k| {
+        const chain: u32 = @intCast(k / 3);
+        const along: f32 = @floatFromInt(k % 3);
+        atom.* = .{ .pos = .{ 1.37 * along + 0.31, 1.9 * @as(f32, @floatFromInt(chain)) + 0.17 * along, 0.23 }, .element = "C ".*, .chain = chain, .entity = 0, .hetero = false, .group = @intCast(k) };
+    }
+    for ([_]f32{ 1, 3 }) |smooth| {
+        const mesh = try build(arena_state.allocator(), &atoms, &@as([6]bool, @splat(false)), fine, max_points, smooth);
+        var shared: usize = 0;
+        for (mesh.margins) |lead| {
+            try std.testing.expect(lead >= 0);
+            if (lead < 1) shared += 1;
+        }
+        // Some vertices lie on the border.
+        try std.testing.expect(shared > 0);
+    }
 }
