@@ -1159,6 +1159,16 @@ arithmetic. The lines after it measure what is drawn:
   atoms farthest apart` is the true length of what is drawn, in three
   dimensions: what a picture turned any way could show at most, apart
   from the atoms' own radii. Hidden chains and ligands do not count.
+- `1a4y: those centres lie at 731.7,145.1 and 51.0,416.4 pixels from the
+  top left corner, 732.8 pixels apart in the picture` gives the two ends
+  of that extent in the picture, in the coordinates of `--where` (the
+  top left corner is 0,0, the middle of the first pixel 0.5,0.5), for
+  drawing a dimension line between them. The distance between them is
+  the extent as the picture shows it, foreshortened where it runs toward
+  or away from the reader; it equals the longest extent times the scale
+  only where the extent lies flat in the picture. The ends are atom
+  centres, often the tips of side chains that a cartoon does not draw, so
+  they may lie a little outside the shapes.
 - `1hsg: the frame it is fitted to spans 57.4 x 35.7 Angstrom, 725 x 451
   pixels` is the box the picture is fitted to (and `--trim` cuts to), in
   Angstroms and in pixels at that scale: the shapes with room for the

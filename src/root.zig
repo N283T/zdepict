@@ -245,6 +245,9 @@ pub const Summary = struct {
     /// Of a PNG: the longest distance between the centres of two atoms
     /// drawn, in Angstroms, in three dimensions.
     longest: f32 = 0,
+    /// Of a PNG: where the centres of those two atoms lie in the picture,
+    /// in pixels from its top left corner, as `where` gives them.
+    longest_ends: [2][2]f32 = .{ .{ 0, 0 }, .{ 0, 0 } },
     /// With `--color bfactor` or `plddt`: how the residues were coloured,
     /// and the lowest and highest B-factor of the residues.
     b_by: ?style.ColorBy = null,
@@ -261,6 +264,15 @@ pub const Summary = struct {
 /// the other until that stops growing, which finds the diameter of any
 /// shape a molecule takes.
 pub fn longestDrawn(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!f32 {
+    return (try longestEnds(gpa, loaded, options)).length;
+}
+
+/// The longest extent of `longestDrawn`, and the centres of the two atoms
+/// at its ends.
+pub const Longest = struct { length: f32 = 0, ends: [2]vec.Vec3 = .{ .{ 0, 0, 0 }, .{ 0, 0, 0 } } };
+
+/// As `longestDrawn`, with the atoms at its ends.
+pub fn longestEnds(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Longest {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -280,9 +292,10 @@ pub fn longestDrawn(gpa: std.mem.Allocator, loaded: *const Loaded, options: Opti
     return diameter(points.items);
 }
 
-/// The largest distance between two of `points` (see `longestDrawn`).
-fn diameter(points: []const vec.Vec3) f32 {
-    if (points.len < 2) return 0;
+/// The largest distance between two of `points` (see `longestDrawn`), and
+/// those two.
+fn diameter(points: []const vec.Vec3) Longest {
+    if (points.len < 2) return .{};
     var a: usize = 0;
     var b: usize = 0;
     var best: f32 = 0;
@@ -322,7 +335,7 @@ fn diameter(points: []const vec.Vec3) f32 {
         }
         if (!grew) break;
     }
-    return best;
+    return .{ .length = best, .ends = .{ points[a], points[b] } };
 }
 
 /// Writes `text` on one line of a listing: a tab or a line break in it
@@ -1809,7 +1822,13 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, o
             summary.drawn = .{ box.max[0] - box.min[0], box.max[1] - box.min[1] };
             summary.drawn_at = .{ image.origin[0] + box.min[0] * image.scale, image.origin[1] - box.max[1] * image.scale };
             summary.body = image.body;
-            summary.longest = try longestDrawn(gpa, loaded, options);
+            const longest = try longestEnds(gpa, loaded, options);
+            summary.longest = longest.length;
+            const view = turned(loaded.view, sized(loaded, options).turn);
+            for (longest.ends, &summary.longest_ends) |end, *at| {
+                const p = view.apply(end);
+                at.* = .{ image.origin[0] + p[0] * image.scale, image.origin[1] - p[1] * image.scale };
+            }
             if (loaded.subject == .entry) {
                 const model = &loaded.subject.entry;
                 const scheme = style.Scheme.init(options.draw, model, image.style);
@@ -3215,7 +3234,7 @@ test "the longest extent is the largest distance between two atoms drawn" {
     for (points) |a| {
         for (points) |b| best = @max(best, vec.distance(a, b));
     }
-    try std.testing.expectApproxEqAbs(best, diameter(&points), 1e-4);
+    try std.testing.expectApproxEqAbs(best, diameter(&points).length, 1e-4);
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, tiny, .{});
     defer loaded.deinit();
@@ -3224,6 +3243,20 @@ test "the longest extent is the largest distance between two atoms drawn" {
     try std.testing.expectApproxEqAbs(@sqrt(7.0 * 7.0 + 2.0 * 2.0 + 0.5 * 0.5), try longestDrawn(gpa, &loaded, .{}), 1e-3);
     // Without the ligands it is the same: the zinc is at neither end.
     try std.testing.expectApproxEqAbs(@sqrt(7.0 * 7.0 + 2.0 * 2.0 + 0.5 * 0.5), try longestDrawn(gpa, &loaded, .{ .draw = .{ .ligands = .none } }), 1e-3);
+
+    // A PNG says where its ends are, where --where puts those atoms.
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const options: Options = .{ .width = 200, .height = 150, .turn = turnFromDegrees(.{ 0, 0, 30 }) };
+    const summary = try write(gpa, &loaded, &out.writer, options);
+    var places: std.Io.Writer.Allocating = .init(gpa);
+    defer places.deinit();
+    try where(gpa, &loaded, options, ":1,3", .atom, &places.writer);
+    for (summary.longest_ends) |end| {
+        var buffer: [64]u8 = undefined;
+        const text = try std.fmt.bufPrint(&buffer, "\t{d:.1}\t{d:.1}\n", .{ end[0], end[1] });
+        try std.testing.expect(std.mem.indexOf(u8, places.written(), text) != null);
+    }
 }
 
 test "the contrast tells over all its range, in the comic look too" {

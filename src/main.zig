@@ -1096,6 +1096,10 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
         fail(io, "{s}: what is drawn spans {d:.1} x {d:.1} Angstrom: its shapes, outline and shadow aside{s}", .{ name, wide / summary.scale, high / summary.scale, if (cut) ", as far as the picture's edge cuts them" else "" });
     }
     fail(io, "{s}: its longest extent is {d:.1} Angstrom, between the centres of the atoms farthest apart", .{ name, summary.longest });
+    const ends = summary.longest_ends;
+    fail(io, "{s}: those centres lie at {d:.1},{d:.1} and {d:.1},{d:.1} pixels from the top left corner, {d:.1} pixels apart in the picture", .{
+        name, ends[0][0], ends[0][1], ends[1][0], ends[1][1], std.math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]),
+    });
     fail(io, "{s}: the frame it is fitted to spans {d:.1} x {d:.1} Angstrom, {d:.0} x {d:.0} pixels", .{
         name, summary.drawn[0], summary.drawn[1], summary.drawn[0] * summary.scale, summary.drawn[1] * summary.scale,
     });
