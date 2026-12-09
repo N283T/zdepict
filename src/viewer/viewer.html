@@ -2986,6 +2986,8 @@ function wire() {
     document.getElementById("hintMoveWhat").textContent = mouseThree ? "move (or Ctrl-drag, two fingers); right-drag zooms" : "move (or Ctrl-drag, two fingers)";
     const fixed = document.getElementById("pace2").value === "full";
     if (fixed !== paceFixed) { paceFixed = fixed; gpuFullSpeed(); }
+    // The rows of buttons show what is chosen now.
+    syncChoices();
   };
   for (const name of ["theme", "mode", "snapFormat", "snapSize", "snapBack", "startMenu", "spinSpeed", "spinTurn", "mouse", "pace2"]) {
     const box = remember(name);
