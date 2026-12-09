@@ -321,16 +321,16 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",            "--output",        "--format",   "--width",   "--height",      "--background",    "--style",
-    "--color",       "--palette",       "--ligands",  "--links",   "--smooth",      "--look",          "--outline",
-    "--fog",         "--supersample",   "--assembly", "--colors",  "--rotate",      "--zoom",          "--component",
-    "--pan",         "--out-dir",       "--inputs",   "-j",        "--jobs",        "-t",              "--trajectory",
-    "--fps",         "--first",         "--last",     "--stride",  "--frames",      "--smooth-frames", "--occlusion",
-    "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
-    "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
-    "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over", "--trim-margin", "--where",
-    "--where-centroid", "--glass-shade", "--over-color", "--over-scale",
+    "-o",             "--output",         "--format",        "--width",        "--height",       "--background",    "--style",
+    "--color",        "--palette",        "--ligands",       "--links",        "--smooth",       "--look",          "--outline",
+    "--fog",          "--supersample",    "--assembly",      "--colors",       "--rotate",       "--zoom",          "--component",
+    "--pan",          "--out-dir",        "--inputs",        "-j",             "--jobs",         "-t",              "--trajectory",
+    "--fps",          "--first",          "--last",          "--stride",       "--frames",       "--smooth-frames", "--occlusion",
+    "--chain-color",  "--ligand-carbon",  "--helix",         "--nucleic",      "--chain-style",  "--chain-ids",     "--pocket",
+    "--sticks",       "--paint",          "--ink-tint",      "--detail",       "--contrast",     "--gloss",         "--glow",
+    "--saturation",   "--scale",          "--element-color", "--see-through",  "--within",       "--fill",          "--glass",
+    "--hide-ligands", "--solid",          "--along",         "--ligand-color", "--ligand-scale", "--over",          "--trim-margin",
+    "--where",        "--where-centroid", "--glass-shade",   "--over-color",   "--over-scale",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -724,8 +724,7 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
         name,                   summary.chains,
         summary.residues,       summary.atoms,
         summary.hetero_atoms,   @tagName(summary.style),
-        @tagName(summary.look),
-        if (summary.strands_missing) "assigned (the file records no strands)" else if (summary.assigned_ss) "assigned" else "recorded",
+        @tagName(summary.look), if (summary.strands_missing) "assigned (the file records no strands)" else if (summary.assigned_ss) "assigned" else "recorded",
         bytes,
     });
     reportSize(io, name, summary);
