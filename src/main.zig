@@ -852,11 +852,22 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     const width: f32 = @floatFromInt(summary.width);
     const height: f32 = @floatFromInt(summary.height);
     fail(io, "{s}: {d:.1} x {d:.1} Angstrom across the picture", .{ name, width / summary.scale, height / summary.scale });
-    fail(io, "{s}: what is drawn spans {d:.1} x {d:.1} Angstrom, {d:.0} x {d:.0} pixels", .{
+    if (summary.body) |b| {
+        const wide: f32 = @floatFromInt(b[2] - b[0]);
+        const high: f32 = @floatFromInt(b[3] - b[1]);
+        const cut = b[0] == 0 or b[1] == 0 or b[2] >= summary.width or b[3] >= summary.height;
+        fail(io, "{s}: what is drawn spans {d:.1} x {d:.1} Angstrom: its shapes, outline and shadow aside{s}", .{ name, wide / summary.scale, high / summary.scale, if (cut) ", as far as the picture's edge cuts them" else "" });
+    }
+    fail(io, "{s}: its longest extent is {d:.1} Angstrom, between the centres of the atoms farthest apart", .{ name, summary.longest });
+    fail(io, "{s}: the frame it is fitted to spans {d:.1} x {d:.1} Angstrom, {d:.0} x {d:.0} pixels", .{
         name, summary.drawn[0], summary.drawn[1], summary.drawn[0] * summary.scale, summary.drawn[1] * summary.scale,
     });
-    fail(io, "{s}: that box lies {d:.0} pixels from the left and {d:.0} from the top", .{ name, summary.drawn_at[0], summary.drawn_at[1] });
+    fail(io, "{s}: that frame lies {d:.0} pixels from the left and {d:.0} from the top", .{ name, summary.drawn_at[0], summary.drawn_at[1] });
     if (summary.body) |b| fail(io, "{s}: its shapes cover {d} x {d} pixels, {d} from the left and {d} from the top (outline and shadow aside)", .{ name, b[2] - b[0], b[3] - b[1], b[0], b[1] });
+    if (summary.b_by) |by| switch (by) {
+        .plddt => fail(io, "{s}: pLDDT coloured in bands at 50, 70 and 90; the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_seen[0], summary.b_seen[1] }),
+        else => fail(io, "{s}: B-factors coloured from {d:.2} (blue) to {d:.2} (red); the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_scale[0], summary.b_scale[1], summary.b_seen[0], summary.b_seen[1] }),
+    };
 }
 
 pub fn main(init: std.process.Init) !u8 {

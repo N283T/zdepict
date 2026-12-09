@@ -811,20 +811,41 @@ the scale is fitted with that margin in place of the usual 20 pixels, so
 of its own what the picture spans in Angstroms at that scale (its width
 and height divided by the pixels per Angstrom), such as `1eve: 102.7 x
 77.0 Angstrom across the picture`, so that a scale bar needs no
-arithmetic. A further line gives the size of what is drawn, with or
-without `--trim`: the box around it as the picture is fitted to it, in
-Angstroms and in pixels at that scale, without the outline, the shadow and
-the margin, such as `1hsg: what is drawn spans 57.4 x 35.7 Angstrom, 725 x
-451 pixels`. With `--zoom` or `--scale` the pixels may be more than the
-picture holds. The next says where that box lies in the picture, its left
-and top edges in pixels from the picture's (`1ema: that box lies 40
-pixels from the left and 20 from the top`; negative where it reaches past
-the edge), and the last the pixels the shapes themselves cover, which is
-a little inside the box (it has room for the widest atom), without the
-outline and the shadow: `1ema: its shapes cover 660 x 482 pixels, 63 from
-the left and 61 from the top (outline and shadow aside)`. With these a
-caption, a ground line or a dimension line can be placed on the PNG, with
-`--trim` as well: the offsets are in the picture as written.
+arithmetic. The lines after it measure what is drawn:
+
+- `1qsu: what is drawn spans 8.0 x 86.0 Angstrom: its shapes, outline and
+  shadow aside` is the size of the shapes themselves, the atoms, ribbons,
+  tubes and surface as they are drawn, without the ink around them, the
+  drop shadow and the margin: the pixels they cover divided by the scale,
+  so good to a pixel. This is the size to print beside a picture. Where
+  the picture's edge cuts the shapes, the line says so, and the size is
+  that of what is left.
+- `1qsu: its longest extent is 88.5 Angstrom, between the centres of the
+  atoms farthest apart` is the true length of what is drawn, in three
+  dimensions: what a picture turned any way could show at most, apart
+  from the atoms' own radii. Hidden chains and ligands do not count.
+- `1hsg: the frame it is fitted to spans 57.4 x 35.7 Angstrom, 725 x 451
+  pixels` is the box the picture is fitted to (and `--trim` cuts to), in
+  Angstroms and in pixels at that scale: the shapes with room for the
+  widest atom, about 2 A past the atoms' centres on every side, so a
+  little larger than the shapes. With `--zoom` or `--scale` the pixels may
+  be more than the picture holds.
+- `1ema: that frame lies 40 pixels from the left and 20 from the top` is
+  where that box is, its left and top edges in pixels from the picture's
+  (negative where it reaches past the edge).
+- `1ema: its shapes cover 660 x 482 pixels, 63 from the left and 61 from
+  the top (outline and shadow aside)` is the box of the shapes in pixels.
+- With `--color bfactor` (or `putty`, which takes it by default) a last
+  line gives the B-factors drawn blue and red, the ends of the scale, and
+  the lowest and highest of the residues' own, such as `1qsu: B-factors
+  coloured from 4.00 (blue) to 19.44 (red); the residues' values run from
+  4.00 to 25.96`; with `--color plddt` the bands and the range of the
+  pLDDT, for a legend.
+
+With these a caption, a ground line or a dimension line can be placed on
+the PNG, with `--trim` as well: the offsets are in the picture as written.
+Before this, the line `what is drawn spans` gave the frame's size,
+which is about 3 to 4 A more each way than the shapes'.
 
 ## Where atoms are
 

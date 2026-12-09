@@ -212,7 +212,88 @@ pub const Summary = struct {
     drawn_at: [2]f32 = .{ 0, 0 },
     /// Of a PNG: the pixels the shapes cover (`Image.body`).
     body: ?[4]u32 = null,
+    /// Of a PNG: the longest distance between the centres of two atoms
+    /// drawn, in Angstroms, in three dimensions.
+    longest: f32 = 0,
+    /// With `--color bfactor` or `plddt`: how the residues were coloured,
+    /// and the lowest and highest B-factor of the residues.
+    b_by: ?style.ColorBy = null,
+    b_seen: [2]f32 = .{ 0, 0 },
+    /// With `--color bfactor`: the B-factors drawn blue and red, the ends
+    /// of the scale (`style.bRange`).
+    b_scale: [2]f32 = .{ 0, 0 },
 };
+
+/// The longest distance between the centres of two atoms of `loaded` that
+/// a picture of `options` draws, in Angstroms: the hidden chains and
+/// ligands left out. The extreme atoms along a few directions are paired,
+/// and each end of the best pair is then moved to the atom farthest from
+/// the other until that stops growing, which finds the diameter of any
+/// shape a molecule takes.
+pub fn longestDrawn(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!f32 {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var points: std.ArrayList(vec.Vec3) = .empty;
+    switch (loaded.subject) {
+        .compound => |*c| for (c.atoms) |atom| try points.append(arena, atom.pos),
+        .entry => |*model| {
+            const chosen = solid.resolveStyle(model, options.draw.style);
+            const passes = try scene.Passes.init(arena, model, options.draw, chosen);
+            for (model.atoms) |atom| {
+                if (passes.hides(model, atom)) continue;
+                if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
+                try points.append(arena, atom.pos);
+            }
+        },
+    }
+    return diameter(points.items);
+}
+
+/// The largest distance between two of `points` (see `longestDrawn`).
+fn diameter(points: []const vec.Vec3) f32 {
+    if (points.len < 2) return 0;
+    var a: usize = 0;
+    var b: usize = 0;
+    var best: f32 = 0;
+    // The thirteen directions of a cube's faces, edges and corners.
+    const directions = [_]vec.Vec3{
+        .{ 1, 0, 0 }, .{ 0, 1, 0 },  .{ 0, 0, 1 }, .{ 1, 1, 0 },  .{ 1, -1, 0 }, .{ 1, 0, 1 },  .{ 1, 0, -1 },
+        .{ 0, 1, 1 }, .{ 0, 1, -1 }, .{ 1, 1, 1 }, .{ 1, 1, -1 }, .{ 1, -1, 1 }, .{ -1, 1, 1 },
+    };
+    for (directions) |d| {
+        var lo: usize = 0;
+        var hi: usize = 0;
+        for (points, 0..) |p, k| {
+            if (vec.dot(p, d) < vec.dot(points[lo], d)) lo = k;
+            if (vec.dot(p, d) > vec.dot(points[hi], d)) hi = k;
+        }
+        const length = vec.distance(points[lo], points[hi]);
+        if (length > best) {
+            best = length;
+            a = lo;
+            b = hi;
+        }
+    }
+    for (0..16) |_| {
+        var grew = false;
+        inline for (.{ true, false }) |move_b| {
+            const from = points[if (move_b) a else b];
+            var far: usize = 0;
+            for (points, 0..) |p, k| {
+                if (vec.distance(p, from) > vec.distance(points[far], from)) far = k;
+            }
+            const length = vec.distance(points[far], from);
+            if (length > best + 1e-4) {
+                best = length;
+                if (move_b) b = far else a = far;
+                grew = true;
+            }
+        }
+        if (!grew) break;
+    }
+    return best;
+}
 
 /// Writes `text` on one line of a listing: a tab or a line break in it
 /// becomes a space.
@@ -1510,6 +1591,20 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, o
             summary.drawn = .{ box.max[0] - box.min[0], box.max[1] - box.min[1] };
             summary.drawn_at = .{ image.origin[0] + box.min[0] * image.scale, image.origin[1] - box.max[1] * image.scale };
             summary.body = image.body;
+            summary.longest = try longestDrawn(gpa, loaded, options);
+            if (loaded.subject == .entry) {
+                const model = &loaded.subject.entry;
+                const scheme = style.Scheme.init(options.draw, model, image.style);
+                if (scheme.by == .bfactor or scheme.by == .plddt) {
+                    summary.b_by = scheme.by;
+                    summary.b_scale = .{ scheme.b_low, scheme.b_high };
+                    summary.b_seen = .{ std.math.inf(f32), -std.math.inf(f32) };
+                    for (model.chains) |chain| {
+                        for (chain.residues) |r| summary.b_seen = .{ @min(summary.b_seen[0], r.b_factor), @max(summary.b_seen[1], r.b_factor) };
+                    }
+                    if (summary.b_seen[0] > summary.b_seen[1]) summary.b_by = null;
+                }
+            }
             summary.scale = image.scale;
             summary.width = image.width;
             summary.height = image.height;
@@ -2644,4 +2739,26 @@ test "the recorded geometry covers the same pixels as the drawn picture" {
         }
         try std.testing.expect(covered > 20);
     }
+}
+
+test "the longest extent is the largest distance between two atoms drawn" {
+    // A bent rod whose ends are farthest apart along no axis of a cube.
+    var points: [30]vec.Vec3 = undefined;
+    for (&points, 0..) |*p, k| {
+        const t: f32 = @floatFromInt(k);
+        p.* = .{ 0.9 * t, 0.4 * t + @sin(t), -0.7 * t + 0.1 * t * t / 30 };
+    }
+    var best: f32 = 0;
+    for (points) |a| {
+        for (points) |b| best = @max(best, vec.distance(a, b));
+    }
+    try std.testing.expectApproxEqAbs(best, diameter(&points), 1e-4);
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    // From the first CA to the last, which are farther apart than either
+    // is from the zinc.
+    try std.testing.expectApproxEqAbs(@sqrt(7.0 * 7.0 + 2.0 * 2.0 + 0.5 * 0.5), try longestDrawn(gpa, &loaded, .{}), 1e-3);
+    // Without the ligands it is the same: the zinc is at neither end.
+    try std.testing.expectApproxEqAbs(@sqrt(7.0 * 7.0 + 2.0 * 2.0 + 0.5 * 0.5), try longestDrawn(gpa, &loaded, .{ .draw = .{ .ligands = .none } }), 1e-3);
 }
