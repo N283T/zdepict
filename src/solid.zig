@@ -547,7 +547,9 @@ pub fn draw(
                     else if (residue_index) |r|
                         scheme.residue(s.chains[chain_index.?], chain_index.?, r)
                     else
-                        scheme.chain(s.chains[chain_index.?], chain_index.?);
+                        // A residue that could not be traced is painted
+                        // by its atoms.
+                        scheme.painted.group(atom.group) orelse scheme.chain(s.chains[chain_index.?], chain_index.?);
                 }
                 // A large picture of a large structure gets a finer grid
                 // than the usual budget allows, where there is memory for
@@ -594,8 +596,10 @@ pub fn draw(
                     if (!covered.*) continue;
                     const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
                     color.* = scheme.atom(atom, s, chain_index, residue_index);
-                    // Sticks and balls leave the hetero atoms to the ligands.
-                    if (chosen != .atoms and atom.hetero) continue;
+                    // Sticks and balls leave the hetero atoms to the
+                    // ligands, and so does `atoms` when the ligands are
+                    // asked for as sticks or not at all.
+                    if (atom.hetero and (chosen != .atoms or options.ligands == .sticks or options.ligands == .none)) continue;
                     const polymer = !atom.hetero and chain_index != null;
                     target.sphere(
                         view.apply(atom.pos),
@@ -635,7 +639,7 @@ pub fn draw(
     var scheme = style.Scheme.init(options, s, chosen);
     scheme.setMark(s, options.mark);
     scheme.painted = try scene.painted(scratch, s, options);
-    if (chosen != .atoms and options.ligands != .none) {
+    if ((chosen != .atoms or options.ligands == .sticks) and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
             const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket, try scene.sticksOf(scratch, s, options));

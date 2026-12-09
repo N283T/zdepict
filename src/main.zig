@@ -83,6 +83,10 @@ const usage =
     \\                          Draw the surface this opaque over the rest,
     \\                          so that what it hides shows through, such
     \\                          as 0.35 (PNG)
+    \\      --glass <hex>       With --see-through: the surface in this one
+    \\                          colour, whatever the chains under it have
+    \\      --ligands-over      With --see-through: draw the ligands over the
+    \\                          surface, in their own colours undimmed
     \\      --within <style>    With --see-through: also draw the chains of
     \\                          the surface in this style under it, such as
     \\                          cartoon
@@ -266,6 +270,7 @@ const valued = [_][]const u8{
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
+    "--glass",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -398,6 +403,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const opacity = std.fmt.parseFloat(f32, value) catch return false;
         if (!(opacity >= 0 and opacity <= 1)) return false;
         o.see_through = opacity;
+    } else if (eql(u8, name, "--glass")) {
+        o.glass = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--within")) {
         const chosen = std.meta.stringToEnum(style.Style, value) orelse return false;
         if (chosen == .surface or chosen == .auto) return false;
@@ -611,6 +618,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.reassign_ss = true;
         } else if (eql(u8, arg, "--list")) {
             args.list = true;
+        } else if (eql(u8, arg, "--ligands-over")) {
+            args.options.ligands_over = true;
         } else if (eql(u8, arg, "--keep-frame")) {
             args.options.keep_frame = true;
         } else if (eql(u8, arg, "--trim")) {

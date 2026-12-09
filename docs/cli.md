@@ -86,6 +86,10 @@ Drawing:
                           Draw the surface this opaque over the rest,
                           so that what it hides shows through, such
                           as 0.35 (PNG)
+      --glass <hex>       With --see-through: the surface in this one
+                          colour, whatever the chains under it have
+      --ligands-over      With --see-through: draw the ligands over the
+                          surface, in their own colours undimmed
       --within <style>    With --see-through: also draw the chains of
                           the surface in this style under it, such as
                           cartoon
@@ -268,6 +272,10 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 own, or leaves them out; the rest keep `--style`. Ligands are drawn as
 before. A hidden chain takes the ligands deposited with it along: those
 that share its `auth_asym_id`, such as the haem of a haemoglobin chain.
+A ligand goes by the chain it was deposited with, so `'*=hidden,A=cartoon'`
+keeps the ligands of chain A although each has a `label_asym_id` of its
+own; naming that id (`C=hidden`) speaks for the ligand alone, and `*`
+only for ligands deposited with no chain.
 `A=ligands-only` hides the chain and leaves those ligands, and the id `*`
 stands for every chain that is not named: `--chain-style '*=ligands-only'`
 draws the ligands alone.
@@ -278,6 +286,11 @@ chains whose style is `surface`, the picture's or a chain's own, and
 `--within cartoon` draws those chains in another style under their
 surface as well. The surface is laid over the rest as a sheet of glass:
 what stands in front of it is behind the glass too. PNG only.
+
+The glass takes the colours of its chains and dims what is under it.
+`--glass '#ffffff'` gives it one colour of its own, so that the chains
+under it (`--within`) keep theirs, and `--ligands-over` draws the ligands
+once more over the glass, in their own colours undimmed.
 
 `--list` writes what the entry holds, one line for each chain and each
 ligand, with the ids these options take, and draws nothing:
