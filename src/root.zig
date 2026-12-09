@@ -1044,7 +1044,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     defer glass.deinit(gpa);
     std.debug.assert(glass.rgba.len == image.rgba.len);
     // The rim lowers the opacity face-on, so that the middle clears.
-    const face_on = opacity * (1 - glass_rim_clearing * rim);
+    const face_on = glassFaceOn(opacity, rim);
     var i: usize = 0;
     while (i < image.rgba.len) : (i += 4) {
         const top = glass.rgba[i..][0..4];
@@ -1136,8 +1136,18 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     return image;
 }
 
-/// How much of the face-on opacity of glass a full rim takes away.
+/// How much of the face-on opacity of glass a full rim takes away, at
+/// `--see-through` 0.25 and below.
 const glass_rim_clearing = 0.85;
+
+/// The opacity of glass face-on, for its `--see-through` and its rim: the
+/// rim clears the face by `glass_rim_clearing` of it up to a see-through
+/// of 0.25, and by less above, down to nothing for opaque glass, so that
+/// denser glass stays denser with a rim as well.
+fn glassFaceOn(opacity: f32, rim: f32) f32 {
+    const clearing = glass_rim_clearing * @min(1, (1 - opacity) / 0.75);
+    return opacity * (1 - clearing * rim);
+}
 
 /// How far glass is turned away from the viewer, 0 face-on to 1 edge-on,
 /// for its normal's component towards the viewer: a Fresnel-like falloff,
@@ -1955,6 +1965,14 @@ test "the listing names each chain and ligand by the ids the options take" {
             "assembly\t1\t1 copy\n",
         all.written(),
     );
+}
+
+test "with a rim, denser glass is still denser face-on" {
+    try std.testing.expectApproxEqAbs(@as(f32, 0.25 * 0.15), glassFaceOn(0.25, 1), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.8), glassFaceOn(0.8, 0), 1e-6);
+    try std.testing.expect(glassFaceOn(0.8, 1) > 4 * glassFaceOn(0.25, 1));
+    try std.testing.expect(glassFaceOn(0.8, 1) > glassFaceOn(0.5, 1) + 0.2);
+    try std.testing.expectEqual(@as(f32, 1), glassFaceOn(1, 1));
 }
 
 test "the comic look's dots are scaled as a cell that much larger would make them" {

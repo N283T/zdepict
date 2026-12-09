@@ -417,10 +417,14 @@ it.
 Glass on a dark ground reads as glass where it is clear face-on and bright
 where it turns away from the viewer, as a drop of water or a bubble is.
 `--glass-rim 1` does that: the glass's opacity at each pixel runs from
-`--see-through` face-on (lowered as the rim grows, to 0.15 of it at 1, so
-that the middle clears) up to opaque where the surface is edge-on, at its
-silhouette and in its creases, following the cube of 1 - n.v. 0 (the
-default) is `--see-through` everywhere, and 0.5 keeps more of the veil.
+`--see-through` face-on (lowered as the rim grows, so that the middle
+clears) up to opaque where the surface is edge-on, at its silhouette and
+in its creases, following the cube of 1 - n.v. 0 (the default) is
+`--see-through` everywhere, and 0.5 keeps more of the veil. The two
+compose: `--see-through` sets the veil, the rim adds the edge. A full rim
+clears the face to 0.15 of `--see-through` up to 0.25, and by less above,
+down to nothing for opaque glass: face-on, 0.25 is 0.04 at rim 1, 0.5 is
+0.22 and 0.8 is 0.62, so denser glass stays denser.
 `--glass-ink '#ffffff'` draws the glass's outline in that colour, untinted,
 so that the rim's line is light on a dark ground. On `#06080e`,
 
