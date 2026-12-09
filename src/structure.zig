@@ -223,6 +223,9 @@ pub fn nameKey(text: []const u8) u32 {
     return @truncate(std.hash.Wyhash.hash(0x6e616d65, text));
 }
 
+/// `Structure.ring_rank` of what is not a polymer chain.
+pub const no_rank = std.math.maxInt(u32);
+
 pub const Structure = struct {
     arena: std.heap.ArenaAllocator,
     /// Set when `atoms`, `residue_store` and `trace_rows` are not the
@@ -258,11 +261,59 @@ pub const Structure = struct {
     title: []const u8 = "",
     /// Every assembly of the file, in its order, whichever was read.
     assemblies: []Assembly = &.{},
+    /// By chain ordinal: the place of the polymer chain round the axis the
+    /// picture looks along, counted from 0 at twelve o'clock clockwise by
+    /// the centre of its trace; `no_rank` for any other ordinal. Set by
+    /// whoever chooses the view.
+    ring_rank: []u32 = &.{},
     /// Of an assembly: the rotations of the operators that made its
     /// copies of one set of chains: those of all the
     /// `pdbx_struct_assembly_gen` rows that list the same chains, of the
     /// set with the most. Two of them differ by a symmetry of the assembly.
     rotations: []vec.Mat3 = &.{},
+
+    /// Orders the polymer chains round the axis of `view` (`ring_rank`),
+    /// where `view` turns a position to the picture's x right, y up.
+    pub fn rankRound(self: *Structure, view: anytype) Allocator.Error!void {
+        const ordinals = (if (self.chains.len > 0) blk: {
+            var most: u32 = 0;
+            for (self.chains) |chain| most = @max(most, chain.ordinal);
+            break :blk most + 1;
+        } else 0);
+        const rank = try self.arena.allocator().alloc(u32, @max(ordinals, self.asym_names.len));
+        @memset(rank, no_rank);
+        self.ring_rank = rank;
+        if (self.chains.len == 0) return;
+        const angles = try self.arena.allocator().alloc(f32, self.chains.len);
+        var middle: [2]f32 = .{ 0, 0 };
+        var counted: f32 = 0;
+        const centres = try self.arena.allocator().alloc([2]f32, self.chains.len);
+        for (self.chains, centres) |chain, *centre| {
+            var sum: [2]f32 = .{ 0, 0 };
+            for (chain.residues) |r| {
+                const p = view.apply(r.trace);
+                sum = .{ sum[0] + p[0], sum[1] + p[1] };
+            }
+            const n: f32 = @floatFromInt(@max(chain.residues.len, 1));
+            centre.* = .{ sum[0] / n, sum[1] / n };
+            middle = .{ middle[0] + centre[0], middle[1] + centre[1] };
+            counted += 1;
+        }
+        middle = .{ middle[0] / counted, middle[1] / counted };
+        // Clockwise from twelve o'clock, in [0, 2 pi).
+        for (centres, angles) |centre, *angle| {
+            const a = std.math.atan2(centre[0] - middle[0], centre[1] - middle[1]);
+            angle.* = if (a < 0) a + 2 * std.math.pi else a;
+        }
+        const order = try self.arena.allocator().alloc(u32, self.chains.len);
+        for (order, 0..) |*one, i| one.* = @intCast(i);
+        std.mem.sort(u32, order, angles, struct {
+            fn less(by: []f32, a: u32, b: u32) bool {
+                return by[a] < by[b];
+            }
+        }.less);
+        for (order, 0..) |chain_index, place| rank[self.chains[chain_index].ordinal] = @intCast(place);
+    }
 
     /// The id of the component with this `comp_key`, or "".
     pub fn componentId(self: *const Structure, comp: u32) []const u8 {

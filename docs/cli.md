@@ -636,6 +636,15 @@ So `5bps --assembly 1 --along 10 --chain-color
 deposited half is five chains. Without `--assembly`, or of an assembly of
 one copy, `A#1` is chain A.
 
+`--ring-colors '#d04a4a,#c8c8c8'` does that without naming the chains: the
+polymer chains, of every copy, take the colours of the list in turn by the
+centre of their trace round the middle of the picture, clockwise from
+twelve o'clock, the list over again past its end. The order is round the
+axis the picture looks along, so give `--along` for a ring seen end on;
+`--turn` turns the picture after the order is taken. A chain named in
+`--chain-color` keeps its own colour; its `*` is under the ring's. A ring whose subunit is two chains alternates within
+the subunit too; name those chains with `--chain-color` instead.
+
 A picture is fitted to what it draws, so hiding a chain moves and enlarges
 the rest. `--keep-frame` fits it to the whole entry whatever is hidden:
 pictures of different parts then lie exactly over one another, which is

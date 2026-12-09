@@ -635,6 +635,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         defer gpa.free(shape);
         loaded.view = orient.upright(gpa, loaded.view, shape);
     }
+    if (options.along != null or options.upright) try loaded.subject.entry.rankRound(loaded.view);
     return loaded;
 }
 
@@ -669,6 +670,8 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
             for (reference.subject.entry.chains, model.chains) |from, to| {
                 for (from.residues, to.residues) |a, *b| b.ss = a.ss;
             }
+            // The chains keep their colours by place in a ring as they move.
+            model.ring_rank = try model.arena.allocator().dupe(u32, reference.subject.entry.ring_rank);
             return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss, .strands_missing = reference.strands_missing };
         }
     }
@@ -687,6 +690,7 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
     const points = try shapeOf(gpa, &model);
     defer gpa.free(points);
     const view = orient.principalView(points);
+    try model.rankRound(view);
     return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points, 4.0), .assigned_ss = assigned, .strands_missing = strands_missing };
 }
 
@@ -2565,6 +2569,25 @@ test "each copy of a chain in an assembly can be named apart" {
     }
     try std.testing.expectEqual(@as(usize, 2), seen);
     try std.testing.expect(!ligands[0] and ligands[1]);
+}
+
+test "the chains of a ring take the ring's colours in turn, under a chain's own" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, dimer, .{ .assembly = "1", .along = 2 });
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    const red: style.Rgb = .{ 255, 0, 0 };
+    const blue: style.Rgb = .{ 0, 0, 255 };
+    const ring = [_]style.Rgb{ red, blue };
+    const scheme = style.Scheme.init(.{ .ring_colors = &ring }, model, .cartoon);
+    const first = scheme.chain(model.chains[0], 0);
+    const second = scheme.chain(model.chains[1], 1);
+    try std.testing.expect(!std.meta.eql(first, second));
+    try std.testing.expect(std.meta.eql(first, red) or std.meta.eql(first, blue));
+    const own = [_]style.ChainColor{.{ .asym = "A#2", .rgb = .{ 0, 0, 0 } }};
+    const over = style.Scheme.init(.{ .ring_colors = &ring, .chain_colors = &own }, model, .cartoon);
+    try std.testing.expectEqual(first, over.chain(model.chains[0], 0));
+    try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, over.chain(model.chains[1], 1));
 }
 
 test "an assembly is looked at along its symmetry axis when asked to" {

@@ -253,6 +253,11 @@ pub const Options = struct {
     mark: ?u32 = null,
     /// Colours chosen for single chains.
     chain_colors: []const ChainColor = &.{},
+    /// Colours for the polymer chains, of every copy, in their order round
+    /// the axis the picture looks along (`structure.Structure.ring_rank`),
+    /// the list over again past its end; under `chain_colors` but over the
+    /// one for `*`.
+    ring_colors: []const Rgb = &.{},
     /// Chains drawn in a style of their own, or hidden.
     chain_styles: []const ChainStyle = &.{},
     /// Side chains are drawn for the residues this many A or nearer to a
@@ -659,6 +664,7 @@ pub const Scheme = struct {
     /// The atom whose residue or group is highlighted.
     mark: ?structure.Atom = null,
     chain_colors: []const ChainColor = &.{},
+    ring_colors: []const Rgb = &.{},
     chain_ids: structure.ChainIds = .label,
     /// Set by whoever draws, from `Options.paints`.
     painted: Painted = .{},
@@ -759,6 +765,7 @@ pub const Scheme = struct {
             .by = resolved,
             .palette = options.palette,
             .chain_colors = options.chain_colors,
+            .ring_colors = options.ring_colors,
             .chain_ids = options.chain_ids,
             .ligand_carbon = options.ligand_carbon,
             .ligand_colors = options.ligand_colors,
@@ -781,8 +788,9 @@ pub const Scheme = struct {
     }
 
     /// The colour chosen for this chain by itself, if one was (for its copy
-    /// of an assembly alone, `A#2`, before every copy, `A`), else the one
-    /// chosen for `*`, every chain not named.
+    /// of an assembly alone, `A#2`, before every copy, `A`), else its
+    /// colour by its place in a ring (`ring_colors`), else the one chosen
+    /// for `*`, every chain not named.
     fn given(self: Scheme, c: structure.Chain) ?Rgb {
         const copy = if (self.model) |model| model.copyOf(c.ordinal) else 1;
         var rest: ?Rgb = null;
@@ -795,6 +803,12 @@ pub const Scheme = struct {
                 closest = how;
             }
             if (std.mem.eql(u8, one.asym, "*")) rest = one.rgb;
+        }
+        if (best == null and self.ring_colors.len > 0) {
+            if (self.model) |model| {
+                if (c.ordinal < model.ring_rank.len and model.ring_rank[c.ordinal] != structure.no_rank)
+                    return self.ring_colors[model.ring_rank[c.ordinal] % self.ring_colors.len];
+            }
         }
         return best orelse rest;
     }

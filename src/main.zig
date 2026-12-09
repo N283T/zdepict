@@ -92,6 +92,13 @@ const usage =
     \\                          chain not named. Of an assembly, 'A#2' is
     \\                          the second copy of A alone (--list names
     \\                          them), in --chain-style and --solid too.
+    \\      --ring-colors <hex,...>
+    \\                          Colour the chains, of every copy, by their
+    \\                          order round the axis the picture looks
+    \\                          along (as --along gives it), clockwise from
+    \\                          the top, the list over again past its end,
+    \\                          such as '#d04a4a,#c8c8c8'; --chain-color is
+    \\                          over it
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or
@@ -354,6 +361,8 @@ const Args = struct {
     /// What `options.draw.chain_colors` points into.
     chain_colors: [max_chain_colors]zdepict.style.ChainColor = undefined,
     chain_color_count: usize = 0,
+    /// What `options.draw.ring_colors` points into.
+    ring_colors: [64]zdepict.style.Rgb = undefined,
     element_colors: [32]zdepict.style.ElementColor = undefined,
     element_color_count: usize = 0,
     chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
@@ -397,7 +406,7 @@ const valued = [_][]const u8{
     "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
     "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
     "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
-    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
+    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",         "--ring-colors",
 };
 
 /// The options whose value is one colour.
@@ -429,7 +438,7 @@ fn badColor(name: []const u8, value: []const u8) ?[]const u8 {
         }
         var parts = std.mem.splitScalar(u8, value, ',');
         while (parts.next()) |part| {
-            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#")) part else continue;
+            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors")) part else continue;
             if (zdepict.style.parseColor(given) == null) return given;
         }
         return null;
@@ -791,6 +800,15 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.dots_angle = v;
     } else if (eql(u8, name, "--hatch-color")) {
         o.hatch_color = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--ring-colors")) {
+        var count: usize = 0;
+        var parts = std.mem.splitScalar(u8, value, ',');
+        while (parts.next()) |part| {
+            if (count == args.ring_colors.len) return false;
+            args.ring_colors[count] = style.parseColor(std.mem.trim(u8, part, " ")) orelse return false;
+            count += 1;
+        }
+        o.draw.ring_colors = args.ring_colors[0..count];
     } else if (eql(u8, name, "--hatch-lines")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
