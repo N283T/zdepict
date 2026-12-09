@@ -128,6 +128,17 @@ fn tuning(look: style.Look) Tuning {
     };
 }
 
+/// How much of the comic look's dot screen a point takes, 0 (clear) to 1
+/// (dots that nearly fill their cells): it grows as the surface turns from
+/// the light and with occlusion.
+fn comicDarkness(lambert: f32, occlusion: f32) f32 {
+    return std.math.clamp(1 - smoothstep(comic_shade_from, comic_clear_at, lambert) + 1.4 * occlusion, 0, 1);
+}
+/// The comic look's dots are full where the light grazes this much or less.
+const comic_shade_from: f32 = -0.05;
+/// The comic look's dots are gone where the light falls this square on.
+const comic_clear_at: f32 = 0.62;
+
 fn smoothstep(lo: f32, hi: f32, x: f32) f32 {
     if (hi <= lo) return if (x >= hi) 1 else 0;
     const t = std.math.clamp((x - lo) / (hi - lo), 0, 1);
@@ -638,10 +649,10 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             .comic => {
                                 // Saturated flat colour; shade is a screen of
                                 // dots that grow where the surface turns
-                                // from the light.
+                                // from the light: lit faces are clear.
                                 const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
                                 for (0..3) |k| base[k] = std.math.clamp(grey + (base[k] - grey) * 1.30, 0, 255);
-                                const darkness = std.math.clamp(smoothstep(0.55, -0.15, lambert) + 1.4 * occlusion, 0, 1);
+                                const darkness = comicDarkness(lambert, occlusion);
                                 const u = (xf + yf) * 0.70710678;
                                 const v = (xf - yf) * 0.70710678;
                                 const du = phase(u, dot_cell) - 0.5;
@@ -762,6 +773,16 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
         }
     }
     return out;
+}
+
+test "the comic look's dots are clear on lit faces and grow into the shadow" {
+    // Face-on, the light falls at about 0.72.
+    try std.testing.expectEqual(@as(f32, 0), comicDarkness(0.72, 0));
+    try std.testing.expectEqual(@as(f32, 1), comicDarkness(-0.2, 0));
+    const half = comicDarkness(0.3, 0);
+    try std.testing.expect(half > 0.2 and half < 0.8);
+    try std.testing.expect(comicDarkness(0.1, 0) > half);
+    try std.testing.expect(comicDarkness(0.72, 0.3) > 0);
 }
 
 test "an empty target is fully transparent" {

@@ -2615,7 +2615,7 @@ void main() {
     } else if (uLook == COMIC) {
       float grey = dot(base, vec3(0.30, 0.59, 0.11));
       base = clamp(grey + (base - grey) * 1.30, 0.0, 1.0);
-      float darkness = clamp(smooth_(0.55, -0.15, lambert) + 1.4 * occlusion, 0.0, 1.0);
+      float darkness = clamp((1.0 - smooth_(-0.05, 0.62, lambert)) + 1.4 * occlusion, 0.0, 1.0);
       float cell = max(4.0, 0.011 * uSize.x / uSamples) * uDots * uSamples;
       float du = phase((xf + yf) * 0.70710678, cell) - 0.5;
       float dv = phase((xf - yf) * 0.70710678, cell) - 0.5;

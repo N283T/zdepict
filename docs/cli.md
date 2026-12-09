@@ -641,7 +641,10 @@ faces twice as bright; `--fill 0.5` thins them. In `comic`, the dark of the
 dots is what `--contrast` sets: `--contrast 0.4` keeps the colours close
 to flat. Their size is `--dots`: `--dots 2.5` makes the screen's cell, and
 each dot in it, two and a half times as large, from 0.2 to 5, whatever the
-contrast; 1 (the default) is the screen described above.
+contrast; 1 (the default) is the screen described above. The screen is a
+Ben-Day halftone: faces turned to the light are clear, and the dots grow
+as the surface turns away from it until they nearly fill their cells in
+the deepest shade.
 
 `--background` replaces it, and `--background none` leaves it out, for
 laying the picture on a backdrop of your own. The glow of `neon` is then
