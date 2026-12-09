@@ -45,9 +45,12 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
 
 ## Limits
 
-- The viewer runs in the browser's four gigabytes: an entry of some millions
-  of atoms (`36za`, 11 million) is too large for it and says so. The command
-  line draws such an entry, in about 5 GB.
+- The viewer runs in the browser's four gigabytes. `36za` (11 million atoms,
+  1.2 GB of mmCIF) reads in about 2 GB and ten seconds; what does not fit
+  says so. Of an entry whose text is over 256 MB the viewer keeps the atoms
+  and not the text, so it plays no further models and takes no trajectory.
+  BinaryCIF of that size still needs about 5 GB to read, on the command
+  line too, and does not open in the viewer.
 - The first model is drawn, with the first alternate location of each
   residue. Water is left out, and so is hydrogen except in chemical
   components.

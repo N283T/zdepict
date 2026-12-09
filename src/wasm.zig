@@ -20,7 +20,7 @@ const std = @import("std");
 const zdepict = @import("root.zig");
 const ztraj = @import("ztraj-io");
 
-const gpa = std.heap.wasm_allocator;
+const gpa = @import("pages.zig").allocator;
 
 pub const std_options: std.Options = .{ .logFn = noLog };
 
@@ -660,6 +660,13 @@ export fn zs_load(
         message = @errorName(err);
         return 0;
     };
+    // The text of an entry of millions of atoms is a gigabyte the drawing
+    // has no use for. Without it there are no further models to play and
+    // no trajectory to lay over the atoms, which at that size is no loss.
+    if (source.len > 256 << 20) {
+        gpa.free(source);
+        source = &.{};
+    }
     message = "";
     return 1;
 }

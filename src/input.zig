@@ -35,17 +35,30 @@ pub fn decode(gpa: std.mem.Allocator, bytes: []const u8) ![]u8 {
     // two files or bgzip makes them: all of them are the contents.
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
+    // A gzip file ends with its length unpacked (modulo 4 GiB): room for
+    // exactly that spares a large file the buffers it would outgrow on
+    // the way. A wrong figure costs nothing but the growing it saves.
+    if (bytes.len >= 18) {
+        const said = std.mem.readInt(u32, bytes[bytes.len - 4 ..][0..4], .little);
+        if (said >= bytes.len / 2 and said <= max_bytes) out.ensureTotalCapacityPrecise(gpa, said) catch {};
+    }
     var rest = bytes;
     while (true) {
         var in: std.Io.Reader = .fixed(rest);
         var window: [flate.max_window_len]u8 = undefined;
         var decompress: flate.Decompress = .init(&in, .gzip, &window);
-        const part = decompress.reader.allocRemaining(gpa, .limited(max_bytes - out.items.len)) catch |err| switch (err) {
-            error.ReadFailed => return decompress.err orelse error.ReadFailed,
-            else => |e| return e,
-        };
-        defer gpa.free(part);
-        try out.appendSlice(gpa, part);
+        // Into the room there is first; what is beyond it grows the list.
+        while (out.items.len < out.capacity) {
+            const n = decompress.reader.readSliceShort(out.unusedCapacitySlice()) catch return decompress.err orelse error.ReadFailed;
+            if (n == 0) break;
+            out.items.len += n;
+        }
+        if (out.items.len == out.capacity) {
+            decompress.reader.appendRemaining(gpa, &out, .limited(max_bytes - out.items.len)) catch |err| switch (err) {
+                error.ReadFailed => return decompress.err orelse error.ReadFailed,
+                else => |e| return e,
+            };
+        }
         rest = rest[in.seek..];
         if (!isGzip(rest)) break;
     }
