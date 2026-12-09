@@ -350,8 +350,21 @@
       <option value="screen">screen</option><option value="1">1×</option><option value="2">2×</option><option value="3">3×</option></select></label>
     <label class="field" title="What is behind the molecule in a snapshot: nothing, the colour the page shows, or white. A background chosen under Colour, or a look's own paper, stays."><span>Background</span><select id="snapBack">
       <option value="clear">clear</option><option value="shown">page</option><option value="white">white</option></select></label>
-    <p class="note">These are kept in this browser.</p>
   </div></details>
+  <details open><summary>View</summary><div class="body">
+    <label class="field" title="The panel that is open when the page opens: Style where the window is wide enough, Style always, or none"><span>Opens with</span><select id="startMenu">
+      <option value="">auto</option><option value="style">Style</option><option value="none">none</option></select></label>
+    <label class="field" title="How fast Spin turns the view"><span>Spin</span><select id="spinSpeed">
+      <option value="0.4">slow</option><option value="1" selected>normal</option><option value="2.5">fast</option></select></label>
+    <label class="field" title="Which way Spin turns the view"><span>Spin to</span><select id="spinTurn">
+      <option value="1">the right</option><option value="-1">the left</option></select></label>
+    <label class="field" title="What the mouse buttons do. zmolsnap: drag turns, right-drag moves. 3-button, as in ChimeraX and PyMOL: drag turns, middle-drag moves, right-drag zooms (up is closer). The wheel zooms and Ctrl-drag moves in both."><span>Mouse</span><select id="mouse">
+      <option value="">zmolsnap</option><option value="three">3-button</option></select></label>
+    <label class="field" title="The view while it moves: auto gives up smoothness or frames where the graphics processor cannot keep pace; full never does, however slow it gets"><span>Moving view</span><select id="pace2">
+      <option value="">auto</option><option value="full">full</option></select></label>
+  </div></details>
+  <div class="body"><p class="note">Settings, and what was last chosen under Save, are kept in this browser.</p>
+    <div class="acts"><button id="settingsReset" title="Every setting here, and the choices under Save, back to what they are at first">Reset settings</button></div></div>
   </div>
   <div class="foot"><button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button></div>
 </aside>
@@ -377,7 +390,7 @@
 <div id="hints">
   <b>Drag</b><span>turn</span>
   <b>Shift-drag</b><span>roll</span>
-  <b>Right-drag</b><span>move (or Ctrl-drag, two fingers)</span>
+  <b id="hintMove">Right-drag</b><span id="hintMoveWhat">move (or Ctrl-drag, two fingers)</span>
   <b>Wheel</b><span>zoom</span>
   <b>Double-click</b><span>reset the view</span>
   <b>Click</b><span>name and highlight a residue</span>
@@ -698,6 +711,9 @@ let hasModel = false, info = null, picked = null;
 // An embedded trajectory: its bytes, and which frame is on show.
 let frameName = "", notice = "", making = false;
 let setBare = () => {};
+// From Settings: how fast and which way Spin turns, whether the moving view
+// may slow itself, and which mouse buttons do what.
+let spinRate = 1, paceFixed = false, mouseThree = false;
 let frameBytes = null, frameCount = 0, frame = 0, playing = false, playedAt = 0, playedFrom = 0;
 const framesPerSecond = INITIAL.fps > 0 ? INITIAL.fps : 20;
 // The view: how it is turned, enlarged, and moved across the page (as
@@ -2541,7 +2557,7 @@ function glFrame(now) {
     glAsked++;
     if (unfinished) glMissed++;
     if (glAsked >= 60) {
-      if (glMissed > 2 && glEvery < 4) glEvery++;
+      if (glMissed > 2 && glEvery < 4 && !paceFixed) glEvery++;
       else if (glEvery > 1 && glMissed === 0 && gpuPace > 0 && glTick > 0 && gpuPace < 0.55 * (glEvery - 1) * glTick) glEvery--;
       glAsked = 0;
       glMissed = 0;
@@ -2553,7 +2569,7 @@ function glFrame(now) {
   const live = spinning() || playing;
   if (live) {
     motion++;
-    if (spinning()) rotate(0, Math.min(now - glSpunAt, 100) * 0.001, 0);
+    if (spinning()) rotate(0, Math.min(now - glSpunAt, 100) * 0.001 * spinRate, 0);
     if (playing) advance();
   }
   glSpunAt = now;
@@ -2602,6 +2618,7 @@ function gpuSettle(timed) {
   if (!timed) return true;
   const took = performance.now() - gpuFenceAt;
   gpuPace = gpuPace > 0 ? 0.8 * gpuPace + 0.2 * took : took;
+  if (paceFixed) return true;
   if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; gpuWarm = 4; glEvery = 1; glAsked = 0; glMissed = 0; paceShow(); }
   else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; gpuGaveUp = gpuCostKey; hideGl(); request("draft"); paceShow(); }
   return true;
@@ -2740,7 +2757,7 @@ worker.onmessage = event => {
     else if ((spinning() || playing) && hasModel) {
       if (gpuReady()) scheduleGl();
       else {
-        if (spinning()) rotate(0, 0.03, 0);
+        if (spinning()) rotate(0, 0.03 * spinRate, 0);
         if (playing) advance();
         request("draft");
       }
@@ -2868,7 +2885,7 @@ function wire() {
   document.getElementById("spin").addEventListener("change", () => {
     if (!spinning()) { if (!playing) refresh(); }
     else if (gpuReady()) scheduleGl();
-    else { rotate(0, 0.03, 0); request("draft"); }
+    else { rotate(0, 0.03 * spinRate, 0); request("draft"); }
   });
   document.getElementById("play").addEventListener("click", () => setPlaying(!playing));
   document.getElementById("seek").addEventListener("input", event => {
@@ -2944,19 +2961,50 @@ function wire() {
     root.dataset.mode = mode || (dark.matches ? "dark" : "light");
   };
   dark.addEventListener("change", dress);
-  for (const name of ["theme", "mode", "snapFormat", "snapSize", "snapBack"]) {
-    const box = document.getElementById(name);
+  // A field that is kept: what it was at first, what was stored, and
+  // storing it when it changes.
+  const kept = [];
+  const remember = name => {
+    const box = document.getElementById(name), check = box.type === "checkbox";
+    kept.push([name, box, check ? box.checked : box.value]);
     try {
-      const kept = localStorage.getItem("zmolsnap." + name);
-      if (kept !== null && [...box.options].some(option => option.value === kept)) box.value = kept;
+      const was = localStorage.getItem("zmolsnap." + name);
+      if (was === null) { /* as it is */ }
+      else if (check) box.checked = was === "1";
+      else if (box.tagName !== "SELECT" || [...box.options].some(option => option.value === was)) box.value = was;
     } catch { /* no storage here */ }
-    segment(box);
     box.addEventListener("change", () => {
-      try { localStorage.setItem("zmolsnap." + name, box.value); } catch { /* no storage here */ }
-      dress();
+      try { localStorage.setItem("zmolsnap." + name, check ? (box.checked ? "1" : "0") : box.value); } catch { /* no storage here */ }
     });
+    return box;
+  };
+  const applySettings = () => {
+    dress();
+    spinRate = Number(document.getElementById("spinSpeed").value) * Number(document.getElementById("spinTurn").value);
+    mouseThree = document.getElementById("mouse").value === "three";
+    document.getElementById("hintMove").textContent = mouseThree ? "Middle-drag" : "Right-drag";
+    document.getElementById("hintMoveWhat").textContent = mouseThree ? "move (or Ctrl-drag, two fingers); right-drag zooms" : "move (or Ctrl-drag, two fingers)";
+    const fixed = document.getElementById("pace2").value === "full";
+    if (fixed !== paceFixed) { paceFixed = fixed; gpuFullSpeed(); }
+  };
+  for (const name of ["theme", "mode", "snapFormat", "snapSize", "snapBack", "startMenu", "spinSpeed", "spinTurn", "mouse", "pace2"]) {
+    const box = remember(name);
+    segment(box);
+    box.addEventListener("change", applySettings);
   }
-  dress();
+  // What was last chosen under Save comes back too; the name and the frames
+  // are the file's and do not.
+  for (const name of ["saveFormat", "filmFormat", "saveFrame", "saveShape", "saveWide", "saveHigh", "saveSize", "saveWidth", "saveSamples",
+    "saveMotion", "gifSize", "saveSeconds", "saveSwing", "saveFps", "saveBack", "saveBackColor", "saveTrim"]) remember(name);
+  document.getElementById("settingsReset").addEventListener("click", () => {
+    for (const [name, box, first] of kept) {
+      if (box.type === "checkbox") box.checked = first; else box.value = first;
+      try { localStorage.removeItem("zmolsnap." + name); } catch { /* no storage here */ }
+    }
+    applySettings();
+    showSave();
+  });
+  applySettings();
   syncChoices();
   // The panel is as wide as it is dragged, and stays so on this machine.
   const grip = document.getElementById("sideGrip");
@@ -3013,7 +3061,8 @@ function wire() {
     if (bare) { keptMenu = menu; showMenu(""); } else showMenu(keptMenu);
   };
   document.getElementById("fold").addEventListener("click", () => setBare(!document.body.classList.contains("bare")));
-  showMenu(innerWidth >= 860 ? "style" : "");
+  const start = document.getElementById("startMenu").value;
+  showMenu(start === "none" ? "" : start || (innerWidth >= 860 ? "style" : ""));
   document.getElementById("chainsBox").addEventListener("toggle", askChains);
   document.getElementById("ligandCarbon").addEventListener("input", event => { ligandCarbon = event.target.value.slice(1); interact(); });
   document.getElementById("allChains").addEventListener("input", event => {
@@ -3044,6 +3093,8 @@ function wire() {
   canvas.addEventListener("contextmenu", event => event.preventDefault());
   canvas.addEventListener("pointerdown", event => {
     canvas.setPointerCapture(event.pointerId);
+    // The middle button moves the picture, and does not scroll the page.
+    if (event.button === 1) event.preventDefault();
     pressedAt = pointers.size === 0 ? [event.clientX, event.clientY] : null;
     pointers.set(event.pointerId, [event.clientX, event.clientY]);
     canvas.classList.add("dragging");
@@ -3067,6 +3118,9 @@ function wire() {
       if (pinchAt) move(middle[0] - pinchAt[0], middle[1] - pinchAt[1]);
       pinch = distance;
       pinchAt = middle;
+    } else if (mouseThree && event.buttons & 2) {
+      // With three buttons the right one zooms: up is closer.
+      zoomTo(zoom * Math.exp(-dy * 0.006));
     } else if (event.buttons & 6 || event.ctrlKey || event.metaKey) {
       // The right or middle button, or the left with Control or Command.
       move(dx, dy);

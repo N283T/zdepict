@@ -518,6 +518,17 @@ The gear beside them opens Settings, which the browser remembers:
 - **Snapshot**: what the Snapshot button saves: a PNG, a JPEG or a WebP; at
   the screen's own density or at one, two or three pixels to a point; on a
   clear background, the page's colour or white.
+- **Opens with**: the panel that is open when the page opens: Style where
+  the window is wide enough, Style always, or none.
+- **Spin**: how fast and which way Spin turns the view.
+- **Mouse**: `zmolsnap` (drag turns, right-drag moves) or `3-button`, as in
+  ChimeraX and PyMOL (drag turns, middle-drag moves, right-drag zooms).
+- **Moving view**: `auto` gives up smoothness or frames where the graphics
+  processor cannot keep pace; `full` never does.
+
+What was last chosen under Save (the formats, the shape, the sizes, the
+background and so on, but not the name or the frames) is kept as well.
+Reset settings puts all of it back.
 
 The arrow at the start of the menu bar, or `H`, puts the menu, the panel
 and the line away so that the picture has the page, and brings them back.
