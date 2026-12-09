@@ -574,9 +574,12 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
     // The room's share of the width is of the new width: solve for it.
     const wide = ((box.max[0] - box.min[0]) * placed.scale + 2 * room[0]) / (1 - 2 * room[1]);
     const high = (box.max[1] - box.min[1]) * placed.scale + 2 * (room[0] + room[1] * wide);
+    // A picture fitted to its width comes out as wide as that, give or take
+    // the rounding of floats, which must not make it a pixel wider.
+    const slack = 0.01;
     return .{
-        .width = @max(@as(u32, @intFromFloat(@min(@ceil(wide), 1e9))), 1),
-        .height = @max(@as(u32, @intFromFloat(@min(@ceil(high), 1e9))), 1),
+        .width = @max(@as(u32, @intFromFloat(@min(@ceil(wide - slack), 1e9))), 1),
+        .height = @max(@as(u32, @intFromFloat(@min(@ceil(high - slack), 1e9))), 1),
         .scale = placed.scale,
         .look = look,
     };
@@ -1227,6 +1230,21 @@ test "a trimmed picture too small for its scale says what size would hold it" {
     try std.testing.expectEqual(@as(u32, 100), narrow.width);
     try std.testing.expectEqual(roomy.width, needs[0]);
     try std.testing.expectEqual(roomy.height, needs[1]);
+}
+
+test "a trimmed picture fitted by its own scale is never too small for it" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    for ([_]style.Look{ .toon, .sticker, .flat }) |look| {
+        var size: u32 = 300;
+        while (size <= 1800) : (size += 37) {
+            var options: Options = .{ .width = size, .height = size, .trim = true };
+            options.draw.look = look;
+            const trimmed = trimmedOf(&loaded, options).?;
+            try std.testing.expect(trimmed.width <= size and trimmed.height <= size);
+        }
+    }
 }
 
 test "a trimmed picture leaves the margin asked for" {
