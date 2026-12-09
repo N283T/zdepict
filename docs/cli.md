@@ -380,6 +380,18 @@ every style, to `--see-through` and to SVG. A side chain drawn because it
 is near such a ligand (`--pocket`) or linked to it stays; the viewer does
 not have the option.
 
+`--waters` keeps the water of a crystal structure (`HOH`, `DOD`), which is
+otherwise not read, and draws each oxygen as a small ball (0.55 A, an ion
+is 1.25) in the colour of oxygen. A water is a ligand of one atom: it
+follows `--ligands` and `--ligand-scale`, `--hide-ligands HOH` leaves it
+out again, `--ligands-over` lifts it over a see-through surface with the
+other ligands, and a selection names it as `:HOH` (or `ion`), so that
+`--over ':HOH & within 4 of /A'` lifts only the waters near chain A. The
+view is chosen without it, so that `--waters` does not turn the picture,
+but the picture is fitted to it. `3zoj --waters --style surface
+--see-through 0.3 --ligands-over` shows the line of waters in the pore of
+an aquaporin. Off by default.
+
 `--see-through 0.35` draws the surface that opaque over the rest of the
 picture, so that a ligand it buries shows through it. It applies to the
 chains whose style is `surface`, the picture's or a chain's own, and
@@ -545,7 +557,8 @@ A selection is written much as in ChimeraX:
 | `within 4 of <selection>` | every residue with an atom 4 A or nearer to it, its own residues included |
 | `~x`, `x & y`, `x \| y`, `( )` | not, and, or (also as words), binding in that order |
 
-Water and hydrogen are not read and are never selected. In an mmCIF file a
+Water and hydrogen are not read and are never selected, but for the water
+that `--waters` keeps, which is `:HOH`. In an mmCIF file a
 ligand has a `label_asym_id` of its own, so `/A:HEM` finds the haem of
 chain A only with `--chain-ids auth`. So `/A:30-280` is, by default, the
 chain whose `label_asym_id` is A, residues 30 to 280 as the authors number

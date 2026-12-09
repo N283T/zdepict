@@ -161,6 +161,8 @@ const usage =
     \\                          Multiply the radius of the ligands' sticks
     \\                          and spheres, so that ions are small stars or
     \\                          bold dots (default: 1)
+    \\      --waters            Draw the water of a crystal structure (HOH),
+    \\                          each oxygen a small ball, as a ligand
     \\      --hide-ligands <ids>
     \\                          Do not draw the ligands with these chemical
     \\                          component ids, such as 'OLA,PEG,SO4'
@@ -862,6 +864,8 @@ pub fn main(init: std.process.Init) !u8 {
             return Exit.success;
         } else if (eql(u8, arg, "-v") or eql(u8, arg, "--verbose")) {
             args.verbose = true;
+        } else if (eql(u8, arg, "--waters")) {
+            args.options.waters = true;
         } else if (eql(u8, arg, "--upright")) {
             args.options.upright = true;
         } else if (eql(u8, arg, "--reassign-ss")) {

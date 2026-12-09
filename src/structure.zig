@@ -19,7 +19,8 @@
 //!   missing, as at a 5' end). A polymer residue with neither is dropped.
 //! - Of a residue's alternate locations only the first `label_alt_id` in file
 //!   order is kept.
-//! - Water (`HOH`, `DOD`) and hydrogen atoms are dropped everywhere.
+//! - Water (`HOH`, `DOD`) and hydrogen atoms are dropped everywhere;
+//!   `Options.waters` keeps the water, as hetero atoms of one atom each.
 //! - Every other atom outside a polymer residue is a hetero atom. This
 //!   includes ligands, ions and branched (carbohydrate) entities. Hetero
 //!   atoms of one residue (`label_asym_id`, `auth_seq_id`, `label_comp_id`)
@@ -208,6 +209,13 @@ fn siteKey(asym: []const u8, residue_key: u64, comp: []const u8, name: []const u
     return hasher.final();
 }
 
+/// Whether `atom` is the oxygen of a water, kept with `Options.waters`.
+pub fn isWater(atom: Atom) bool {
+    const water = comptime nameKey("HOH");
+    const heavy = comptime nameKey("DOD");
+    return atom.hetero and (atom.comp_key == water or atom.comp_key == heavy);
+}
+
 pub fn nameKey(text: []const u8) u32 {
     return @truncate(std.hash.Wyhash.hash(0x6e616d65, text));
 }
@@ -358,6 +366,8 @@ pub const Options = struct {
     positions: ?Positions = null,
     /// Drop what a simulation calls its water and bath ions.
     solvent_names: bool = false,
+    /// Keep the water (`HOH`, `DOD`) of a crystal structure.
+    waters: bool = false,
 };
 
 const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond, struct_conn, entry, @"struct", chem_comp };
@@ -551,6 +561,7 @@ pub const Builder = struct {
     pdb_rules: bool = false,
     positions: ?Positions = null,
     solvent_names: bool = false,
+    waters: bool = false,
     /// Coordinate rows of the first model seen so far.
     rows: usize = 0,
     trace_rows: std.ArrayList(u32) = .empty,
@@ -832,7 +843,7 @@ pub const Builder = struct {
         if (lost) return;
         const asym = a.asym;
         const comp = a.comp;
-        if (std.mem.eql(u8, comp, "HOH") or std.mem.eql(u8, comp, "DOD")) return;
+        if (!self.waters and (std.mem.eql(u8, comp, "HOH") or std.mem.eql(u8, comp, "DOD"))) return;
         if (self.solvent_names and isSolventName(comp)) return;
         if (std.mem.eql(u8, &a.element, "H ") or std.mem.eql(u8, &a.element, "D ")) return;
 
@@ -1192,7 +1203,7 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
     defer scratch_arena.deinit();
     const scratch = scratch_arena.allocator();
 
-    var builder: Builder = .{ .scratch = scratch, .heap = gpa, .positions = options.positions, .solvent_names = options.solvent_names };
+    var builder: Builder = .{ .scratch = scratch, .heap = gpa, .positions = options.positions, .solvent_names = options.solvent_names, .waters = options.waters };
     defer builder.release();
     // Of a large text file the atoms are counted first, so that their list
     // is made once: its lines begin with ATOM or HETATM in both formats.
@@ -1495,6 +1506,19 @@ test "read keeps traces, hetero atoms and helix ranges of the first model" {
     try std.testing.expect(s.recorded_ss);
     try std.testing.expectEqual(@as(u32, 0), s.atoms[0].chain);
     try std.testing.expectEqual(@as(u32, 2), zinc.chain);
+}
+
+test "the water is kept when asked for, as a hetero atom of its own" {
+    var s = try read(std.testing.allocator, demo, .{ .waters = true });
+    defer s.deinit();
+    try std.testing.expectEqual(@as(usize, 9), s.atoms.len);
+    try std.testing.expectEqual(@as(usize, 2), s.hetero_count);
+    var waters: usize = 0;
+    for (s.atoms) |atom| {
+        if (isWater(atom)) waters += 1;
+    }
+    try std.testing.expectEqual(@as(usize, 1), waters);
+    try std.testing.expect(!isWater(s.atoms[0]));
 }
 
 test "a chain has the authors' id beside the file's own" {
