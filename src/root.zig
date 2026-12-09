@@ -149,6 +149,8 @@ pub const Options = struct {
     hatch_gap: ?f32 = null,
     /// See `paint.Options.hatch_scale`.
     hatch_lines: f32 = 1,
+    /// See `paint.Options.hatch_color`.
+    hatch_color: ?style.Rgb = null,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
     /// With `trim`: the margin instead, there and in fitting the picture.
@@ -1524,6 +1526,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .dot_scale = options.dots,
         .hatch_scale = options.hatch_lines,
         .hatch_gap = hatchGapFor(options),
+        .hatch_color = options.hatch_color,
         .ink = options.ink,
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
@@ -2333,6 +2336,30 @@ test "the hatch look's lines are spaced as asked" {
     var given = try rasterize(gpa, &loaded, hatch);
     defer given.deinit(gpa);
     try std.testing.expectEqualSlices(u8, given.rgba, fine.rgba);
+}
+
+test "the hatch look's lines take the colour asked for, and --contrast" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var hatch: Options = .{ .width = 400, .height = 300, .supersample = 1, .outline = 0, .draw = .{ .look = .hatch, .style = .surface } };
+    hatch.hatch_color = .{ 0xff, 0x00, 0x00 };
+    var red = try rasterize(gpa, &loaded, hatch);
+    defer red.deinit(gpa);
+    var reds: usize = 0;
+    var i: usize = 0;
+    while (i < red.rgba.len) : (i += 4) {
+        if (red.rgba[i] > 150 and red.rgba[i + 1] < 120 and red.rgba[i + 2] < 120) reds += 1;
+    }
+    try std.testing.expect(reds > 20);
+    // With no contrast there is no shade, and so no line.
+    hatch.contrast = 0;
+    var flat = try rasterize(gpa, &loaded, hatch);
+    defer flat.deinit(gpa);
+    i = 0;
+    while (i < flat.rgba.len) : (i += 4) {
+        try std.testing.expect(!(flat.rgba[i] > 150 and flat.rgba[i + 1] < 120 and flat.rgba[i + 2] < 120));
+    }
 }
 
 test "the comic look's dots are scaled as a cell that much larger would make them" {

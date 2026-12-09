@@ -736,7 +736,24 @@ engraving has as many lines across as a small one and looks coarse at
 full size: `--hatch-lines 0.5` sets them half as far apart (twice as fine),
 `--hatch-lines 2` twice as far, from 0.2 to 5, as `--dots` sizes the
 dots of `comic`. `--width 3200 --hatch-lines 0.25` keeps the 5-pixel lines
-of an 800-pixel picture.
+of an 800-pixel picture. The spacing belongs to the picture, not to the
+molecule: `--scale` (or `--zoom`) brings the molecule nearer and leaves the
+lines as they are, as an engraver's tool does not change with the subject,
+so a close view of a few residues is shaded as finely as a whole
+assembly. To tie the lines to the molecule, divide `--hatch-lines` by the
+zoom.
+
+The lines of `hatch` lay the shade as an engraver does: in the light there
+are none, and as the surface turns away from the light lines in one
+direction appear, thin, and swell; deeper in, a second direction crosses
+them, and in the deepest shade a third. Because the lines swell rather
+than switch on, tone changes smoothly at any spacing, fine
+(`--hatch-lines 0.4`) or coarse. `--contrast` scales that shade: `--contrast
+0.5` keeps the lines thin and leaves out the third direction, and
+`--contrast 0` draws none. Their colour is that of the ink, which takes the
+colour of what it lies on as `--ink-tint` says (`--ink-tint 0` for plain
+dark ink); `--hatch-color` gives them one of their own, such as
+`--hatch-color '#2f4f8f'` for blue ink, while outlines stay the ink's.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's

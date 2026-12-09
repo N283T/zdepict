@@ -75,6 +75,9 @@ pub const Options = struct {
     hatch_gap: ?f32 = null,
     /// Multiplies the spacing of the lines of `hatch`.
     hatch_scale: f32 = 1,
+    /// Colour of the lines of `hatch`; `null` is the ink's, tinted as
+    /// `ink_tint` says.
+    hatch_color: ?Rgb = null,
     /// A farthest and a nearest depth the depth cue spans besides what is
     /// drawn: pictures laid over one another then fade alike.
     depth: ?[2]f32 = null,
@@ -140,6 +143,23 @@ fn comicDarkness(lambert: f32, occlusion: f32) f32 {
 const comic_shade_from: f32 = -0.05;
 /// The comic look's dots are gone where the light falls this square on.
 const comic_clear_at: f32 = 0.62;
+
+/// The share of its spacing a line of `hatch` takes, in the direction
+/// `layer` (0, 1, 2: laid first to last), where the surface is `dark`
+/// (0 lit, 1 in deepest shade). Each direction starts where the one before
+/// it is well under way.
+fn hatchWidth(dark: f32, layer: u2) f32 {
+    const from = [3]f32{ 0.12, 0.40, 0.66 };
+    const full = [3]f32{ 0.62, 0.85, 1.0 };
+    const widest = [3]f32{ 0.42, 0.42, 0.40 };
+    return widest[layer] * std.math.clamp((dark - from[layer]) / (full[layer] - from[layer]), 0, 1);
+}
+
+/// Whether `at` lies on a line of a set `gap` apart that takes `width` of
+/// the spacing, centred in it.
+fn hatchLine(at: f32, gap: f32, width: f32) bool {
+    return width > 0 and @abs(phase(at, gap) - 0.5) < 0.5 * width;
+}
 
 fn smoothstep(lo: f32, hi: f32, x: f32) f32 {
     if (hi <= lo) return if (x >= hi) 1 else 0;
@@ -533,7 +553,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
         .blueprint => .{ 0xee, 0xf4, 0xff },
         else => .{ style.ink[0], style.ink[1], style.ink[2] },
     };
-    const tinted = options.ink == null and (look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker or look == .silhouette);
+    const tinted = options.ink == null and (look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker or look == .silhouette or look == .hatch);
+    const hatch_ink: ?[3]f32 = if (options.hatch_color) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else null;
     const samples: f32 = @floatFromInt(ss * ss);
     const ss_f: f32 = @floatFromInt(ss);
     const out_w_f: f32 = @floatFromInt(out_w);
@@ -614,6 +635,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             tune.ao_limit,
                         );
                         var fog = options.fog * (1 - (depth - z_min) / z_range);
+                        // How much of the pixel the lines of `hatch` cover.
+                        var lines: f32 = 0;
                         var lit: f32 = 1;
                         var highlight: f32 = 0;
                         var c: [3]f32 = undefined;
@@ -665,15 +688,17 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 fog *= 0.35;
                             },
                             .hatch => {
-                                // An engraving: tone is the number of line
-                                // directions laid over the paper.
+                                // An engraving: shade is laid as lines, in
+                                // one direction, then crossed, then a
+                                // third, each swelling from nothing as the
+                                // surface darkens, so that tone changes
+                                // smoothly at any spacing.
                                 const tone = std.math.clamp((0.25 + 0.75 * @max(lambert, 0)) * (1 - occlusion) + 0.5 * fog, 0, 1);
+                                const shade = std.math.clamp((1 - tone) * options.contrast, 0, 1);
                                 for (0..3) |k| base[k] = paper[k] + (base[k] - paper[k]) * @min(0.20 * strength, 1);
-                                var lines: f32 = 0;
-                                if (tone < 0.74 and phase(xf + yf, hatch_gap * 1.4142) < 0.24) lines = 1;
-                                if (tone < 0.46 and phase(xf - yf, hatch_gap * 1.4142) < 0.24) lines = 1;
-                                if (tone < 0.22 and phase(yf, hatch_gap) < 0.26) lines = 1;
-                                e = @max(e, 0.85 * lines);
+                                if (hatchLine(xf + yf, hatch_gap * 1.4142, hatchWidth(shade, 0)) or
+                                    hatchLine(xf - yf, hatch_gap * 1.4142, hatchWidth(shade, 1)) or
+                                    hatchLine(yf, hatch_gap, hatchWidth(shade, 2))) lines = 0.85;
                                 fog = 0;
                             },
                             .blueprint => {
@@ -698,6 +723,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             c[k] = base[k] * lit * shaded;
                             c[k] += (255 - c[k]) * highlight;
                             c[k] += (far[k] - c[k]) * fog;
+                            if (lines > 0) c[k] += ((if (hatch_ink) |given| given[k] else ink_here[k]) - c[k]) * lines;
                             const faded = ink_here[k] + (far[k] - ink_here[k]) * fog * 0.8;
                             rgb[k] = c[k] + (faded - c[k]) * e;
                         }
@@ -902,4 +928,22 @@ test "a sticker fills a small gap but cuts out the hole of a ring" {
     try std.testing.expectEqual(@as(u8, 0), pixels[at(-0.3, 0) + 3]);
     try std.testing.expectEqual(@as(u8, 255), pixels[at(0.65, 0) + 3]);
     try std.testing.expectEqual(@as(u8, 255), pixels[at(0.65, 0)]);
+}
+
+test "the lines of hatch swell with the shade from nothing, one direction after another" {
+    for (0..3) |k| {
+        const layer: u2 = @intCast(k);
+        try std.testing.expectEqual(@as(f32, 0), hatchWidth(0, layer));
+        var last: f32 = 0;
+        var d: f32 = 0;
+        while (d <= 1.0001) : (d += 0.05) {
+            const width = hatchWidth(d, layer);
+            try std.testing.expect(width >= last);
+            last = width;
+        }
+        try std.testing.expect(last > 0.35);
+    }
+    // The second direction starts only once the first is well laid.
+    try std.testing.expectEqual(@as(f32, 0), hatchWidth(0.38, 1));
+    try std.testing.expect(hatchWidth(0.38, 0) > 0.15);
 }
