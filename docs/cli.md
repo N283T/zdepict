@@ -301,7 +301,9 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   `-v` says so ("assigned (the file records no strands)"); where it
   finds none, as in an all-helical entry, the record is kept.
 - `backbone`: one smooth tube along each chain, whatever its secondary
-  structure.
+  structure. `--backbone-scale 0.3` makes the tube that much as thick,
+  from 0.2 to 5, for fine filaments; it applies to `--within backbone`
+  too, and not to `putty` or the coil of a cartoon.
 - `putty`: that tube with a radius that follows the B-factor, from 0.2 A at
   the entry's lowest to 1.5 A at its highest (over two standard deviations
   either side of the mean), coloured by B-factor unless told otherwise.

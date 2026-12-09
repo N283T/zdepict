@@ -229,6 +229,8 @@ const PieceDrawer = struct {
     next_id: *u32,
     /// Radius of a protein's tube.
     radius: f32 = coil_radius,
+    /// Multiplies the radius of the tubes of protein and nucleic acid.
+    scale: f32 = 1,
     nucleic: style.Nucleic = .rods,
     bases: ?*const scene.Bases = null,
     helix: style.Helix = .ribbon,
@@ -311,13 +313,13 @@ const PieceDrawer = struct {
         const id = self.next_id.*;
 
         if (p.trace.len == 1) {
-            t.sphere(p.trace[0], if (p.kind == .nucleic) 1.2 else 0.9, p.color[0], id);
+            t.sphere(p.trace[0], self.scale * @as(f32, if (p.kind == .nucleic) 1.2 else 0.9), p.color[0], id);
             return;
         }
         const cylinders = self.helix == .cylinder;
         const runs: []const scene.HelixRun = if (cylinders) try scene.straighten(self.scratch, p) else &.{};
         const path = try ribbon.trace(self.scratch, p.trace, p.guide, p.ss, self.params);
-        const tube: f32 = if (p.kind == .nucleic) nucleic_radius else self.radius;
+        const tube: f32 = self.scale * if (p.kind == .nucleic) nucleic_radius else self.radius;
         const sub: usize = self.params.subdivisions;
 
         if (p.kind == .nucleic) {
@@ -527,6 +529,7 @@ pub fn draw(
                     .params = params,
                     .next_id = &next_id,
                     .radius = if (chosen == .backbone) backbone_radius else coil_radius,
+                    .scale = if (chosen == .backbone) options.backbone_scale else 1,
                     .nucleic = options.nucleic,
                     .bases = if (bases) |*found| found else null,
                     .helix = if (chosen == .cartoon) options.helix else .ribbon,

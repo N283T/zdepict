@@ -1575,6 +1575,23 @@ test "ligands as sticks thicken as sticks, without the balls of ball and stick" 
     try std.testing.expect(covered[1] > covered[2] * 3 / 2);
 }
 
+test "the backbone's tube is scaled, and the cartoon's is not" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const box: solid.Box = .{ .min = .{ -8, -8 }, .max = .{ 8, 8 } };
+    var covered: [2][2]usize = undefined;
+    for ([_]style.Style{ .backbone, .cartoon }, &covered) |chosen, *counts| {
+        for ([_]f32{ 1, 0.3 }, counts) |scale, *count| {
+            var image = try rasterize(gpa, &loaded, .{ .width = 160, .height = 120, .box = box, .shadow = false, .draw = .{ .style = chosen, .ligands = .none, .backbone_scale = scale } });
+            defer image.deinit(gpa);
+            count.* = opaqueCount(&image);
+        }
+    }
+    try std.testing.expect(covered[0][1] < covered[0][0] / 2);
+    try std.testing.expectEqual(covered[1][0], covered[1][1]);
+}
+
 fn opaqueCount(image: *const Image) usize {
     var count: usize = 0;
     for (0..image.rgba.len / 4) |i| {

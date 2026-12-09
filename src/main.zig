@@ -58,6 +58,10 @@ const usage =
     \\                          same tube made thicker where B-factors are
     \\                          higher, sticks and balls draw every atom's
     \\                          bonds, surface the molecular surface.
+    \\      --backbone-scale <0.2-5>
+    \\                          Multiply the radius of the tube of the
+    \\                          backbone style (and of --within backbone),
+    \\                          such as 0.3 for fine filaments (default: 1)
     \\      --helix <name>      ribbon or cylinder: how a cartoon draws
     \\                          helices (default: ribbon)
     \\      --nucleic <name>    rods, slabs or rings: how the bases of a
@@ -329,16 +333,17 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",             "--output",         "--format",        "--width",        "--height",       "--background",    "--style",
-    "--color",        "--palette",        "--ligands",       "--links",        "--smooth",       "--look",          "--outline",
-    "--fog",          "--supersample",    "--assembly",      "--colors",       "--rotate",       "--zoom",          "--component",
-    "--pan",          "--out-dir",        "--inputs",        "-j",             "--jobs",         "-t",              "--trajectory",
-    "--fps",          "--first",          "--last",          "--stride",       "--frames",       "--smooth-frames", "--occlusion",
-    "--chain-color",  "--ligand-carbon",  "--helix",         "--nucleic",      "--chain-style",  "--chain-ids",     "--pocket",
-    "--sticks",       "--paint",          "--ink-tint",      "--detail",       "--contrast",     "--gloss",         "--glow",
-    "--saturation",   "--scale",          "--element-color", "--see-through",  "--within",       "--fill",          "--glass",
-    "--hide-ligands", "--solid",          "--along",         "--ligand-color", "--ligand-scale", "--over",          "--trim-margin",
-    "--where",        "--where-centroid", "--glass-shade",   "--glass-rim",    "--glass-ink",    "--over-color",    "--over-scale",
+    "-o",               "--output",         "--format",        "--width",        "--height",       "--background",    "--style",
+    "--color",          "--palette",        "--ligands",       "--links",        "--smooth",       "--look",          "--outline",
+    "--fog",            "--supersample",    "--assembly",      "--colors",       "--rotate",       "--zoom",          "--component",
+    "--pan",            "--out-dir",        "--inputs",        "-j",             "--jobs",         "-t",              "--trajectory",
+    "--fps",            "--first",          "--last",          "--stride",       "--frames",       "--smooth-frames", "--occlusion",
+    "--chain-color",    "--ligand-carbon",  "--helix",         "--nucleic",      "--chain-style",  "--chain-ids",     "--pocket",
+    "--sticks",         "--paint",          "--ink-tint",      "--detail",       "--contrast",     "--gloss",         "--glow",
+    "--saturation",     "--scale",          "--element-color", "--see-through",  "--within",       "--fill",          "--glass",
+    "--hide-ligands",   "--solid",          "--along",         "--ligand-color", "--ligand-scale", "--over",          "--trim-margin",
+    "--where",          "--where-centroid", "--glass-shade",   "--glass-rim",    "--glass-ink",    "--over-color",    "--over-scale",
+    "--backbone-scale",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -528,6 +533,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.draw.ligand_scale = v;
+    } else if (eql(u8, name, "--backbone-scale")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.draw.backbone_scale = v;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
     } else if (eql(u8, name, "--hide-ligands")) {
