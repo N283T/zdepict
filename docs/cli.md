@@ -93,6 +93,9 @@ Drawing:
       --within <style>    With --see-through: also draw the chains of
                           the surface in this style under it, such as
                           cartoon
+      --solid <ids>       With --see-through: keep the surface of these
+                          chains opaque, under the glass of the others,
+                          such as 'A,B'
       --chain-ids <name>  label or auth: which id those two and a
                           selection name a chain by, the file's own
                           (label_asym_id, the default) or the authors'
@@ -120,6 +123,9 @@ Drawing:
                           names every element not listed, so
                           '*=#ff5fa2' draws a molecule in one colour
       --ligands <name>    auto, sticks, spheres or none
+      --hide-ligands <ids>
+                          Do not draw the ligands with these chemical
+                          component ids, such as 'OLA,PEG,SO4'
       --links <name>      Bonds between residues, from struct_conn: all,
                           covalent (no metal coordination) or none
                           (default: all)
@@ -129,6 +135,10 @@ Drawing:
       --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
       --reassign-ss       Assign helices and strands from geometry even
                           when the entry records them
+      --along <n>         With --assembly: look down an n-fold symmetry
+                          axis of the assembly, such as 5 for the
+                          five-fold axis of a virus, in place of the
+                          automatic view
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
       --zoom <factor>     Enlarge about the centre (default: 1)
@@ -189,7 +199,8 @@ PNG only:
                           sketch, hatch and chalk keep more of the
                           colour as it rises (default: 1)
       --scale-lines       Take --outline as the width in a picture 800
-                          pixels wide, and widen it with the picture
+                          pixels wide, and widen it with the picture;
+                          the dots of the comic look grow with it
       --fill <0-8>        How heavily the chalk and neon looks fill
                           their shapes, as a multiple of their own
                           (default: 1); 2 is clearly brighter
@@ -203,8 +214,9 @@ PNG only:
       --colors <n>        Palette size, 2-256, or 0 for full colour
                           (default: 256; a palette makes a smaller file)
 
-      --list              Write the entry's chains and ligands, with
-                          the ids the options take, and no picture
+      --list              Write the entry's title, chains, ligands and
+                          assemblies, with the ids the options take,
+                          and no picture
   -v, --verbose           Report what was drawn on standard error
   -h, --help              Show this help
   -V, --version           Show the version
