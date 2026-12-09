@@ -264,10 +264,10 @@
     <label class="field" title="What the file is called, without its ending; empty for the name of what is open"><span>Name</span><input id="saveName" type="text" spellcheck="false" autocomplete="off"></label>
     <label class="field" data-for="png" title="The picture as it is seen, or the whole structure fitted to it whatever the zoom"><span>Framing</span><select id="saveFrame">
       <option value="seen">as seen</option><option value="whole">whole</option></select></label>
-    <label class="field" title="The shape of the file's picture: the page's, a ratio of width to height, or a width and a height of your own. Of another shape than the page's it takes the middle of the picture, as the frame shows."><span>Shape</span><select id="saveShape">
+    <div class="field" title="The shape of the file's picture: the page's, a ratio of width to height, or a width and a height of your own. Of another shape than the page's it takes the middle of the picture, as the frame shows."><span>Shape</span><span class="pair"><select id="saveShape">
       <option value="view">as the page</option><option value="1:1">1 : 1 square</option><option value="4:3">4 : 3</option>
       <option value="3:2">3 : 2</option><option value="16:9">16 : 9</option><option value="3:4">3 : 4 upright</option>
-      <option value="2:3">2 : 3 upright</option><option value="9:16">9 : 16 upright</option><option value="custom">width × height</option></select></label>
+      <option value="2:3">2 : 3 upright</option><option value="9:16">9 : 16 upright</option><option value="custom">width × height</option></select><button id="saveFit" type="button" title="Fit the whole structure to the frame: the zoom that fills it, in the middle">Fit</button></span></div>
     <div class="field" data-for="png svg gif mp4" data-shape="custom" title="The width and the height of the file's picture, in pixels"><span>Pixels</span><span class="pair"><input id="saveWide" type="number" min="16" max="8192" step="1" value="1920" aria-label="Width"><small>×</small><input id="saveHigh" type="number" min="16" max="8192" step="1" value="1080" aria-label="Height"></span></div>
     <label class="field" data-for="png" data-shape="ratio" title="How many pixels to each point of the picture on the page, or a width of your own"><span>Size</span><select id="saveSize">
       <option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option><option value="custom">width</option></select></label>
@@ -1261,6 +1261,15 @@ function showSave() {
   document.getElementById("saveGo").textContent = "Save " + format.toUpperCase();
   syncChoices();
   showFrameOf();
+}
+// The whole structure in the part that is saved: the zoom at which a
+// picture of that part alone would show it all, and no move.
+function fitToFrame() {
+  const [w, h] = viewSize(), area = saveArea(), dense = devicePixelRatio;
+  const inner = (wide, high) => Math.max(1, Math.min(wide, high) - 2 * (20 + 0.02 * wide));
+  zoom = inner(area.w * dense, area.h * dense) / inner(w * dense, h * dense);
+  pan = [0, 0];
+  refresh();
 }
 // The frame over the picture: what a save of another shape will take. An
 // SVG and a picture of the whole structure are fitted anew, and have none.
@@ -2646,6 +2655,7 @@ function wire() {
     field.addEventListener("change", showSave);
     if (field.type === "number") field.addEventListener("input", showSave);
   }
+  document.getElementById("saveFit").addEventListener("click", fitToFrame);
   document.getElementById("saveGo").addEventListener("click", () => {
     const format = document.getElementById("saveFormat").value;
     saveStart();
