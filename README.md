@@ -155,6 +155,9 @@ Drawing:
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
       --zoom <factor>     Enlarge about the centre (default: 1)
+      --pan <x,y>         Move the picture right and down by these parts
+                          of its width and height, such as 0.1,-0.05
+                          (default: 0,0)
 
 Movies:
   -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -458,7 +461,11 @@ will be and, for a movie, how many frames and seconds:
 - **PNG**, **JPEG** and **WebP**: the picture as seen or the whole structure fitted to it; one,
   two or three pixels to each point of the picture on the page, or a width
   in pixels; how much it is smoothed; and whether the empty margin is
-  trimmed. Copy puts it on the clipboard, as a PNG, instead of in a file.
+  trimmed. Copy puts it on the clipboard, as a PNG, instead of in a file. Command,
+  at the foot of the panel, writes what is on show as a `zdepict` command:
+  the choices that are not the usual ones, the view (`--rotate`, `--zoom`,
+  `--pan`) and what was done by hand, to make the picture again or of
+  other files in the same way.
   A JPEG has no clear background and takes the page's colour; WebP is on
   offer where the browser can write one.
 - **SVG**: a vector drawing from the same direction, fitted to the whole

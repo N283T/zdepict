@@ -194,6 +194,9 @@ Copyright (c) Zig contributors, under the MIT License as above.
   #side .menu > .body { padding-top: 14px; }
   #side .field[hidden] { display: none; }
   #side .note { margin: 0; color: var(--dim); }
+  #side textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 5px 7px; border: 1px solid transparent; border-radius: 0;
+    background: var(--fill); color: var(--text); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+  #side textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   #side .note:empty { display: none; }
   #side button.go { padding: 5px 16px; background: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
   #side button.go:hover { filter: brightness(1.08); }
@@ -421,6 +424,12 @@ Copyright (c) Zig contributors, under the MIT License as above.
       <option value="24" selected>24 a second</option><option value="30">30 a second</option></select></label>
     <p id="filmNote" class="note"></p>
     <div class="acts"><button id="filmGo" class="go">Save</button></div>
+  </div></details>
+  <details><summary>Command</summary><div class="body">
+    <p class="note">The picture as it is here, from the command line: to make it again, or of other files in the same way.</p>
+    <textarea id="saveCommand" readonly rows="6" spellcheck="false" aria-label="Command"></textarea>
+    <p id="commandNote" class="note"></p>
+    <div class="acts"><button id="commandCopy" title="Put the command on the clipboard">Copy</button></div>
   </div></details>
   </div>
   <div class="menu" data-menu="settings">
@@ -1520,7 +1529,59 @@ function mp4File(made) {
 
 // The Save menu shows what the format chosen can take, and says what will
 // come of it.
+// What is on show as a command for the program that made this page: the
+// choices that are not the usual ones, the view, and what was done by hand.
+function commandLine() {
+  const quote = text => /^[A-Za-z0-9_.,:=\/@+-]+$/.test(text) ? text : "'" + text.replace(/'/g, "'\\''") + "'";
+  const short = value => String(Math.round(value * 1000) / 1000);
+  const out = [], left = [];
+  const add = (name, value) => out.push(value === undefined ? name : name + " " + quote(String(value)));
+  const [w, h] = viewSize(), m = describe("settled");
+  m.width = Math.max(16, Math.round(w));
+  m.height = Math.max(16, Math.round(h));
+  fitArea(m, { x: 0, y: 0, w, h });
+  add("--width", m.width);
+  add("--height", m.height);
+  const assembly = document.getElementById("assembly").value.trim();
+  if (assembly) add("--assembly", assembly);
+  if (component) add("--component", component);
+  for (const name of controls) {
+    const box = document.getElementById(name);
+    if (box.selectedIndex > 0) add("--" + name.replace("_", "-"), box.value);
+  }
+  const usual = presetOf(document.getElementById("look").value);
+  const flags = { outline: "--outline", fog: "--fog", detail: "--detail", tint: "--ink-tint", shade: "--occlusion", contrast: "--contrast", gloss: "--gloss" };
+  for (const name of SLIDERS) if (Math.abs(slider(name) - usual[name]) > 1e-6) add(flags[name], short(slider(name)));
+  if (!document.getElementById("shadow").checked) add("--no-shadow");
+  if (m.floats.pocket > 0) add("--pocket", short(m.floats.pocket));
+  if (backHex()) add("--background", "#" + backHex());
+  if (ligandCarbon) add("--ligand-carbon", "#" + ligandCarbon);
+  for (const [id, colour] of tints) add("--chain-color", id + "=#" + hex6(colour));
+  for (const [id, name] of shows) add("--chain-style", id + "=" + name);
+  if (sticks) add("--sticks", sticks);
+  for (const [selection, colour] of paints) add("--paint", selection + "=#" + hex6(colour));
+  // The turn as degrees about x, then y, then z, which is how it is asked for.
+  const degrees = [Math.atan2(turn[7], turn[8]), Math.asin(Math.max(-1, Math.min(1, -turn[6]))), Math.atan2(turn[3], turn[0])]
+    .map(angle => Math.round(angle * 18000 / Math.PI) / 100);
+  if (degrees.some(angle => Math.abs(angle) >= 0.01)) add("--rotate", degrees.join(","));
+  const zoomed = Math.max(0.1, Math.min(20, m.floats.zoom));
+  if (Math.abs(zoomed - 1) > 0.002) add("--zoom", short(zoomed));
+  if (Math.abs(m.floats.pan_x) > 0.0005 || Math.abs(m.floats.pan_y) > 0.0005) add("--pan", short(m.floats.pan_x) + "," + short(m.floats.pan_y));
+  if (frameCount > 1) left.push("the trajectory or the models (add -t, or --models, for a movie)");
+  if (picked) left.push("the mark on what is picked");
+  const name = fileName || "input.cif", stem = saveBase || name.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "picture";
+  return { text: ["zdepict -o " + quote(stem + ".png"), ...out, quote(name)].join(" \\\n  "), left };
+}
+function showCommand() {
+  const box = document.getElementById("saveCommand");
+  if (!box || !box.closest("details").open) return;
+  if (!hasModel) { box.value = ""; document.getElementById("commandNote").textContent = "Open a structure first."; return; }
+  const made = commandLine();
+  box.value = made.text;
+  document.getElementById("commandNote").textContent = made.left.length ? "Not in the command: " + made.left.join("; ") + "." : "";
+}
 function showSave() {
+  showCommand();
   const format = document.getElementById("saveFormat").value, film = document.getElementById("filmFormat").value;
   const raster = format !== "svg";
   const motionBox = document.getElementById("saveMotion");
@@ -2980,6 +3041,18 @@ function wire() {
   });
   // The clipboard takes a picture only at a click: it is promised then and
   // handed over when it is drawn.
+  {
+    const box = document.getElementById("saveCommand");
+    box.closest("details").addEventListener("toggle", showCommand);
+    for (const kind of ["pointerenter", "focus"]) box.addEventListener(kind, showCommand);
+    document.getElementById("commandCopy").addEventListener("click", () => {
+      showCommand();
+      if (!box.value) return;
+      const done = () => { notice = "the command is on the clipboard"; setStatus(null); };
+      const byHand = () => { box.select(); notice = document.execCommand("copy") ? "the command is on the clipboard" : "cannot copy: select the command and copy it"; setStatus(null); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(box.value).then(done, byHand); else byHand();
+    });
+  }
   document.getElementById("saveCopy").addEventListener("click", () => {
     if (!hasModel || making) return;
     if (!navigator.clipboard || typeof ClipboardItem !== "function") { notice = "this browser does not copy pictures"; setStatus(null); return; }
