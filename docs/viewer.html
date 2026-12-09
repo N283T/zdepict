@@ -280,21 +280,33 @@
   </div></details>
   </div>
   <div class="menu" data-menu="save"><div class="body">
-    <label class="field"><span>Format</span><select id="saveFormat">
-      <option value="png">PNG</option><option value="svg">SVG</option><option value="gif">GIF</option><option value="mp4">MP4</option></select></label>
     <label class="field" title="What the file is called, without its ending; empty for the name of what is open"><span>Name</span><input id="saveName" type="text" spellcheck="false" autocomplete="off"></label>
-    <label class="field" data-for="png" title="The picture as it is seen, or the whole structure fitted to it whatever the zoom"><span>Framing</span><select id="saveFrame">
-      <option value="seen">as seen</option><option value="whole">whole</option></select></label>
     <div class="field" title="The shape of the file's picture: the page's, a ratio of width to height, or a width and a height of your own. Of another shape than the page's it takes the middle of the picture, as the frame shows."><span>Shape</span><span class="pair"><select id="saveShape">
       <option value="view">as the page</option><option value="1:1">1 : 1 square</option><option value="4:3">4 : 3</option>
       <option value="3:2">3 : 2</option><option value="16:9">16 : 9</option><option value="3:4">3 : 4 upright</option>
       <option value="2:3">2 : 3 upright</option><option value="9:16">9 : 16 upright</option><option value="custom">width × height</option></select><button id="saveFit" type="button" title="Fit the whole structure to the frame: the zoom that fills it, in the middle">Fit</button></span></div>
-    <div class="field" data-for="png svg gif mp4" data-shape="custom" title="The width and the height of the file's picture, in pixels"><span>Pixels</span><span class="pair"><input id="saveWide" type="number" min="16" max="8192" step="1" value="1920" aria-label="Width"><small>×</small><input id="saveHigh" type="number" min="16" max="8192" step="1" value="1080" aria-label="Height"></span></div>
-    <label class="field" data-for="png" data-shape="ratio" title="How many pixels to each point of the picture on the page, or a width of your own"><span>Size</span><select id="saveSize">
+    <div class="field" data-for="png jpeg webp svg gif mp4" data-shape="custom" title="The width and the height of the file's picture, in pixels"><span>Pixels</span><span class="pair"><input id="saveWide" type="number" min="16" max="8192" step="1" value="1920" aria-label="Width"><small>×</small><input id="saveHigh" type="number" min="16" max="8192" step="1" value="1080" aria-label="Height"></span></div>
+    <div class="field" title="What is behind the molecule in the file: nothing, the colour the page shows, white, or a colour of your own. A background chosen under Colour, or a look's own paper, stays."><span>Background</span><span class="pair"><select id="saveBack">
+      <option value="clear">clear</option><option value="shown">as the page</option><option value="white">white</option><option value="custom">custom</option></select>
+      <input id="saveBackColor" type="color" value="#ffffff" title="Background colour of the file" hidden></span></div>
+  </div>
+  <details open><summary>Picture</summary><div class="body">
+    <label class="field"><span>Format</span><select id="saveFormat">
+      <option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option><option value="svg">SVG</option></select></label>
+    <label class="field" data-for="png jpeg webp" title="The picture as it is seen, or the whole structure fitted to it whatever the zoom"><span>Framing</span><select id="saveFrame">
+      <option value="seen">as seen</option><option value="whole">whole</option></select></label>
+    <label class="field" data-for="png jpeg webp" data-shape="ratio" title="How many pixels to each point of the picture on the page, or a width of your own"><span>Size</span><select id="saveSize">
       <option value="1">1×</option><option value="2" selected>2×</option><option value="3">3×</option><option value="custom">width</option></select></label>
-    <label class="field" data-for="png" data-size="custom" data-shape="ratio" title="The width in pixels; the height follows the picture's shape"><span>Width</span><span class="pair"><input id="saveWidth" type="number" min="64" max="8192" step="1" value="1920"><small>pixels</small></span></label>
-    <label class="field" data-for="png" title="Samples to a pixel each way: smoother edges for more time and memory"><span>Smoothing</span><select id="saveSamples">
+    <label class="field" data-for="png jpeg webp" data-size="custom" data-shape="ratio" title="The width in pixels; the height follows the picture's shape"><span>Width</span><span class="pair"><input id="saveWidth" type="number" min="64" max="8192" step="1" value="1920"><small>pixels</small></span></label>
+    <label class="field" data-for="png jpeg webp" title="Samples to a pixel each way: smoother edges for more time and memory"><span>Smoothing</span><select id="saveSamples">
       <option value="1">low</option><option value="2">medium</option><option value="3" selected>high</option></select></label>
+    <label class="check" data-for="png jpeg webp" title="Cut the picture down to the molecule and its shadow, with a little room around"><input id="saveTrim" type="checkbox"> Trim the empty margin</label>
+    <p id="saveNote" class="note"></p>
+    <div class="acts"><button id="saveCopy" title="Put the picture on the clipboard, as a PNG, instead of in a file">Copy</button><button id="saveGo" class="go">Save</button></div>
+  </div></details>
+  <details open><summary>Movie</summary><div class="body">
+    <label class="field"><span>Format</span><select id="filmFormat">
+      <option value="gif">GIF</option><option value="mp4">MP4</option></select></label>
     <label class="field" data-for="gif mp4" title="What moves: the trajectory played, a full turn, or a swing to either side and back"><span>Motion</span><select id="saveMotion">
       <option value="play">play</option><option value="turn" selected>turn</option><option value="rock">rock</option></select></label>
     <label class="field" data-for="gif mp4" data-shape="ratio" title="The longer side, in pixels"><span>Size</span><select id="gifSize">
@@ -307,13 +319,10 @@
     <label class="field" data-for="gif mp4" title="Pictures a second"><span>Rate</span><select id="saveFps">
       <option value="10">10 a second</option><option value="15">15 a second</option><option value="20">20 a second</option>
       <option value="24" selected>24 a second</option><option value="30">30 a second</option></select></label>
-    <div class="field" title="What is behind the molecule in the file: nothing, the colour the page shows, white, or a colour of your own. A background chosen under Colour, or a look's own paper, stays."><span>Background</span><span class="pair"><select id="saveBack">
-      <option value="clear">clear</option><option value="shown">as the page</option><option value="white">white</option><option value="custom">custom</option></select>
-      <input id="saveBackColor" type="color" value="#ffffff" title="Background colour of the file" hidden></span></div>
-    <label class="check" data-for="png" title="Cut the picture down to the molecule and its shadow, with a little room around"><input id="saveTrim" type="checkbox"> Trim the empty margin</label>
-    <p id="saveNote" class="note"></p>
-    <div class="acts"><button id="saveCopy" title="Put the PNG on the clipboard instead of in a file">Copy</button><button id="saveGo" class="go">Save</button></div>
-  </div></div>
+    <p id="filmNote" class="note"></p>
+    <div class="acts"><button id="filmGo" class="go">Save</button></div>
+  </div></details>
+  </div>
   <div class="foot"><button id="defaults" title="Every setting back to how the page opened; the view stays">Defaults</button></div>
 </aside>
 <div id="sideGrip" title="Drag to resize the panel (double-click for the usual width)"></div>
@@ -542,7 +551,7 @@ onmessage = async event => {
     const image = wasm.zs_render(m.width, m.height) >>> 0;
     if (!image) { postMessage({ kind: "shot", failed: message() || "OutOfMemory", copy: m.copy }); return; }
     const pixels = new Uint8ClampedArray(new Uint8ClampedArray(wasm.memory.buffer, image, m.width * m.height * 4));
-    postMessage({ kind: "shot", pixels, width: m.width, height: m.height, trim: m.trim, under: m.under, copy: m.copy }, [pixels.buffer]);
+    postMessage({ kind: "shot", pixels, width: m.width, height: m.height, trim: m.trim, under: m.under, copy: m.copy, as: m.as }, [pixels.buffer]);
   } else if (m.kind === "draw") {
     if (m.frame >= 0 && m.frame !== shown) {
       if (!wasm.zs_frame(m.frame)) { postMessage({ kind: "drawn", id: m.id, failed: message() }); return; }
@@ -1079,12 +1088,17 @@ function savePng(copy) {
   // A trimmed picture is drawn clear, cut down, and laid on its colour here.
   m.trim = document.getElementById("saveTrim").checked;
   m.copy = !!copy;
-  if (m.trim && !m.ints.has_background) m.under = saveColour(); else saveBack(m);
+  // A JPEG has no clear background: the page's colour is under it then.
+  m.as = copy ? "png" : document.getElementById("saveFormat").value;
+  const opaque = m.as === "jpeg";
+  if (m.trim && !m.ints.has_background) m.under = saveColour() ?? (opaque ? pageColour() : null); else saveBack(m, opaque);
   making = true;
-  setStatus(`making a PNG of ${m.width} × ${m.height}…`);
+  setStatus(`making a ${pictureNames[m.as]} of ${m.width} × ${m.height}…`);
   worker.postMessage(m);
 }
-// The picture of a "shot" as a PNG, trimmed to what is drawn if asked.
+const pictureNames = { png: "PNG", jpeg: "JPEG", webp: "WebP", svg: "SVG" };
+// The picture of a "shot" as a PNG, a JPEG or a WebP, trimmed to what is
+// drawn if asked.
 function shotBlob(m) {
   let box = [0, 0, m.width, m.height];
   if (m.trim) {
@@ -1115,7 +1129,7 @@ function shotBlob(m) {
   const paper = sheet.getContext("2d");
   if (m.under != null) { paper.fillStyle = "#" + hex6(m.under); paper.fillRect(0, 0, box[2], box[3]); }
   paper.drawImage(drawn, -box[0], -box[1]);
-  return new Promise(resolve => sheet.toBlob(resolve, "image/png"));
+  return new Promise(resolve => sheet.toBlob(resolve, "image/" + (m.as || "png"), 0.92));
 }
 function saveSvg() {
   if (!hasModel) return;
@@ -1266,34 +1280,37 @@ function mp4File(made) {
 // The Save menu shows what the format chosen can take, and says what will
 // come of it.
 function showSave() {
-  const format = document.getElementById("saveFormat").value, moving = format === "gif" || format === "mp4";
+  const format = document.getElementById("saveFormat").value, film = document.getElementById("filmFormat").value;
+  const raster = format !== "svg";
   const motionBox = document.getElementById("saveMotion");
   if (frameCount < 2 && motionBox.value === "play") motionBox.value = "turn";
   const motion = motionBox.value, size = document.getElementById("saveSize").value;
   const own = document.getElementById("saveShape").value === "custom";
   for (const field of document.querySelectorAll("#side .menu[data-menu=save] [data-for]")) {
-    const given = field.dataset;
-    field.hidden = !given.for.split(" ").includes(format) || !!(given.motion && !given.motion.split(" ").includes(motion)) ||
+    const given = field.dataset, kinds = given.for.split(" ");
+    field.hidden = !(kinds.includes(format) || kinds.includes(film)) || !!(given.motion && !given.motion.split(" ").includes(motion)) ||
       !!(given.size && given.size !== size) || !!(given.shape && (given.shape === "custom") !== own);
   }
   for (const button of motionBox.nextElementSibling.children) button.hidden = button.dataset.value === "play" && frameCount < 2;
   document.getElementById("saveBackColor").hidden = document.getElementById("saveBack").value !== "custom";
-  document.getElementById("saveCopy").hidden = format !== "png";
+  document.getElementById("saveCopy").hidden = !raster;
   document.getElementById("saveName").placeholder = fileName.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "zmolsnap";
   const note = document.getElementById("saveNote");
-  if (format === "png") {
+  if (raster) {
     const png = pngSize(), trim = document.getElementById("saveTrim").checked;
     note.textContent = `${png.width} × ${png.height} pixels` + (trim ? " before trimming" : "") +
+      (format === "jpeg" && saveColour() == null ? ". A JPEG has no clear background: the page's colour is used." : "") +
       (png.lowered ? `. Smoothing is ${["", "low", "medium"][png.samples]} at this size, for the memory it takes.` : "");
-  } else if (moving) {
-    const sides = gifSize(), plan = filmShots(), seconds = plan.shots.length / plan.fps;
-    note.textContent = `${sides.width} × ${sides.height} pixels · ${plan.shots.length} frames · ${seconds.toFixed(seconds < 10 ? 1 : 0)} s` +
-      (format === "mp4" && saveColour() == null ? ". An MP4 has no clear background: the page's colour is used." : "") +
-      (plan.shots.length > 600 ? ". That many frames take a while and much memory." : "");
   } else {
     note.textContent = "A vector drawing from this direction, fitted to the whole structure. Of the looks it has sticker and silhouette.";
   }
-  document.getElementById("saveGo").textContent = "Save " + format.toUpperCase();
+  const sides = gifSize(), plan = filmShots(), seconds = plan.shots.length / plan.fps;
+  document.getElementById("filmNote").textContent =
+    `${sides.width} × ${sides.height} pixels · ${plan.shots.length} frames · ${seconds.toFixed(seconds < 10 ? 1 : 0)} s` +
+    (film === "mp4" && saveColour() == null ? ". An MP4 has no clear background: the page's colour is used." : "") +
+    (plan.shots.length > 600 ? ". That many frames take a while and much memory." : "");
+  document.getElementById("saveGo").textContent = "Save " + pictureNames[format];
+  document.getElementById("filmGo").textContent = "Save " + film.toUpperCase();
   syncChoices();
   showFrameOf();
 }
@@ -1306,12 +1323,12 @@ function fitToFrame() {
   pan = [0, 0];
   refresh();
 }
-// The frame over the picture: what a save of another shape will take. An
-// SVG and a picture of the whole structure are fitted anew, and have none.
+// The frame over the picture: what a save of another shape will take. A
+// movie always takes it; an SVG and a picture of the whole structure are
+// fitted to that shape anew.
 function showFrameOf() {
-  const frame = document.getElementById("frame"), format = document.getElementById("saveFormat").value;
-  const fitted = format === "svg" || (format === "png" && document.getElementById("saveFrame").value === "whole");
-  if (menu !== "save" || !hasModel || fitted || !saveRatio()) { frame.style.display = "none"; return; }
+  const frame = document.getElementById("frame");
+  if (menu !== "save" || !hasModel || !saveRatio()) { frame.style.display = "none"; return; }
   const area = saveArea();
   if (area.w >= viewSize()[0] - 0.5 && area.h >= viewSize()[1] - 0.5) { frame.style.display = "none"; return; }
   frame.style.left = area.x + "px";
@@ -2636,7 +2653,7 @@ worker.onmessage = event => {
       notice = "cannot make the PNG: " + explain(m.failed);
       if (wanted) wanted.reject(new Error(m.failed));
     } else if (wanted) shotBlob(m).then(wanted.resolve);
-    else shotBlob(m).then(blob => download(blob, "png"));
+    else shotBlob(m).then(blob => download(blob, m.as === "jpeg" ? "jpg" : m.as || "png"));
     setStatus(null);
   } else if (m.kind === "filmFrame") {
     filmFrame(m);
@@ -2685,9 +2702,11 @@ function wire() {
     } else if (select.options.length <= 4) segment(select);
   }
   // An MP4 is on offer where the browser can encode one.
-  if (typeof VideoEncoder !== "function" || typeof VideoFrame !== "function") document.querySelector("#saveFormat [value=mp4]").remove();
-  for (const name of ["saveFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing"]) segment(document.getElementById(name));
-  for (const name of ["saveFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing", "saveFps",
+  if (typeof VideoEncoder !== "function" || typeof VideoFrame !== "function") document.querySelector("#filmFormat [value=mp4]").remove();
+  // A WebP where the browser can write one: asked for one, some write a PNG.
+  if (!document.createElement("canvas").toDataURL("image/webp").startsWith("data:image/webp")) document.querySelector("#saveFormat [value=webp]").remove();
+  for (const name of ["saveFormat", "filmFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing"]) segment(document.getElementById(name));
+  for (const name of ["saveFormat", "filmFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing", "saveFps",
     "saveBack", "saveBackColor", "saveTrim", "saveWidth", "saveFirst", "saveLast", "saveStride", "saveShape", "saveWide", "saveHigh"]) {
     const field = document.getElementById(name);
     field.addEventListener("change", showSave);
@@ -2695,9 +2714,12 @@ function wire() {
   }
   document.getElementById("saveFit").addEventListener("click", fitToFrame);
   document.getElementById("saveGo").addEventListener("click", () => {
-    const format = document.getElementById("saveFormat").value;
     saveStart();
-    if (format === "png") savePng(false); else if (format === "svg") saveSvg(); else if (format === "gif") saveGif(); else saveMp4();
+    if (document.getElementById("saveFormat").value === "svg") saveSvg(); else savePng(false);
+  });
+  document.getElementById("filmGo").addEventListener("click", () => {
+    saveStart();
+    if (document.getElementById("filmFormat").value === "gif") saveGif(); else saveMp4();
   });
   // The clipboard takes a picture only at a click: it is promised then and
   // handed over when it is drawn.

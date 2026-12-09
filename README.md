@@ -449,13 +449,17 @@ away when chosen again; the picture has the page to itself otherwise.
 Dragging the panel's edge makes it wider or narrower (a double-click there
 puts it back), and the browser remembers the width.
 
-Save takes a format and what goes with it, and says how large the file's
-picture will be and, for a film, how many frames and seconds:
+Save has what a picture and a movie share at the top (the name, the shape
+and the background), then Picture and Movie below it, each with its own
+format, settings and Save button. Each says how large the file's picture
+will be and, for a movie, how many frames and seconds:
 
-- **PNG**: the picture as seen or the whole structure fitted to it; one,
+- **PNG**, **JPEG** and **WebP**: the picture as seen or the whole structure fitted to it; one,
   two or three pixels to each point of the picture on the page, or a width
   in pixels; how much it is smoothed; and whether the empty margin is
-  trimmed. Copy puts it on the clipboard instead of in a file.
+  trimmed. Copy puts it on the clipboard, as a PNG, instead of in a file.
+  A JPEG has no clear background and takes the page's colour; WebP is on
+  offer where the browser can write one.
 - **SVG**: a vector drawing from the same direction, fitted to the whole
   structure.
 - **GIF** and **MP4**: the trajectory played (from a first to a last frame,
