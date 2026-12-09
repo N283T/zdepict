@@ -1,0 +1,135 @@
+# Third-Party Notices
+
+zmolsnap is licensed under the [MIT License](LICENSE). Its binaries, and
+every viewer page it writes (which carries the renderer as WebAssembly),
+include code from the projects below.
+
+## ztraj
+
+- **Used for**: reading XTC, TRR and DCD trajectories (`ztraj-io`)
+- **Source**: https://github.com/N283T/ztraj
+- **License**: MIT
+
+```
+MIT License
+
+Copyright (c) 2026 N283T
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## xdrfile (through ztraj)
+
+- **Used for**: the XTC and TRR readers in ztraj, integrated there from
+  zxdrfile and derived from GROMACS libxdrfile with the mdtraj modifications
+- **License**: BSD-2-Clause
+
+```
+BSD 2-Clause License:
+
+BSD 2-Clause License
+
+Copyright (c) 2009-2014, Erik Lindahl & David van der Spoel
+Copyright (c) 2014, Robert T. McGibbon (mdtraj modifications)
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```
+
+## TM-align
+
+- **Used for**: `src/secondary.zig` assigns helices and strands from CA
+  positions, for entries that record no secondary structure, by the method
+  of TM-align's `make_sec` and with its distance tolerances. The code is
+  written anew in Zig.
+- **Source**: https://zhanggroup.org/TM-align/
+- **Reference**: Y Zhang, J Skolnick. Nucl Acids Res 33, 2302-9 (2005)
+
+```
+TM-align: sequence-independent structure alignment of monomer proteins by
+TM-score superposition. Please report issues to zhanglab@zhanggroup.org
+
+References to cite:
+Y Zhang, J Skolnick. Nucl Acids Res 33, 2302-9 (2005)
+
+DISCLAIMER:
+ Permission to use, copy, modify, and distribute the Software for any
+ purpose, with or without fee, is hereby granted, provided that the
+ notices on the head, the reference information, and this copyright
+ notice appear in all copies or substantial portions of the Software.
+ It is provided "as is" without express or implied warranty.
+```
+
+## Zig standard library
+
+- **Used for**: the binaries and the WebAssembly renderer are built with Zig
+  and contain parts of its standard library (gzip and zstd decompression
+  among them)
+- **Source**: https://codeberg.org/ziglang/zig
+- **License**: MIT
+
+```
+The MIT License (Expat)
+
+Copyright (c) Zig contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Not included
+
+MP4 and WebM files from the command line are encoded by an `ffmpeg` that is
+found on the machine, and an MP4 from the viewer by the browser's own
+encoder. zmolsnap contains no video codec.
