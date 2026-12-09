@@ -405,9 +405,13 @@ chain of large balls. A lone ion is a sphere either way.
 chemical component ids, whatever chain it is in: the lipids and additives
 of a membrane protein in one option. Letter case does not matter, and the
 picture is fitted to what is left (`--keep-frame` aside). It applies to
-every style, to `--see-through` and to SVG. A side chain drawn because it
-is near such a ligand (`--pocket`) or linked to it stays; the viewer does
-not have the option.
+every style, to `--see-through` and to SVG. A link to a ligand that is
+not drawn, whether `--hide-ligands` or a hidden chain leaves it out, is
+not drawn either, nor the side chain it would bring: `4v4m --style cartoon
+--hide-ligands CA` has no stubs where the calcium ions were bound. Nor
+does a hidden ligand bring the side chains around it with `--pocket`, and
+nor does a water (`--waters`), which is no ligand to line a pocket. The
+viewer does not have the option.
 
 `--waters` keeps the water of a crystal structure (`HOH`, `DOD`), which is
 otherwise not read, and draws each oxygen as a small ball (0.55 A, an ion

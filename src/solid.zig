@@ -665,7 +665,7 @@ pub fn draw(
     if ((chosen != .atoms or options.ligands == .sticks) and options.ligands != .none) {
         const spheres = options.ligands == .spheres;
         if (!spheres) {
-            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket, try scene.sticksOf(scratch, s, options));
+            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket, try scene.sticksOf(scratch, s, options), try passes.hiddenAtoms(scratch, s));
             const found = all.bonds;
             const anchors: scene.Anchors = if (chosen.traced())
                 try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)
