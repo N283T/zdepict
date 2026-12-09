@@ -81,3 +81,21 @@ pub fn write(w: *std.Io.Writer, data: []const u8, frames: []const u8, initial: I
     }
     try w.writeAll(rest);
 }
+
+test "a viewer page carries the notices of what it contains" {
+    // THIRD_PARTY_NOTICES.md is the list; a page is passed on without it,
+    // so each licence there has to be in the page's own comment.
+    const head = template[0 .. std.mem.indexOf(u8, template, "-->") orelse return error.TestUnexpectedResult];
+    for ([_][]const u8{
+        "Copyright (c) 2026 N283T",
+        "The above copyright notice and this permission notice shall be included in all",
+        "Copyright (c) 2009-2014, Erik Lindahl & David van der Spoel",
+        "Copyright (c) 2014, Robert T. McGibbon (mdtraj modifications)",
+        "Redistributions in binary form must reproduce the above copyright notice,",
+        "Y Zhang, J Skolnick. Nucl Acids Res 33, 2302-9 (2005)",
+        "notices on the head, the reference information, and this copyright",
+        "Copyright (c) Zig contributors",
+    }) |line| {
+        try std.testing.expect(std.mem.indexOf(u8, head, line) != null);
+    }
+}

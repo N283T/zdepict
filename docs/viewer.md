@@ -18,6 +18,12 @@ Drag turns the picture, shift-drag rolls it, right-drag (or Control-drag, or
 two fingers) moves it, the wheel zooms, and a click names the residue under
 it.
 
+Because the structure is inside, whoever gets the page gets the data: the
+bytes of the file it was written from, and the frames of a trajectory. For
+unpublished structures, send a picture when the coordinates must stay with
+you. A file opened in the viewer is read in the browser and sent nowhere; only
+fetching an entry by its PDB ID goes to the network, to the archive chosen.
+
 The bar at the top is a menu, each entry a picture over its name. It keeps
 to one row: what does not fit goes under the dots at its end. Open
 opens another file (dropping one on the page does too) or fetches an entry
