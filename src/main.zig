@@ -56,7 +56,8 @@ const usage =
     \\                          positions, draw this one where it has it
     \\                          (default: the first in the file, as A); a
     \\                          water or ligand placed at another alone is
-    \\                          left out
+    \\                          left out. Also by selection, such as
+    \\                          '/B:165-176=B,:2PG=A'
     \\
     \\Drawing:
     \\      --style <name>      auto, cartoon, backbone, putty, sticks, balls,
@@ -405,6 +406,8 @@ const Args = struct {
     chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
     chain_style_count: usize = 0,
     paints: [max_chain_colors]zdepict.style.Paint = undefined,
+    /// What `options.altloc_where` points into.
+    altlocs: [64]zdepict.AltlocWhere = undefined,
     paint_count: usize = 0,
     ligand_colors: [256]zdepict.style.LigandColor = undefined,
     ligand_color_count: usize = 0,
@@ -765,8 +768,28 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--assembly")) {
         o.assembly = value;
     } else if (eql(u8, name, "--altloc")) {
-        if (value.len == 0 or value.len > 4) return false;
-        o.altloc = value;
+        if (std.mem.indexOfScalar(u8, value, '=') == null) {
+            if (value.len == 0 or value.len > 4) return false;
+            o.altloc = value;
+            return true;
+        }
+        // Pairs `<selection>=<letter>`, split at the comma after a letter.
+        var count: usize = 0;
+        var start: usize = 0;
+        var at: usize = 0;
+        while (at < value.len) : (at += 1) {
+            if (value[at] != '=') continue;
+            var end = at + 1;
+            while (end < value.len and std.ascii.isAlphanumeric(value[end])) end += 1;
+            if (end - at - 1 == 0 or end - at - 1 > 4 or (end < value.len and value[end] != ',')) continue;
+            if (count == args.altlocs.len or !isSelection(value[start..at])) return false;
+            args.altlocs[count] = .{ .selection = value[start..at], .letter = value[at + 1 .. end] };
+            count += 1;
+            start = end + 1;
+            at = end;
+        }
+        if (count == 0 or start < value.len) return false;
+        o.altloc_where = args.altlocs[0..count];
     } else if (eql(u8, name, "--along")) {
         const n = std.fmt.parseInt(u32, value, 10) catch return false;
         if (n < 2 or n > 360) return false;

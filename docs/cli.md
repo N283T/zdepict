@@ -376,6 +376,16 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   entry at its first alternate location whatever `--altloc` says, so that
   `--keep-frame` shots at `A` and at `B` lie exactly over one another:
   every atom without alternates is at the same pixel in both.
+- `--altloc '<selection>=<letter>,...'` chooses the letter part by part:
+  `1o5x --altloc '/B:165-176=B,:2PG=A'` draws the loop 165 to 176 of
+  chain B at `B` and the 2-phosphoglycerate at `A`, and everything else at
+  the first letter. A selection names whole residues (each residue any of
+  whose atoms it names), found in the entry at its first letter; a later
+  pair is over an earlier one, and a plain `--altloc B` given as well is
+  the letter for the rest. The pairs are split at the comma after each
+  letter, so a selection may hold commas of its own (`/A:10,15=B`). A
+  residue that does not have the letter its selection asks for keeps its
+  first, as above, and the view and frame are the same as ever.
 - In a PDB file a chain's `TER` ends its polymer: a `HETATM` after it is a
   ligand. An `ATOM` after it takes the chain up again, so that a chain
   written in stretches with `TER` between them (as when the chain ids of a

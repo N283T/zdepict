@@ -519,7 +519,25 @@ pub const Options = struct {
     /// several others, its first, and of one that has one other alone,
     /// nothing; `null` is the first of the file.
     altloc: ?[]const u8 = null,
+    /// The alternate location kept of some residues in place of `altloc`,
+    /// by `alternateKey`.
+    altloc_by_residue: ?*const AltlocByResidue = null,
 };
+
+/// Alternate locations by residue, as `alternateKey` names residues.
+pub const AltlocByResidue = std.AutoHashMapUnmanaged(u64, []const u8);
+
+/// A residue's name for `Options.altloc_by_residue`: its chain's
+/// `label_asym_id`, its number and insertion code (`Atom.number`,
+/// `Atom.insertion`) and its component's `nameKey`.
+pub fn alternateKey(asym: []const u8, number: i32, insertion: u8, comp_key: u32) u64 {
+    var hash = std.hash.Wyhash.init(0);
+    hash.update(asym);
+    hash.update(std.mem.asBytes(&number));
+    hash.update(&.{insertion});
+    hash.update(std.mem.asBytes(&comp_key));
+    return hash.final();
+}
 
 const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond, struct_conn, entry, @"struct", chem_comp };
 
@@ -728,6 +746,8 @@ pub const Builder = struct {
     waters: bool = false,
     /// See `Options.altloc`.
     altloc: ?[]const u8 = null,
+    /// See `Options.altloc_by_residue`.
+    altloc_by_residue: ?*const AltlocByResidue = null,
     /// Rows of the current residue at an alternate location other than
     /// `altloc`, kept until the residue ends in case it has none at that
     /// one; and whether it has.
@@ -1068,7 +1088,10 @@ pub const Builder = struct {
             // Without a letter asked for, the file's first is the one.
             if (self.altloc == null) self.altloc = alt;
             if (!self.settling) {
-                const wanted = self.altloc.?;
+                const wanted = if (self.altloc_by_residue) |by|
+                    by.get(alternateKey(asym, a.number orelse a.seq orelse 0, a.insertion, nameKey(comp))) orelse self.altloc.?
+                else
+                    self.altloc.?;
                 if (!std.mem.eql(u8, alt, wanted)) {
                     if (!self.altloc_seen) try self.deferred.append(self.scratch, a);
                     return;
@@ -1419,7 +1442,7 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
     defer scratch_arena.deinit();
     const scratch = scratch_arena.allocator();
 
-    var builder: Builder = .{ .scratch = scratch, .heap = gpa, .positions = options.positions, .solvent_names = options.solvent_names, .waters = options.waters, .altloc = options.altloc };
+    var builder: Builder = .{ .scratch = scratch, .heap = gpa, .positions = options.positions, .solvent_names = options.solvent_names, .waters = options.waters, .altloc = options.altloc, .altloc_by_residue = options.altloc_by_residue };
     defer builder.release();
     // Of a large text file the atoms are counted first, so that their list
     // is made once: its lines begin with ATOM or HETATM in both formats.

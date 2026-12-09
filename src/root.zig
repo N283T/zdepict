@@ -53,6 +53,9 @@ pub const Options = struct {
     /// it has this one; `null` draws the first of each
     /// (`structure.Options.altloc`).
     altloc: ?[]const u8 = null,
+    /// The alternate location drawn of the residues a selection names, in
+    /// place of `altloc`; a later one is over an earlier one.
+    altloc_where: []const AltlocWhere = &.{},
     /// Look down an axis about which a turn of this part of a circle is a
     /// symmetry (5 for a five-fold axis), instead of taking the automatic
     /// view: one of the assembly's operators (`orient.symmetryAxis`), else
@@ -620,6 +623,29 @@ pub const Loaded = struct {
     }
 };
 
+/// An alternate location drawn of the residues a selection names.
+pub const AltlocWhere = struct {
+    selection: []const u8,
+    letter: []const u8,
+};
+
+/// The alternate locations `wheres` give the residues of `model`, as
+/// `structure.Options.altloc_by_residue` takes them.
+fn alternatesByResidue(gpa: std.mem.Allocator, model: *const structure.Structure, wheres: []const AltlocWhere, ids: structure.ChainIds) std.mem.Allocator.Error!structure.AltlocByResidue {
+    var by: structure.AltlocByResidue = .empty;
+    errdefer by.deinit(gpa);
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    for (wheres) |one| {
+        const chosen = try select.lenient(arena.allocator(), model, one.selection, ids);
+        for (model.atoms, chosen) |atom, picked| {
+            if (!picked) continue;
+            try by.put(gpa, structure.alternateKey(model.asymName(atom.chain), atom.number, atom.insertion, atom.comp_key), one.letter);
+        }
+    }
+    return by;
+}
+
 /// Reads an entry (mmCIF or PDB format) or a chemical component.
 pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadError!Loaded {
     var points: std.ArrayList(vec.Vec3) = .empty;
@@ -642,15 +668,29 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    const reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null, .altloc = options.altloc };
-    var loaded = try adopt(gpa, try readEntry(gpa, source, reading, options.waters_within), options, null);
-    errdefer loaded.deinit();
-    if (options.altloc != null) {
-        // The view and the kept frame are those of the first alternate
-        // location, whichever is drawn.
+    var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null, .altloc = options.altloc };
+    // The view and the kept frame are those of the first alternate
+    // location, whichever is drawn; it also says which residues a
+    // selection of `altloc_where` names.
+    const alternates = options.altloc != null or options.altloc_where.len > 0;
+    var frame: ?structure.Structure = null;
+    errdefer if (frame) |*one| one.deinit();
+    if (alternates) {
         var first = reading;
         first.altloc = null;
-        loaded.frame = try readEntry(gpa, source, first, options.waters_within);
+        frame = try readEntry(gpa, source, first, options.waters_within);
+    }
+    var by_residue: structure.AltlocByResidue = .empty;
+    defer by_residue.deinit(gpa);
+    if (options.altloc_where.len > 0) {
+        by_residue = try alternatesByResidue(gpa, &frame.?, options.altloc_where, options.draw.chain_ids);
+        reading.altloc_by_residue = &by_residue;
+    }
+    var loaded = try adopt(gpa, try readEntry(gpa, source, reading, options.waters_within), options, null);
+    errdefer loaded.deinit();
+    if (alternates) {
+        loaded.frame = frame;
+        frame = null;
         const shape = try shapeOf(gpa, loaded.framing(), null);
         defer gpa.free(shape);
         loaded.view = orient.principalView(shape);
@@ -2137,6 +2177,23 @@ test "the view and a kept frame are the same at every alternate location" {
     try std.testing.expectEqual(kept, extent(&second, .{ .keep_frame = true }));
     // What is drawn is the B position all the same.
     try std.testing.expect(extent(&second, .{}).min[1] < kept.min[1] - 3 or extent(&second, .{}).max[1] > kept.max[1] + 3);
+
+    // B for the ligand alone, by a selection.
+    const ligand_b = [_]AltlocWhere{.{ .selection = ":LIG", .letter = "B" }};
+    var third = try load(gpa, alternates, .{ .altloc_where = &ligand_b });
+    defer third.deinit();
+    try std.testing.expectEqual(first.view, third.view);
+    const model = &third.subject.entry;
+    for (model.atoms) |atom| {
+        if (atom.hetero) try std.testing.expect(atom.pos[1] < -8);
+    }
+    // And A for it again, over B for everything.
+    const ligand_a = [_]AltlocWhere{.{ .selection = ":LIG", .letter = "A" }};
+    var fourth = try load(gpa, alternates, .{ .altloc = "B", .altloc_where = &ligand_a });
+    defer fourth.deinit();
+    for (fourth.subject.entry.atoms) |atom| {
+        if (atom.hetero) try std.testing.expect(atom.pos[1] > 3);
+    }
 }
 
 test "a kept frame puts every atom at the same pixel whatever the style and look" {
