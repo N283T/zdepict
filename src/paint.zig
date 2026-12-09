@@ -68,11 +68,21 @@ pub const Options = struct {
     /// Side of a cell of the dot screen of `comic`, in output pixels;
     /// `null` is the look's own, which follows the picture's width.
     dot_cell: ?f32 = null,
+    /// Spacing of the lines of `hatch`, in output pixels; `null` is the
+    /// look's own, which follows the picture's width.
+    hatch_gap: ?f32 = null,
+    /// A farthest and a nearest depth the depth cue spans besides what is
+    /// drawn: pictures laid over one another then fade alike.
+    depth: ?[2]f32 = null,
 };
 
 /// Side of a cell of the dot screen of `comic` in a picture this many
 /// pixels wide, in pixels, before the floor a small picture has.
 pub const dot_cell_share = 0.011;
+
+/// Spacing of the lines of `hatch` in a picture this many pixels wide, in
+/// pixels, before the floor a small picture has.
+pub const hatch_gap_share = 0.0062;
 
 /// The outline width, in pixels, a look is drawn with unless another is
 /// asked for.
@@ -302,6 +312,9 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     if (empty) {
         z_min = 0;
         z_max = 1;
+    } else if (options.depth) |given| {
+        z_min = @min(z_min, given[0]);
+        z_max = @max(z_max, given[1]);
     }
     const z_range = @max(z_max - z_min, 1e-3);
 
@@ -337,9 +350,10 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     }
 
     // A sticker is cut around its outside only: a gap that the border does
-    // not close but that is shut in on every side is border too. `outside`
-    // marks the samples that the picture's edge reaches without crossing
-    // the border.
+    // not close but that is shut in on every side is border too, unless it
+    // is a hole wider than three times the border. `outside` marks the
+    // samples that the picture's edge reaches without crossing the border,
+    // and those holes.
     var outside: []bool = &.{};
     defer gpa.free(outside);
     if (look == .sticker) {
@@ -353,6 +367,19 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                 seen[i] = true;
                 try list.append(a, @intCast(i));
             }
+            /// Pushes the four neighbours of sample `i`.
+            fn around(list: *std.ArrayList(u32), a: Allocator, seen: []bool, cover: []const f32, width: usize, height: usize, i: usize) Allocator.Error!void {
+                const x = i % width;
+                const y = i / width;
+                if (x > 0) try push(list, a, seen, cover, i - 1);
+                if (x + 1 < width) try push(list, a, seen, cover, i + 1);
+                if (y > 0) try push(list, a, seen, cover, i - width);
+                if (y + 1 < height) try push(list, a, seen, cover, i + width);
+            }
+            /// Marks in `seen` all that the samples on `list` reach.
+            fn spread(list: *std.ArrayList(u32), a: Allocator, seen: []bool, cover: []const f32, width: usize, height: usize) Allocator.Error!void {
+                while (list.pop()) |i| try around(list, a, seen, cover, width, height, i);
+            }
         };
         for (0..w) |x| {
             try Fill.push(&stack, gpa, outside, shadow, x);
@@ -362,13 +389,25 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
             try Fill.push(&stack, gpa, outside, shadow, y * w);
             try Fill.push(&stack, gpa, outside, shadow, y * w + w - 1);
         }
-        while (stack.pop()) |i| {
-            const x = i % w;
-            const y = i / w;
-            if (x > 0) try Fill.push(&stack, gpa, outside, shadow, i - 1);
-            if (x + 1 < w) try Fill.push(&stack, gpa, outside, shadow, i + 1);
-            if (y > 0) try Fill.push(&stack, gpa, outside, shadow, i - w);
-            if (y + 1 < h) try Fill.push(&stack, gpa, outside, shadow, i + w);
+        try Fill.spread(&stack, gpa, outside, shadow, w, h);
+        // A hole too large to be a gap, such as the middle of a ring, is
+        // cut out like the outside, with the border along its rim.
+        const reach = 0.012 * width_f;
+        const hole_area: usize = @intFromFloat(std.math.pi * 9 * reach * reach);
+        const seen = try gpa.dupe(bool, outside);
+        defer gpa.free(seen);
+        var members: std.ArrayList(u32) = .empty;
+        defer members.deinit(gpa);
+        for (0..n) |start| {
+            if (seen[start] or shadow[start] >= sticker_border_at + 0.008) continue;
+            members.clearRetainingCapacity();
+            try Fill.push(&stack, gpa, seen, shadow, start);
+            while (stack.pop()) |i| {
+                try members.append(gpa, i);
+                try Fill.around(&stack, gpa, seen, shadow, w, h, i);
+            }
+            if (members.items.len < hole_area) continue;
+            for (members.items) |i| outside[i] = true;
         }
     }
 
@@ -483,7 +522,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     // Screen patterns are sized in output pixels so that they look the same
     // at any supersampling.
     const dot_cell = (options.dot_cell orelse @max(4.0, dot_cell_share * out_w_f)) * ss_f;
-    const hatch_gap = @max(3.5, 0.0062 * out_w_f) * ss_f;
+    const hatch_gap = (options.hatch_gap orelse @max(3.5, hatch_gap_share * out_w_f)) * ss_f;
     const grid_minor = @max(8.0, @round(0.02 * out_w_f)) * ss_f;
     const use_shadow = options.shadow and !dark and look != .hatch;
 
@@ -729,6 +768,20 @@ test "an empty target is fully transparent" {
     for (0..16) |i| try std.testing.expectEqual(@as(u8, 0), pixels[i * 4 + 3]);
 }
 
+test "a depth range given from outside fades what lies in it alike" {
+    var target = try Target.init(std.testing.allocator, 90, 90);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 12);
+    target.sphere(.{ 0, 0, 0 }, 1, .{ 200, 100, 50 }, 1);
+    const own = try finish(std.testing.allocator, &target, .{ .look = .soft, .shadow = false, .fog = 1 });
+    defer std.testing.allocator.free(own);
+    // The sphere's nearest point is far back in a picture 20 A deep.
+    const deep = try finish(std.testing.allocator, &target, .{ .look = .soft, .shadow = false, .fog = 1, .depth = .{ -10, 10 } });
+    defer std.testing.allocator.free(deep);
+    const centre = (15 * 30 + 15) * 4;
+    try std.testing.expect(deep[centre + 2] > own[centre + 2] + 50);
+}
+
 test "a sphere is opaque at its centre and inked at its rim" {
     var target = try Target.init(std.testing.allocator, 90, 90);
     defer target.deinit(std.testing.allocator);
@@ -795,4 +848,30 @@ test "a sticker has a white border around its silhouette" {
     for (0..4) |k| try std.testing.expectEqual(@as(u8, 255), pixels[beside + k]);
     try std.testing.expectEqual(@as(u8, 0), pixels[(100 * 200 + 158) * 4 + 3]);
     try std.testing.expectEqual(@as(u8, 0), pixels[3]);
+}
+
+test "a sticker fills a small gap but cuts out the hole of a ring" {
+    var target = try Target.init(std.testing.allocator, 600, 600);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 150);
+    // A wide ring of beads about the centre, and a small one to the right.
+    for (0..48) |k| {
+        const angle = std.math.tau * @as(f32, @floatFromInt(k)) / 48;
+        target.sphere(.{ 0.6 * @cos(angle) - 0.3, 0.6 * @sin(angle), 0 }, 0.12, .{ 200, 100, 50 }, 1);
+    }
+    for (0..16) |k| {
+        const angle = std.math.tau * @as(f32, @floatFromInt(k)) / 16;
+        target.sphere(.{ 0.12 * @cos(angle) + 0.65, 0.12 * @sin(angle), 0 }, 0.06, .{ 200, 100, 50 }, 2);
+    }
+    const pixels = try finish(std.testing.allocator, &target, .{ .look = .sticker, .supersample = 3, .shadow = false, .outline = 0 });
+    defer std.testing.allocator.free(pixels);
+    // The picture is 200 pixels square, 50 pixels to a unit, centred.
+    const at = struct {
+        fn f(x: f32, y: f32) usize {
+            return (@as(usize, @intFromFloat(100 - y * 50)) * 200 + @as(usize, @intFromFloat(100 + x * 50))) * 4;
+        }
+    }.f;
+    try std.testing.expectEqual(@as(u8, 0), pixels[at(-0.3, 0) + 3]);
+    try std.testing.expectEqual(@as(u8, 255), pixels[at(0.65, 0) + 3]);
+    try std.testing.expectEqual(@as(u8, 255), pixels[at(0.65, 0)]);
 }

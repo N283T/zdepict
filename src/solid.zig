@@ -23,6 +23,7 @@ const scene = @import("scene.zig");
 const compound = @import("compound.zig");
 const raster = @import("raster.zig");
 const surface = @import("surface.zig");
+const select = @import("select.zig");
 
 const Allocator = std.mem.Allocator;
 const Vec3 = vec.Vec3;
@@ -465,7 +466,10 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
                 own = options.chainStyle(s.chains[index].id(options.chain_ids), chosen) orelse continue;
             }
             if (!atom.hetero and !own.atomic()) continue;
-            grow(&min, &max, view.apply(atom.pos), if (own == .surface) 2.6 else 1.9);
+            const pad: f32 = if (own == .surface) 2.6 else 1.9;
+            // Large ligands reach farther: a lone ion as far as twice its
+            // radius, and a sphere of `atoms` nearly as far.
+            grow(&min, &max, view.apply(atom.pos), if (atom.hetero) @max(pad, 2.1 * options.ligand_scale) else pad);
         }
     }
     if (min[0] > max[0]) return .{ .min = .{ -1, -1 }, .max = .{ 1, 1 } };
@@ -492,11 +496,19 @@ pub fn draw(
         .subdivisions = if (s.residueCount() > fine_ribbon_residues) 6 else 10,
     };
     const passes: scene.Passes = try .init(scratch, s, options, default);
+    // The atoms `options.only` leaves out, where it is given.
+    const only: []const bool = if (options.only.len > 0) try select.lenient(scratch, s, options.only, options.chain_ids) else &.{};
+    const out = struct {
+        fn f(kept: []const bool, index: usize) bool {
+            return kept.len > 0 and !kept[index];
+        }
+    }.f;
     // Ids of a cartoon's pieces, kept apart from pass to pass.
     var next_id: u32 = 0;
 
     for (std.enums.values(style.Style)) |pass| {
         if (!passes.has(pass)) continue;
+        if (only.len > 0 and !pass.atomic()) continue;
         const chosen = pass;
         const skip = try passes.skips(scratch, chosen);
         var scheme = style.Scheme.init(options, s, chosen);
@@ -576,11 +588,15 @@ pub fn draw(
                         const a = quad[half[0]];
                         const b = quad[half[1]];
                         const c = quad[half[2]];
+                        const ids: [3]u32 = if (options.one_surface)
+                            .{ 1, 1, 1 }
+                        else
+                            .{ s.atoms[made.owners[a]].chain + 1, s.atoms[made.owners[b]].chain + 1, s.atoms[made.owners[c]].chain + 1 };
                         target.owned(
                             .{ places[a], places[b], places[c] },
                             .{ facing[a], facing[b], facing[c] },
                             .{ colors[made.owners[a]], colors[made.owners[b]], colors[made.owners[c]] },
-                            .{ s.atoms[made.owners[a]].chain + 1, s.atoms[made.owners[b]].chain + 1, s.atoms[made.owners[c]].chain + 1 },
+                            ids,
                             .{ made.margins[a], made.margins[b], made.margins[c] },
                         );
                     }
@@ -591,9 +607,9 @@ pub fn draw(
                 const mine = try scratch.alloc(bool, s.atoms.len);
                 var cursor: scene.ResidueCursor = .{};
                 const by_residue = scheme.perResidue();
-                for (s.atoms, colors, mine) |atom, *color, *covered| {
+                for (s.atoms, colors, mine, 0..) |atom, *color, *covered, index| {
                     const chain_index = cursor.chainOf(s, atom);
-                    covered.* = passes.covers(chosen, atom, chain_index);
+                    covered.* = passes.covers(chosen, atom, chain_index) and !out(only, index);
                     if (!covered.*) continue;
                     const residue_index = if (by_residue) cursor.residueOf(s, atom) else null;
                     color.* = scheme.atom(atom, s, chain_index, residue_index);
@@ -605,7 +621,7 @@ pub fn draw(
                     target.sphere(
                         view.apply(atom.pos),
                         switch (chosen) {
-                            .atoms => style.vdwRadius(atom.element),
+                            .atoms => style.vdwRadius(atom.element) * (if (atom.hetero) options.ligand_scale else 1),
                             .sticks => stick_radius,
                             else => ball_radius,
                         },
@@ -653,14 +669,16 @@ pub fn draw(
             for (found, 0..) |bond, bond_index| {
                 const a = s.atoms[bond.a];
                 const c = s.atoms[bond.b];
-                if (passes.hides(s, a) or passes.hides(s, c)) continue;
+                if (passes.hides(s, a) or passes.hides(s, c) or out(only, bond.a) or out(only, bond.b)) continue;
                 const pa = anchors.place(s, view, bond.a);
                 const pc = anchors.place(s, view, bond.b);
                 const neighbour: ?Vec3 = if (bond.order > 1)
                     (if (bonds.neighbourOf(found, bond_index)) |n| view.apply(s.atoms[n].pos) else null)
                 else
                     null;
-                const radius: f32 = if (bond.kind == .metal) 0.1 else if (bond.order == 1) 0.22 else 0.12;
+                // Side chains drawn with the ligands keep their sticks.
+                const scale = if (a.hetero and c.hetero) options.ligand_scale else 1;
+                const radius = scale * @as(f32, if (bond.kind == .metal) 0.1 else if (bond.order == 1) 0.22 else 0.12);
                 for (bonds.offsets(pa, pc, bond.order, neighbour, 0.46).slice()) |offset| {
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
@@ -673,7 +691,7 @@ pub fn draw(
             // ribbon and only needs its stick closed off.
             for (all.shown, sides.colors) |index, color| {
                 const atom = s.atoms[index];
-                if (passes.hides(s, atom)) continue;
+                if (passes.hides(s, atom) or out(only, index)) continue;
                 const on_trace = for ([_][]const u8{ "CA", "P", "C4'" }) |name| {
                     if (atom.name_key == structure.nameKey(name)) break true;
                 } else false;
@@ -686,9 +704,9 @@ pub fn draw(
             }
         }
         for (s.atoms, 0..) |atom, i| {
-            if (!atom.hetero or passes.hides(s, atom)) continue;
+            if (!atom.hetero or passes.hides(s, atom) or out(only, i)) continue;
             const lone = bonds.isLone(s.atoms, i);
-            const radius: f32 = if (spheres) style.vdwRadius(atom.element) else if (lone) 1.25 else 0.45;
+            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) else if (lone) @as(f32, 1.25) else 0.45;
             target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);
         }
     }

@@ -132,7 +132,23 @@ pub const Atom = struct {
     /// The residue number people know it by: `auth_seq_id`, or failing
     /// that `label_seq_id`.
     number: i32 = 0,
+    /// The atom's name (`label_atom_id`), padded with spaces; a longer one
+    /// is cut at four letters.
+    name: [4]u8 = "    ".*,
+
+    /// The atom's name without its padding.
+    pub fn nameText(self: *const Atom) []const u8 {
+        return std.mem.trimEnd(u8, &self.name, " ");
+    }
 };
+
+/// An atom's name as `Atom.name` keeps it.
+pub fn packName(text: []const u8) [4]u8 {
+    var out: [4]u8 = "    ".*;
+    const n = @min(text.len, 4);
+    @memcpy(out[0..n], text[0..n]);
+    return out;
+}
 
 /// The id of a component by the hash atoms carry.
 pub const Component = struct {
@@ -849,6 +865,7 @@ pub const Builder = struct {
                 .hetero = true,
                 .group = self.group,
                 .name_key = nameKey(a.name),
+                .name = packName(a.name),
                 .comp_key = nameKey(comp),
                 .row = @intCast(@min(this_row, std.math.maxInt(u32))),
                 .number = a.number orelse 0,
@@ -874,6 +891,7 @@ pub const Builder = struct {
             .group = self.group,
             .seq = s,
             .name_key = nameKey(a.name),
+            .name = packName(a.name),
             .comp_key = nameKey(comp),
             .row = @intCast(@min(this_row, std.math.maxInt(u32))),
             .number = a.number orelse s,

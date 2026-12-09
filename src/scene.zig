@@ -801,7 +801,7 @@ fn drawPass(
                 color.* = scheme.atom(atom, s, chain_index, residue_index);
                 if (chosen != .atoms and atom.hetero) continue;
                 const radius: f32 = switch (chosen) {
-                    .atoms => style.vdwRadius(atom.element) * 0.92,
+                    .atoms => style.vdwRadius(atom.element) * 0.92 * (if (atom.hetero) options.ligand_scale else 1),
                     .sticks => 0.5 * stick_width,
                     else => ball_radius,
                 };
@@ -871,7 +871,8 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
                     (if (bonds.neighbourOf(found, bond_index)) |n| view.apply(s.atoms[n].pos) else null)
                 else
                     null;
-                const width: f32 = if (bond.kind == .metal) 0.18 else if (bond.order == 1) 0.42 else 0.22;
+                const scale = if (a.hetero and c.hetero) options.ligand_scale else 1;
+                const width = scale * @as(f32, if (bond.kind == .metal) 0.18 else if (bond.order == 1) 0.42 else 0.22);
                 for (bonds.offsets(pa, pc, bond.order, neighbour, 0.44).slice()) |offset| {
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
@@ -884,7 +885,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
         for (s.atoms, 0..) |atom, i| {
             if (!atom.hetero or passes.hides(s, atom)) continue;
             const lone = bonds.isLone(s.atoms, i);
-            const radius: f32 = if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) 1.15 else 0.36;
+            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) @as(f32, 1.15) else 0.36;
             try b.ball(view.apply(atom.pos), radius, scheme.ligand(atom));
         }
     }

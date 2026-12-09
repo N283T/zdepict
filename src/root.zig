@@ -88,6 +88,9 @@ pub const Options = struct {
     within: ?style.Style = null,
     /// With `see_through`: draw the ligands over the glass, untinted.
     ligands_over: bool = false,
+    /// With `see_through`: a selection (see `select.zig`) whose residues
+    /// are drawn over the glass as well, as sticks.
+    over: []const u8 = "",
     /// With `see_through`: one colour for the glass, whatever the chains'.
     glass: ?style.Rgb = null,
     /// With `see_through`: ids (see `style.Options.chain_ids`) of the
@@ -101,12 +104,17 @@ pub const Options = struct {
     /// the width and height are then the most it may be (see `sized`).
     trim: bool = false,
     /// Take the outline's width as that of a picture 800 pixels wide and
-    /// widen it with the picture, and the dot screen of `comic` with it.
+    /// widen it with the picture, and the dot screen of `comic` and the
+    /// lines of `hatch` with it.
     scale_lines: bool = false,
     /// See `paint.Options.dot_cell`.
     dot_cell: ?f32 = null,
+    /// See `paint.Options.hatch_gap`.
+    hatch_gap: ?f32 = null,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
+    /// With `trim`: the margin instead, there and in fitting the picture.
+    trim_margin: ?f32 = null,
     /// `null` leaves the background transparent, or gives the look's own
     /// background for the looks that have one.
     background: ?style.Rgb = null,
@@ -153,6 +161,9 @@ pub const Summary = struct {
     height: u32 = 0,
     /// Id of the chemical component, when that is what was drawn.
     component: ?[]const u8 = null,
+    /// Of a trimmed PNG that was cut down to the width and height given:
+    /// the size that would have held all that is drawn.
+    cut: ?[2]u32 = null,
 };
 
 /// Writes `text` on one line of a listing: a tab or a line break in it
@@ -219,6 +230,40 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
     }
     for (s.assemblies) |assembly| {
         try w.print("assembly\t{s}\t{d} {s}\n", .{ assembly.id, assembly.copies, if (assembly.copies == 1) "copy" else "copies" });
+    }
+}
+
+/// Writes where in the PNG `options` make of `loaded` each atom of
+/// `selection` is drawn, one line an atom: its chain (by the ids
+/// `options.draw.chain_ids` asks for), residue name, residue number and
+/// atom name, and x and y in pixels from the picture's top left corner, so
+/// that the middle of the first pixel is at 0.5. Atoms that are hidden or
+/// lie outside the picture are written all the same. A chemical component
+/// has no residues and writes nothing.
+pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, selection: []const u8, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return,
+    };
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const chosen = try select.lenientAtoms(arena_state.allocator(), model, selection, options.draw.chain_ids);
+    const drawn = sized(loaded, options);
+    const view = turned(loaded.view, drawn.turn);
+    const style_drawn = solid.resolveStyle(model, drawn.draw.style);
+    const placed = place(loaded, drawn, view, style_drawn, resolveLook(drawn.draw.look, style_drawn, false), 1);
+    const cell: f32 = @floatFromInt(placed.cell);
+    for (model.atoms, chosen) |*atom, picked| {
+        if (!picked) continue;
+        const p = view.apply(atom.pos);
+        try w.print("{s}\t{s}\t{d}\t{s}\t{d:.1}\t{d:.1}\n", .{
+            model.chainId(atom.chain, options.draw.chain_ids),
+            model.componentId(atom.comp_key),
+            atom.number,
+            atom.nameText(),
+            (placed.origin_x + p[0] * placed.scale) * cell,
+            (placed.origin_y - p[1] * placed.scale) * cell,
+        });
     }
 }
 
@@ -410,9 +455,15 @@ fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) st
 pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
     const view = turned(loaded.view, options.turn);
     return switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, solid.resolveStyle(model, options.draw.style), framed(options)),
+        .entry => |*model| solid.extent(model, view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style)),
     };
+}
+
+/// The style the picture is fitted to: the one drawn, or with
+/// `keep_frame` the surface, which reaches past every atom in any style.
+fn framedStyle(options: Options, chosen: style.Style) style.Style {
+    return if (options.keep_frame) .surface else chosen;
 }
 
 /// What the picture is fitted to: what is drawn, or with `keep_frame` all
@@ -422,6 +473,7 @@ fn framed(options: Options) style.Options {
     if (options.keep_frame) {
         draw.chain_styles = &.{};
         draw.hidden_ligands = &.{};
+        draw.ligand_scale = 1;
         if (draw.ligands == .none) draw.ligands = .auto;
     }
     return draw;
@@ -451,16 +503,27 @@ fn dotCellFor(options: Options) ?f32 {
     return if (options.scale_lines) paint.dot_cell_share * @as(f32, @floatFromInt(options.width)) else null;
 }
 
+/// The spacing of the lines of `hatch` in pixels, as `dotCellFor` finds
+/// the cell of the dots of `comic`.
+fn hatchGapFor(options: Options) ?f32 {
+    if (options.hatch_gap) |given| return given;
+    return if (options.scale_lines) paint.hatch_gap_share * @as(f32, @floatFromInt(options.width)) else null;
+}
+
 /// Room left around what is drawn, in pixels of the picture, as two parts:
 /// one that does not depend on the picture's width and the share of the
 /// width that does.
 fn roomOf(options: Options, look: style.Look, cell: u32) [2]f32 {
     const shadow = options.shadow and look != .pixel;
+    // A kept frame leaves the same room in every look, with a shadow or
+    // without, and its lines to the margin: pictures in it lie one over
+    // another.
+    const fixed = options.steady or options.keep_frame;
     var share: f32 = 0;
-    if (shadow or options.steady) share += 0.02;
+    if (shadow or fixed) share += 0.02;
     // The sticker's border is as wide as the shadow's blur and a quarter.
-    if ((options.room_of orelse look) == .sticker and !options.steady) share += 0.016;
-    const outline_room: f32 = if (options.steady) 0 else outlineFor(options, look);
+    if (((options.room_of orelse look) == .sticker or options.keep_frame) and !options.steady) share += 0.016;
+    const outline_room: f32 = if (fixed) 0 else outlineFor(options, look);
     return .{ options.margin / @as(f32, @floatFromInt(cell)) + outline_room, share };
 }
 
@@ -468,7 +531,32 @@ fn roomOf(options: Options, look: style.Look, cell: u32) [2]f32 {
 /// what is drawn at the picture's scale, with its margin, and never more
 /// than the ones given. Without `trim` they are returned as they are.
 pub fn sized(loaded: *const Loaded, options: Options) Options {
-    if (!options.trim) return options;
+    const trimmed = trimmedOf(loaded, options) orelse return options;
+    var out = options;
+    out.margin = options.trim_margin orelse options.margin;
+    out.width = @min(options.width, trimmed.width);
+    out.height = @min(options.height, trimmed.height);
+    // Keep the scale found for the larger picture, and its lines.
+    out.scale = trimmed.scale;
+    const look = trimmed.look;
+    if (options.scale_lines) {
+        out.outline = outlineFor(options, look);
+        out.dot_cell = dotCellFor(options);
+        out.hatch_gap = hatchGapFor(options);
+        out.scale_lines = false;
+    }
+    out.trim = false;
+    return out;
+}
+
+/// The size, in pixels, of what `trim` makes of `options`, before the
+/// width and height given cut it down; `null` without `trim`.
+pub const Trimmed = struct { width: u32, height: u32, scale: f32, look: style.Look };
+
+pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
+    if (!given.trim) return null;
+    var options = given;
+    options.margin = given.trim_margin orelse given.margin;
     const view = turned(loaded.view, options.turn);
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
@@ -476,30 +564,24 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
         .compound => compoundStyle(options.draw.style),
     };
     const look = resolveLook(options.draw.look, chosen, is_compound);
-    if (look == .pixel) return options;
+    if (look == .pixel) return null;
     const placed = place(loaded, options, view, chosen, look, 1);
     const box = boxOf(loaded, options, view, chosen);
     const room = roomOf(options, look, 1);
-    var out = options;
     // The room's share of the width is of the new width: solve for it.
     const wide = ((box.max[0] - box.min[0]) * placed.scale + 2 * room[0]) / (1 - 2 * room[1]);
     const high = (box.max[1] - box.min[1]) * placed.scale + 2 * (room[0] + room[1] * wide);
-    out.width = @min(options.width, @max(@as(u32, @intFromFloat(@ceil(wide))), 1));
-    out.height = @min(options.height, @max(@as(u32, @intFromFloat(@ceil(high))), 1));
-    // Keep the scale found for the larger picture, and its lines.
-    out.scale = placed.scale;
-    if (options.scale_lines) {
-        out.outline = outlineFor(options, look);
-        out.dot_cell = dotCellFor(options);
-        out.scale_lines = false;
-    }
-    out.trim = false;
-    return out;
+    return .{
+        .width = @max(@as(u32, @intFromFloat(@min(@ceil(wide), 1e9))), 1),
+        .height = @max(@as(u32, @intFromFloat(@min(@ceil(high), 1e9))), 1),
+        .scale = placed.scale,
+        .look = look,
+    };
 }
 
 fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style) solid.Box {
     var box: solid.Box = switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, chosen, framed(options)),
+        .entry => |*model| solid.extent(model, view, framedStyle(options, chosen), framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, chosen),
     };
     if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
@@ -729,6 +811,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const under = try arena.alloc(style.ChainStyle, model.chains.len + given.len);
     const over = try arena.alloc(style.ChainStyle, model.chains.len + 1);
     const alone = try arena.alloc(style.ChainStyle, model.chains.len + given.len);
+    const lifted = try arena.alloc(style.ChainStyle, model.chains.len + given.len);
     const tinted = try arena.alloc(style.ChainColor, model.chains.len);
     var any = false;
     for (model.chains, 0..) |chain, i| {
@@ -745,11 +828,13 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
             .{ .asym = id, .style = own, .ligands = !options.draw.hidesLigandsOf(id) };
         over[i] = .{ .asym = id, .style = if (is_surface) .surface else null };
         alone[i] = .{ .asym = id, .style = null, .ligands = !options.draw.hidesLigandsOf(id) };
+        lifted[i] = .{ .asym = id, .style = if (own == null) null else .sticks, .ligands = alone[i].ligands };
         tinted[i] = .{ .asym = id, .rgb = options.glass orelse .{ 0, 0, 0 } };
     }
     if (!any) return rasterizeOnce(gpa, loaded, options);
     @memcpy(under[model.chains.len..], given);
     @memcpy(alone[model.chains.len..], given);
+    @memcpy(lifted[model.chains.len..], given);
     over[model.chains.len] = .{ .asym = "*", .style = null };
 
     var one = options;
@@ -767,6 +852,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     if (options.glass != null) {
         above.draw.chain_colors = tinted;
         above.draw.paints = &.{};
+        above.draw.one_surface = true;
     }
 
     // A sticker has one border, around everything: the surface's. What
@@ -790,9 +876,19 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         body = try rasterizeOnce(gpa, loaded, plain);
     }
 
-    var image = try rasterizeOnce(gpa, loaded, below);
+    // The pictures fade with depth as one picture would: over the depth of
+    // all of them.
+    var image, var glass, const depth = paint: {
+        var drawn_below = try drawOnce(gpa, loaded, below);
+        defer drawn_below.deinit(gpa);
+        var drawn_above = try drawOnce(gpa, loaded, above);
+        defer drawn_above.deinit(gpa);
+        const depth = unionOf(drawn_below.depthRange(), drawn_above.depthRange());
+        var painted_below = try paintOnce(gpa, &drawn_below, below, depth);
+        errdefer painted_below.deinit(gpa);
+        break :paint .{ painted_below, try paintOnce(gpa, &drawn_above, above, depth), depth };
+    };
     errdefer image.deinit(gpa);
-    var glass = try rasterizeOnce(gpa, loaded, above);
     defer glass.deinit(gpa);
     std.debug.assert(glass.rgba.len == image.rgba.len);
     var i: usize = 0;
@@ -817,10 +913,16 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         }
         base[3] = @intFromFloat(@round(std.math.clamp(a * 255, 0, 255)));
     }
-    if (options.ligands_over and options.draw.ligands != .none) {
-        // The ligands once more, alone, over the glass.
+    const ligands_over = options.ligands_over and options.draw.ligands != .none;
+    if (ligands_over or options.over.len > 0) {
+        // The ligands once more, alone, over the glass, and the residues
+        // `over` names as sticks.
         var last = one;
         last.draw.chain_styles = alone;
+        if (options.over.len > 0) {
+            last.draw.chain_styles = lifted;
+            last.draw.only = if (ligands_over) try std.fmt.allocPrint(arena, "({s}) | hetero", .{options.over}) else options.over;
+        }
         last.transparent = true;
         last.background = null;
         last.shadowless = true;
@@ -830,7 +932,11 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
             last.draw.look = .toon;
             last.room_of = .sticker;
         }
-        var ligands = try rasterizeOnce(gpa, loaded, last);
+        var ligands = paint: {
+            var drawn = try drawOnce(gpa, loaded, last);
+            defer drawn.deinit(gpa);
+            break :paint try paintOnce(gpa, &drawn, last, depth);
+        };
         defer ligands.deinit(gpa);
         i = 0;
         while (i < image.rgba.len) : (i += 4) {
@@ -851,6 +957,42 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
 }
 
 fn rasterizeOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
+    var drawn = try drawOnce(gpa, loaded, options);
+    defer drawn.deinit(gpa);
+    return paintOnce(gpa, &drawn, options, null);
+}
+
+/// The geometry of one picture, drawn and not yet painted.
+const Drawn = struct {
+    target: raster.Target,
+    chosen: style.Style,
+    look: style.Look,
+    /// Side of a large pixel of the `pixel` look, else 1.
+    cell: u32,
+
+    fn deinit(self: *Drawn, gpa: std.mem.Allocator) void {
+        self.target.deinit(gpa);
+    }
+
+    /// The nearest and the farthest depth drawn, or `null` if nothing is.
+    fn depthRange(self: *const Drawn) ?[2]f32 {
+        var range: [2]f32 = .{ std.math.inf(f32), -std.math.inf(f32) };
+        for (self.target.depth, self.target.id) |d, id| {
+            if (id == raster.background) continue;
+            range = .{ @min(range[0], d), @max(range[1], d) };
+        }
+        return if (range[0] <= range[1]) range else null;
+    }
+};
+
+/// The smallest range that holds both, where either is given.
+fn unionOf(a: ?[2]f32, b: ?[2]f32) ?[2]f32 {
+    const x = a orelse return b;
+    const y = b orelse return a;
+    return .{ @min(x[0], y[0]), @max(x[1], y[1]) };
+}
+
+fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Drawn {
     const view = turned(loaded.view, options.turn);
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
@@ -863,15 +1005,28 @@ fn rasterizeOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const cell: u32 = if (look == .pixel) pixelCell(options.width, options.height) else 1;
     const width = @max(options.width / cell, 1);
     const height = @max(options.height / cell, 1);
-    const outline = outlineFor(options, look);
-    const shadow = options.shadow and look != .pixel and !options.shadowless;
-
     const ss = std.math.clamp(options.supersample, 1, 4);
     var target = try raster.Target.init(gpa, width * ss, height * ss);
-    defer target.deinit(gpa);
+    errdefer target.deinit(gpa);
     _ = try drawSolid(gpa, loaded, &target, options, view, look, ss);
+    return .{ .target = target, .chosen = chosen, .look = look, .cell = cell };
+}
 
-    const pixels = try paint.finish(gpa, &target, .{
+/// Paints what `drawOnce` drew with the same options. `depth` is the range
+/// the depth fade spans, where it is not that of what was drawn.
+fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth: ?[2]f32) std.mem.Allocator.Error!Image {
+    const look = drawn.look;
+    const chosen = drawn.chosen;
+    const cell = drawn.cell;
+    const target = &drawn.target;
+    const width = @max(options.width / cell, 1);
+    const height = @max(options.height / cell, 1);
+    const outline = outlineFor(options, look);
+    const shadow = options.shadow and look != .pixel and !options.shadowless;
+    const ss = std.math.clamp(options.supersample, 1, 4);
+
+    const pixels = try paint.finish(gpa, target, .{
+        .depth = depth,
         .look = look,
         .supersample = ss,
         .outline = outline,
@@ -888,6 +1043,7 @@ fn rasterizeOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         .fill = std.math.clamp(options.fill, 0, 8),
         .saturation = std.math.clamp(options.saturation, 0, 5),
         .dot_cell = dotCellFor(options),
+        .hatch_gap = hatchGapFor(options),
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
     if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale };
@@ -976,6 +1132,9 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, o
             summary.style = drawn.style;
         },
         .png => {
+            if (trimmedOf(loaded, options)) |trimmed| {
+                if (trimmed.width > options.width or trimmed.height > options.height) summary.cut = .{ trimmed.width, trimmed.height };
+            }
             var image = try rasterize(gpa, loaded, sized(loaded, options));
             defer image.deinit(gpa);
             summary.scale = image.scale;
@@ -1052,6 +1211,33 @@ test "a trimmed picture is no larger than what is drawn, at the same scale" {
     try std.testing.expect(left < 70 and image.width - right < 70);
 }
 
+test "a trimmed picture too small for its scale says what size would hold it" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const roomy = try write(gpa, &loaded, &out.writer, .{ .width = 400, .height = 400, .scale = 12, .trim = true, .colors = 0 });
+    try std.testing.expect(roomy.cut == null);
+    const narrow = try write(gpa, &loaded, &out.writer, .{ .width = 100, .height = 400, .scale = 12, .trim = true, .colors = 0 });
+    const needs = narrow.cut.?;
+    try std.testing.expectEqual(@as(u32, 100), narrow.width);
+    try std.testing.expectEqual(roomy.width, needs[0]);
+    try std.testing.expectEqual(roomy.height, needs[1]);
+}
+
+test "a trimmed picture leaves the margin asked for" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const usual = sized(&loaded, .{ .width = 400, .height = 400, .scale = 12, .trim = true, .shadow = false });
+    const none = sized(&loaded, .{ .width = 400, .height = 400, .scale = 12, .trim = true, .shadow = false, .trim_margin = 0 });
+    const wide = sized(&loaded, .{ .width = 400, .height = 400, .scale = 12, .trim = true, .shadow = false, .trim_margin = 50 });
+    try std.testing.expectEqual(usual.width - 40, none.width);
+    try std.testing.expectEqual(usual.height - 40, none.height);
+    try std.testing.expectEqual(usual.width + 60, wide.width);
+}
+
 test "hiding a chain hides the hetero atoms that carry its id" {
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, tiny, .{});
@@ -1088,7 +1274,7 @@ test "ligands hidden by component id are not drawn and not fitted to" {
     const fitted = extent(&loaded, .{ .draw = .{ .hidden_ligands = &ids } });
     const kept = extent(&loaded, .{ .keep_frame = true, .draw = .{ .hidden_ligands = &ids } });
     try std.testing.expect(fitted.max[1] - fitted.min[1] < whole.max[1] - whole.min[1]);
-    try std.testing.expectEqual(whole.max, kept.max);
+    try std.testing.expectEqual(extent(&loaded, .{ .keep_frame = true }).max, kept.max);
 
     var plain: std.Io.Writer.Allocating = .init(gpa);
     defer plain.deinit();
@@ -1097,6 +1283,26 @@ test "ligands hidden by component id are not drawn and not fitted to" {
     defer bare.deinit();
     _ = try render(gpa, tiny, &bare.writer, .{ .format = .svg, .draw = .{ .hidden_ligands = &ids } });
     try std.testing.expect(std.mem.count(u8, bare.written(), "<circle") < std.mem.count(u8, plain.written(), "<circle"));
+}
+
+test "ligands drawn larger cover more and are fitted to" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const box: solid.Box = .{ .min = .{ -8, -8 }, .max = .{ 8, 8 } };
+    var covered: [2]usize = undefined;
+    for ([_]f32{ 1, 2 }, &covered) |scale, *count| {
+        var image = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .box = box, .draw = .{ .ligand_scale = scale } });
+        defer image.deinit(gpa);
+        count.* = opaqueCount(&image);
+    }
+    try std.testing.expect(covered[1] > covered[0]);
+    const usual = extent(&loaded, .{});
+    const large = extent(&loaded, .{ .draw = .{ .ligand_scale = 3 } });
+    try std.testing.expect(large.max[1] - large.min[1] > usual.max[1] - usual.min[1]);
+    const kept = extent(&loaded, .{ .keep_frame = true });
+    const kept_large = extent(&loaded, .{ .keep_frame = true, .draw = .{ .ligand_scale = 3 } });
+    try std.testing.expectEqual(kept.max, kept_large.max);
 }
 
 fn opaqueCount(image: *const Image) usize {
@@ -1123,9 +1329,32 @@ test "every chain can be hidden with the ligands left, in the frame of the whole
     const whole = extent(&loaded, .{});
     const kept = extent(&loaded, .{ .keep_frame = true, .draw = .{ .chain_styles = &left } });
     const fitted = extent(&loaded, .{ .draw = .{ .chain_styles = &left } });
-    try std.testing.expectEqual(whole.min, kept.min);
-    try std.testing.expectEqual(whole.max, kept.max);
+    const all_kept = extent(&loaded, .{ .keep_frame = true });
+    try std.testing.expectEqual(all_kept.min, kept.min);
+    try std.testing.expectEqual(all_kept.max, kept.max);
     try std.testing.expect(fitted.max[0] - fitted.min[0] < whole.max[0] - whole.min[0]);
+}
+
+test "a kept frame puts every atom at the same pixel whatever the style and look" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const ligands = [_]style.ChainStyle{.{ .asym = "*", .style = null, .ligands = true }};
+    const shots = [_]Options{
+        .{ .keep_frame = true, .draw = .{ .style = .surface } },
+        .{ .keep_frame = true, .draw = .{ .chain_styles = &ligands } },
+        .{ .keep_frame = true, .shadow = false, .draw = .{ .style = .sticks, .look = .sticker } },
+        .{ .keep_frame = true, .outline = 4, .draw = .{ .style = .atoms, .look = .comic } },
+    };
+    const view = turned(loaded.view, .{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } });
+    const first = place(&loaded, shots[0], view, .surface, .toon, 1);
+    for (shots[1..]) |shot| {
+        const chosen = solid.resolveStyle(&loaded.subject.entry, shot.draw.style);
+        const placed = place(&loaded, shot, view, chosen, resolveLook(shot.draw.look, chosen, false), 1);
+        try std.testing.expectEqual(first.scale, placed.scale);
+        try std.testing.expectEqual(first.origin_x, placed.origin_x);
+        try std.testing.expectEqual(first.origin_y, placed.origin_y);
+    }
 }
 
 test "a see-through surface covers what the surface does, less than wholly" {
@@ -1193,6 +1422,47 @@ test "a chain kept solid is opaque under the glass of the others" {
     try std.testing.expect(opaqueCount(&half) > 0 and opaqueCount(&half) < opaqueCount(&both));
     // With every chain solid nothing is glass: the picture without it.
     try std.testing.expectEqualSlices(u8, plain.rgba, both.rgba);
+}
+
+test "a glass of one colour has no ink where two chains meet" {
+    const gpa = std.testing.allocator;
+    const touching =
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ALA A 1 0.0 0.0 0.0
+        \\C CA ALA A 2 3.8 0.0 0.0
+        \\C CA ALA A 3 7.0 2.0 0.5
+        \\C CA ALA B 1 10.0 0.0 0.0
+        \\C CA ALA B 2 13.8 0.0 0.0
+        \\C CA ALA B 3 17.0 2.0 0.5
+        \\
+    ;
+    var loaded = try load(gpa, touching, .{});
+    defer loaded.deinit();
+    const white = [_]style.ChainColor{ .{ .asym = "A", .rgb = .{ 255, 255, 255 } }, .{ .asym = "B", .rgb = .{ 255, 255, 255 } } };
+    var options: Options = .{ .width = 160, .height = 90, .shadow = false, .draw = .{ .style = .surface, .look = .silhouette, .chain_colors = &white } };
+    var plain = try rasterize(gpa, &loaded, options);
+    defer plain.deinit(gpa);
+    options.see_through = 1;
+    options.glass = .{ 255, 255, 255 };
+    var glass = try rasterize(gpa, &loaded, options);
+    defer glass.deinit(gpa);
+    var inked = [2]usize{ 0, 0 };
+    for ([_]*const Image{ &plain, &glass }, &inked) |image, *count| {
+        for (0..image.rgba.len / 4) |i| {
+            const p = image.rgba[i * 4 ..][0..4];
+            if (p[3] == 255 and @as(u32, p[0]) + p[1] + p[2] < 500) count.* += 1;
+        }
+    }
+    try std.testing.expect(inked[1] < inked[0]);
 }
 
 test "the listing names each chain and ligand by the ids the options take" {
@@ -1274,6 +1544,33 @@ test "scaled lines bring the comic look's dots along, in a trimmed picture too" 
     var fine = try rasterize(gpa, &loaded, own);
     defer fine.deinit(gpa);
     try std.testing.expect(!std.mem.eql(u8, large.rgba, fine.rgba));
+}
+
+test "scaled lines bring the hatch look's spacing along, in a trimmed picture too" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const hatch: Options = .{ .width = 800, .height = 600, .supersample = 1, .draw = .{ .look = .hatch, .style = .surface } };
+    var plain = try rasterize(gpa, &loaded, hatch);
+    defer plain.deinit(gpa);
+    var scaled = hatch;
+    scaled.scale_lines = true;
+    var same = try rasterize(gpa, &loaded, scaled);
+    defer same.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, plain.rgba, same.rgba);
+    scaled.width = 1600;
+    scaled.scale = 12;
+    scaled.trim = true;
+    const fitted = sized(&loaded, scaled);
+    try std.testing.expect(fitted.width < 1600);
+    try std.testing.expectApproxEqAbs(@as(f32, 9.92), fitted.hatch_gap.?, 1e-3);
+    var wide = try rasterize(gpa, &loaded, fitted);
+    defer wide.deinit(gpa);
+    var own = fitted;
+    own.hatch_gap = null;
+    var narrow = try rasterize(gpa, &loaded, own);
+    defer narrow.deinit(gpa);
+    try std.testing.expect(!std.mem.eql(u8, wide.rgba, narrow.rgba));
 }
 
 test "an assembly is looked at along its symmetry axis when asked to" {
@@ -1364,6 +1661,55 @@ test "ligands drawn over a see-through surface are not dimmed by it" {
     var over = try rasterize(gpa, &loaded, options);
     defer over.deinit(gpa);
     try std.testing.expect(opaqueCount(&over) > opaqueCount(&under));
+}
+
+test "residues named to be over a see-through surface are drawn on it" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 120, .height = 90, .shadow = false, .see_through = 0.5, .glass = .{ 255, 255, 255 }, .draw = .{ .style = .surface, .ligands = .none } };
+    var under = try rasterize(gpa, &loaded, options);
+    defer under.deinit(gpa);
+    options.over = ":1-2";
+    var over = try rasterize(gpa, &loaded, options);
+    defer over.deinit(gpa);
+    try std.testing.expect(opaqueCount(&over) > opaqueCount(&under));
+    // A selection that names nothing draws nothing more.
+    options.over = ":99";
+    var none = try rasterize(gpa, &loaded, options);
+    defer none.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, under.rgba, none.rgba);
+}
+
+test "where an atom is said to be is the middle of its sphere in the picture" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const zinc = [_]style.ChainStyle{ .{ .asym = "*", .style = null }, .{ .asym = "B", .style = null, .ligands = true } };
+    const options: Options = .{ .width = 160, .height = 120, .shadow = false, .keep_frame = true, .turn = turnFromDegrees(.{ 10, 30, 0 }), .draw = .{ .ligands = .spheres, .chain_styles = &zinc } };
+    var image = try rasterize(gpa, &loaded, options);
+    defer image.deinit(gpa);
+    var sum = [3]f64{ 0, 0, 0 };
+    for (0..image.height) |y| {
+        for (0..image.width) |x| {
+            const a: f64 = @floatFromInt(image.rgba[(y * image.width + x) * 4 + 3]);
+            sum[0] += a * (@as(f64, @floatFromInt(x)) + 0.5);
+            sum[1] += a * (@as(f64, @floatFromInt(y)) + 0.5);
+            sum[2] += a;
+        }
+    }
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try where(gpa, &loaded, options, ":ZN", &out.writer);
+    var fields = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\t');
+    try std.testing.expectEqualStrings("B", fields.next().?);
+    try std.testing.expectEqualStrings("ZN", fields.next().?);
+    _ = fields.next();
+    try std.testing.expectEqualStrings("ZN", fields.next().?);
+    const x = try std.fmt.parseFloat(f64, fields.next().?);
+    const y = try std.fmt.parseFloat(f64, fields.next().?);
+    try std.testing.expectApproxEqAbs(sum[0] / sum[2], x, 0.1);
+    try std.testing.expectApproxEqAbs(sum[1] / sum[2], y, 0.1);
 }
 
 test "render writes a deterministic SVG" {

@@ -75,7 +75,8 @@ Drawing:
       --chain-color <id>=<hex>
                           Give a chain a colour of its own, such as
                           'A=#d04a4a'. Several may be given, also as
-                          'A=#d04a4a,B=#4a7cd0'.
+                          'A=#d04a4a,B=#4a7cd0', and the id '*' is
+                          every chain not named.
       --chain-style <id>=<name>
                           Draw a chain in a style of its own, or not at
                           all with 'hidden', such as 'A=surface' or
@@ -90,6 +91,9 @@ Drawing:
                           colour, whatever the chains under it have
       --ligands-over      With --see-through: draw the ligands over the
                           surface, in their own colours undimmed
+      --over <selection>  With --see-through: draw these residues over
+                          the surface too, as sticks in their own
+                          colours, such as ':CRO'
       --within <style>    With --see-through: also draw the chains of
                           the surface in this style under it, such as
                           cartoon
@@ -117,12 +121,21 @@ Drawing:
       --ligand-carbon <hex>
                           Colour of the ligands' carbon atoms
                           (default: grey)
+      --ligand-color <id>=<hex>,...
+                          One colour for each whole ligand with this
+                          chemical component id, such as
+                          'HEM=#ff3030,BCL=#30ff80', over
+                          --ligand-carbon and the element colours
       --element-color <E=hex,...>
                           Colours of elements where atoms are coloured
                           by element, e.g. 'C=#f4c9a8,O=#ff7a90'; '*'
                           names every element not listed, so
                           '*=#ff5fa2' draws a molecule in one colour
       --ligands <name>    auto, sticks, spheres or none
+      --ligand-scale <0.2-5>
+                          Multiply the radius of the ligands' sticks
+                          and spheres, so that ions are small stars or
+                          bold dots (default: 1)
       --hide-ligands <ids>
                           Do not draw the ligands with these chemical
                           component ids, such as 'OLA,PEG,SO4'
@@ -154,6 +167,9 @@ Drawing:
       --trim              Make a PNG only as large as what is drawn and
                           its margin; --width and --height are then
                           the most it may be
+      --trim-margin <px>  The margin --trim leaves around what is drawn,
+                          its ink and its shadow; 0 for none (default:
+                          20)
 
 Movies:
   -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -200,7 +216,8 @@ PNG only:
                           colour as it rises (default: 1)
       --scale-lines       Take --outline as the width in a picture 800
                           pixels wide, and widen it with the picture;
-                          the dots of the comic look grow with it
+                          the dots of comic and the lines of hatch
+                          grow with it
       --fill <0-8>        How heavily the chalk and neon looks fill
                           their shapes, as a multiple of their own
                           (default: 1); 2 is clearly brighter
@@ -214,6 +231,11 @@ PNG only:
       --colors <n>        Palette size, 2-256, or 0 for full colour
                           (default: 256; a palette makes a smaller file)
 
+      --where <selection> After drawing a PNG with --output, write a line
+                          for each atom of the selection on standard
+                          output: chain, residue name, residue number,
+                          atom name and x and y in pixels of the
+                          picture, apart by tabs
       --list              Write the entry's title, chains, ligands and
                           assemblies, with the ids the options take,
                           and no picture
@@ -292,6 +314,14 @@ only for ligands deposited with no chain.
 stands for every chain that is not named: `--chain-style '*=ligands-only'`
 draws the ligands alone.
 
+`--ligand-scale 2.5` draws the ligands' sticks and spheres two and a half
+times as thick, and `--ligand-scale 0.4` thinner, from 0.2 to 5: a lone
+ion becomes a bold dot or a small star. Every style draws it, SVG too, and
+a picture is fitted to the larger spheres (`--keep-frame` aside, which
+keeps the frame of the usual ones). A double bond keeps its spacing, so its
+two sticks merge when they are made thick, and the side chains drawn with
+the ligands (`--pocket`, `--sticks`, links) keep their own sticks.
+
 `--hide-ligands OLA,PEG,SO4` leaves out every ligand with one of these
 chemical component ids, whatever chain it is in: the lipids and additives
 of a membrane protein in one option. Letter case does not matter, and the
@@ -316,8 +346,23 @@ follows the glass alone, not the solid chains.
 
 The glass takes the colours of its chains and dims what is under it.
 `--glass '#ffffff'` gives it one colour of its own, so that the chains
-under it (`--within`) keep theirs, and `--ligands-over` draws the ligands
-once more over the glass, in their own colours undimmed.
+under it (`--within`) keep theirs; the glass is then one body, with no ink
+where two of its chains meet (in `silhouette`, one shape), and `--ligands-over` draws the ligands
+once more over the glass, in their own colours undimmed. They are drawn
+as the look draws any ligand that nothing covers, with the depth fade
+(`--fog`) of the picture as a whole, so that one at the back is no paler
+over the glass than beside it. The pale looks stay pale there too:
+`sketch` and `hatch` keep a fifth of the colour (`--saturation 3` keeps
+more), and `neon` draws every body as a glowing rim on a dark face.
+
+`--over <selection>` lifts residues over the glass in the same way, in the
+selection language of `--sticks` and `--paint`: `--over ':CRO'` draws the
+chromophore of a fluorescent protein, which is part of its chain, as
+sticks on top of the glass and of whatever else is drawn, by element with
+carbon in the colour of its residue. The residues are drawn as sticks
+whether or not they are drawn under the glass (as a side chain of
+`--sticks`, or not at all), and a ligand they name in the style of the
+ligands. With `--ligands-over` both are lifted.
 
 `--list` writes what the entry holds, one line for each chain and each
 ligand, with the ids these options take, and draws nothing:
@@ -344,7 +389,10 @@ counted, rows with the same expression once; it is not a count of chains.)
 A picture is fitted to what it draws, so hiding a chain moves and enlarges
 the rest. `--keep-frame` fits it to the whole entry whatever is hidden:
 pictures of different parts then lie exactly over one another, which is
-what laying one over another in an image editor needs.
+what laying one over another in an image editor needs. The frame is that
+of the entry's surface, and leaves the same room in every look, with a
+shadow or without, so that two shots with the same view options put every
+atom at the same pixel whatever their styles and looks.
 
 Both options name a chain by its `label_asym_id`, the id the file keeps for
 itself. `--chain-ids auth` makes them take `auth_asym_id`, the id the
@@ -369,7 +417,11 @@ cysteines, a glycosylated asparagine) are coloured the same way.
 `--pocket` does for those around the ligands, and `--paint
 <selection>=<hex>` colours residues over any colouring (in a cartoon the
 ribbon, on a surface the patch, of sticks the carbon atoms). `--paint` may
-be given several times; a later one is over an earlier one.
+be given several times; a later one is over an earlier one. The other
+atoms of painted sticks keep the colours of their elements, but where
+`--element-color` names their element (or `*`) the paint is over it:
+`--element-color '*=#1d1d1d' --paint ':RWF=#d12a1f'` draws warfarin all
+red among black ligands.
 
 ```sh
 zdepict 4hhb.cif --chain-ids auth \
@@ -413,8 +465,15 @@ whole residues, whatever atoms the selection names.
 - `residue`: a colour for each kind of amino acid and nucleotide.
 
 `--palette colorblind` is Okabe and Ito's set. `--chain-color A=#d04a4a`
-gives one chain a colour of its own, over any colouring, and
+gives one chain a colour of its own, over any colouring, and the id `*`
+stands for every chain not named, as in `--chain-style`: `--chain-color
+'*=#c8c8c8,A=#d04a4a'` is chain A in red among grey ones.
 `--ligand-carbon` colours the carbon atoms of the ligands.
+
+`--ligand-color 'HEM=#ff3030,BCL=#30ff80'` draws every ligand with one of
+these chemical component ids in that one colour, all its atoms, over
+`--ligand-carbon` and the colours of elements (letter case does not
+matter); `--paint` is over it still. It applies to every style and to SVG.
 
 `--element-color` replaces the colours of elements wherever atoms are
 coloured by element: ligands, sticks and balls, and small molecules.
@@ -439,7 +498,9 @@ carbon colour, and `--style sticks` draws the bonds alone, without balls.
 - `pixel`: pixel art, large square pixels and 28 colours.
 - `sticker`: a die-cut sticker for slides and icons. Bright cel shading
   and bold ink inside a white border that follows the whole shape and
-  fills the gaps inside it. Without `--background` everything outside the
+  fills the gaps inside it. A hole wider than about three times the
+  border, such as the middle of a ring, is cut out instead, with the
+  border along its rim. Without `--background` everything outside the
   border is transparent, so the picture drops onto any slide; a small
   `--width` and `--height` make an icon.
 - `silhouette`: flat shapes. Every body (a chain of a surface, a stretch
@@ -485,7 +546,9 @@ cell in a picture 800 pixels wide and grows by the same factor. Without
 written (and is never finer than 4 pixels), so the two differ only where
 that is not the `--width` asked for: with `--trim`, where the lines grow
 with `--width` and the dots would otherwise stay those of the smaller
-picture, and below 364 pixels.
+picture, and below 364 pixels. The lines of `hatch` go with them the same
+way: 4.96 pixels apart in a picture 800 pixels wide, never closer than 3.5
+without `--scale-lines`.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's
@@ -526,8 +589,35 @@ side at one scale; what does not fit in `--width` and `--height` is cut
 off. `--trim` makes a PNG only as large as what is drawn and its margin,
 with `--width` and `--height` as the most it may be: `--scale 6 --trim
 --width 4000 --height 4000` is a picture of whatever size the structure
-needs at six pixels per Angstrom. `-v` reports the size and the scale of
-the PNG it wrote.
+needs at six pixels per Angstrom. Where `--width` or `--height` is too
+small for that, the picture is cut to them and a warning on standard error
+gives the size that would hold all of it, such as `--width 1225 --height
+758`. `--trim-margin 0` leaves no margin of
+its own (20 pixels without it): the picture ends where the frame of what
+is drawn ends, about 2 A past the atoms, with room for the ink and, unless
+`--no-shadow`, the drop shadow.
+`-v` reports the size and the scale of the PNG it wrote.
+
+## Where atoms are
+
+`--where <selection>` writes, once the PNG is written with `--output`, one
+line on standard output for each atom of the selection: its chain (by the
+id `--chain-ids` chooses), residue name, residue number, atom name, and x
+and y in pixels of the picture as written, after `--trim`, from its top
+left corner, so that the middle of the first pixel is at 0.5. The fields
+are apart by tabs, and labels can be placed from them without a second
+picture to find the atoms in:
+
+```text
+$ zdepict 6a2w.cif.gz --where ':CA' -o 6a2w.png
+B	CA	201	CA	494.5	503.1
+C	CA	202	CA	574.3	508.5
+```
+
+Unlike the other selections it names atoms one by one, so `/A:10@CA,CB`
+is two lines. An atom that is hidden or outside the picture is written all
+the same. It takes one PNG; with an SVG, a movie, the viewer or `--out-dir`
+it is a usage error.
 
 ## Chemical components
 

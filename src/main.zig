@@ -72,7 +72,8 @@ const usage =
     \\      --chain-color <id>=<hex>
     \\                          Give a chain a colour of its own, such as
     \\                          'A=#d04a4a'. Several may be given, also as
-    \\                          'A=#d04a4a,B=#4a7cd0'.
+    \\                          'A=#d04a4a,B=#4a7cd0', and the id '*' is
+    \\                          every chain not named.
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or
@@ -87,6 +88,9 @@ const usage =
     \\                          colour, whatever the chains under it have
     \\      --ligands-over      With --see-through: draw the ligands over the
     \\                          surface, in their own colours undimmed
+    \\      --over <selection>  With --see-through: draw these residues over
+    \\                          the surface too, as sticks in their own
+    \\                          colours, such as ':CRO'
     \\      --within <style>    With --see-through: also draw the chains of
     \\                          the surface in this style under it, such as
     \\                          cartoon
@@ -114,12 +118,21 @@ const usage =
     \\      --ligand-carbon <hex>
     \\                          Colour of the ligands' carbon atoms
     \\                          (default: grey)
+    \\      --ligand-color <id>=<hex>,...
+    \\                          One colour for each whole ligand with this
+    \\                          chemical component id, such as
+    \\                          'HEM=#ff3030,BCL=#30ff80', over
+    \\                          --ligand-carbon and the element colours
     \\      --element-color <E=hex,...>
     \\                          Colours of elements where atoms are coloured
     \\                          by element, e.g. 'C=#f4c9a8,O=#ff7a90'; '*'
     \\                          names every element not listed, so
     \\                          '*=#ff5fa2' draws a molecule in one colour
     \\      --ligands <name>    auto, sticks, spheres or none
+    \\      --ligand-scale <0.2-5>
+    \\                          Multiply the radius of the ligands' sticks
+    \\                          and spheres, so that ions are small stars or
+    \\                          bold dots (default: 1)
     \\      --hide-ligands <ids>
     \\                          Do not draw the ligands with these chemical
     \\                          component ids, such as 'OLA,PEG,SO4'
@@ -151,6 +164,9 @@ const usage =
     \\      --trim              Make a PNG only as large as what is drawn and
     \\                          its margin; --width and --height are then
     \\                          the most it may be
+    \\      --trim-margin <px>  The margin --trim leaves around what is drawn,
+    \\                          its ink and its shadow; 0 for none (default:
+    \\                          20)
     \\
     \\Movies:
     \\  -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -197,7 +213,8 @@ const usage =
     \\                          colour as it rises (default: 1)
     \\      --scale-lines       Take --outline as the width in a picture 800
     \\                          pixels wide, and widen it with the picture;
-    \\                          the dots of the comic look grow with it
+    \\                          the dots of comic and the lines of hatch
+    \\                          grow with it
     \\      --fill <0-8>        How heavily the chalk and neon looks fill
     \\                          their shapes, as a multiple of their own
     \\                          (default: 1); 2 is clearly brighter
@@ -211,6 +228,11 @@ const usage =
     \\      --colors <n>        Palette size, 2-256, or 0 for full colour
     \\                          (default: 256; a palette makes a smaller file)
     \\
+    \\      --where <selection> After drawing a PNG with --output, write a line
+    \\                          for each atom of the selection on standard
+    \\                          output: chain, residue name, residue number,
+    \\                          atom name and x and y in pixels of the
+    \\                          picture, apart by tabs
     \\      --list              Write the entry's title, chains, ligands and
     \\                          assemblies, with the ids the options take,
     \\                          and no picture
@@ -244,6 +266,8 @@ const Args = struct {
     verbose: bool = false,
     /// Write what the entry holds instead of a picture.
     list: bool = false,
+    /// A selection whose atoms' places in the picture are written.
+    where: ?[]const u8 = null,
     all_components: bool = false,
     options: zdepict.Options = .{},
     /// What `options.draw.chain_colors` points into.
@@ -255,6 +279,8 @@ const Args = struct {
     chain_style_count: usize = 0,
     paints: [max_chain_colors]zdepict.style.Paint = undefined,
     paint_count: usize = 0,
+    ligand_colors: [256]zdepict.style.LigandColor = undefined,
+    ligand_color_count: usize = 0,
     hidden_ligands: [256][]const u8 = undefined,
     hidden_ligand_count: usize = 0,
     /// What `options.solid` points into.
@@ -287,7 +313,7 @@ const valued = [_][]const u8{
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",       "--hide-ligands",  "--solid",   "--along",
+    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over", "--trim-margin", "--where",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -374,6 +400,16 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             args.chain_color_count += 1;
         }
         o.draw.chain_colors = args.chain_colors[0..args.chain_color_count];
+    } else if (eql(u8, name, "--ligand-color")) {
+        var pairs = std.mem.tokenizeScalar(u8, value, ',');
+        while (pairs.next()) |pair| {
+            const at = std.mem.indexOfScalar(u8, pair, '=') orelse return false;
+            if (at == 0 or args.ligand_color_count == args.ligand_colors.len) return false;
+            const rgb = style.parseColor(pair[at + 1 ..]) orelse return false;
+            args.ligand_colors[args.ligand_color_count] = .{ .id = pair[0..at], .rgb = rgb };
+            args.ligand_color_count += 1;
+        }
+        o.draw.ligand_colors = args.ligand_colors[0..args.ligand_color_count];
     } else if (eql(u8, name, "--element-color")) {
         var pairs = std.mem.tokenizeScalar(u8, value, ',');
         while (pairs.next()) |pair| {
@@ -420,6 +456,12 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const opacity = std.fmt.parseFloat(f32, value) catch return false;
         if (!(opacity >= 0 and opacity <= 1)) return false;
         o.see_through = opacity;
+    } else if (eql(u8, name, "--where")) {
+        if (!isSelection(value)) return false;
+        args.where = value;
+    } else if (eql(u8, name, "--over")) {
+        if (!isSelection(value)) return false;
+        o.over = value;
     } else if (eql(u8, name, "--glass")) {
         o.glass = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--solid")) {
@@ -438,6 +480,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.ligand_carbon = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--links")) {
         o.draw.links = std.meta.stringToEnum(zdepict.bonds.Links, value) orelse return false;
+    } else if (eql(u8, name, "--ligand-scale")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.draw.ligand_scale = v;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
     } else if (eql(u8, name, "--hide-ligands")) {
@@ -516,6 +562,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v > 0 and v <= 1000)) return false;
         o.scale = v;
+    } else if (eql(u8, name, "--trim-margin")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0 and v <= 1000)) return false;
+        o.trim_margin = v;
     } else if (eql(u8, name, "--fill")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
@@ -609,6 +659,7 @@ const Batch = struct {
         var name_buffer: [512]u8 = undefined;
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
         try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = out.written() });
+        warnCut(self.io, job.name, summary);
         if (self.verbose) report(self.io, job.name, summary, out.written().len);
     }
 };
@@ -620,6 +671,15 @@ fn reason(err: anyerror) []const u8 {
         error.NoSymmetryAxis => "the assembly has no symmetry axis of the order --along asks for",
         else => @errorName(err),
     };
+}
+
+/// Warns that a trimmed picture did not hold all that is drawn, and says
+/// what size would.
+fn warnCut(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
+    const needs = summary.cut orelse return;
+    fail(io, "{s}: warning: --trim cut the picture to {d} x {d} pixels, and what is drawn is cut off; at this scale all of it needs {d} x {d} (--width {d} --height {d})", .{
+        name, summary.width, summary.height, needs[0], needs[1], needs[0], needs[1],
+    });
 }
 
 fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) void {
@@ -759,6 +819,12 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
     }
     if (args.options.along != null and args.options.assembly == null) {
         fail(io, "--along needs --assembly", .{});
+        return Exit.usage_error;
+    }
+    if (args.where != null and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
+        (args.format orelse .png) != .png or std.ascii.endsWithIgnoreCase(args.output.?, ".svg")))
+    {
+        fail(io, "--where writes where atoms are in one PNG written with --output", .{});
         return Exit.usage_error;
     }
     if (args.models and args.trajectory != null) {
@@ -1063,6 +1129,9 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     const path = args.inputs.items[0];
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
+    // Where `--where` finds its atoms.
+    var places: std.Io.Writer.Allocating = .init(gpa);
+    defer places.deinit();
     var summary: zdepict.Summary = undefined;
     if (args.list) {
         const source = zdepict.input.readFile(gpa, io, path) catch |err| {
@@ -1086,16 +1155,21 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         };
         defer loaded.deinit();
         summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
+        if (args.where) |selection| try zdepict.where(gpa, &loaded, args.options, selection, &places.writer);
     } else {
         const source = zdepict.input.readFile(gpa, io, path) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
             return Exit.failure;
         };
         defer gpa.free(source);
-        summary = zdepict.render(gpa, source, &out.writer, args.options) catch |err| {
+        var loaded = zdepict.load(gpa, source, args.options) catch |err| {
             fail(io, "cannot draw {s}: {s}", .{ path, reason(err) });
             return Exit.failure;
         };
+        defer loaded.deinit();
+        summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
+        summary.component = null;
+        if (args.where) |selection| try zdepict.where(gpa, &loaded, args.options, selection, &places.writer);
     }
 
     if (args.output) |output| {
@@ -1106,7 +1180,9 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     } else {
         try std.Io.File.stdout().writeStreamingAll(io, out.written());
     }
+    warnCut(io, stem(path), summary);
     if (args.verbose) report(io, stem(path), summary, out.written().len);
+    if (args.where != null) try std.Io.File.stdout().writeStreamingAll(io, places.written());
     return Exit.success;
 }
 
