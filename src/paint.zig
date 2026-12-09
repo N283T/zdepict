@@ -798,11 +798,21 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         lit = @max(1 - (1 - lit) * options.contrast, 0);
                         highlight = @min(highlight * options.gloss, 1);
                         const shaded: f32 = @max(if (look == .hatch) 1 else if (dark and look != .neon) 1 - 0.5 * occlusion else 1 - occlusion, 0);
+                        // The lines of `hatch` take the colour of what
+                        // they lie on, as an outline does.
+                        const line_ink: [3]f32 = if (lines == 0)
+                            plain_ink
+                        else if (hatch_ink) |given|
+                            given
+                        else if (options.ink == null)
+                            InkColor.of(look, plain_ink, albedo, options.ink_tint, tinted)
+                        else
+                            plain_ink;
                         for (0..3) |k| {
                             c[k] = base[k] * lit * shaded;
                             c[k] += (255 - c[k]) * highlight;
                             c[k] += (far[k] - c[k]) * fog;
-                            if (lines > 0) c[k] += ((if (hatch_ink) |given| given[k] else ink_here[k]) - c[k]) * lines;
+                            if (lines > 0) c[k] += (line_ink[k] - c[k]) * lines;
                             const faded = ink_here[k] + (far[k] - ink_here[k]) * fog * 0.8;
                             rgb[k] = c[k] + (faded - c[k]) * e;
                         }
