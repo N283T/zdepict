@@ -21,7 +21,9 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
    `src/compound.zig` reads chemical components. The definitions and edge
    cases are at the top of each file.
 2. `src/secondary.zig` assigns helices and strands from CA positions when the
-   entry records none, as predicted models often do not.
+   entry records none, as predicted models often do not, and for single
+   chains it records none for: some entries record only the first copy of a
+   chain (1cpc records chains A and B of four).
 3. `src/orient.zig` picks the view.
 4. `src/ribbon.zig` turns each chain into a smooth path with a width
    direction; both painters use it.
