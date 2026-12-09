@@ -146,8 +146,9 @@
   #side .all { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
   #chainRows { display: flex; flex-direction: column; gap: 4px; }
 
-  /* Under the picture: the command line and the help. What is open is
-     named in the corner above, out of the command line's way. */
+  /* Under the picture: the command line, what is open (i) and the help (?).
+     The corner above says only what is going on: a file being read, a
+     picture being made, something that went wrong. */
   #bar { position: fixed; left: 10px; right: calc(var(--side) + 10px); bottom: 10px; display: flex; gap: 8px;
     align-items: flex-end; pointer-events: none; }
   #bar > * { pointer-events: auto; }
@@ -155,7 +156,6 @@
     padding: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--dim);
     box-sizing: border-box; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status:empty { display: none; }
-  #status b { color: var(--text); font-weight: 600; }
   #prompt { display: flex; flex-direction: column; align-items: stretch; gap: 4px; flex: 1 1 140px; min-width: 120px;
     max-width: 640px; margin: 0 auto; pointer-events: none; }
   #prompt .line { display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--panel);
@@ -163,13 +163,26 @@
   #prompt .line:focus-within { border-color: var(--accent); }
   #prompt input { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: transparent; }
   #prompt input:focus { outline: none; }
-  #help { width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--panel); color: var(--dim); font-weight: 600; }
-  #help[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
-  #hints { position: fixed; right: calc(var(--side) + 10px); bottom: 46px; display: none; grid-template-columns: auto auto;
+  #bar .round { width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--panel); color: var(--dim); font-weight: 600; }
+  #bar .round[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
+  #bar .round[hidden] { display: none; }
+  #about span { max-width: 340px; overflow-wrap: anywhere; }
+  #hints, #about { position: fixed; right: calc(var(--side) + 10px); bottom: 46px; display: none; grid-template-columns: auto auto;
     gap: 3px 14px; padding: 10px 12px; background: var(--solid); border: 1px solid var(--line); border-radius: 8px;
     color: var(--dim); }
-  #hints.open { display: grid; }
-  #hints b { color: var(--text); font-weight: 600; }
+  #hints.open, #about.open { display: grid; }
+  #hints b, #about span { color: var(--text); font-weight: 600; }
+  #about b { color: var(--dim); font-weight: 400; }
+  /* Put away: the picture has the page, and one small button brings the
+     rest back. */
+  #fold { align-self: stretch; padding: 0 3px; border: 0; border-radius: 6px; color: var(--dim); }
+  #fold .icon { width: 14px; height: 14px; }
+  body.bare #panel > :not(#fold) { display: none; }
+  body.bare #panel { padding: 2px; opacity: 0.6; box-shadow: none; }
+  body.bare #panel:hover { opacity: 1; }
+  body.bare #fold { padding: 5px 3px; }
+  body.bare #fold .icon { transform: scaleX(-1); }
+  body.bare #bar, body.bare #hints, body.bare #about, body.bare #player { display: none; }
   .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
     stroke-linejoin: round; flex: none; }
   #player button { display: inline-flex; align-items: center; gap: 5px; }
@@ -207,6 +220,7 @@
 <div id="frame"></div>
 <div id="empty">Drop a structure file here<br>mmCIF, BinaryCIF, PDB or GRO, or a small molecule: a chemical component, SDF, MOL, MOL2 or XYZ<br>optionally .gz or .zst<br>then, or together with it, a trajectory: XTC, TRR or DCD</div>
 <div id="panel" role="toolbar" aria-label="Menu">
+  <button id="fold" title="Put the menu and the rest away (H)" aria-label="Put the menu away" aria-expanded="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
   <button id="open" class="tool" title="Open a structure file, and a trajectory with it or after it"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
   <button class="tool" data-menu="save" aria-pressed="false" title="Save a picture or an animation: choose the format, the size and the background"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg><span>Save</span></button>
   <button id="snap" class="tool" title="Snapshot: a PNG of the picture as it is now"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Snapshot</span></button>
@@ -316,8 +330,10 @@
     <div id="said"></div>
     <label class="line" title="Commands: paint, sticks, clear, any setting by name. Type help for the list."><span aria-hidden="true">›</span><input id="command" type="text" spellcheck="false" autocomplete="off" aria-label="Command" placeholder="paint /A:10-20 orange"></label>
   </div>
-  <button id="help" title="Mouse and keys" aria-label="Mouse and keys" aria-expanded="false">?</button>
+  <button id="info" class="round" title="What is open" aria-label="What is open" aria-expanded="false" hidden>i</button>
+  <button id="help" class="round" title="Mouse and keys" aria-label="Mouse and keys" aria-expanded="false">?</button>
 </div>
+<div id="about"></div>
 <div id="hints">
   <b>Drag</b><span>turn</span>
   <b>Shift-drag</b><span>roll</span>
@@ -326,6 +342,7 @@
   <b>Double-click</b><span>reset the view</span>
   <b>Click</b><span>name and highlight a residue</span>
   <b>P</b><span>Pick mode: name what the pointer is on</span>
+  <b>H</b><span>put the menu and the rest away, or bring them back</span>
   <b>Space, ← →</b><span>play, step a trajectory</span>
   <b>/</b><span>go to the command line; <b>help</b> lists commands</span>
 </div>
@@ -640,6 +657,7 @@ let fileBytes = null, fileName = INITIAL.name || "", component = INITIAL.compone
 let hasModel = false, info = null, picked = null;
 // An embedded trajectory: its bytes, and which frame is on show.
 let frameName = "", notice = "", making = false;
+let setBare = () => {};
 let frameBytes = null, frameCount = 0, frame = 0, playing = false, playedAt = 0, playedFrom = 0;
 const framesPerSecond = INITIAL.fps > 0 ? INITIAL.fps : 20;
 // The view: how it is turned, enlarged, and moved across the page (as
@@ -877,26 +895,36 @@ function explain(reason) {
   }[reason] || reason;
 }
 
+// The corner says what is going on and is empty otherwise; what is open is
+// behind the i under the picture.
+let drawnMs = 0;
 function setStatus(message, ms) {
   if (!message && notice) message = notice;
-  if (message) { statusLine.textContent = message; return; }
-  if (!info) { statusLine.textContent = ""; return; }
-  const what = info.component
-    ? `component ${info.component}, ${info.atoms} atoms`
-    : `${info.chains} chains, ${info.residues} residues, ${info.atoms} atoms`;
-  statusLine.innerHTML = "";
-  const bold = document.createElement("b");
-  bold.textContent = fileName;
-  if (picked) {
-    const name = document.createElement("b");
-    name.textContent = label(picked);
-    statusLine.append(name, " · ");
-  }
-  statusLine.append(bold, ` · ${what}` +
-    (rendererOnPage ? " · no worker here: the page waits while a picture is drawn" : "") +
-    (gpuOff ? " · no WebGL here: the moving view is a draft" : ""));
-  // How long the last picture took is there for whoever asks.
-  if (ms) statusLine.title = `drawn in ${ms.toFixed(0)} ms`;
+  if (ms) drawnMs = ms;
+  showAbout();
+  statusLine.textContent = message || "";
+}
+
+function showAbout() {
+  const about = document.getElementById("about"), button = document.getElementById("info");
+  button.hidden = !info;
+  about.textContent = "";
+  if (!info) { about.classList.remove("open"); button.setAttribute("aria-expanded", "false"); return; }
+  const row = (name, value) => {
+    const head = document.createElement("b"), body = document.createElement("span");
+    head.textContent = name;
+    body.textContent = value;
+    about.append(head, body);
+  };
+  row("File", fileName);
+  if (info.component) row("Component", info.component);
+  else { row("Chains", info.chains); row("Residues", info.residues); }
+  row("Atoms", info.atoms);
+  if (picked) row("Picked", label(picked));
+  if (frameCount > 0) row("Trajectory", `${frameName ? frameName + ", " : ""}${frameCount} frames`);
+  if (drawnMs) row("Drawn in", `${drawnMs.toFixed(0)} ms`);
+  if (rendererOnPage) row("Note", "no worker here: the page waits while a picture is drawn");
+  if (gpuOff) row("Note", "no WebGL here: the moving view is a draft");
 }
 
 function label(found) {
@@ -2772,7 +2800,8 @@ function wire() {
     else if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
     else if ((event.key === "p" || event.key === "P") && !event.ctrlKey && !event.metaKey && !event.altKey) setPicking(!picking);
     else if (event.key === "Escape" && picking) setPicking(false);
-    else if (event.key === "/") { event.preventDefault(); document.getElementById("command").focus(); }
+    else if ((event.key === "h" || event.key === "H") && !event.ctrlKey && !event.metaKey && !event.altKey) setBare(!document.body.classList.contains("bare"));
+    else if (event.key === "/") { event.preventDefault(); setBare(false); document.getElementById("command").focus(); }
   });
   document.getElementById("open").addEventListener("click", () => document.getElementById("file").click());
   document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
@@ -2849,10 +2878,35 @@ function wire() {
   grip.addEventListener("pointercancel", settle);
   grip.addEventListener("dblclick", () => sideWidth(300, true));
   document.getElementById("sideClose").addEventListener("click", () => showMenu(""));
-  const help = document.getElementById("help"), hints = document.getElementById("hints");
-  const showHints = open => { hints.classList.toggle("open", open); help.setAttribute("aria-expanded", String(open)); };
-  help.addEventListener("click", event => { event.stopPropagation(); showHints(!hints.classList.contains("open")); });
-  addEventListener("pointerdown", event => { if (!hints.contains(event.target) && event.target !== help) showHints(false); });
+  // The two cards under the picture, one open at a time.
+  const cards = [["help", "hints"], ["info", "about"]].map(pair => pair.map(id => document.getElementById(id)));
+  const showCard = (card, open) => {
+    for (const [button, other] of cards) {
+      const on = open && other === card;
+      other.classList.toggle("open", on);
+      button.setAttribute("aria-expanded", String(on));
+    }
+  };
+  for (const [button, card] of cards) {
+    button.addEventListener("click", event => { event.stopPropagation(); showCard(card, !card.classList.contains("open")); });
+  }
+  addEventListener("pointerdown", event => {
+    if (!cards.some(([button, card]) => card.contains(event.target) || event.target === button)) showCard(null, false);
+  });
+  // Put away, the picture has the page; the panel that was open comes back
+  // with the rest.
+  let keptMenu = "";
+  setBare = bare => {
+    if (bare === document.body.classList.contains("bare")) return;
+    document.body.classList.toggle("bare", bare);
+    const fold = document.getElementById("fold");
+    fold.setAttribute("aria-expanded", String(!bare));
+    fold.title = bare ? "Bring the menu and the rest back (H)" : "Put the menu and the rest away (H)";
+    fold.setAttribute("aria-label", bare ? "Bring the menu back" : "Put the menu away");
+    showCard(null, false);
+    if (bare) { keptMenu = menu; showMenu(""); } else showMenu(keptMenu);
+  };
+  document.getElementById("fold").addEventListener("click", () => setBare(!document.body.classList.contains("bare")));
   showMenu(innerWidth >= 860 ? "style" : "");
   document.getElementById("chainsBox").addEventListener("toggle", askChains);
   document.getElementById("ligandCarbon").addEventListener("input", event => { ligandCarbon = event.target.value.slice(1); interact(); });
