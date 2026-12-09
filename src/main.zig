@@ -349,6 +349,10 @@ const usage =
     \\                          The same, a line for each residue of the
     \\                          selection at the centre of its atoms there,
     \\                          without the atom name: one label a ligand
+    \\      --where-copies <selection>
+    \\                          A line for each chain of each copy of the
+    \\                          selection at the centre of its atoms there:
+    \\                          chain, x, y and the copy, one label a copy
     \\      --where-b <selection>
     \\                          As --where-centroid, for the polymer
     \\                          residues, with the B-factor of each one's
@@ -391,6 +395,7 @@ const Args = struct {
     /// A selection whose atoms' places in the picture are written.
     where: ?[]const u8 = null,
     where_centroid: ?[]const u8 = null,
+    where_copies: ?[]const u8 = null,
     where_b: ?[]const u8 = null,
     all_components: bool = false,
     options: zdepict.Options = .{},
@@ -435,19 +440,19 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",                "--output",        "--format",         "--width",          "--height",         "--background",    "--style",
-    "--color",           "--palette",       "--ligands",        "--links",          "--smooth",         "--look",          "--outline",
-    "--fog",             "--supersample",   "--assembly",       "--colors",         "--rotate",         "--zoom",          "--component",
-    "--pan",             "--out-dir",       "--inputs",         "-j",               "--jobs",           "-t",              "--trajectory",
-    "--fps",             "--first",         "--last",           "--stride",         "--frames",         "--smooth-frames", "--occlusion",
-    "--chain-color",     "--ligand-carbon", "--helix",          "--nucleic",        "--chain-style",    "--chain-ids",     "--pocket",
-    "--sticks",          "--paint",         "--ink-tint",       "--detail",         "--contrast",       "--gloss",         "--glow",
-    "--saturation",      "--scale",         "--element-color",  "--see-through",    "--within",         "--fill",          "--glass",
-    "--hide-ligands",    "--solid",         "--along",          "--upright-axis",   "--ligand-color",   "--ligand-scale",  "--over",
-    "--trim-margin",     "--where",         "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",     "--glass-ink",
-    "--glass-rim-color", "--over-color",    "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",          "--hatch-lines",
-    "--waters-within",   "--hatch-angle",   "--hatch-color",    "--dots-color",     "--dots-angle",     "--altloc",        "--water-scale",
-    "--ring-colors",     "--upright-end",   "--copy-colors",    "--hatch-paper",
+    "-o",             "--output",          "--format",         "--width",        "--height",         "--background",     "--style",
+    "--color",        "--palette",         "--ligands",        "--links",        "--smooth",         "--look",           "--outline",
+    "--fog",          "--supersample",     "--assembly",       "--colors",       "--rotate",         "--zoom",           "--component",
+    "--pan",          "--out-dir",         "--inputs",         "-j",             "--jobs",           "-t",               "--trajectory",
+    "--fps",          "--first",           "--last",           "--stride",       "--frames",         "--smooth-frames",  "--occlusion",
+    "--chain-color",  "--ligand-carbon",   "--helix",          "--nucleic",      "--chain-style",    "--chain-ids",      "--pocket",
+    "--sticks",       "--paint",           "--ink-tint",       "--detail",       "--contrast",       "--gloss",          "--glow",
+    "--saturation",   "--scale",           "--element-color",  "--see-through",  "--within",         "--fill",           "--glass",
+    "--hide-ligands", "--solid",           "--along",          "--upright-axis", "--ligand-color",   "--ligand-scale",   "--over",
+    "--trim-margin",  "--where",           "--where-centroid", "--where-copies", "--where-b",        "--glass-shade",    "--glass-rim",
+    "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",   "--backbone-scale", "--surface-smooth", "--dots",
+    "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
+    "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",
 };
 
 /// The options whose value is one colour.
@@ -689,6 +694,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--where-centroid")) {
         if (!isSelection(value)) return false;
         args.where_centroid = value;
+    } else if (eql(u8, name, "--where-copies")) {
+        if (!isSelection(value)) return false;
+        args.where_copies = value;
     } else if (eql(u8, name, "--over")) {
         if (!isSelection(value)) return false;
         o.over = value;
@@ -1253,10 +1261,10 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
             }
         }
     }
-    if ((args.where != null or args.where_centroid != null or args.where_b != null) and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
+    if ((args.where != null or args.where_centroid != null or args.where_copies != null or args.where_b != null) and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
         (args.format orelse .png) != .png or std.ascii.endsWithIgnoreCase(args.output.?, ".svg")))
     {
-        fail(io, "--where, --where-centroid and --where-b write where atoms are in one PNG written with --output", .{});
+        fail(io, "--where, --where-centroid, --where-copies and --where-b write where atoms are in one PNG written with --output", .{});
         return Exit.usage_error;
     }
     if (args.models and args.trajectory != null) {
@@ -1595,11 +1603,12 @@ fn emit(io: std.Io, args: *const Args, bytes: []const u8) !u8 {
     return Exit.success;
 }
 
-/// What `--where`, `--where-centroid` and `--where-b` ask for, in that
-/// order.
+/// What `--where`, `--where-centroid`, `--where-copies` and `--where-b`
+/// ask for, in that order.
 fn writePlaces(gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *const Args, w: *std.Io.Writer) !void {
     if (args.where) |selection| try zdepict.where(gpa, loaded, args.options, selection, .atom, w);
     if (args.where_centroid) |selection| try zdepict.where(gpa, loaded, args.options, selection, .residue, w);
+    if (args.where_copies) |selection| try zdepict.where(gpa, loaded, args.options, selection, .chain, w);
     if (args.where_b) |selection| try zdepict.where(gpa, loaded, args.options, selection, .b_factor, w);
 }
 

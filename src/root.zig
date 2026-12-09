@@ -422,7 +422,7 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
 
 /// What `where` writes a line for: each atom, each residue, or each
 /// polymer residue with its B-factor.
-pub const WhereBy = enum { atom, residue, b_factor };
+pub const WhereBy = enum { atom, residue, b_factor, chain };
 
 /// Writes where in the PNG `options` make of `loaded` each atom of
 /// `selection` is drawn, one line an atom: its chain (by the ids
@@ -464,6 +464,9 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
     var scheme = style.Scheme.init(drawn.draw, model, style_drawn);
     scheme.painted = try scene.painted(arena, model, drawn.draw);
 
+    // By chain ordinal (of each copy): the sum of the places of its atoms
+    // and their count, and the order the chains come in.
+    var chain_sums: std.AutoArrayHashMapUnmanaged(u32, [3]f32) = .empty;
     // The residue whose atoms are being summed, with their sum and count.
     var group: ?usize = null;
     var sum: [2]f32 = .{ 0, 0 };
@@ -481,6 +484,11 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
         const at: [2]f32 = .{ (placed.origin_x + p[0] * placed.scale) * cell, (placed.origin_y - p[1] * placed.scale) * cell };
         switch (by) {
             .atom => try wherePlace(w, model, options, atom.*, atom.nameText(), null, at, .{ width, height }, copies),
+            .chain => {
+                const entry = try chain_sums.getOrPut(arena, atom.chain);
+                if (!entry.found_existing) entry.value_ptr.* = .{ 0, 0, 0 };
+                entry.value_ptr.* = .{ entry.value_ptr[0] + at[0], entry.value_ptr[1] + at[1], entry.value_ptr[2] + 1 };
+            },
             .residue, .b_factor => {
                 if (group == null) {
                     group = index;
@@ -493,6 +501,13 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
         }
     }
     if (group) |first| try whereResidue(w, model, options, scheme, &cursor, model.atoms[first], by, .{ sum[0] / count, sum[1] / count }, .{ width, height }, copies);
+    for (chain_sums.keys(), chain_sums.values()) |ordinal, total| {
+        const at: [2]f32 = .{ total[0] / total[2], total[1] / total[2] };
+        if (!(at[0] >= 0 and at[0] <= width and at[1] >= 0 and at[1] <= height)) continue;
+        try w.print("{s}\t{d:.1}\t{d:.1}", .{ model.chainId(ordinal, options.draw.chain_ids), at[0], at[1] });
+        if (copies) try w.print("\t{d}", .{ordinal / model.asym_names.len + 1});
+        try w.writeByte('\n');
+    }
 }
 
 /// `where` for a chemical component: the selection is read as of an entry
@@ -501,7 +516,7 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, se
 /// named by its element and its place among the atoms, such as `C3`. With
 /// `by` `.b_factor` there is no polymer residue and nothing is written.
 fn whereCompound(gpa: std.mem.Allocator, loaded: *const Loaded, c: *const compound.Compound, options: Options, selection: []const u8, by: WhereBy, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
-    if (by == .b_factor) return;
+    if (by == .b_factor or by == .chain) return;
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -2790,6 +2805,30 @@ test "each copy of a chain in an assembly can be named apart" {
     }
     try std.testing.expectEqual(@as(usize, 2), seen);
     try std.testing.expect(!ligands[0] and ligands[1]);
+}
+
+test "where gives one centre for each chain of each copy" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, dimer, .{ .assembly = "1" });
+    defer loaded.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const options: Options = .{ .assembly = "1", .width = 400, .height = 300 };
+    try where(gpa, &loaded, options, "protein", .chain, &out.writer);
+    var lines = std.mem.tokenizeScalar(u8, out.written(), '\n');
+    var copy: u8 = '1';
+    var centres: [2][2]f32 = undefined;
+    for (&centres) |*centre| {
+        const line = lines.next().?;
+        var fields = std.mem.splitScalar(u8, line, '\t');
+        try std.testing.expectEqualStrings("A", fields.next().?);
+        centre.* = .{ try std.fmt.parseFloat(f32, fields.next().?), try std.fmt.parseFloat(f32, fields.next().?) };
+        try std.testing.expectEqualStrings(&.{copy}, fields.next().?);
+        copy += 1;
+    }
+    try std.testing.expectEqual(@as(?[]const u8, null), lines.next());
+    // The two copies lie apart.
+    try std.testing.expect(@abs(centres[0][0] - centres[1][0]) > 10 or @abs(centres[0][1] - centres[1][1]) > 10);
 }
 
 test "the chains of a ring take the ring's colours in turn, under a chain's own" {

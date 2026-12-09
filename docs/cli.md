@@ -1233,6 +1233,16 @@ with no atom name: chain, residue name, residue number, x and y, and the
 copy with `--assembly`. `--where-centroid ':HEM'` gives one place for
 each haem, to put one label on each ligand.
 
+`--where-copies <selection>` writes one line for each chain of the
+selection, of each copy with `--assembly`, at the centre of its atoms
+that the selection names: chain, x, y, and the copy with `--assembly`.
+`3o44 --assembly 1 --where-copies protein` gives the centre of each of
+the seven subunits, one label a copy. The chains are those of the
+file's `label_asym_id`, whichever ids `--chain-ids` writes: in an mmCIF
+file a ligand has a chain of its own, so `--where-copies 'ligand'` gives
+a line for each ligand, and `--where-copies '/A,B'` none for the ligands
+of A and B. The lines come in the order of the chains' first atoms.
+
 `--where-b <selection>` writes the lines of `--where-centroid` for the
 polymer residues of the selection, each with three more fields after y
 and before the copy. Its fields are, in order:
