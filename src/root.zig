@@ -44,7 +44,8 @@ pub const Options = struct {
     format: Format = .png,
     draw: style.Options = .{},
     /// Assign secondary structure from geometry even when the entry
-    /// records it.
+    /// records it. An entry that records helices and no strand at all is
+    /// assigned from geometry anyway where that finds strands.
     reassign_ss: bool = false,
     /// Biological assembly to draw, or `null` for the deposited coordinates.
     assembly: ?[]const u8 = null,
@@ -156,6 +157,9 @@ pub const Summary = struct {
     style: style.Style = .auto,
     look: style.Look = .auto,
     assigned_ss: bool = false,
+    /// The secondary structure was assigned because the entry records
+    /// helices but no strand, and strands were found.
+    strands_missing: bool = false,
     /// Of a PNG: pixels per Angstrom, and the picture's size.
     scale: f32 = 0,
     width: u32 = 0,
@@ -324,6 +328,8 @@ pub const Loaded = struct {
     /// Radius of the sphere around `view.center` that holds everything.
     radius: f32,
     assigned_ss: bool = false,
+    /// See `Summary.strands_missing`.
+    strands_missing: bool = false,
 
     pub fn deinit(self: *Loaded) void {
         switch (self.subject) {
@@ -339,6 +345,7 @@ pub const Loaded = struct {
                 .atoms = model.atoms.len,
                 .hetero_atoms = model.hetero_count,
                 .assigned_ss = self.assigned_ss,
+                .strands_missing = self.strands_missing,
             },
             .compound => |*c| .{ .atoms = c.atoms.len, .component = c.id },
         };
@@ -390,11 +397,20 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
             for (reference.subject.entry.chains, model.chains) |from, to| {
                 for (from.residues, to.residues) |a, *b| b.ss = a.ss;
             }
-            return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss };
+            return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss, .strands_missing = reference.strands_missing };
         }
     }
-    const assigned = !model.recorded_ss or options.reassign_ss;
-    if (assigned) try secondary.assign(gpa, &model) else _ = try secondary.assignMissing(gpa, &model);
+    var assigned = !model.recorded_ss or options.reassign_ss;
+    var strands_missing = false;
+    if (assigned) {
+        try secondary.assign(gpa, &model);
+    } else if (!model.recorded_strands) {
+        // Predicted models (AlphaFold DB) record their helices and no
+        // strand: where geometry finds strands, it assigns the whole.
+        strands_missing = try secondary.assignWhereStrands(gpa, &model);
+        assigned = strands_missing;
+        if (!strands_missing) _ = try secondary.assignMissing(gpa, &model);
+    } else _ = try secondary.assignMissing(gpa, &model);
 
     // The view is fitted to the backbone and the ligands, which is what
     // gives a structure its shape; side chains do not change it.
@@ -408,7 +424,7 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
         if (atom.hetero) points.appendAssumeCapacity(atom.pos);
     }
     const view = orient.principalView(points.items);
-    return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points.items, 4.0), .assigned_ss = assigned };
+    return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points.items, 4.0), .assigned_ss = assigned, .strands_missing = strands_missing };
 }
 
 fn sameShape(a: *const structure.Structure, b: *const structure.Structure) bool {

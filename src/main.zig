@@ -705,7 +705,8 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
         name,                   summary.chains,
         summary.residues,       summary.atoms,
         summary.hetero_atoms,   @tagName(summary.style),
-        @tagName(summary.look), if (summary.assigned_ss) "assigned" else "recorded",
+        @tagName(summary.look),
+        if (summary.strands_missing) "assigned (the file records no strands)" else if (summary.assigned_ss) "assigned" else "recorded",
         bytes,
     });
     if (summary.scale > 0) fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });

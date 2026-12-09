@@ -224,6 +224,9 @@ pub const Structure = struct {
     atoms: []Atom = &.{},
     hetero_count: usize = 0,
     recorded_ss: bool = false,
+    /// Whether the entry records a strand (`struct_sheet_range`, `SHEET`).
+    /// Predicted models record helices only.
+    recorded_strands: bool = false,
     /// Bonds of the components the entry describes, sorted by component.
     component_bonds: []ComponentBond = &.{},
     /// Bonds between residues.
@@ -1378,6 +1381,9 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     if (!handed) result.atoms = try arena.dupe(Atom, builder.atoms.items);
     result.hetero_count = builder.hetero_count;
     result.recorded_ss = builder.ranges.items.len > 0;
+    for (builder.ranges.items) |r| {
+        if (r.ss == .strand) result.recorded_strands = true;
+    }
     if (!handed and options.assembly == null) result.trace_rows = try arena.dupe(u32, builder.trace_rows.items);
     const component_bonds = try arena.dupe(ComponentBond, builder.comp_bonds.items);
     std.mem.sort(ComponentBond, component_bonds, {}, struct {

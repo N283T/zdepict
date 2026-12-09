@@ -277,7 +277,14 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   axis instead, and the loops either side run to the middle of its ends. `--nucleic slabs` draws a flat box over each base, and
   `--nucleic rings` fills the sugar and the rings of each base; both need
   the atoms of the base and fall back to the rod without them. An SVG
-  always draws the rod.
+  always draws the rod. Helices and strands are those the entry records
+  (`struct_conf`, `struct_sheet_range`, `HELIX`, `SHEET`); a chain it
+  records none for is assigned them from the geometry of its trace atoms,
+  and so is everything with `--reassign-ss`. An entry that records
+  helices but no strand at all, as AlphaFold DB models do, is assigned
+  from geometry as `--reassign-ss` would where that finds strands, and
+  `-v` says so ("assigned (the file records no strands)"); where it
+  finds none, as in an all-helical entry, the record is kept.
 - `backbone`: one smooth tube along each chain, whatever its secondary
   structure.
 - `putty`: that tube with a radius that follows the B-factor, from 0.2 A at
