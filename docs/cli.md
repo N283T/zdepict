@@ -346,6 +346,10 @@ a picture is fitted to the larger spheres (`--keep-frame` aside, which
 keeps the frame of the usual ones). A double bond keeps its spacing, so its
 two sticks merge when they are made thick, and the side chains drawn with
 the ligands (`--pocket`, `--sticks`, links) keep their own sticks.
+`--ligands auto` draws ball and stick, `--ligands sticks` sticks alone:
+each atom is a joint as thick as a single bond's stick, not a ball, so
+that `--ligands sticks --ligand-scale 2.2` is a thick stick rather than a
+chain of large balls. A lone ion is a sphere either way.
 
 `--hide-ligands OLA,PEG,SO4` leaves out every ligand with one of these
 chemical component ids, whatever chain it is in: the lipids and additives

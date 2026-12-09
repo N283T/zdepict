@@ -144,7 +144,8 @@ const usage =
     \\                          by element, e.g. 'C=#f4c9a8,O=#ff7a90'; '*'
     \\                          names every element not listed, so
     \\                          '*=#ff5fa2' draws a molecule in one colour
-    \\      --ligands <name>    auto, sticks, spheres or none
+    \\      --ligands <name>    auto (ball and stick), sticks, spheres or
+    \\                          none
     \\      --ligand-scale <0.2-5>
     \\                          Multiply the radius of the ligands' sticks
     \\                          and spheres, so that ions are small stars or

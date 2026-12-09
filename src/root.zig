@@ -1540,6 +1540,41 @@ test "ligands drawn larger cover more and are fitted to" {
     try std.testing.expectEqual(kept.max, kept_large.max);
 }
 
+test "ligands as sticks thicken as sticks, without the balls of ball and stick" {
+    const gpa = std.testing.allocator;
+    const chain =
+        \\data_T
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\HETATM C C1 LIG B . 0.0 0.0 0.0
+        \\HETATM C C2 LIG B . 1.5 0.0 0.0
+        \\HETATM C C3 LIG B . 2.3 1.3 0.0
+        \\HETATM C C4 LIG B . 3.8 1.3 0.0
+        \\HETATM C C5 LIG B . 4.6 0.0 0.0
+        \\
+    ;
+    var loaded = try load(gpa, chain, .{});
+    defer loaded.deinit();
+    const box: solid.Box = .{ .min = .{ -6, -6 }, .max = .{ 6, 6 } };
+    // Ball and stick, then sticks, at twice the size, and sticks as they are.
+    var covered: [3]usize = undefined;
+    for ([_]style.Ligands{ .auto, .sticks, .sticks }, [_]f32{ 2, 2, 1 }, &covered) |ligands, scale, *count| {
+        var image = try rasterize(gpa, &loaded, .{ .width = 160, .height = 160, .box = box, .shadow = false, .outline = 0, .draw = .{ .ligands = ligands, .ligand_scale = scale } });
+        defer image.deinit(gpa);
+        count.* = opaqueCount(&image);
+    }
+    try std.testing.expect(covered[1] < covered[0] * 3 / 4);
+    try std.testing.expect(covered[1] > covered[2] * 3 / 2);
+}
+
 fn opaqueCount(image: *const Image) usize {
     var count: usize = 0;
     for (0..image.rgba.len / 4) |i| {

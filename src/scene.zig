@@ -885,7 +885,9 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
         for (s.atoms, 0..) |atom, i| {
             if (!atom.hetero or passes.hides(s, atom)) continue;
             const lone = bonds.isLone(s.atoms, i);
-            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) @as(f32, 1.15) else 0.36;
+            // As sticks, a joint as wide as a single bond's stick.
+            const ball: f32 = if (options.ligands == .sticks) 0.21 else 0.36;
+            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) @as(f32, 1.15) else ball;
             try b.ball(view.apply(atom.pos), radius, scheme.ligand(atom));
         }
     }
