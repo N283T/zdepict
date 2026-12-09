@@ -117,6 +117,39 @@ const Trajectory = union(enum) {
         }
     }
 
+    /// Passes a frame over without reading its atoms; false at the end.
+    /// An XTC frame says how many bytes it is, so a frame that is not
+    /// drawn costs a seek, not the unpacking of every atom.
+    fn skip(self: *Trajectory) !bool {
+        switch (self.*) {
+            .xtc => |*reader| {
+                const source = &reader.inner.source;
+                // Magic, atoms, step, time and the box, then the atoms again.
+                const head = source.interface().takeArray(56) catch |err| switch (err) {
+                    error.EndOfStream => return false,
+                    error.ReadFailed => return error.ReadError,
+                };
+                const word = struct {
+                    fn at(bytes: []const u8, index: usize) u32 {
+                        return std.mem.readInt(u32, bytes[index * 4 ..][0..4], .big);
+                    }
+                }.at;
+                if (word(head, 0) != 1995) return error.InvalidMagic;
+                const atoms = word(head, 13);
+                if (word(head, 1) != reader.nAtoms() or atoms != reader.nAtoms()) return error.ReadError;
+                // Up to nine atoms are plain numbers; more are packed, behind
+                // the precision, the bounds and the length in bytes.
+                const rest: u64 = if (atoms <= 9) @as(u64, atoms) * 12 else packed_len: {
+                    const more = source.interface().takeArray(36) catch return error.ReadError;
+                    break :packed_len (@as(u64, word(more, 8)) + 3) / 4 * 4;
+                };
+                source.skip(rest) catch return error.ReadError;
+                return true;
+            },
+            else => return (try self.next()) != null,
+        }
+    }
+
     fn next(self: *Trajectory) !?structure.Positions {
         switch (self.*) {
             .models => |*models| {
@@ -253,13 +286,16 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
     var count: usize = 0;
 
     var index: usize = 0;
-    while (try trajectory.next()) |frame| {
+    while (true) {
         index += 1;
-        if (index < request.first) continue;
         if (request.last) |last| {
             if (index > last) break;
         }
-        if ((index - request.first) % @max(request.stride, 1) != 0) continue;
+        if (index < request.first or (index - request.first) % @max(request.stride, 1) != 0) {
+            if (!try trajectory.skip()) break;
+            continue;
+        }
+        const frame = (try trajectory.next()) orelse break;
 
         var motion: zdepict.fit.Motion = .{};
         if (reference == null) {
@@ -690,19 +726,22 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
     var ended = false;
     while (!ended) {
         while (shots.items.len < batch) {
-            const frame = (try trajectory.next()) orelse {
-                ended = true;
-                break;
-            };
             index += 1;
-            if (index < request.first) continue;
             if (request.last) |last| {
                 if (index > last) {
                     ended = true;
                     break;
                 }
             }
-            if ((index - request.first) % @max(request.stride, 1) != 0) continue;
+            if (index < request.first or (index - request.first) % @max(request.stride, 1) != 0) {
+                if (try trajectory.skip()) continue;
+                ended = true;
+                break;
+            }
+            const frame = (try trajectory.next()) orelse {
+                ended = true;
+                break;
+            };
 
             var shot: Shot = .{ .turn = request.options.turn };
             var owned = true;
