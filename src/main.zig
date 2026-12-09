@@ -207,8 +207,9 @@ const usage =
     \\      --colors <n>        Palette size, 2-256, or 0 for full colour
     \\                          (default: 256; a palette makes a smaller file)
     \\
-    \\      --list              Write the entry's chains and ligands, with
-    \\                          the ids the options take, and no picture
+    \\      --list              Write the entry's title, chains, ligands and
+    \\                          assemblies, with the ids the options take,
+    \\                          and no picture
     \\  -v, --verbose           Report what was drawn on standard error
     \\  -h, --help              Show this help
     \\  -V, --version           Show the version

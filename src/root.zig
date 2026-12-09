@@ -151,9 +151,17 @@ pub const Summary = struct {
     component: ?[]const u8 = null,
 };
 
-/// Writes what `loaded` holds that an option can name: a line for each
-/// chain and for each kind of ligand in each chain, with both of a
-/// chain's ids.
+/// Writes `text` on one line of a listing: a tab or a line break in it
+/// becomes a space.
+fn writeField(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
+    for (std.mem.trim(u8, text, " \t\r\n")) |c| try w.writeByte(if (c < ' ') ' ' else c);
+}
+
+/// Writes what `loaded` holds that an option can name: the entry's id and
+/// title where the file gives them, a line for each chain and for each
+/// kind of ligand in each chain, with both of a chain's ids and the
+/// component's name where the file gives it, and a line for each
+/// biological assembly.
 pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
     const s = switch (loaded.subject) {
         .entry => |*model| model,
@@ -162,6 +170,11 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
             return;
         },
     };
+    if (s.id.len > 0 or s.title.len > 0) {
+        try w.print("entry\t{s}\t", .{s.id});
+        try writeField(w, s.title);
+        try w.writeByte('\n');
+    }
     for (s.chains) |chain| {
         var protein: usize = 0;
         for (chain.residues) |residue| {
@@ -193,7 +206,15 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
             s.componentId(first.comp_key), s.chainId(first.chain, .label), s.chainId(first.chain, .auth), atoms,
         });
         if (copies > 1) try w.print(" in {d} residues", .{copies});
+        const name = s.componentName(first.comp_key);
+        if (name.len > 0) {
+            try w.writeByte('\t');
+            try writeField(w, name);
+        }
         try w.writeByte('\n');
+    }
+    for (s.assemblies) |assembly| {
+        try w.print("assembly\t{s}\t{d} {s}\n", .{ assembly.id, assembly.copies, if (assembly.copies == 1) "copy" else "copies" });
     }
 }
 
@@ -1173,6 +1194,46 @@ test "the listing names each chain and ligand by the ids the options take" {
     try std.testing.expect(std.mem.startsWith(u8, out.written(), "chain\tA\tauth A\t"));
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "\nligand\t") != null);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "\tchain B\t") != null);
+
+    // With what a deposited entry has besides: a title, names, assemblies.
+    const described = tiny ++
+        \\_entry.id T
+        \\_struct.title
+        \\;A title
+        \\of two lines
+        \\;
+        \\_chem_comp.id ZN
+        \\_chem_comp.name 'ZINC ION'
+        \\_pdbx_struct_oper_list.id 1
+        \\_pdbx_struct_oper_list.matrix[1][1] 1
+        \\_pdbx_struct_oper_list.matrix[1][2] 0
+        \\_pdbx_struct_oper_list.matrix[1][3] 0
+        \\_pdbx_struct_oper_list.vector[1] 0
+        \\_pdbx_struct_oper_list.matrix[2][1] 0
+        \\_pdbx_struct_oper_list.matrix[2][2] 1
+        \\_pdbx_struct_oper_list.matrix[2][3] 0
+        \\_pdbx_struct_oper_list.vector[2] 0
+        \\_pdbx_struct_oper_list.matrix[3][1] 0
+        \\_pdbx_struct_oper_list.matrix[3][2] 0
+        \\_pdbx_struct_oper_list.matrix[3][3] 1
+        \\_pdbx_struct_oper_list.vector[3] 0
+        \\_pdbx_struct_assembly_gen.assembly_id 1
+        \\_pdbx_struct_assembly_gen.oper_expression 1
+        \\_pdbx_struct_assembly_gen.asym_id_list A,B
+        \\
+    ;
+    var full = try load(gpa, described, .{});
+    defer full.deinit();
+    var all: std.Io.Writer.Allocating = .init(gpa);
+    defer all.deinit();
+    try list(&full, &all.writer);
+    try std.testing.expectEqualStrings(
+        "entry\tT\tA title of two lines\n" ++
+            "chain\tA\tauth A\tprotein\t3 residues\n" ++
+            "ligand\tZN\tchain B\tauth B\t1 atoms\tZINC ION\n" ++
+            "assembly\t1\t1 copy\n",
+        all.written(),
+    );
 }
 
 test "scaled lines bring the comic look's dots along, in a trimmed picture too" {

@@ -311,10 +311,23 @@ once more over the glass, in their own colours undimmed.
 ligand, with the ids these options take, and draws nothing:
 
 ```text
+entry	1HSG	CRYSTAL STRUCTURE AT 1.9 ANGSTROMS RESOLUTION OF HUMAN IMMUNODEFICIENCY VIRUS (HIV) II PROTEASE COMPLEXED WITH L-735,524, AN ORALLY BIOAVAILABLE INHIBITOR OF THE HIV PROTEASES
 chain	A	auth A	protein	99 residues
 chain	B	auth B	protein	99 residues
-ligand	MK1	chain C	auth B	45 atoms
+ligand	MK1	chain C	auth B	45 atoms	N-[2(R)-HYDROXY-1(S)-INDANYL]-5-[(2(S)-TERTIARY BUTYLAMINOCARBONYL)-4(3-PYRIDYLMETHYL)PIPERAZINO]-4(S)-HYDROXY-2(R)-PHENYLMETHYLPENTANAMIDE
+assembly	1	1 copy
 ```
+
+The fields are separated by tabs. The `entry` line is the first, with
+`_entry.id` and `_struct.title`, and the last field of a `ligand` line is
+the component's name (`_chem_comp.name`); both are there only where the
+file gives them, which an mmCIF or BinaryCIF entry does and a PDB file is
+not read for. An `assembly` line names a biological assembly by the id
+`--assembly` takes and counts its copies: how many times an operator is
+applied to the deposited chains to make it, so 60 for a whole icosahedral
+capsid and 1 for the deposited coordinates or a part of them. (The
+operators of every `pdbx_struct_assembly_gen` row of the assembly are
+counted, rows with the same expression once; it is not a count of chains.)
 
 A picture is fitted to what it draws, so hiding a chain moves and enlarges
 the rest. `--keep-frame` fits it to the whole entry whatever is hidden:

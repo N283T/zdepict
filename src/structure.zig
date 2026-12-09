@@ -135,7 +135,23 @@ pub const Atom = struct {
 };
 
 /// The id of a component by the hash atoms carry.
-pub const Component = struct { key: u32, id: []const u8 };
+pub const Component = struct {
+    key: u32,
+    id: []const u8,
+    /// `_chem_comp.name`, or "" where the file does not give it.
+    name: []const u8 = "",
+};
+
+/// A biological assembly the file describes.
+pub const Assembly = struct {
+    /// `pdbx_struct_assembly.id`, which `Options.assembly` takes.
+    id: []const u8,
+    /// How many times an operator is applied to make it: the operators of
+    /// its `pdbx_struct_assembly_gen` rows, those of rows with the same
+    /// expression counted once. 1 is the deposited coordinates, or a part
+    /// of them.
+    copies: usize,
+};
 
 /// A bond of a component as its dictionary records it: the two atom names
 /// as `nameKey` hashes.
@@ -206,11 +222,25 @@ pub const Structure = struct {
     asym_names: [][]const u8 = &.{},
     /// `auth_asym_id` by the same ordinal.
     auth_names: [][]const u8 = &.{},
+    /// `_entry.id` and `_struct.title`, each "" where the file has none.
+    /// mmCIF and BinaryCIF only.
+    id: []const u8 = "",
+    title: []const u8 = "",
+    /// Every assembly of the file, in its order, whichever was read.
+    assemblies: []Assembly = &.{},
 
     /// The id of the component with this `comp_key`, or "".
     pub fn componentId(self: *const Structure, comp: u32) []const u8 {
         for (self.components) |component| {
             if (component.key == comp) return component.id;
+        }
+        return "";
+    }
+
+    /// The name of the component with this `comp_key`, or "".
+    pub fn componentName(self: *const Structure, comp: u32) []const u8 {
+        for (self.components) |component| {
+            if (component.key == comp) return component.name;
         }
         return "";
     }
@@ -306,7 +336,7 @@ pub const Options = struct {
     solvent_names: bool = false,
 };
 
-const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond, struct_conn };
+const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond, struct_conn, entry, @"struct", chem_comp };
 
 const AtomField = enum {
     type_symbol,
@@ -328,6 +358,9 @@ const ConfField = enum { conf_type_id, beg_label_asym_id, beg_label_seq_id, end_
 const SheetField = enum { beg_label_asym_id, beg_label_seq_id, end_label_seq_id };
 const GenField = enum { assembly_id, oper_expression, asym_id_list };
 const BondField = enum { comp_id, atom_id_1, atom_id_2, value_order };
+const EntryField = enum { id };
+const StructField = enum { title };
+const CompField = enum { id, name };
 const ConnField = enum {
     conn_type_id,
     pdbx_value_order,
@@ -394,6 +427,9 @@ fn FieldOf(comptime category: Category) type {
         .pdbx_struct_oper_list => OperField,
         .chem_comp_bond => BondField,
         .struct_conn => ConnField,
+        .entry => EntryField,
+        .@"struct" => StructField,
+        .chem_comp => CompField,
     };
 }
 
@@ -504,6 +540,11 @@ pub const Builder = struct {
     comp_bonds: std.ArrayList(ComponentBond) = .empty,
     links: std.ArrayList(PendingLink) = .empty,
     components: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
+    /// `_chem_comp.name` by the component's key.
+    component_names: std.AutoHashMapUnmanaged(u32, []const u8) = .empty,
+    /// `_entry.id` and `_struct.title`.
+    entry_id: []const u8 = "",
+    title: []const u8 = "",
     /// Atom index of each site a link names, once its row has been read.
     sites: std.AutoHashMapUnmanaged(u64, u32) = .empty,
     pending: ?Pending = null,
@@ -554,6 +595,12 @@ pub const Builder = struct {
                 .expression = get(values, GenField.oper_expression) orelse return,
                 .asyms = get(values, GenField.asym_id_list) orelse return,
             }),
+            .entry => self.entry_id = get(values, EntryField.id) orelse return,
+            .@"struct" => self.title = get(values, StructField.title) orelse return,
+            .chem_comp => try self.addComponentName(
+                get(values, CompField.id) orelse return,
+                get(values, CompField.name) orelse return,
+            ),
             .chem_comp_bond => try self.addComponentBond(
                 get(values, BondField.comp_id) orelse return,
                 get(values, BondField.atom_id_1) orelse return,
@@ -600,6 +647,10 @@ pub const Builder = struct {
 
     pub fn addRange(self: *Builder, ss: SecondaryStructure, asym: []const u8, beg: i32, end: i32) Allocator.Error!void {
         try self.ranges.append(self.scratch, .{ .asym = asym, .beg = @min(beg, end), .end = @max(beg, end), .ss = ss });
+    }
+
+    pub fn addComponentName(self: *Builder, comp: []const u8, name: []const u8) Allocator.Error!void {
+        try self.component_names.put(self.scratch, nameKey(comp), name);
     }
 
     /// `order` is `value_order` text: `doub`, `trip`, anything else single.
@@ -1067,6 +1118,32 @@ fn buildAssembly(s: *Structure, scratch: Allocator, builder: *const Builder, ass
     s.links = try arena.dupe(Link, links.items);
 }
 
+/// The assemblies a builder was told of, in the order of their first rows.
+/// One whose operators cannot be found is left out.
+fn assembliesOf(arena: Allocator, scratch: Allocator, builder: *const Builder) Allocator.Error![]Assembly {
+    var out: std.ArrayList(Assembly) = .empty;
+    const gens = builder.gens.items;
+    rows: for (gens, 0..) |gen, index| {
+        for (gens[0..index]) |earlier| {
+            if (std.mem.eql(u8, earlier.assembly, gen.assembly)) continue :rows;
+        }
+        var copies: usize = 0;
+        later: for (gens[index..], index..) |one, at| {
+            if (!std.mem.eql(u8, one.assembly, gen.assembly)) continue;
+            for (gens[index..at]) |seen| {
+                if (std.mem.eql(u8, seen.assembly, gen.assembly) and std.mem.eql(u8, seen.expression, one.expression)) continue :later;
+            }
+            const transforms = expandExpression(scratch, builder.opers.items, one.expression) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => continue :rows,
+            };
+            copies += transforms.len;
+        }
+        try out.append(scratch, .{ .id = try arena.dupe(u8, gen.assembly), .copies = copies });
+    }
+    return arena.dupe(Assembly, out.items);
+}
+
 /// Reads the drawing model from mmCIF text. `source` only has to live until
 /// this returns.
 pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Structure {
@@ -1275,7 +1352,11 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     var component_it = builder.components.iterator();
     for (components) |*component| {
         const entry = component_it.next().?;
-        component.* = .{ .key = entry.key_ptr.*, .id = try arena.dupe(u8, entry.value_ptr.*) };
+        component.* = .{
+            .key = entry.key_ptr.*,
+            .id = try arena.dupe(u8, entry.value_ptr.*),
+            .name = try arena.dupe(u8, builder.component_names.get(entry.key_ptr.*) orelse ""),
+        };
     }
     std.mem.sort(Component, components, {}, struct {
         fn less(_: void, x: Component, y: Component) bool {
@@ -1298,6 +1379,9 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
         try links.append(scratch, .{ .a = a, .b = b, .kind = link.kind, .order = link.order });
     }
     result.links = try arena.dupe(Link, links.items);
+    result.id = try arena.dupe(u8, builder.entry_id);
+    result.title = try arena.dupe(u8, builder.title);
+    result.assemblies = try assembliesOf(arena, scratch, builder);
     if (options.assembly) |assembly| try buildAssembly(&result, scratch, builder, assembly);
     return result;
 }
@@ -1445,6 +1529,56 @@ test "an assembly copies its chains once per operator" {
     try std.testing.expectEqual(@as(usize, 12), s.atoms.len);
 
     try std.testing.expectError(error.AssemblyNotFound, read(std.testing.allocator, source, .{ .assembly = "9" }));
+}
+
+test "the title, the components' names and the assemblies are kept" {
+    const source = demo ++
+        \\_entry.id DEMO
+        \\_struct.title
+        \\;A title
+        \\;
+        \\loop_
+        \\_chem_comp.id
+        \\_chem_comp.name
+        \\ALA ALANINE
+        \\ZN 'ZINC ION'
+        \\loop_
+        \\_pdbx_struct_oper_list.id
+        \\_pdbx_struct_oper_list.matrix[1][1]
+        \\_pdbx_struct_oper_list.matrix[1][2]
+        \\_pdbx_struct_oper_list.matrix[1][3]
+        \\_pdbx_struct_oper_list.vector[1]
+        \\_pdbx_struct_oper_list.matrix[2][1]
+        \\_pdbx_struct_oper_list.matrix[2][2]
+        \\_pdbx_struct_oper_list.matrix[2][3]
+        \\_pdbx_struct_oper_list.vector[2]
+        \\_pdbx_struct_oper_list.matrix[3][1]
+        \\_pdbx_struct_oper_list.matrix[3][2]
+        \\_pdbx_struct_oper_list.matrix[3][3]
+        \\_pdbx_struct_oper_list.vector[3]
+        \\1 1 0 0 0 0 1 0 0 0 0 1 0
+        \\2 -1 0 0 0 0 -1 0 0 0 0 1 0
+        \\loop_
+        \\_pdbx_struct_assembly_gen.assembly_id
+        \\_pdbx_struct_assembly_gen.oper_expression
+        \\_pdbx_struct_assembly_gen.asym_id_list
+        \\1 1 A
+        \\2 1,2 A
+        \\2 1,2 B
+        \\3 9 A
+        \\
+    ;
+    var s = try read(std.testing.allocator, source, .{});
+    defer s.deinit();
+    try std.testing.expectEqualStrings("DEMO", s.id);
+    try std.testing.expectEqualStrings("A title", s.title);
+    try std.testing.expectEqualStrings("ALANINE", s.componentName(nameKey("ALA")));
+    try std.testing.expectEqualStrings("", s.componentName(nameKey("XXX")));
+    // Assembly 3 names an operator the file lacks.
+    try std.testing.expectEqual(@as(usize, 2), s.assemblies.len);
+    try std.testing.expectEqualStrings("1", s.assemblies[0].id);
+    try std.testing.expectEqual(@as(usize, 1), s.assemblies[0].copies);
+    try std.testing.expectEqual(@as(usize, 2), s.assemblies[1].copies);
 }
 
 test "operator groups multiply, rightmost first" {
