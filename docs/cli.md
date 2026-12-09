@@ -375,7 +375,11 @@ cysteines, a glycosylated asparagine) are coloured the same way.
 `--pocket` does for those around the ligands, and `--paint
 <selection>=<hex>` colours residues over any colouring (in a cartoon the
 ribbon, on a surface the patch, of sticks the carbon atoms). `--paint` may
-be given several times; a later one is over an earlier one.
+be given several times; a later one is over an earlier one. The other
+atoms of painted sticks keep the colours of their elements, but where
+`--element-color` names their element (or `*`) the paint is over it:
+`--element-color '*=#1d1d1d' --paint ':RWF=#d12a1f'` draws warfarin all
+red among black ligands.
 
 ```sh
 zdepict 4hhb.cif --chain-ids auth \

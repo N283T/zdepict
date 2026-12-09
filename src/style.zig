@@ -616,7 +616,7 @@ pub const Scheme = struct {
     /// the group that is marked (and for the polymer residue that is,
     /// where a link shows its side chain).
     pub fn ligand(self: Scheme, a: structure.Atom) Rgb {
-        var base = elementColorIn(self.element_colors, a.element);
+        var base = self.elementOf(a);
         if (std.mem.eql(u8, &a.element, "C ")) {
             if (a.hetero) {
                 if (self.ligand_carbon) |chosen| base = chosen;
@@ -626,6 +626,18 @@ pub const Scheme = struct {
             if (self.painted.group(a.group)) |chosen| base = chosen;
         }
         return if (self.marks(a)) mix(base, highlight, 0.7) else base;
+    }
+
+    /// The colour of an atom's element: the built-in one, or the one
+    /// `element_colors` gives it, unless the atom's residue is painted,
+    /// which is over `element_colors` where they name its element.
+    fn elementOf(self: Scheme, a: structure.Atom) Rgb {
+        if (self.painted.group(a.group)) |chosen| {
+            for (self.element_colors) |entry| {
+                if (entry.element[0] == '*' or std.mem.eql(u8, &entry.element, &a.element)) return chosen;
+            }
+        }
+        return elementColorIn(self.element_colors, a.element);
     }
 
     /// `chosen` is the style that will be drawn, already resolved.
@@ -707,11 +719,11 @@ pub const Scheme = struct {
             if (by_element) return self.ligand(a);
             const base: Rgb = self.painted.group(a.group) orelse .{ 0xe8, 0x4a, 0x4a };
             if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.25);
-            if (isMetalOrHeavy(a.element)) return elementColorIn(self.element_colors, a.element);
+            if (isMetalOrHeavy(a.element)) return self.elementOf(a);
             return base;
         }
         const carbon = std.mem.eql(u8, &a.element, "C ");
-        if (by_element and !carbon) return elementColorIn(self.element_colors, a.element);
+        if (by_element and !carbon) return self.elementOf(a);
         const c = s.chains[chain_index.?];
         const base = self.painted.group(a.group) orelse
             if (residue_index) |r| self.residue(c, chain_index.?, r) else self.chain(c, chain_index.?);
@@ -758,6 +770,26 @@ test "a component's colours can be chosen by element" {
     try std.testing.expectEqual(elementColor("N ".*), elementColorIn(&some, "N ".*));
     try std.testing.expect(ElementColor.parse("Xyz", pink) == null);
     try std.testing.expect(ElementColor.parse("*C", pink) == null);
+}
+
+test "a painted ligand takes the paint over the element colours asked for" {
+    const red: Rgb = .{ 0xd1, 0x2a, 0x1f };
+    const black: Rgb = .{ 0x1d, 0x1d, 0x1d };
+    const all = [_]ElementColor{ElementColor.parse("*", black).?};
+    const painted = [_]?Rgb{ null, red };
+    var oxygen = std.mem.zeroes(structure.Atom);
+    oxygen.element = "O ".*;
+    oxygen.hetero = true;
+    oxygen.group = 1;
+    var scheme: Scheme = .{ .by = .element, .palette = .default, .element_colors = &all, .painted = .{ .groups = &painted } };
+    try std.testing.expectEqual(red, scheme.ligand(oxygen));
+    // Another ligand keeps the colour asked for, and without one asked for
+    // a painted ligand's oxygen keeps its own.
+    oxygen.group = 0;
+    try std.testing.expectEqual(black, scheme.ligand(oxygen));
+    oxygen.group = 1;
+    scheme.element_colors = &.{};
+    try std.testing.expectEqual(elementColor("O ".*), scheme.ligand(oxygen));
 }
 
 /// Radius of an atom's ball in a ball-and-stick drawing.
