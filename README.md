@@ -682,3 +682,11 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
 - BinaryCIF is read for entries, not for chemical components.
 - In SVG, painting is by depth order, so two ribbons that pass through each
   other's depth range can be layered wrongly where they cross.
+
+## License
+
+zmolsnap is licensed under the [MIT License](LICENSE). The code it includes
+from other projects, and their licences, are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); a viewer page carries the
+same notices in a comment at its top, so a page can be passed on as it is.
+Pictures and movies made with zmolsnap are yours.
