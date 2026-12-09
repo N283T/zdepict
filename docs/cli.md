@@ -58,6 +58,9 @@ What to draw:
                           file, or 'all' for every one (default: the
                           first)
       --hydrogens         Keep the hydrogens of a small molecule
+      --altloc <id>       Of a residue or ligand with alternate
+                          positions, draw this one where it has it
+                          (default: the first in the file, as A)
 
 Drawing:
       --style <name>      auto, cartoon, backbone, putty, sticks, balls,
@@ -92,7 +95,16 @@ Drawing:
                           'A=#d04a4a'. Several may be given, also as
                           'A=#d04a4a,B=#4a7cd0' or 'A,B=#d04a4a' (also
                           'A+B=#d04a4a'), and the id '*' is every
-                          chain not named.
+                          chain not named. Of an assembly, 'A#2' is
+                          the second copy of A alone (--list names
+                          them), in --chain-style and --solid too.
+      --ring-colors <hex,...>
+                          Colour the chains, of every copy, by their
+                          order round the axis the picture looks
+                          along (as --along gives it), clockwise from
+                          the top, the list over again past its end,
+                          such as '#d04a4a,#c8c8c8'; --chain-color is
+                          over it
       --chain-style <id>=<name>
                           Draw a chain in a style of its own, or not at
                           all with 'hidden', such as 'A=surface' or
@@ -178,6 +190,10 @@ Drawing:
                           Multiply the radius of the ligands' sticks
                           and spheres, so that ions are small stars or
                           bold dots (default: 1)
+      --water-scale <0.2-5>
+                          Multiply the radius of the waters' balls in
+                          place of --ligand-scale, so that they are
+                          fine beads beside bold ions (default: that)
       --waters            Draw the water of a crystal structure (HOH),
                           each oxygen a small ball, as a ligand
       --waters-within <A> Draw only the waters this near a polymer atom,
@@ -202,6 +218,11 @@ Drawing:
       --upright           Stand the longest extent up the picture, its
                           thinner end up, in place of across it; with
                           --along, the longest extent across the axis
+      --upright-end <end> thin or thick: the end that --upright puts
+                          up (implies it; default: thin)
+      --lengthwise        Lay the longest extent across the picture,
+                          the end --upright-end names to the right
+                          (implies --upright)
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
       --zoom <factor>     Enlarge about the centre (default: 1)
@@ -276,15 +297,19 @@ PNG only:
                           look, apart from --contrast (default: 1)
       --dots-color <hex>  Colour of the dots of the comic look
                           (default: a darker shade of what they lie
-                          on)
+                          on); with it --contrast sets how far the
+                          dots spread
       --dots-angle <deg>  Angle of the rows of the comic look's dots
                           (default: 45)
       --hatch-lines <0.2-5>
                           Multiply the spacing of the lines of the
                           hatch look; 0.5 is twice as fine (default: 1)
-      --hatch-color <hex> Colour of the lines of the hatch look
-                          (default: the ink's, tinted as --ink-tint
-                          says)
+      --hatch-color <hex> Colour of the lines of the hatch look, and of
+                          its outline unless --ink is given (default:
+                          the ink's, tinted as --ink-tint says)
+      --hatch-paper <hex> The paper the hatch look's shapes are printed
+                          on, which their colour tints (default: the
+                          background)
       --glow <0-8>        Reach of the glow of the neon look, as a
                           multiple of its own; 0 is none (default: 1)
       --no-shadow         No drop shadow
