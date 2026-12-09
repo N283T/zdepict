@@ -1858,10 +1858,19 @@ const trajectoryName = /\.(xtc|trr|dcd)$/i;
 // A structure, a trajectory of the structure that is up, or both at once.
 // An entry of the PDB by its ID, from the archive: the one thing the page
 // asks the network for, and only when it is told to.
+// Each archive's files for an entry, the first that answers being taken.
+// RCSB's BinaryCIF comes first: a fifth of the bytes of its mmCIF, read in
+// half the time, and the same picture. PDBe's BinaryCIF leaves the sheets
+// out and PDBj serves none to a page, so those two give mmCIF.
 const ARCHIVES = {
-  rcsb: { host: "files.rcsb.org", url: id => `https://files.rcsb.org/download/${id}.cif.gz`, ending: ".cif.gz" },
-  pdbe: { host: "www.ebi.ac.uk", url: id => `https://www.ebi.ac.uk/pdbe/entry-files/download/${id}.cif`, ending: ".cif" },
-  pdbj: { host: "data.pdbj.org", url: id => `https://data.pdbj.org/pub/pdb/data/structures/divided/mmCIF/${id.slice(1, 3)}/${id}.cif.gz`, ending: ".cif.gz" },
+  rcsb: { host: "rcsb.org", files: [
+    { url: id => `https://models.rcsb.org/${id}.bcif.gz`, ending: ".bcif.gz" },
+    { url: id => `https://files.rcsb.org/download/${id}.cif.gz`, ending: ".cif.gz" },
+  ] },
+  pdbe: { host: "www.ebi.ac.uk", files: [{ url: id => `https://www.ebi.ac.uk/pdbe/entry-files/download/${id}.cif`, ending: ".cif" }] },
+  pdbj: { host: "data.pdbj.org", files: [
+    { url: id => `https://data.pdbj.org/pub/pdb/data/structures/divided/mmCIF/${id.slice(1, 3)}/${id}.cif.gz`, ending: ".cif.gz" },
+  ] },
 };
 function archive() { return ARCHIVES[document.getElementById("fetchFrom").value] || ARCHIVES.rcsb; }
 function showArchive() { document.getElementById("pdbNote").textContent = "From " + archive().host + ", over the network."; }
@@ -1872,19 +1881,25 @@ async function fetchEntry(given) {
   if (fetching) return false;
   fetching = true;
   setStatus(`fetching ${id}…`);
-  let bytes = null;
+  let bytes = null, ending = "", why = "";
   const from = archive();
-  try {
-    const answer = await fetch(from.url(id));
-    if (answer.ok) bytes = new Uint8Array(await answer.arrayBuffer());
-    else notice = answer.status === 404 ? `there is no entry ${id} in the PDB` : `cannot fetch ${id}: the archive answered ${answer.status}`;
-  } catch {
-    notice = `cannot fetch ${id}: no answer from ${from.host}`;
+  for (const file of from.files) {
+    try {
+      const answer = await fetch(file.url(id));
+      if (answer.ok) {
+        bytes = new Uint8Array(await answer.arrayBuffer());
+        ending = file.ending;
+        break;
+      }
+      why = answer.status === 404 ? `there is no entry ${id} in the PDB` : `cannot fetch ${id}: the archive answered ${answer.status}`;
+    } catch {
+      why = `cannot fetch ${id}: no answer from ${from.host}`;
+    }
   }
   fetching = false;
-  if (!bytes) { setStatus(null); return false; }
+  if (!bytes) { notice = why; setStatus(null); return false; }
   fileBytes = bytes;
-  fileName = id + from.ending;
+  fileName = id + ending;
   component = "";
   tints.clear();
   shows.clear();
