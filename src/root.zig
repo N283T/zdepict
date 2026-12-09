@@ -577,11 +577,23 @@ pub const Loaded = struct {
     assigned_ss: bool = false,
     /// See `Summary.strands_missing`.
     strands_missing: bool = false,
+    /// Of an entry read at an alternate location asked for: the entry at
+    /// its first, which the view and a kept frame are taken from, so that
+    /// pictures of each alternate location lie over one another.
+    frame: ?structure.Structure = null,
 
     pub fn deinit(self: *Loaded) void {
         switch (self.subject) {
             inline else => |*subject| subject.deinit(),
         }
+        if (self.frame) |*model| model.deinit();
+    }
+
+    /// The entry the view and a kept frame are taken from: `frame` where
+    /// there is one, else the entry drawn.
+    pub fn framing(self: *const Loaded) *const structure.Structure {
+        if (self.frame) |*model| return model;
+        return &self.subject.entry;
     }
 
     pub fn summary(self: *const Loaded) Summary {
@@ -621,27 +633,46 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    var model = try structure.read(gpa, source, .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null, .altloc = options.altloc });
-    if (options.waters_within) |reach| model.keepWatersNear(gpa, reach) catch |err| {
-        model.deinit();
-        return err;
-    };
-    var loaded = try adopt(gpa, model, options, null);
+    const reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null, .altloc = options.altloc };
+    var loaded = try adopt(gpa, try readEntry(gpa, source, reading, options.waters_within), options, null);
     errdefer loaded.deinit();
+    if (options.altloc != null) {
+        // The view and the kept frame are those of the first alternate
+        // location, whichever is drawn.
+        var first = reading;
+        first.altloc = null;
+        loaded.frame = try readEntry(gpa, source, first, options.waters_within);
+        const shape = try shapeOf(gpa, loaded.framing());
+        defer gpa.free(shape);
+        loaded.view = orient.principalView(shape);
+        loaded.radius = radiusOf(loaded.view, shape, 4.0);
+        try loaded.subject.entry.rankRound(loaded.view);
+    }
     if (options.along) |fold| {
-        const entry = &loaded.subject.entry;
+        const entry = loaded.framing();
         if (fold > orient.max_fold) return error.NoSymmetryAxis;
         const axis = orient.symmetryAxis(entry.rotations, fold) orelse
             (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
         loaded.view = orient.along(loaded.view, axis);
     }
     if (options.upright) {
-        const shape = try shapeOf(gpa, &loaded.subject.entry);
+        const shape = try shapeOf(gpa, loaded.framing());
         defer gpa.free(shape);
         loaded.view = orient.stand(gpa, loaded.view, shape, options.stand);
     }
     if (options.along != null or options.upright) try loaded.subject.entry.rankRound(loaded.view);
     return loaded;
+}
+
+/// Reads an entry, with only the waters near the polymer where `waters_within`
+/// asks for that.
+fn readEntry(gpa: std.mem.Allocator, source: []const u8, reading: structure.Options, waters_within: ?f32) LoadError!structure.Structure {
+    var model = try structure.read(gpa, source, reading);
+    if (waters_within) |reach| model.keepWatersNear(gpa, reach) catch |err| {
+        model.deinit();
+        return err;
+    };
+    return model;
 }
 
 /// The orders of the symmetry axes `--along` can look down in what
@@ -810,9 +841,15 @@ fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) st
 pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
     const view = turned(loaded.view, options.turn);
     return switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options)),
+        .entry => |*model| solid.extent(framedModel(loaded, options), view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style)),
     };
+}
+
+/// The entry the picture is fitted to: the one drawn, or with `keep_frame`
+/// the one the frame is taken from (`Loaded.framing`).
+fn framedModel(loaded: *const Loaded, options: Options) *const structure.Structure {
+    return if (options.keep_frame) loaded.framing() else &loaded.subject.entry;
 }
 
 /// What `loaded` draws covers of the view plane: `extent` without
@@ -951,7 +988,7 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
 
 fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style) solid.Box {
     var box: solid.Box = switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, framedStyle(options, chosen), framed(options)),
+        .entry => solid.extent(framedModel(loaded, options), view, framedStyle(options, chosen), framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, chosen),
     };
     if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
@@ -2027,6 +2064,42 @@ test "a kept frame is the same whichever waters are shown" {
     const fitted = extent(&all, .{});
     const bare = extent(&dry, .{});
     try std.testing.expect(fitted.max[0] - fitted.min[0] + fitted.max[1] - fitted.min[1] > bare.max[0] - bare.min[0] + bare.max[1] - bare.min[1] + 10);
+}
+
+test "the view and a kept frame are the same at every alternate location" {
+    const gpa = std.testing.allocator;
+    // A ligand whose B position lies far from its A one.
+    const alternates =
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_alt_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA . ALA A 1 0.0 0.0 0.0
+        \\C CA . ALA A 2 3.8 0.0 0.0
+        \\C CA . ALA A 3 7.0 2.0 0.5
+        \\C CA . ALA A 4 10.0 0.0 1.0
+        \\C C1 A LIG B . 3.0 4.0 1.0
+        \\C C2 A LIG B . 4.0 5.0 1.0
+        \\C C1 B LIG B . 3.0 -9.0 6.0
+        \\C C2 B LIG B . 4.0 -10.0 6.0
+        \\
+    ;
+    var first = try load(gpa, alternates, .{});
+    defer first.deinit();
+    var second = try load(gpa, alternates, .{ .altloc = "B" });
+    defer second.deinit();
+    try std.testing.expectEqual(first.view, second.view);
+    const kept = extent(&first, .{ .keep_frame = true });
+    try std.testing.expectEqual(kept, extent(&second, .{ .keep_frame = true }));
+    // What is drawn is the B position all the same.
+    try std.testing.expect(extent(&second, .{}).min[1] < kept.min[1] - 3 or extent(&second, .{}).max[1] > kept.max[1] + 3);
 }
 
 test "a kept frame puts every atom at the same pixel whatever the style and look" {

@@ -60,7 +60,9 @@ What to draw:
       --hydrogens         Keep the hydrogens of a small molecule
       --altloc <id>       Of a residue or ligand with alternate
                           positions, draw this one where it has it
-                          (default: the first in the file, as A)
+                          (default: the first in the file, as A); a
+                          water or ligand placed at another alone is
+                          left out
 
 Drawing:
       --style <name>      auto, cartoon, backbone, putty, sticks, balls,
@@ -362,6 +364,17 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   `--altloc B` turns it over. Every picture and `--where` show the same
   atoms. There is no way to draw all of them at once: the bonds and the
   trace would join one position to the other.
+- What exists at one alternate location alone, such as a water placed
+  only in conformation A, belongs to that conformation and is left out of
+  the others: `1m1q --waters` has 251 waters without a letter, 21 at `A`
+  alone and 23 at `B` alone, and draws 272 by default and with `--altloc
+  A`, 274 with `--altloc B`. A residue whose alternates are all at other
+  letters than the one asked for (`C` and `D` where `B` is asked for)
+  keeps its first, as before.
+- The view, its centre and the frame of `--keep-frame` are those of the
+  entry at its first alternate location whatever `--altloc` says, so that
+  `--keep-frame` shots at `A` and at `B` lie exactly over one another:
+  every atom without alternates is at the same pixel in both.
 - PQR files are read as PDB format, whether their atom records are in
   PDB's columns or set apart by spaces (with a chain id or without).
 - A file with `chem_comp_atom` and no `atom_site` is a chemical component

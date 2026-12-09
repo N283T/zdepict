@@ -54,7 +54,9 @@ const usage =
     \\      --hydrogens         Keep the hydrogens of a small molecule
     \\      --altloc <id>       Of a residue or ligand with alternate
     \\                          positions, draw this one where it has it
-    \\                          (default: the first in the file, as A)
+    \\                          (default: the first in the file, as A); a
+    \\                          water or ligand placed at another alone is
+    \\                          left out
     \\
     \\Drawing:
     \\      --style <name>      auto, cartoon, backbone, putty, sticks, balls,
