@@ -196,13 +196,14 @@ shot inside-neon.png 1hsg --style surface --look neon --fill 2
 # --where-centroid writes where the ligand is in the picture; its line goes
 # into the section's text.
 where=$("$bin" --width 480 --height 360 --where-centroid ':MK1' -o "$out/finer-where.png" "$(entry 1hsg)")
-section "Finer control" "One option at a time. \`--glass\` gives the glass one colour and \`--ligands-over\` draws the ligands over it; \`--glass-shade 0\` leaves the glass unshaded, an even veil over a dark background. \`--solid\` keeps a chain opaque under the glass of the others, and \`--over\` lifts any selection over the glass, here the chromophore of GFP in one colour (\`--over-color\`). \`--along 5\` looks down a five-fold axis, of a virus capsid or of a ring of five chains. \`--hide-ligands\` leaves out what crystallisation added, \`--ligand-color\` and \`--ligand-scale\` pick out one ligand, and \`--chain-color '*=...'\` colours every chain but those named. The AlphaFold model of calmodulin, coloured by its confidence, is from the [AlphaFold Protein Structure Database](https://alphafold.ebi.ac.uk) (CC BY 4.0), as RCSB carries it. \`--where-centroid ':MK1'\` writes where the inhibitor of the last picture is, in pixels from its top left corner:
+section "Finer control" "One option at a time. \`--glass\` gives the glass one colour and \`--ligands-over\` draws the ligands over it; \`--glass-rim 1\` clears the glass face-on and leaves it dense where it turns away, as glass does, with a light outline (\`--glass-ink\`) and a light edge (\`--glass-rim-color\`) over a dark background. \`--solid\` keeps a chain opaque under the glass of the others, and \`--over\` lifts any selection over the glass, here the chromophore of GFP in one colour (\`--over-color\`). \`--along 5\` looks down a five-fold axis, of a virus capsid or of a ring of five chains. \`--hide-ligands\` leaves out what crystallisation added, \`--ligand-color\` and \`--ligand-scale\` pick out one ligand, and \`--chain-color '*=...'\` colours every chain but those named. \`--backbone-scale 0.4\` thins the tube of the backbone style to filaments and \`--dots 2\` enlarges the comic look's dots. The AlphaFold model of calmodulin, coloured by its confidence, is from the [AlphaFold Protein Structure Database](https://alphafold.ebi.ac.uk) (CC BY 4.0), as RCSB carries it. \`--where-centroid ':MK1'\` writes where the inhibitor of the last picture is, in pixels from its top left corner:
 
 \`\`\`text
 $where
 \`\`\`"
 shot finer-glass-over.png 1hsg --style surface --see-through 0.4 --glass '#ffffff' --ligands-over
-shot finer-glass-shade.png 1hsg --style surface --see-through 0.5 --glass '#ffffff' --glass-shade 0 --ligands-over --background '#0a0a14'
+shot finer-glass-rim-dark.png 1hsg --style surface --see-through 0.25 --glass-rim 1 --glass-ink '#ffffff' --glass-rim-color '#ffffff' --within cartoon --background '#0a0a14'
+shot finer-glass-rim.png 1ema --style surface --see-through 0.25 --glass '#9cc8ff' --glass-rim 1 --within cartoon
 shot finer-solid.png 4hhb --style surface --see-through 0.3 --solid A
 shot finer-over.png 1ema --style surface --see-through 0.4 --glass '#ffffff' --over ':CRO' --over-color '#e0309a'
 shot finer-along-capsid.png 1stm --assembly 1 --along 5
@@ -211,6 +212,8 @@ shot finer-hide-ligands.png 2rh1 --hide-ligands SO4,BU1,ACM,12P,GLC
 shot finer-ligand-color.png 1mbn --ligand-color 'HEM=#e03030' --ligand-scale 1.6
 shot finer-chain-color-all.png 4hhb --chain-color '*=#d8d8d8,A=#d04a4a'
 shot finer-plddt.png AF_AFP0DP23F1 --color plddt
+shot finer-backbone-scale.png 1aon --style backbone --backbone-scale 0.4
+shot finer-dots.png 1crn --style atoms --look comic --dots 2
 cell finer-where.png "1hsg --where-centroid :MK1"
 
 section "Assemblies and large structures" "\`--assembly\` builds a biological assembly from the entry's operations. A very large structure is drawn coarser by itself."
@@ -253,8 +256,9 @@ shot light-glow-0.png 1ubq --look neon --glow 0
 shot light-glow-4.png 1ubq --look neon --glow 4
 shot light-neon-none.png 1ubq --look neon --background none
 
-section "View" "The view is chosen so that the structure shows its broad side; turn, enlarge and move it from there."
+section "View" "The view is chosen so that the structure shows its broad side; turn, enlarge and move it from there. \`--upright\` stands its longest extent up the picture instead."
 shot view-auto.png 1gfl
+shot view-upright.png 1ema --upright
 shot view-rotate.png 1gfl --rotate 90,0,0
 shot view-zoom.png 1gfl --zoom 1.8
 shot view-pan.png 1gfl --zoom 1.8 --pan 0.25,0.2
