@@ -524,7 +524,8 @@ The gear beside them opens Settings, which the browser remembers:
 - **Spin**: how fast and which way Spin turns the view.
 - **Mouse**: `zmolsnap` (drag turns, right-drag moves) or `3-button`, as in
   ChimeraX and PyMOL (drag turns, middle-drag moves, right-drag zooms).
-- **Menu bar**: which entries are on the bar, and in which order.
+- **Menu bar**: which entries are on the bar, and in which order: untick one
+  to take it off, drag one by its dots to move it.
 - **Moving view**: `auto` gives up smoothness or frames where the graphics
   processor cannot keep pace; `full` never does.
 
