@@ -920,8 +920,13 @@ a little. Of the two ends the thinner goes up and the bulk down, as a
 tower stands on its base (the sign of the third moment of the backbone
 and ligands along that axis). No one rule suits every shape: a Y such as
 an antibody has its bulk in its arms and stands on them, and
-`--rotate 0,0,180` turns it over; `--rotate` applies after `--upright` in
-any case. With `--along` the view still looks down the axis and the
+`--upright-end thick` stands it on its stem, the bulk up (as
+`--rotate 0,0,180` would; `--upright-end` implies `--upright`).
+`--lengthwise` lays the same extent across the picture instead, for a
+wide page or a filament run along a line, with the end `--upright-end`
+names (the thinner by default) to the right; it implies `--upright`
+too, and suits a wide picture. `--rotate` applies after both in any
+case. With `--along` the view still looks down the axis and the
 picture is turned about it in the same way. A tall picture suits it:
 `--width 600 --height 900`.
 

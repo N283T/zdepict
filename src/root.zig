@@ -63,6 +63,9 @@ pub const Options = struct {
     /// up it, thinner end up (`orient.upright`); after `along`, before
     /// `turn`.
     upright: bool = false,
+    /// With `upright`: the thicker end up, or the extent laid across the
+    /// picture (`orient.Stand`).
+    stand: orient.Stand = .{},
     /// Keep the water of the entry and draw it with the ligands, each
     /// oxygen a small ball.
     waters: bool = false,
@@ -612,7 +615,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         try points.ensureTotalCapacity(gpa, c.atoms.len);
         for (c.atoms) |atom| points.appendAssumeCapacity(atom.pos);
         var view = orient.principalView(points.items);
-        if (options.upright) view = orient.upright(gpa, view, points.items);
+        if (options.upright) view = orient.stand(gpa, view, points.items, options.stand);
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
@@ -633,7 +636,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     if (options.upright) {
         const shape = try shapeOf(gpa, &loaded.subject.entry);
         defer gpa.free(shape);
-        loaded.view = orient.upright(gpa, loaded.view, shape);
+        loaded.view = orient.stand(gpa, loaded.view, shape, options.stand);
     }
     if (options.along != null or options.upright) try loaded.subject.entry.rankRound(loaded.view);
     return loaded;

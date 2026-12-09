@@ -212,6 +212,11 @@ const usage =
     \\      --upright           Stand the longest extent up the picture, its
     \\                          thinner end up, in place of across it; with
     \\                          --along, the longest extent across the axis
+    \\      --upright-end <end> thin or thick: the end that --upright puts
+    \\                          up (implies it; default: thin)
+    \\      --lengthwise        Lay the longest extent across the picture,
+    \\                          the end --upright-end names to the right
+    \\                          (implies --upright)
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
@@ -410,7 +415,7 @@ const valued = [_][]const u8{
     "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
     "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
     "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
-    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",         "--water-scale",  "--ring-colors",
+    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",         "--water-scale",  "--ring-colors",   "--upright-end",
 };
 
 /// The options whose value is one colour.
@@ -695,6 +700,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.draw.ligand_scale = v;
+    } else if (eql(u8, name, "--upright-end")) {
+        if (eql(u8, value, "thick")) o.stand.thick_up = true else if (eql(u8, value, "thin")) o.stand.thick_up = false else return false;
+        o.upright = true;
     } else if (eql(u8, name, "--water-scale")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -1051,6 +1059,9 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.waters = true;
         } else if (eql(u8, arg, "--upright")) {
             args.options.upright = true;
+        } else if (eql(u8, arg, "--lengthwise")) {
+            args.options.upright = true;
+            args.options.stand.lengthwise = true;
         } else if (eql(u8, arg, "--reassign-ss")) {
             args.options.reassign_ss = true;
         } else if (eql(u8, arg, "--list")) {
