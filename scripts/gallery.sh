@@ -183,6 +183,16 @@ shot chain-style.png 2btf --chain-style A=surface
 shot chain-hidden.png 4hhb --chain-style B=hidden,D=hidden
 shot glycans.png 6vxx --color entity --palette pastel
 
+section "Seeing inside" "\`--see-through\` draws the surface as glass over the rest, \`--within\` the chains under it. \`ligands-only\` and \`--keep-frame\` give the parts of one picture in one frame."
+shot inside-surface.png 1hsg --style surface
+shot inside-glass.png 1hsg --style surface --see-through 0.35 --ligands spheres
+shot inside-within.png 1hsg --style surface --see-through 0.4 --within cartoon
+shot inside-ligands.png 1hsg --chain-style "*=ligands-only" --keep-frame
+shot inside-sticker.png 1hsg --style surface --see-through 0.4 --within cartoon --look sticker
+shot inside-blueprint.png 1hsg --chain-style A=surface --see-through 0.3 --look blueprint
+shot inside-chalk.png 1hsg --look chalk --fill 2
+shot inside-neon.png 1hsg --style surface --look neon --fill 2
+
 section "Assemblies and large structures" "\`--assembly\` builds a biological assembly from the entry's operations. A very large structure is drawn coarser by itself."
 shot assembly-1stm.png 1stm --assembly 1
 shot assembly-4rhv.png 4rhv --assembly 1 --color entity --palette pastel
