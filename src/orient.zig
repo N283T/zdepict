@@ -227,6 +227,19 @@ pub fn along(view: View, axis: Vec3) View {
     return .{ .center = view.center, .rotation = .{ x, vec.cross(z, x), z } };
 }
 
+/// `view` turned so that `axis` runs up the picture, the turn as small as
+/// it can be: the axis's end nearer up goes up, and of the views with the
+/// axis upright the one that looks most nearly as `view` did. Looking down
+/// another axis that is square to it (`along`), it only turns the picture
+/// about its centre.
+pub fn standAxis(view: View, axis: Vec3) View {
+    const y = if (vec.dot(axis, view.rotation[1]) < 0) vec.scale(axis, -1) else axis;
+    var z = vec.sub(view.rotation[2], vec.scale(y, vec.dot(view.rotation[2], y)));
+    if (vec.length(z) < 1e-3) z = vec.sub(view.rotation[0], vec.scale(y, vec.dot(view.rotation[0], y)));
+    z = vec.normalizeOr(z, .{ 0, 0, 1 });
+    return .{ .center = view.center, .rotation = .{ vec.cross(y, z), y, z } };
+}
+
 /// `view` turned about the axis toward the reader so that the longer side
 /// of the smallest box around `points` in the picture runs up it (of the
 /// boxes about as small, the most drawn out): the
@@ -556,4 +569,18 @@ test "principalView lays the longest extent across the picture" {
     // Right-handed.
     const r = view.rotation;
     try std.testing.expectApproxEqAbs(@as(f32, 1), vec.dot(vec.cross(r[0], r[1]), r[2]), 1e-5);
+}
+
+test "an axis stood up runs up the picture, and one square to the view only turns it" {
+    const view: View = .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity };
+    const tilted = standAxis(view, vec.normalizeOr(.{ 1, 1, 1 }, .{ 0, 1, 0 }));
+    const up = vec.apply(tilted.rotation, vec.normalizeOr(.{ 1, 1, 1 }, .{ 0, 1, 0 }));
+    try std.testing.expectApproxEqAbs(@as(f32, 1), up[1], 1e-5);
+    // Square to the line of sight: the view still looks along z.
+    const turned = standAxis(view, .{ 1, 0, 0 });
+    try std.testing.expectApproxEqAbs(@as(f32, 1), turned.rotation[2][2], 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), turned.rotation[1][0], 1e-5);
+    // The rows stay a right-handed frame.
+    const z = vec.cross(tilted.rotation[0], tilted.rotation[1]);
+    for (0..3) |k| try std.testing.expectApproxEqAbs(tilted.rotation[2][k], z[k], 1e-5);
 }

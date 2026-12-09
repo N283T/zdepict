@@ -221,6 +221,9 @@ const usage =
     \\      --upright           Stand the longest extent up the picture, its
     \\                          thinner end up, in place of across it; with
     \\                          --along, the longest extent across the axis
+    \\      --upright-axis <n>  Stand an n-fold symmetry axis up the picture,
+    \\                          found as for --along; with --along, the
+    \\                          picture is only turned about its centre
     \\      --upright-end <end> thin or thick: the end that --upright puts
     \\                          up (implies it; default: thin)
     \\      --lengthwise        Lay the longest extent across the picture,
@@ -429,19 +432,19 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",             "--output",         "--format",         "--width",          "--height",       "--background",    "--style",
-    "--color",        "--palette",        "--ligands",        "--links",          "--smooth",       "--look",          "--outline",
-    "--fog",          "--supersample",    "--assembly",       "--colors",         "--rotate",       "--zoom",          "--component",
-    "--pan",          "--out-dir",        "--inputs",         "-j",               "--jobs",         "-t",              "--trajectory",
-    "--fps",          "--first",          "--last",           "--stride",         "--frames",       "--smooth-frames", "--occlusion",
-    "--chain-color",  "--ligand-carbon",  "--helix",          "--nucleic",        "--chain-style",  "--chain-ids",     "--pocket",
-    "--sticks",       "--paint",          "--ink-tint",       "--detail",         "--contrast",     "--gloss",         "--glow",
-    "--saturation",   "--scale",          "--element-color",  "--see-through",    "--within",       "--fill",          "--glass",
-    "--hide-ligands", "--solid",          "--along",          "--ligand-color",   "--ligand-scale", "--over",          "--trim-margin",
-    "--where",        "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",    "--glass-ink",     "--glass-rim-color",
-    "--over-color",   "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",         "--hatch-lines",   "--waters-within",
-    "--hatch-angle",  "--hatch-color",    "--dots-color",     "--dots-angle",     "--altloc",       "--water-scale",   "--ring-colors",
-    "--upright-end",  "--copy-colors",    "--hatch-paper",
+    "-o",                "--output",        "--format",         "--width",          "--height",         "--background",    "--style",
+    "--color",           "--palette",       "--ligands",        "--links",          "--smooth",         "--look",          "--outline",
+    "--fog",             "--supersample",   "--assembly",       "--colors",         "--rotate",         "--zoom",          "--component",
+    "--pan",             "--out-dir",       "--inputs",         "-j",               "--jobs",           "-t",              "--trajectory",
+    "--fps",             "--first",         "--last",           "--stride",         "--frames",         "--smooth-frames", "--occlusion",
+    "--chain-color",     "--ligand-carbon", "--helix",          "--nucleic",        "--chain-style",    "--chain-ids",     "--pocket",
+    "--sticks",          "--paint",         "--ink-tint",       "--detail",         "--contrast",       "--gloss",         "--glow",
+    "--saturation",      "--scale",         "--element-color",  "--see-through",    "--within",         "--fill",          "--glass",
+    "--hide-ligands",    "--solid",         "--along",          "--upright-axis",   "--ligand-color",   "--ligand-scale",  "--over",
+    "--trim-margin",     "--where",         "--where-centroid", "--where-b",        "--glass-shade",    "--glass-rim",     "--glass-ink",
+    "--glass-rim-color", "--over-color",    "--over-scale",     "--backbone-scale", "--surface-smooth", "--dots",          "--hatch-lines",
+    "--waters-within",   "--hatch-angle",   "--hatch-color",    "--dots-color",     "--dots-angle",     "--altloc",        "--water-scale",
+    "--ring-colors",     "--upright-end",   "--copy-colors",    "--hatch-paper",
 };
 
 /// The options whose value is one colour.
@@ -768,6 +771,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const n = std.fmt.parseInt(u32, value, 10) catch return false;
         if (n < 2 or n > 360) return false;
         o.along = n;
+    } else if (eql(u8, name, "--upright-axis")) {
+        const n = std.fmt.parseInt(u32, value, 10) catch return false;
+        if (n < 2 or n > 360) return false;
+        o.upright_axis = n;
     } else if (eql(u8, name, "--component")) {
         if (eql(u8, value, "all")) args.all_components = true else o.component = value;
     } else if (eql(u8, name, "--rotate")) {
@@ -980,7 +987,7 @@ const Batch = struct {
 /// name does not say it.
 fn reason(err: anyerror) []const u8 {
     return switch (err) {
-        error.NoSymmetryAxis => "no symmetry axis of the order --along asks for: no two operators of the assembly, nor two chains of one entity, differ by that turn",
+        error.NoSymmetryAxis => "no symmetry axis of the order --along or --upright-axis asks for: no two operators of the assembly, nor two chains of one entity, differ by that turn",
         else => @errorName(err),
     };
 }
@@ -989,11 +996,12 @@ fn reason(err: anyerror) []const u8 {
 /// orders there are, so that a ring of six made as two rings of three
 /// (which has a three-fold axis and no six-fold one) says what to ask for.
 fn noAxis(io: std.Io, gpa: std.mem.Allocator, name: []const u8, source: []const u8, options: zdepict.Options) void {
-    const fold = options.along orelse return;
     const found = zdepict.symmetryFolds(gpa, source, options) catch {
         fail(io, "{s}: {s}", .{ name, reason(error.NoSymmetryAxis) });
         return;
     };
+    // The order missing: that of --along, unless it is found.
+    const fold = if (options.along) |n| (if (n <= zdepict.orient.max_fold and found.isSet(n)) options.upright_axis orelse n else n) else options.upright_axis orelse return;
     var buffer: [512]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buffer);
     writeFolds(&w, fold, found, options.assembly != null) catch {};

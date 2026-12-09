@@ -58,6 +58,9 @@ pub const Options = struct {
     /// view: one of the assembly's operators (`orient.symmetryAxis`), else
     /// one that relates chains of one entity (`orient.chainAxis`).
     along: ?u32 = null,
+    /// Stand the axis of this order up the picture (`orient.standAxis`),
+    /// found as for `along`; after `along` and `upright`, before `turn`.
+    upright_axis: ?u32 = null,
     /// Turn the view about the axis toward the reader so that the longer
     /// side of the smallest box around the structure in the picture runs
     /// up it, thinner end up (`orient.upright`); after `along`, before
@@ -665,6 +668,13 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         defer gpa.free(shape);
         loaded.view = orient.stand(gpa, loaded.view, shape, options.stand);
     }
+    if (options.upright_axis) |fold| {
+        const entry = loaded.framing();
+        if (fold > orient.max_fold) return error.NoSymmetryAxis;
+        const axis = orient.symmetryAxis(entry.rotations, fold) orelse
+            (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
+        loaded.view = orient.standAxis(loaded.view, axis);
+    }
     // The chains of a ring are ranked round it as the picture shows them,
     // turned.
     try loaded.subject.entry.rankRound(turned(loaded.view, options.turn));
@@ -690,6 +700,7 @@ pub fn symmetryFolds(gpa: std.mem.Allocator, source: []const u8, options: Option
     var found: orient.Folds = .empty;
     var without = options;
     without.along = null;
+    without.upright_axis = null;
     var loaded = try load(gpa, source, without);
     defer loaded.deinit();
     const entry = switch (loaded.subject) {

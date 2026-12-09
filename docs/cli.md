@@ -1093,6 +1093,19 @@ It applies to PNG, SVG and movies that turn the structure; the viewer
 does not take it. A movie and `--format html` stop with the same message
 when there is no such axis.
 
+`--upright-axis 7` stands a seven-fold axis up the picture instead of
+looking down it: a pore or a barrel seen from the side, its axis
+vertical, as `3o44 --assembly 1 --upright-axis 7` or `3anz --assembly 1
+--upright-axis 7` stands the heptamer. The axis is found as for
+`--along`, with the same message where there is none. The view turns as
+little as it can from the automatic one (after `--upright`, if given):
+of the axis's two ends the one nearer the top goes up, so `--rotate
+0,0,180` stands the picture on its other end and `--rotate 0,90,0` turns
+it about the axis. With `--along`, which looks down one axis, it stands
+another axis square to that one up the picture, turning the picture
+about its centre only. Of an entry that holds two rings, such as `3anz`
+without `--assembly`, the axis is that of the first ring.
+
 `--scale` sets the picture's scale in pixels per Angstrom instead of
 fitting it, so that pictures of different structures can be laid side by
 side at one scale; what does not fit in `--width` and `--height` is cut
