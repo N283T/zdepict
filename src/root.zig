@@ -143,6 +143,8 @@ pub const Options = struct {
     dots: f32 = 1,
     /// See `paint.Options.hatch_gap`.
     hatch_gap: ?f32 = null,
+    /// See `paint.Options.hatch_scale`.
+    hatch_lines: f32 = 1,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
     /// With `trim`: the margin instead, there and in fitting the picture.
@@ -1374,6 +1376,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .saturation = std.math.clamp(options.saturation, 0, 5),
         .dot_cell = dotCellFor(options),
         .dot_scale = options.dots,
+        .hatch_scale = options.hatch_lines,
         .hatch_gap = hatchGapFor(options),
         .ink = options.ink,
     });
@@ -2138,6 +2141,25 @@ test "with a rim, denser glass is still denser face-on" {
     try std.testing.expect(glassFaceOn(0.8, 1) > 4 * glassFaceOn(0.25, 1));
     try std.testing.expect(glassFaceOn(0.8, 1) > glassFaceOn(0.5, 1) + 0.2);
     try std.testing.expectEqual(@as(f32, 1), glassFaceOn(1, 1));
+}
+
+test "the hatch look's lines are spaced as asked" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    var hatch: Options = .{ .width = 800, .height = 600, .supersample = 1, .draw = .{ .look = .hatch, .style = .surface } };
+    var plain = try rasterize(gpa, &loaded, hatch);
+    defer plain.deinit(gpa);
+    hatch.hatch_lines = 0.5;
+    var fine = try rasterize(gpa, &loaded, hatch);
+    defer fine.deinit(gpa);
+    try std.testing.expect(!std.mem.eql(u8, plain.rgba, fine.rgba));
+    // The look's own spacing at 800 pixels is 4.96.
+    hatch.hatch_lines = 1;
+    hatch.hatch_gap = 0.5 * 4.96;
+    var given = try rasterize(gpa, &loaded, hatch);
+    defer given.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, given.rgba, fine.rgba);
 }
 
 test "the comic look's dots are scaled as a cell that much larger would make them" {

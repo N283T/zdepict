@@ -253,6 +253,9 @@ const usage =
     \\                          (default: 1); 2 is clearly brighter
     \\      --dots <0.2-5>      Multiply the size of the dots of the comic
     \\                          look, apart from --contrast (default: 1)
+    \\      --hatch-lines <0.2-5>
+    \\                          Multiply the spacing of the lines of the
+    \\                          hatch look; 0.5 is twice as fine (default: 1)
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -364,7 +367,7 @@ const valued = [_][]const u8{
     "--saturation",   "--scale",          "--element-color",  "--see-through",  "--within",       "--fill",          "--glass",
     "--hide-ligands", "--solid",          "--along",          "--ligand-color", "--ligand-scale", "--over",          "--trim-margin",
     "--where",        "--where-centroid", "--where-b",        "--glass-shade",  "--glass-rim",    "--glass-ink",     "--glass-rim-color",
-    "--over-color",   "--over-scale",     "--backbone-scale", "--dots",
+    "--over-color",   "--over-scale",     "--backbone-scale", "--dots",         "--hatch-lines",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -649,6 +652,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
         o.fill = v;
+    } else if (eql(u8, name, "--hatch-lines")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.hatch_lines = v;
     } else if (eql(u8, name, "--dots")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;

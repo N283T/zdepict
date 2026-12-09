@@ -673,7 +673,12 @@ that is not the `--width` asked for: with `--trim`, where the lines grow
 with `--width` and the dots would otherwise stay those of the smaller
 picture, and below 364 pixels. The lines of `hatch` go with them the same
 way: 4.96 pixels apart in a picture 800 pixels wide, never closer than 3.5
-without `--scale-lines`.
+without `--scale-lines`. Either way they follow the width, so that a large
+engraving has as many lines across as a small one and looks coarse at
+full size: `--hatch-lines 0.5` sets them half as far apart (twice as fine),
+`--hatch-lines 2` twice as far, from 0.2 to 5, as `--dots` sizes the
+dots of `comic`. `--width 3200 --hatch-lines 0.25` keeps the 5-pixel lines
+of an 800-pixel picture.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's
