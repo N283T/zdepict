@@ -42,7 +42,8 @@ Output:
       --height <px>       Image height (default: 600)
       --background <hex>  Background colour such as '#ffffff', or
                           'none' for a transparent one in every look
-                          (default: transparent, or the look's own)
+                          (default: transparent, or the look's own
+                          paper for blueprint, chalk, neon and hatch)
 
 What to draw:
       --assembly <id>     Draw this biological assembly instead of the
@@ -116,6 +117,12 @@ Drawing:
       --pan <x,y>         Move the picture right and down by these parts
                           of its width and height, such as 0.1,-0.05
                           (default: 0,0)
+      --scale <px/A>      Draw at this many pixels per Angstrom instead
+                          of fitting the picture: pictures drawn with
+                          one scale can be laid side by side
+      --trim              Make a PNG only as large as what is drawn and
+                          its margin; --width and --height are then
+                          the most it may be
 
 Movies:
   -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -157,9 +164,13 @@ PNG only:
                           colour, 1 the look's own (default: 1)
       --gloss <0-5>       Strength of the highlight; 0 is matt
                           (default: 1)
+      --saturation <0-5>  Strength of the colours: 1 is the look's own.
+                          sketch, hatch and chalk keep more of the
+                          colour as it rises (default: 1)
+      --scale-lines       Take --outline as the width in a picture 800
+                          pixels wide, and widen it with the picture
       --glow <0-8>        Reach of the glow of the neon look, as a
-                          multiple of its own; 0 is none
-                          (default: 1)
+                          multiple of its own; 0 is none (default: 1)
       --no-shadow         No drop shadow
       --occlusion <0-3>   Contact shadows: darkens what lies behind its
                           surroundings; 0 for none (default: 1)
@@ -233,7 +244,8 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 
 `--chain-style A=surface,C=hidden` draws single chains in a style of their
 own, or leaves them out; the rest keep `--style`. Ligands are drawn as
-before, also those beside a hidden chain.
+before. A hidden chain takes the ligands deposited with it along: those
+that share its `auth_asym_id`, such as the haem of a haemoglobin chain.
 
 Both options name a chain by its `label_asym_id`, the id the file keeps for
 itself. `--chain-ids auth` makes them take `auth_asym_id`, the id the
@@ -355,6 +367,14 @@ that way: `toon`, `flat`, `soft`, `sketch`, `comic`, `neon`, `pixel`,
   line's width.
 
 `hatch`, `blueprint`, `chalk` and `neon` bring their own background;
+`--saturation` sets how strong the colours are. `sketch`, `hatch` and
+`chalk` are pale by design and keep more of the colour as it rises
+(`--look hatch --saturation 3`); in the other looks it is the colours'
+saturation, with 0 for grey. `--outline` is a width in pixels; with
+`--scale-lines` it is the width in a picture 800 pixels wide and grows with
+the picture, so that a large picture shown small has the lines of a small
+one.
+
 `--background` replaces it, and `--background none` leaves it out, for
 laying the picture on a backdrop of your own. The glow of `neon` is then
 translucent light, made for a dark one.
@@ -367,6 +387,15 @@ x,y,z` turns that view by degrees about the picture's axes `--zoom`
 enlarges it about the centre and `--pan x,y` moves it by parts of the
 picture's width and height. The viewer's Save panel writes all three for
 the view that is on show.
+
+`--scale` sets the picture's scale in pixels per Angstrom instead of
+fitting it, so that pictures of different structures can be laid side by
+side at one scale; what does not fit in `--width` and `--height` is cut
+off. `--trim` makes a PNG only as large as what is drawn and its margin,
+with `--width` and `--height` as the most it may be: `--scale 6 --trim
+--width 4000 --height 4000` is a picture of whatever size the structure
+needs at six pixels per Angstrom. `-v` reports the size and the scale of
+the PNG it wrote.
 
 ## Chemical components
 

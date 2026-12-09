@@ -180,7 +180,7 @@ shot ligand-none.png 1atp --ligands none
 shot pocket.png 1atp --pocket 4 --zoom 2.2
 shot sticks-selection.png 1mbn --sticks "within 5 of :HEM" --zoom 1.3
 shot chain-style.png 2btf --chain-style A=surface
-shot chain-hidden.png 1tgh --chain-style A=hidden
+shot chain-hidden.png 4hhb --chain-style B=hidden,D=hidden
 shot glycans.png 6vxx --color entity --palette pastel
 
 section "Assemblies and large structures" "\`--assembly\` builds a biological assembly from the entry's operations. A very large structure is drawn coarser by itself."
@@ -216,6 +216,9 @@ shot light-fog-0.png 1aon --fog 0
 shot light-fog-1.png 1aon --fog 1
 shot light-no-shadow.png 1ubq --no-shadow
 shot light-background-none.png 1ubq --look hatch --background none
+shot color-saturation-0.png 4hhb --saturation 0
+shot color-saturation-sketch.png 4hhb --look sketch --saturation 3
+shot color-saturation-hatch.png 4hhb --look hatch --saturation 3
 shot light-glow-0.png 1ubq --look neon --glow 0
 shot light-glow-4.png 1ubq --look neon --glow 4
 shot light-neon-none.png 1ubq --look neon --background none
@@ -225,6 +228,10 @@ shot view-auto.png 1gfl
 shot view-rotate.png 1gfl --rotate 90,0,0
 shot view-zoom.png 1gfl --zoom 1.8
 shot view-pan.png 1gfl --zoom 1.8 --pan 0.25,0.2
+shot view-scale-1ubq.png 1ubq --scale 5
+shot view-scale-4hhb.png 4hhb --scale 5
+shot view-scale-trim.png 1ubq --scale 5 --trim
+shot view-scale-lines.png 1gfl --outline 3 --scale-lines
 
 section "SVG" "Flat shapes that stay sharp at any size. The looks \`sticker\` and \`silhouette\` apply." 3
 shot svg-cartoon.svg 4hhb

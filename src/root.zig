@@ -70,6 +70,15 @@ pub const Options = struct {
     box: ?solid.Box = null,
     width: u32 = 800,
     height: u32 = 600,
+    /// Pixels per Angstrom, instead of the scale that fits the picture to
+    /// its width and height; what does not fit is cut off.
+    scale: ?f32 = null,
+    /// Make the picture only as large as what is drawn and its margin:
+    /// the width and height are then the most it may be (see `sized`).
+    trim: bool = false,
+    /// Take the outline's width as that of a picture 800 pixels wide and
+    /// widen it with the picture.
+    scale_lines: bool = false,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
     /// `null` leaves the background transparent, or gives the look's own
@@ -89,6 +98,8 @@ pub const Options = struct {
     gloss: f32 = 1,
     /// Reach of the glow of `neon`, as a multiple of its own.
     glow: f32 = 1,
+    /// Strength of the colours (see `paint.Options.saturation`).
+    saturation: f32 = 1,
     /// The drop shadow on the background.
     shadow: bool = true,
     /// Strength of the contact shadows, 0 to 1: the darkening of what lies
@@ -108,6 +119,10 @@ pub const Summary = struct {
     style: style.Style = .auto,
     look: style.Look = .auto,
     assigned_ss: bool = false,
+    /// Of a PNG: pixels per Angstrom, and the picture's size.
+    scale: f32 = 0,
+    width: u32 = 0,
+    height: u32 = 0,
     /// Id of the chemical component, when that is what was drawn.
     component: ?[]const u8 = null,
 };
@@ -259,6 +274,8 @@ pub const Image = struct {
     rgba: []u8,
     style: style.Style,
     look: style.Look,
+    /// Pixels per Angstrom.
+    scale: f32 = 0,
 
     pub fn deinit(self: *Image, gpa: std.mem.Allocator) void {
         gpa.free(self.rgba);
@@ -296,8 +313,65 @@ const Placement = struct { scale: f32, origin_x: f32, origin_y: f32, cell: u32 }
 /// The outline's width in pixels: the one asked for, else the look's own.
 /// The pixel look has one width, or none.
 fn outlineFor(options: Options, look: style.Look) f32 {
-    const asked = options.outline orelse return paint.outlineOf(look);
-    return if (look == .pixel and asked > 0) paint.outlineOf(look) else asked;
+    const own = paint.outlineOf(look);
+    if (look == .pixel) return if (options.outline == null or options.outline.? > 0) own else 0;
+    const grow: f32 = if (options.scale_lines) @as(f32, @floatFromInt(options.width)) / 800 else 1;
+    return (options.outline orelse own) * grow;
+}
+
+/// Room left around what is drawn, in pixels of the picture, as two parts:
+/// one that does not depend on the picture's width and the share of the
+/// width that does.
+fn roomOf(options: Options, look: style.Look, cell: u32) [2]f32 {
+    const shadow = options.shadow and look != .pixel;
+    var share: f32 = 0;
+    if (shadow or options.steady) share += 0.02;
+    // The sticker's border is as wide as the shadow's blur and a quarter.
+    if (look == .sticker and !options.steady) share += 0.016;
+    const outline_room: f32 = if (options.steady) 0 else outlineFor(options, look);
+    return .{ options.margin / @as(f32, @floatFromInt(cell)) + outline_room, share };
+}
+
+/// `options` with the width and height that `trim` asks for: those of
+/// what is drawn at the picture's scale, with its margin, and never more
+/// than the ones given. Without `trim` they are returned as they are.
+pub fn sized(loaded: *const Loaded, options: Options) Options {
+    if (!options.trim) return options;
+    const view = turned(loaded.view, options.turn);
+    const is_compound = loaded.subject == .compound;
+    const chosen: style.Style = switch (loaded.subject) {
+        .entry => |*model| solid.resolveStyle(model, options.draw.style),
+        .compound => if (options.draw.style == .atoms) .atoms else .cartoon,
+    };
+    const look = resolveLook(options.draw.look, chosen, is_compound);
+    if (look == .pixel) return options;
+    const placed = place(loaded, options, view, chosen, look, 1);
+    const box = boxOf(loaded, options, view, chosen);
+    const room = roomOf(options, look, 1);
+    var out = options;
+    // The room's share of the width is of the new width: solve for it.
+    const wide = ((box.max[0] - box.min[0]) * placed.scale + 2 * room[0]) / (1 - 2 * room[1]);
+    const high = (box.max[1] - box.min[1]) * placed.scale + 2 * (room[0] + room[1] * wide);
+    out.width = @min(options.width, @max(@as(u32, @intFromFloat(@ceil(wide))), 1));
+    out.height = @min(options.height, @max(@as(u32, @intFromFloat(@ceil(high))), 1));
+    // Keep the scale found for the larger picture, and its lines.
+    out.scale = placed.scale;
+    if (options.scale_lines) {
+        out.outline = outlineFor(options, look);
+        out.scale_lines = false;
+    }
+    out.trim = false;
+    return out;
+}
+
+fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style) solid.Box {
+    var box: solid.Box = switch (loaded.subject) {
+        .entry => |*model| solid.extent(model, view, chosen, options.draw),
+        .compound => |*c| solid.compoundExtent(c, view, chosen),
+    };
+    if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
+    if (options.box) |given| box = given;
+    return box;
 }
 
 fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style, look: style.Look, ss: u32) Placement {
@@ -306,26 +380,17 @@ fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: sty
     const w: f32 = @floatFromInt(width * ss);
     const h: f32 = @floatFromInt(@max(options.height / cell, 1) * ss);
     const cell_f: f32 = @floatFromInt(cell);
-    const outline = outlineFor(options, look);
-    const shadow = options.shadow and look != .pixel;
-    var box: solid.Box = switch (loaded.subject) {
-        .entry => |*model| solid.extent(model, view, chosen, options.draw),
-        .compound => |*c| solid.compoundExtent(c, view, chosen),
-    };
-    if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
-    if (options.box) |given| box = given;
+    const box = boxOf(loaded, options, view, chosen);
     // Leave room for the outline and the drop shadow. A steady picture
     // keeps the shadow's room and leaves the outline to the margin, whatever
     // is drawn: its scale must not change as the outline, the shadow or the
     // look does.
-    const shadow_room: f32 = if (shadow or options.steady) 0.02 * @as(f32, @floatFromInt(width)) else 0;
-    const outline_room: f32 = if (options.steady) 0 else outline;
-    // The sticker's border is as wide as the shadow's blur and a quarter.
-    const border_room: f32 = if (look == .sticker and !options.steady) 0.016 * @as(f32, @floatFromInt(width)) else 0;
-    const margin = (options.margin / cell_f + outline_room + shadow_room + border_room) * @as(f32, @floatFromInt(ss));
+    const room = roomOf(options, look, cell);
+    const margin = (room[0] + room[1] * @as(f32, @floatFromInt(width))) * @as(f32, @floatFromInt(ss));
     const extent_x = @max(box.max[0] - box.min[0], 1e-3);
     const extent_y = @max(box.max[1] - box.min[1], 1e-3);
     var out: Placement = .{ .scale = @min(@max(w - 2 * margin, 1) / extent_x, @max(h - 2 * margin, 1) / extent_y), .origin_x = 0, .origin_y = 0, .cell = cell };
+    if (options.scale) |asked| out.scale = asked * @as(f32, @floatFromInt(ss)) / cell_f;
     out.origin_x = 0.5 * w - 0.5 * (box.min[0] + box.max[0]) * out.scale;
     out.origin_y = 0.5 * h + 0.5 * (box.min[1] + box.max[1]) * out.scale;
     if (options.zoom != 1) {
@@ -548,8 +613,10 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         .contrast = std.math.clamp(options.contrast, 0, 2),
         .gloss = std.math.clamp(options.gloss, 0, 2),
         .glow = std.math.clamp(options.glow, 0, 8),
+        .saturation = std.math.clamp(options.saturation, 0, 5),
     });
-    if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look };
+    const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
+    if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale };
 
     // Pixel art has no soft edges and few colours: harden the alpha, cut
     // the colours down, and repeat every pixel `cell` times each way.
@@ -565,7 +632,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
             big[(y * options.width + x) * 4 ..][0..4].* = reduced.palette[reduced.indices[sy * width + sx]];
         }
     }
-    return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look };
+    return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look, .scale = drawn_scale };
 }
 
 /// Writes `loaded` as an image in `options.format`.
@@ -635,8 +702,11 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, o
             summary.style = drawn.style;
         },
         .png => {
-            var image = try rasterize(gpa, loaded, options);
+            var image = try rasterize(gpa, loaded, sized(loaded, options));
             defer image.deinit(gpa);
+            summary.scale = image.scale;
+            summary.width = image.width;
+            summary.height = image.height;
             if (options.colors == 0) {
                 try png.write(gpa, w, image.width, image.height, image.rgba);
             } else {
@@ -682,6 +752,49 @@ const tiny =
     \\ZN ZN ZN B . 3.0 4.0 1.0
     \\
 ;
+
+test "a trimmed picture is no larger than what is drawn, at the same scale" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const given: Options = .{ .width = 400, .height = 400, .scale = 12, .trim = true };
+    const fitted = sized(&loaded, given);
+    try std.testing.expect(fitted.width < 400 and fitted.height < 400);
+    try std.testing.expect(fitted.width > fitted.height);
+    var image = try rasterize(gpa, &loaded, fitted);
+    defer image.deinit(gpa);
+    try std.testing.expectApproxEqAbs(@as(f32, 12), image.scale, 1e-3);
+    // Something is drawn near both sides: within the margin, the shadow's
+    // room and the padding of the extent.
+    var left = image.width;
+    var right: u32 = 0;
+    for (0..image.height) |y| {
+        for (0..image.width) |x| {
+            if (image.rgba[(y * image.width + x) * 4 + 3] < 255) continue;
+            left = @min(left, @as(u32, @intCast(x)));
+            right = @max(right, @as(u32, @intCast(x)));
+        }
+    }
+    try std.testing.expect(left < 70 and image.width - right < 70);
+}
+
+test "hiding a chain hides the hetero atoms that carry its id" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const hidden = [_]style.ChainStyle{.{ .asym = "B", .style = null }};
+    var with = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .box = .{ .min = .{ -8, -8 }, .max = .{ 8, 8 } } });
+    defer with.deinit(gpa);
+    var without = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .box = .{ .min = .{ -8, -8 }, .max = .{ 8, 8 } }, .draw = .{ .chain_styles = &hidden } });
+    defer without.deinit(gpa);
+    var covered = [2]usize{ 0, 0 };
+    for ([_]*const Image{ &with, &without }, &covered) |image, *count| {
+        for (0..image.rgba.len / 4) |i| {
+            if (image.rgba[i * 4 + 3] == 255) count.* += 1;
+        }
+    }
+    try std.testing.expect(covered[1] > 0 and covered[1] < covered[0]);
+}
 
 test "render writes a deterministic SVG" {
     var first: std.Io.Writer.Allocating = .init(std.testing.allocator);

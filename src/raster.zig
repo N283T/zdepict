@@ -140,6 +140,15 @@ pub const Target = struct {
 
     /// A triangle with a colour at each corner, blended across it.
     pub fn blended(self: *Target, p: [3]Vec3, n: [3]Vec3, colors: [3]Rgb, id: u32) void {
+        self.owned(p, n, colors, .{ id, id, id });
+    }
+
+    /// A triangle whose corners may belong to different objects: each
+    /// point then takes the colour and the id of the corner it is nearest
+    /// to. Corners of one object blend their colours.
+    pub fn owned(self: *Target, p: [3]Vec3, n: [3]Vec3, colors: [3]Rgb, ids: [3]u32) void {
+        const id = ids[0];
+        const shared = ids[1] != id or ids[2] != id;
         if (self.record) |mesh| return mesh.blended(p, n, colors, id);
         const plain = std.mem.eql(u8, &colors[0], &colors[1]) and std.mem.eql(u8, &colors[0], &colors[2]);
         var px: [3]f32 = undefined;
@@ -175,6 +184,12 @@ pub const Target = struct {
                 if (normal[2] < 0) normal = vec.scale(normal, -1);
                 self.depth[i] = z;
                 self.normal[i] = normal;
+                if (shared) {
+                    const nearest: usize = if (w0 >= w1 and w0 >= w2) 0 else if (w1 >= w2) 1 else 2;
+                    self.albedo[i] = colors[nearest];
+                    self.id[i] = ids[nearest];
+                    continue;
+                }
                 if (plain) {
                     self.albedo[i] = colors[0];
                 } else {
@@ -194,6 +209,24 @@ pub const Target = struct {
         self.triangle(.{ p[0], p[2], p[3] }, .{ n[0], n[2], n[3] }, rgb, id);
     }
 };
+
+test "a triangle shared by two objects is split between them" {
+    var target = try Target.init(std.testing.allocator, 20, 20);
+    defer target.deinit(std.testing.allocator);
+    target.scale = 1;
+    target.origin_x = 0;
+    target.origin_y = 20;
+    const up: Vec3 = .{ 0, 0, 1 };
+    target.owned(.{ .{ 0, 0, 0 }, .{ 20, 0, 0 }, .{ 0, 20, 0 } }, .{ up, up, up }, .{ .{ 255, 0, 0 }, .{ 0, 0, 255 }, .{ 255, 0, 0 } }, .{ 1, 2, 1 });
+    // Near the second corner the pixels are its own, unmixed; elsewhere
+    // the first object's.
+    const near = 18 * 20 + 16;
+    try std.testing.expectEqual(@as(u32, 2), target.id[near]);
+    try std.testing.expectEqual(Rgb{ 0, 0, 255 }, target.albedo[near]);
+    const far = 18 * 20 + 2;
+    try std.testing.expectEqual(@as(u32, 1), target.id[far]);
+    try std.testing.expectEqual(Rgb{ 255, 0, 0 }, target.albedo[far]);
+}
 
 test "a sphere covers its disc and is nearest at the centre" {
     var target = try Target.init(std.testing.allocator, 20, 20);
