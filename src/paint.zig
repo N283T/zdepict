@@ -58,6 +58,10 @@ pub const Options = struct {
     /// How far the glow of `neon` reaches, as a multiple of the look's
     /// own; 0 is none.
     glow: f32 = 1,
+    /// How strong the colours are: 1 is the look's own, 0 none. The pale
+    /// looks (`sketch`, `hatch`, `chalk`) keep more of the colour as it
+    /// rises; the others grow more or less saturated.
+    saturation: f32 = 1,
 };
 
 /// The outline width, in pixels, a look is drawn with unless another is
@@ -546,6 +550,12 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         var lit: f32 = 1;
                         var highlight: f32 = 0;
                         var c: [3]f32 = undefined;
+                        const strength = options.saturation;
+                        const pale = look == .sketch or look == .hatch or look == .chalk;
+                        if (strength != 1 and !pale and look != .blueprint) {
+                            const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
+                            for (0..3) |k| base[k] = std.math.clamp(grey + (base[k] - grey) * strength, 0, 255);
+                        }
                         switch (look) {
                             .auto, .toon, .pixel => {
                                 lit = 0.66 + 0.20 * smoothstep(0.24, 0.30, lambert) + 0.14 * smoothstep(0.66, 0.72, lambert);
@@ -567,7 +577,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             .sketch => {
                                 // Grey tones on paper, with a hint of the colour.
                                 const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
-                                for (0..3) |k| base[k] = 0.80 * (0.5 * 255 + 0.5 * grey) + 0.20 * base[k];
+                                const kept = @min(0.20 * strength, 1);
+                                for (0..3) |k| base[k] = (1 - kept) * (0.5 * 255 + 0.5 * grey) + kept * base[k];
                                 lit = 0.78 + 0.14 * smoothstep(0.20, 0.30, lambert) + 0.10 * smoothstep(0.62, 0.72, lambert);
                             },
                             .comic => {
@@ -590,7 +601,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 // An engraving: tone is the number of line
                                 // directions laid over the paper.
                                 const tone = std.math.clamp((0.25 + 0.75 * @max(lambert, 0)) * (1 - occlusion) + 0.5 * fog, 0, 1);
-                                for (0..3) |k| base[k] = paper[k] + (base[k] - paper[k]) * 0.20;
+                                for (0..3) |k| base[k] = paper[k] + (base[k] - paper[k]) * @min(0.20 * strength, 1);
                                 var lines: f32 = 0;
                                 if (tone < 0.74 and phase(xf + yf, hatch_gap * 1.4142) < 0.24) lines = 1;
                                 if (tone < 0.46 and phase(xf - yf, hatch_gap * 1.4142) < 0.24) lines = 1;
@@ -606,7 +617,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 const amount = (0.16 + 0.26 * smoothstep(0.20, 0.34, lambert) + 0.20 * smoothstep(0.62, 0.74, lambert)) *
                                     (0.50 + 0.50 * grain(x * 2 / ss + 7919, y * 2 / ss));
                                 for (0..3) |k| {
-                                    const pastel = base[k] + (255 - base[k]) * 0.45;
+                                    const pastel = base[k] + (255 - base[k]) * @min(0.45 / @max(strength, 0.01), 1);
                                     base[k] = paper[k] + (pastel - paper[k]) * amount;
                                 }
                             },
@@ -665,8 +676,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                     }
                     if (glow[0].len > 0) {
                         // A wider glow is thinner: make up some of it.
-                        const strength = 1.35 * @max(1, @sqrt(options.glow));
-                        const shine: [3]f32 = .{ strength * glow[0][i], strength * glow[1][i], strength * glow[2][i] };
+                        const reach_gain = 1.35 * @max(1, @sqrt(options.glow));
+                        const shine: [3]f32 = .{ reach_gain * glow[0][i], reach_gain * glow[1][i], reach_gain * glow[2][i] };
                         if (alpha < 1) {
                             // Nothing behind to brighten: the shine itself
                             // is what shows, as strongly as it is bright.
@@ -741,6 +752,23 @@ test "a look's paper can be left out, and a glow then shows as light" {
     try std.testing.expect(partly >= 2);
     const centre = (100 * 200 + 100) * 4;
     for (0..4) |k| try std.testing.expectEqual(papered[centre + k], bare[centre + k]);
+}
+
+test "saturation gives the pale looks more of the colour" {
+    var target = try Target.init(std.testing.allocator, 90, 90);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 12);
+    target.sphere(.{ 0, 0, 0 }, 1, .{ 220, 60, 30 }, 1);
+    for ([_]style.Look{ .sketch, .hatch, .toon }) |look| {
+        var spread = [2]i32{ 0, 0 };
+        for ([_]f32{ 1, 3 }, &spread) |saturation, *one| {
+            const pixels = try finish(std.testing.allocator, &target, .{ .look = look, .supersample = 3, .saturation = saturation, .transparent = true });
+            defer std.testing.allocator.free(pixels);
+            const centre = (15 * 30 + 15) * 4;
+            one.* = @as(i32, pixels[centre]) - @as(i32, pixels[centre + 2]);
+        }
+        try std.testing.expect(spread[1] > spread[0]);
+    }
 }
 
 test "a sticker has a white border around its silhouette" {

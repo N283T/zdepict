@@ -94,8 +94,8 @@ Ligands are drawn with the structure. Side chains come with `--pocket` or `--sti
 <table>
 <tr><td width="25%"><img src="gallery/ligand-auto.png" alt="1atp"></td><td width="25%"><img src="gallery/ligand-spheres.png" alt="1atp --ligands spheres"></td><td width="25%"><img src="gallery/ligand-none.png" alt="1atp --ligands none"></td><td width="25%"><img src="gallery/pocket.png" alt="1atp --pocket 4 --zoom 2.2"></td></tr>
 <tr><td><code>1atp</code></td><td><code>1atp --ligands spheres</code></td><td><code>1atp --ligands none</code></td><td><code>1atp --pocket 4 --zoom 2.2</code></td></tr>
-<tr><td width="25%"><img src="gallery/sticks-selection.png" alt="1mbn --sticks within 5 of :HEM --zoom 1.3"></td><td width="25%"><img src="gallery/chain-style.png" alt="2btf --chain-style A=surface"></td><td width="25%"><img src="gallery/chain-hidden.png" alt="1tgh --chain-style A=hidden"></td><td width="25%"><img src="gallery/glycans.png" alt="6vxx --color entity --palette pastel"></td></tr>
-<tr><td><code>1mbn --sticks within 5 of :HEM --zoom 1.3</code></td><td><code>2btf --chain-style A=surface</code></td><td><code>1tgh --chain-style A=hidden</code></td><td><code>6vxx --color entity --palette pastel</code></td></tr>
+<tr><td width="25%"><img src="gallery/sticks-selection.png" alt="1mbn --sticks within 5 of :HEM --zoom 1.3"></td><td width="25%"><img src="gallery/chain-style.png" alt="2btf --chain-style A=surface"></td><td width="25%"><img src="gallery/chain-hidden.png" alt="4hhb --chain-style B=hidden,D=hidden"></td><td width="25%"><img src="gallery/glycans.png" alt="6vxx --color entity --palette pastel"></td></tr>
+<tr><td><code>1mbn --sticks within 5 of :HEM --zoom 1.3</code></td><td><code>2btf --chain-style A=surface</code></td><td><code>4hhb --chain-style B=hidden,D=hidden</code></td><td><code>6vxx --color entity --palette pastel</code></td></tr>
 </table>
 
 ## Assemblies and large structures
@@ -131,8 +131,10 @@ The sliders of the viewer, as options. Each look starts from values of its own.
 <tr><td><code>1ubq --contrast 0</code></td><td><code>1ubq --contrast 2</code></td><td><code>1ubq --gloss 4</code></td><td><code>1ubq --occlusion 3</code></td></tr>
 <tr><td width="25%"><img src="gallery/light-fog-0.png" alt="1aon --fog 0"></td><td width="25%"><img src="gallery/light-fog-1.png" alt="1aon --fog 1"></td><td width="25%"><img src="gallery/light-no-shadow.png" alt="1ubq --no-shadow"></td><td width="25%"><img src="gallery/light-background-none.png" alt="1ubq --look hatch --background none"></td></tr>
 <tr><td><code>1aon --fog 0</code></td><td><code>1aon --fog 1</code></td><td><code>1ubq --no-shadow</code></td><td><code>1ubq --look hatch --background none</code></td></tr>
-<tr><td width="25%"><img src="gallery/light-glow-0.png" alt="1ubq --look neon --glow 0"></td><td width="25%"><img src="gallery/light-glow-4.png" alt="1ubq --look neon --glow 4"></td><td width="25%"><img src="gallery/light-neon-none.png" alt="1ubq --look neon --background none"></td><td width="25%"></td></tr>
-<tr><td><code>1ubq --look neon --glow 0</code></td><td><code>1ubq --look neon --glow 4</code></td><td><code>1ubq --look neon --background none</code></td><td></td></tr>
+<tr><td width="25%"><img src="gallery/color-saturation-0.png" alt="4hhb --saturation 0"></td><td width="25%"><img src="gallery/color-saturation-sketch.png" alt="4hhb --look sketch --saturation 3"></td><td width="25%"><img src="gallery/color-saturation-hatch.png" alt="4hhb --look hatch --saturation 3"></td><td width="25%"><img src="gallery/light-glow-0.png" alt="1ubq --look neon --glow 0"></td></tr>
+<tr><td><code>4hhb --saturation 0</code></td><td><code>4hhb --look sketch --saturation 3</code></td><td><code>4hhb --look hatch --saturation 3</code></td><td><code>1ubq --look neon --glow 0</code></td></tr>
+<tr><td width="25%"><img src="gallery/light-glow-4.png" alt="1ubq --look neon --glow 4"></td><td width="25%"><img src="gallery/light-neon-none.png" alt="1ubq --look neon --background none"></td><td width="25%"></td><td width="25%"></td></tr>
+<tr><td><code>1ubq --look neon --glow 4</code></td><td><code>1ubq --look neon --background none</code></td><td></td><td></td></tr>
 </table>
 
 ## View
@@ -142,6 +144,8 @@ The view is chosen so that the structure shows its broad side; turn, enlarge and
 <table>
 <tr><td width="25%"><img src="gallery/view-auto.png" alt="1gfl"></td><td width="25%"><img src="gallery/view-rotate.png" alt="1gfl --rotate 90,0,0"></td><td width="25%"><img src="gallery/view-zoom.png" alt="1gfl --zoom 1.8"></td><td width="25%"><img src="gallery/view-pan.png" alt="1gfl --zoom 1.8 --pan 0.25,0.2"></td></tr>
 <tr><td><code>1gfl</code></td><td><code>1gfl --rotate 90,0,0</code></td><td><code>1gfl --zoom 1.8</code></td><td><code>1gfl --zoom 1.8 --pan 0.25,0.2</code></td></tr>
+<tr><td width="25%"><img src="gallery/view-scale-1ubq.png" alt="1ubq --scale 5"></td><td width="25%"><img src="gallery/view-scale-4hhb.png" alt="4hhb --scale 5"></td><td width="25%"><img src="gallery/view-scale-trim.png" alt="1ubq --scale 5 --trim"></td><td width="25%"><img src="gallery/view-scale-lines.png" alt="1gfl --outline 3 --scale-lines"></td></tr>
+<tr><td><code>1ubq --scale 5</code></td><td><code>4hhb --scale 5</code></td><td><code>1ubq --scale 5 --trim</code></td><td><code>1gfl --outline 3 --scale-lines</code></td></tr>
 </table>
 
 ## SVG

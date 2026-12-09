@@ -114,6 +114,12 @@ const usage =
     \\      --pan <x,y>         Move the picture right and down by these parts
     \\                          of its width and height, such as 0.1,-0.05
     \\                          (default: 0,0)
+    \\      --scale <px/A>      Draw at this many pixels per Angstrom instead
+    \\                          of fitting the picture: pictures drawn with
+    \\                          one scale can be laid side by side
+    \\      --trim              Make a PNG only as large as what is drawn and
+    \\                          its margin; --width and --height are then
+    \\                          the most it may be
     \\
     \\Movies:
     \\  -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -155,6 +161,11 @@ const usage =
     \\                          colour, 1 the look's own (default: 1)
     \\      --gloss <0-5>       Strength of the highlight; 0 is matt
     \\                          (default: 1)
+    \\      --saturation <0-5>  Strength of the colours: 1 is the look's own.
+    \\                          sketch, hatch and chalk keep more of the
+    \\                          colour as it rises (default: 1)
+    \\      --scale-lines       Take --outline as the width in a picture 800
+    \\                          pixels wide, and widen it with the picture
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -180,7 +191,7 @@ const Exit = struct {
     const usage_error: u8 = 2;
 };
 
-const max_chain_colors = 128;
+const max_chain_colors = 4096;
 
 const Args = struct {
     inputs: std.ArrayList([]const u8) = .empty,
@@ -216,7 +227,7 @@ const Args = struct {
 
 fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
     var buffer: [1024]u8 = undefined;
-    const text = std.fmt.bufPrint(&buffer, "zdepict: " ++ format ++ "\n", args) catch "zdepict: error\n";
+    const text = std.fmt.bufPrint(&buffer, "zdepict: " ++ format ++ "\n", args) catch "zdepict: error (the message was too long to print)\n";
     std.Io.File.stderr().writeStreamingAll(io, text) catch {};
 }
 
@@ -228,6 +239,7 @@ const valued = [_][]const u8{
     "--fps",         "--first",         "--last",     "--stride",  "--frames",      "--smooth-frames", "--occlusion",
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
+    "--saturation",  "--scale",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -407,6 +419,14 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 5)) return false;
         o.gloss = v;
+    } else if (eql(u8, name, "--saturation")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0 and v <= 5)) return false;
+        o.saturation = v;
+    } else if (eql(u8, name, "--scale")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v > 0 and v <= 1000)) return false;
+        o.scale = v;
     } else if (eql(u8, name, "--glow")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
@@ -505,6 +525,7 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
         fail(io, "{s}: component, {d} atoms, style {s}, look {s}, {d} bytes", .{
             name, summary.atoms, @tagName(summary.style), @tagName(summary.look), bytes,
         });
+        if (summary.scale > 0) fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
         return;
     }
     fail(io, "{s}: {d} chains, {d} residues, {d} atoms ({d} hetero), style {s}, look {s}, secondary structure {s}, {d} bytes", .{
@@ -514,6 +535,7 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
         @tagName(summary.look), if (summary.assigned_ss) "assigned" else "recorded",
         bytes,
     });
+    if (summary.scale > 0) fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
 }
 
 pub fn main(init: std.process.Init) !u8 {
@@ -538,6 +560,10 @@ pub fn main(init: std.process.Init) !u8 {
             args.verbose = true;
         } else if (eql(u8, arg, "--reassign-ss")) {
             args.options.reassign_ss = true;
+        } else if (eql(u8, arg, "--trim")) {
+            args.options.trim = true;
+        } else if (eql(u8, arg, "--scale-lines")) {
+            args.options.scale_lines = true;
         } else if (eql(u8, arg, "--no-shadow")) {
             args.options.shadow = false;
         } else if (eql(u8, arg, "--no-align")) {

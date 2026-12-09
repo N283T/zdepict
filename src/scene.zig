@@ -128,19 +128,50 @@ const Builder = struct {
     }
 };
 
+/// Whether the hetero atoms of the chain with this ordinal are hidden (see
+/// `Passes`).
+pub fn heteroHiddenBy(s: *const structure.Structure, options: style.Options, default: style.Style, ordinal: u32) bool {
+    if (options.chain_styles.len == 0) return false;
+    if (options.chainStyle(s.chainId(ordinal, options.chain_ids), default) == null) return true;
+    const auth = s.chainId(ordinal, .auth);
+    if (auth.len == 0) return false;
+    for (s.chains) |chain| {
+        if (!std.mem.eql(u8, chain.auth, auth)) continue;
+        if (options.chainStyle(chain.id(options.chain_ids), default) == null) return true;
+    }
+    return false;
+}
+
 /// The styles a picture is drawn in. Chains may each have their own, so a
 /// picture is drawn in passes, one per style, each over the chains of that
 /// style. Atoms that belong to no chain, and all hetero atoms, go with the
-/// picture's own style.
+/// picture's own style. A hetero atom is hidden when its own chain id is,
+/// and with the hidden chain whose author id it shares: the chain a ligand
+/// was deposited with.
 pub const Passes = struct {
     default: style.Style,
     /// Per chain; `null` for a hidden one.
     per_chain: []?style.Style,
+    /// By the ordinal of an atom's chain, modulo the length: whether the
+    /// hetero atoms that carry it are hidden.
+    hetero_hidden: []bool = &.{},
 
     pub fn init(scratch: Allocator, s: *const structure.Structure, options: style.Options, default: style.Style) Allocator.Error!Passes {
         const per_chain = try scratch.alloc(?style.Style, s.chains.len);
         for (s.chains, per_chain) |chain, *one| one.* = options.chainStyle(chain.id(options.chain_ids), default);
-        return .{ .default = default, .per_chain = per_chain };
+        var hetero_hidden: []bool = &.{};
+        if (options.chain_styles.len > 0 and s.asym_names.len > 0) {
+            hetero_hidden = try scratch.alloc(bool, s.asym_names.len);
+            for (hetero_hidden, 0..) |*hidden, ordinal| {
+                hidden.* = heteroHiddenBy(s, options, default, @intCast(ordinal));
+            }
+        }
+        return .{ .default = default, .per_chain = per_chain, .hetero_hidden = hetero_hidden };
+    }
+
+    fn heteroHidden(self: Passes, atom: structure.Atom) bool {
+        if (self.hetero_hidden.len == 0) return false;
+        return self.hetero_hidden[atom.chain % self.hetero_hidden.len];
     }
 
     pub fn has(self: Passes, chosen: style.Style) bool {
@@ -154,7 +185,7 @@ pub const Passes = struct {
 
     /// Whether the pass for `chosen` draws this atom.
     pub fn covers(self: Passes, chosen: style.Style, atom: structure.Atom, chain_index: ?usize) bool {
-        if (atom.hetero) return chosen == self.default;
+        if (atom.hetero) return chosen == self.default and !self.heteroHidden(atom);
         const index = chain_index orelse return chosen == self.default;
         const one = self.per_chain[index] orelse return false;
         return one == chosen;
@@ -162,7 +193,7 @@ pub const Passes = struct {
 
     /// Whether this atom's chain is hidden.
     pub fn hides(self: Passes, s: *const structure.Structure, atom: structure.Atom) bool {
-        if (atom.hetero) return false;
+        if (atom.hetero) return self.heteroHidden(atom);
         const index = chainIndexOf(s, atom.chain) orelse return false;
         return self.per_chain[index] == null;
     }
@@ -683,7 +714,7 @@ fn drawPass(
             // Coarser than for pixels, and coarser the larger the structure:
             // every face is written into the file.
             const thousands = @as(f32, @floatFromInt(s.atoms.len)) / 1000;
-            const made = try surface.build(scratch, s.atoms, left_out, @max(1.2, 0.73 * std.math.cbrt(thousands)));
+            const made = try surface.build(scratch, s.atoms, left_out, @max(1.2, 0.73 * std.math.cbrt(thousands)), surface.max_points);
             const places = try scratch.alloc(Vec3, made.positions.len);
             for (made.positions, places) |p, *place| place.* = view.apply(p);
 
@@ -830,7 +861,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             }
         }
         for (s.atoms, 0..) |atom, i| {
-            if (!atom.hetero) continue;
+            if (!atom.hetero or passes.hides(s, atom)) continue;
             const lone = bonds.isLone(s.atoms, i);
             const radius: f32 = if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) 1.15 else 0.36;
             try b.ball(view.apply(atom.pos), radius, scheme.ligand(atom));

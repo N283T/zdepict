@@ -442,8 +442,10 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
     if (chosen.atomic()) {
         var cursor: scene.ResidueCursor = .{};
         for (s.atoms) |atom| {
-            if (some_hidden and !atom.hetero) {
-                if (cursor.chainOf(s, atom)) |index| {
+            if (some_hidden) {
+                if (atom.hetero) {
+                    if (scene.heteroHiddenBy(s, options, chosen, atom.chain)) continue;
+                } else if (cursor.chainOf(s, atom)) |index| {
                     if (options.chainStyle(s.chains[index].id(options.chain_ids), chosen) == null) continue;
                 }
             }
@@ -460,7 +462,9 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
         }
         if (ligands != .none) {
             for (s.atoms) |atom| {
-                if (atom.hetero) grow(&min, &max, view.apply(atom.pos), 1.9);
+                if (!atom.hetero) continue;
+                if (some_hidden and scene.heteroHiddenBy(s, options, chosen, atom.chain)) continue;
+                grow(&min, &max, view.apply(atom.pos), 1.9);
             }
         }
     }
@@ -546,7 +550,14 @@ pub fn draw(
                     else
                         scheme.chain(s.chains[chain_index.?], chain_index.?);
                 }
-                const made = try surface.build(scratch, s.atoms, left_out, surface.fine);
+                // A large picture of a large structure gets a finer grid
+                // than the usual budget allows, where there is memory for
+                // it: up to five times, as the picture's pixels grow past
+                // those of 800 by 600 at three samples.
+                const pixels: f32 = @floatFromInt(target.width * target.height);
+                const roomy = @import("builtin").cpu.arch != .wasm32 and target.record == null;
+                const budget = if (roomy) surface.max_points * std.math.clamp(pixels / (2400.0 * 1800.0), 1, 5) else surface.max_points;
+                const made = try surface.build(scratch, s.atoms, left_out, surface.fine, budget);
                 const places = try scratch.alloc(Vec3, made.positions.len);
                 const facing = try scratch.alloc(Vec3, made.positions.len);
                 for (made.positions, made.normals, places, facing) |p, n, *place, *normal| {
@@ -554,18 +565,19 @@ pub fn draw(
                     normal.* = vec.apply(view.rotation, n);
                 }
                 for (made.quads) |quad| {
-                    // A quadrilateral belongs to the atom of its first corner.
-                    const owner = s.atoms[made.owners[quad[0]]];
-                    // Colours run smoothly from corner to corner.
+                    // Colours run smoothly from corner to corner within a
+                    // chain; where chains meet, each point is its nearest
+                    // corner's, so that the border runs straight through
+                    // the grid's cells instead of along their edges.
                     for ([2][3]usize{ .{ 0, 1, 2 }, .{ 0, 2, 3 } }) |half| {
                         const a = quad[half[0]];
                         const b = quad[half[1]];
                         const c = quad[half[2]];
-                        target.blended(
+                        target.owned(
                             .{ places[a], places[b], places[c] },
                             .{ facing[a], facing[b], facing[c] },
                             .{ colors[made.owners[a]], colors[made.owners[b]], colors[made.owners[c]] },
-                            owner.chain + 1,
+                            .{ s.atoms[made.owners[a]].chain + 1, s.atoms[made.owners[b]].chain + 1, s.atoms[made.owners[c]].chain + 1 },
                         );
                     }
                 }
@@ -668,7 +680,7 @@ pub fn draw(
             }
         }
         for (s.atoms, 0..) |atom, i| {
-            if (!atom.hetero) continue;
+            if (!atom.hetero or passes.hides(s, atom)) continue;
             const lone = bonds.isLone(s.atoms, i);
             const radius: f32 = if (spheres) style.vdwRadius(atom.element) else if (lone) 1.25 else 0.45;
             target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);
