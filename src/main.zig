@@ -234,7 +234,9 @@ const usage =
     \\                          (default: 0,0)
     \\      --scale <px/A>      Draw at this many pixels per Angstrom instead
     \\                          of fitting the picture: pictures drawn with
-    \\                          one scale can be laid side by side
+    \\                          one scale can be laid side by side (to lay
+    \\                          shots of one entry over one another, use
+    \\                          --keep-frame)
     \\      --keep-frame        Fit the picture to the whole entry, whatever
     \\                          is hidden, so that pictures of its parts
     \\                          lie over one another

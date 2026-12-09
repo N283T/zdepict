@@ -1058,6 +1058,14 @@ small for that, the picture is cut to them and a warning on standard error
 gives the size that would hold all of it, such as `--width 1225 --height
 758`; a picture whose scale was fitted to `--width` and `--height` (no
 `--scale` or `--zoom`) always fits in them and never warns.
+
+`--scale` fixes the scale but not where the molecule sits: each picture
+is still centred on what it draws, so two shots of one entry with
+different chains hidden, or at different alternate locations, are at
+one scale but shifted. To register shots of one entry, so that every atom
+falls on the same pixel in each and they can be laid over one another,
+use `--keep-frame` (with the same view options and size), with or
+without `--scale`.
 `--trim-margin 0` leaves no margin of
 its own (20 pixels without it): the picture ends where the frame of what
 is drawn ends, about 2 A past the atoms, with room for the ink and, unless
