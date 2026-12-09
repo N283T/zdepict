@@ -61,6 +61,10 @@ Drawing:
                           same tube made thicker where B-factors are
                           higher, sticks and balls draw every atom's
                           bonds, surface the molecular surface.
+      --backbone-scale <0.2-5>
+                          Multiply the radius of the tube of the
+                          backbone style (and of --within backbone),
+                          such as 0.3 for fine filaments (default: 1)
       --helix <name>      ribbon or cylinder: how a cartoon draws
                           helices (default: ribbon)
       --nucleic <name>    rods, slabs or rings: how the bases of a
@@ -92,6 +96,13 @@ Drawing:
       --glass-shade <0-1> With --see-through: how far the surface is
                           shaded; 0 is its colour alone, an even veil
                           with its outline (default: 1)
+      --glass-rim <0-1>   With --see-through: make the surface clearer
+                          face-on and opaque where it turns away, as
+                          glass and water are; 1 leaves the middle
+                          nearly clear (default: 0)
+      --glass-ink <hex>   With --see-through: the colour of the
+                          surface's outline, such as a light one on a
+                          dark background
       --ligands-over      With --see-through: draw the ligands over the
                           surface, in their own colours undimmed
       --over <selection>  With --see-through: draw these residues over
@@ -140,7 +151,8 @@ Drawing:
                           by element, e.g. 'C=#f4c9a8,O=#ff7a90'; '*'
                           names every element not listed, so
                           '*=#ff5fa2' draws a molecule in one colour
-      --ligands <name>    auto, sticks, spheres or none
+      --ligands <name>    auto (ball and stick), sticks, spheres or
+                          none
       --ligand-scale <0.2-5>
                           Multiply the radius of the ligands' sticks
                           and spheres, so that ions are small stars or
@@ -230,6 +242,8 @@ PNG only:
       --fill <0-8>        How heavily the chalk and neon looks fill
                           their shapes, as a multiple of their own
                           (default: 1); 2 is clearly brighter
+      --dots <0.2-5>      Multiply the size of the dots of the comic
+                          look, apart from --contrast (default: 1)
       --glow <0-8>        Reach of the glow of the neon look, as a
                           multiple of its own; 0 is none (default: 1)
       --no-shadow         No drop shadow
@@ -251,6 +265,11 @@ PNG only:
                           The same, a line for each residue of the
                           selection at the centre of its atoms there,
                           without the atom name: one label a ligand
+      --where-b <selection>
+                          As --where-centroid, for the polymer
+                          residues, with the B-factor of each one's
+                          CA (or P) after y: the pLDDT of a predicted
+                          model
       --list              Write the entry's title, chains, ligands and
                           assemblies, with the ids the options take,
                           and no picture
