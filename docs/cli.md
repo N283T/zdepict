@@ -89,11 +89,20 @@ Drawing:
                           as 0.35 (PNG)
       --glass <hex>       With --see-through: the surface in this one
                           colour, whatever the chains under it have
+      --glass-shade <0-1> With --see-through: how far the surface is
+                          shaded; 0 is its colour alone, an even veil
+                          with its outline (default: 1)
       --ligands-over      With --see-through: draw the ligands over the
                           surface, in their own colours undimmed
       --over <selection>  With --see-through: draw these residues over
                           the surface too, as sticks in their own
                           colours, such as ':CRO'
+      --over-color <hex>  With --over: those sticks in this one colour
+                          (--paint is over it)
+      --over-scale <0.2-5>
+                          With --over: multiply the radius of those
+                          sticks; --ligand-scale does not apply to
+                          them (default: 1)
       --within <style>    With --see-through: also draw the chains of
                           the surface in this style under it, such as
                           cartoon
@@ -148,10 +157,10 @@ Drawing:
       --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
       --reassign-ss       Assign helices and strands from geometry even
                           when the entry records them
-      --along <n>         With --assembly: look down an n-fold symmetry
-                          axis of the assembly, such as 5 for the
-                          five-fold axis of a virus, in place of the
-                          automatic view
+      --along <n>         Look down an n-fold symmetry axis, such as 5
+                          for the five-fold axis of a virus, in place
+                          of the automatic view: from the --assembly
+                          operators, else from chains of one entity
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
       --zoom <factor>     Enlarge about the centre (default: 1)
@@ -235,7 +244,13 @@ PNG only:
                           for each atom of the selection on standard
                           output: chain, residue name, residue number,
                           atom name and x and y in pixels of the
-                          picture, apart by tabs
+                          picture, apart by tabs, and of an assembly
+                          the copy; hidden atoms and those outside
+                          the picture are left out
+      --where-centroid <selection>
+                          The same, a line for each residue of the
+                          selection at the centre of its atoms there,
+                          without the atom name: one label a ligand
       --list              Write the entry's title, chains, ligands and
                           assemblies, with the ids the options take,
                           and no picture
@@ -369,7 +384,7 @@ murky. `--glass-shade 0` leaves all of that out: the glass is its colour
 alone, an even veil with its outline, so that white glass over
 `--background '#0a0a14'` is one clean grey at `--see-through 0.5`;
 `--glass-shade 0.5` keeps half the shading, and 1 (the default) all of
-it.
+it. The viewer does not take it.
 
 `--over <selection>` lifts residues over the glass in the same way, in the
 selection language of `--sticks` and `--paint`: `--over ':CRO'` draws the
@@ -383,7 +398,7 @@ draws all of what `--over` lifts in that one colour, every element alike,
 but where `--paint` names it, which wins. `--over-scale 2` makes those
 sticks twice as thick, from 0.2 to 5; `--ligand-scale` does not apply to
 them, even to a ligand that `--over` names, so the ligands and the lifted
-residues are sized apart.
+residues are sized apart. The viewer takes neither.
 
 `--list` writes what the entry holds, one line for each chain and each
 ligand, with the ids these options take, and draws nothing:
