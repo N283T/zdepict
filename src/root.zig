@@ -642,7 +642,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         var first = reading;
         first.altloc = null;
         loaded.frame = try readEntry(gpa, source, first, options.waters_within);
-        const shape = try shapeOf(gpa, loaded.framing());
+        const shape = try shapeOf(gpa, loaded.framing(), null);
         defer gpa.free(shape);
         loaded.view = orient.principalView(shape);
         loaded.radius = radiusOf(loaded.view, shape, 4.0);
@@ -656,7 +656,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         loaded.view = orient.along(loaded.view, axis);
     }
     if (options.upright) {
-        const shape = try shapeOf(gpa, loaded.framing());
+        const shape = try shapeOf(gpa, loaded.framing(), options.draw);
         defer gpa.free(shape);
         loaded.view = orient.stand(gpa, loaded.view, shape, options.stand);
     }
@@ -723,7 +723,7 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
         if (!strands_missing) _ = try secondary.assignMissing(gpa, &model);
     } else _ = try secondary.assignMissing(gpa, &model);
 
-    const points = try shapeOf(gpa, &model);
+    const points = try shapeOf(gpa, &model, null);
     defer gpa.free(points);
     const view = orient.principalView(points);
     try model.rankRound(view);
@@ -732,16 +732,32 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
 
 /// The points the view is fitted to: the backbone and the ligands, which
 /// is what gives a structure its shape; side chains do not change it, nor
-/// does the water, so that `waters` does not turn the view.
-fn shapeOf(gpa: std.mem.Allocator, model: *const structure.Structure) std.mem.Allocator.Error![]vec.Vec3 {
+/// does the water, so that `waters` does not turn the view. With `drawn`,
+/// those of what it draws alone: a hidden chain, or ligand, is no part of
+/// the shape (but where it hides everything, all is).
+fn shapeOf(gpa: std.mem.Allocator, model: *const structure.Structure, drawn: ?style.Options) std.mem.Allocator.Error![]vec.Vec3 {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const passes: ?scene.Passes = if (drawn) |d| try scene.Passes.init(arena_state.allocator(), model, d, solid.resolveStyle(model, d.style)) else null;
     var points: std.ArrayList(vec.Vec3) = .empty;
     errdefer points.deinit(gpa);
     try points.ensureTotalCapacity(gpa, model.residueCount() + model.hetero_count);
-    for (model.chains) |chain| {
+    for (model.chains, 0..) |chain, index| {
+        if (passes) |p| {
+            if (p.per_chain[index] == null) continue;
+        }
         for (chain.residues) |residue| points.appendAssumeCapacity(residue.trace);
     }
     for (model.atoms) |atom| {
-        if (atom.hetero and !structure.isWater(atom)) points.appendAssumeCapacity(atom.pos);
+        if (!atom.hetero or structure.isWater(atom)) continue;
+        if (passes) |p| {
+            if (p.hides(model, atom) or drawn.?.ligands == .none) continue;
+        }
+        points.appendAssumeCapacity(atom.pos);
+    }
+    if (points.items.len == 0 and passes != null) {
+        points.deinit(gpa);
+        return shapeOf(gpa, model, null);
     }
     return points.toOwnedSlice(gpa);
 }
@@ -3117,6 +3133,27 @@ test "the longest extent is the largest distance between two atoms drawn" {
     try std.testing.expectApproxEqAbs(@sqrt(7.0 * 7.0 + 2.0 * 2.0 + 0.5 * 0.5), try longestDrawn(gpa, &loaded, .{}), 1e-3);
     // Without the ligands it is the same: the zinc is at neither end.
     try std.testing.expectApproxEqAbs(@sqrt(7.0 * 7.0 + 2.0 * 2.0 + 0.5 * 0.5), try longestDrawn(gpa, &loaded, .{ .draw = .{ .ligands = .none } }), 1e-3);
+}
+
+test "upright and lengthwise stand what is drawn, not a hidden chain" {
+    const gpa = std.testing.allocator;
+    // Chain A runs along x; chain B, longer, along y beside it.
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    try text.writer.writeAll("data_T\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n" ++
+        "_atom_site.label_asym_id\n_atom_site.label_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n");
+    for (0..10) |k| try text.writer.print("C CA ALA A {d} {d:.1} {d:.1} 0.0\n", .{ k + 1, 3.8 * @as(f32, @floatFromInt(k)), if (k % 2 == 0) @as(f32, 0) else 1 });
+    for (0..30) |k| try text.writer.print("C CA ALA B {d} {d:.1} {d:.1} 2.0\n", .{ k + 1, 50 + @as(f32, if (k % 2 == 0) 0 else 1), 3.8 * @as(f32, @floatFromInt(k)) - 40 });
+    const hidden = [_]style.ChainStyle{.{ .asym = "B", .style = null }};
+    for ([_]bool{ false, true }) |lengthwise| {
+        var loaded = try load(gpa, text.written(), .{ .upright = true, .stand = .{ .lengthwise = lengthwise }, .draw = .{ .chain_styles = &hidden } });
+        defer loaded.deinit();
+        const a = loaded.view.apply(.{ 0, 0, 0 });
+        const b = loaded.view.apply(.{ 34.2, 1, 0 });
+        const across = @abs(a[0] - b[0]);
+        const up = @abs(a[1] - b[1]);
+        try std.testing.expect(if (lengthwise) across > 5 * up else up > 5 * across);
+    }
 }
 
 test "paint naming some atoms of a residue colours those atoms alone" {

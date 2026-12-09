@@ -981,7 +981,16 @@ an antibody has its bulk in its arms and stands on them, and
 `--lengthwise` lays the same extent across the picture instead, for a
 wide page or a filament run along a line, with the end `--upright-end`
 names (the thinner by default) to the right; it implies `--upright`
-too, and suits a wide picture. `--rotate` applies after both in any
+too, and suits a wide picture. It is the same rule as `--upright`
+turned a quarter: the box stands on its shorter side for one and lies
+on it for the other. Both go by what is drawn: a chain hidden with
+`--chain-style` (or a ligand left out) is no part of the box, so that
+`1o6v --chain-style B=hidden --lengthwise` lays the arc of chain A
+across the picture, 102 A wide of its longest extent of 109, where
+with chain B counted it was left on a slant, 81 A wide. The box is the
+smallest, not the widest: an L is laid along its longer arm, not along
+the diagonal between its ends, which would leave both arms on a
+slant. `--rotate` applies after both in any
 case. With `--along` the view still looks down the axis and the
 picture is turned about it in the same way. A tall picture suits it:
 `--width 600 --height 900`.
