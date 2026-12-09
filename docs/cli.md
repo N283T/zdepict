@@ -730,15 +730,24 @@ enlarges it about the centre and `--pan x,y` moves it by parts of the
 picture's width and height. The viewer's Save panel writes all three for
 the view that is on show.
 
-`--upright` stands the structure up: the longest extent, which the
-automatic view lays across the picture, runs up it instead, for a tower,
-an icicle, a pendant or a filament hung on a page. Of its two ends the
-thinner goes up and the bulk down, as a tower stands on its base (the
-sign of the third moment of the backbone and ligands along that axis);
-`--rotate 0,0,180` turns it over, and `--rotate` applies after it in any
-case. With `--along` the view still looks down the axis and the longest
-extent across it is stood up. A tall picture suits it: `--width 600
---height 900`.
+`--upright` stands the structure up, for a tower, an icicle, a pendant
+or a filament hung on a page. The view still looks along the same line;
+the picture is turned about it so that the smallest box around the
+backbone and ligands, as the picture shows them, stands on its shorter
+side: what is drawn is then at least as tall as it is wide, whatever the
+automatic view laid across the picture (which goes by the spread of the
+atoms, and can lay a nearly round molecule with its longer side up). The
+smallest box, rather than the spread, also keeps a long straight part
+upright where the rest of the molecule is narrow: a coiled coil stands
+straight, though a molecule with a wide foot, such as `1grj`, still leans
+a little. Of the two ends the thinner goes up and the bulk down, as a
+tower stands on its base (the sign of the third moment of the backbone
+and ligands along that axis). No one rule suits every shape: a Y such as
+an antibody has its bulk in its arms and stands on them, and
+`--rotate 0,0,180` turns it over; `--rotate` applies after `--upright` in
+any case. With `--along` the view still looks down the axis and the
+picture is turned about it in the same way. A tall picture suits it:
+`--width 600 --height 900`.
 
 `--along 5` looks straight down a five-fold symmetry axis, in place of
 the automatic view: `--assembly 1 --along 5` puts the pentamer of a

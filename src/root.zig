@@ -54,9 +54,10 @@ pub const Options = struct {
     /// view: one of the assembly's operators (`orient.symmetryAxis`), else
     /// one that relates chains of one entity (`orient.chainAxis`).
     along: ?u32 = null,
-    /// Turn the view about the axis toward the reader so that the longest
-    /// extent in the picture runs up it, thinner end up (`orient.upright`);
-    /// after `along`, before `turn`.
+    /// Turn the view about the axis toward the reader so that the longer
+    /// side of the smallest box around the structure in the picture runs
+    /// up it, thinner end up (`orient.upright`); after `along`, before
+    /// `turn`.
     upright: bool = false,
     /// Keep the water of the entry and draw it with the ligands, each
     /// oxygen a small ball.
@@ -449,7 +450,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         try points.ensureTotalCapacity(gpa, c.atoms.len);
         for (c.atoms) |atom| points.appendAssumeCapacity(atom.pos);
         var view = orient.principalView(points.items);
-        if (options.upright) view = orient.upright(view, points.items);
+        if (options.upright) view = orient.upright(gpa, view, points.items);
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
@@ -466,7 +467,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     if (options.upright) {
         const shape = try shapeOf(gpa, &loaded.subject.entry);
         defer gpa.free(shape);
-        loaded.view = orient.upright(loaded.view, shape);
+        loaded.view = orient.upright(gpa, loaded.view, shape);
     }
     return loaded;
 }
