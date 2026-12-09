@@ -730,8 +730,31 @@ P	GTP	401	PG	414.0	454.9	2
 selection instead, at the centre of its atoms that the selection names,
 with no atom name: chain, residue name, residue number, x and y, and the
 copy with `--assembly`. `--where-centroid ':HEM'` gives one place for
-each haem, to put one label on each ligand. Both may be given; the lines
-of `--where` come first. They take one PNG; with an SVG, a movie, the
+each haem, to put one label on each ligand.
+
+`--where-b <selection>` writes the lines of `--where-centroid` for the
+polymer residues of the selection, each with one more field after y and
+before the copy: the B-factor of the residue's trace atom, `CA` of an
+amino acid or `P` of a nucleotide, to two decimals. Its fields are chain,
+residue name, residue number, x, y, B-factor, and the copy with
+`--assembly`. In a predicted model (AlphaFold DB and others) the B-factor
+column holds the pLDDT, the same for every atom of a residue, so this is
+one line per residue with its pLDDT, for pieces drawn from the
+confidence:
+
+```text
+$ zdepict AF-A0A024R1R8-F1-model_v6.cif.gz --where-b 'protein & @CA' -o af.png
+A	MET	1	49.8	245.5	57.69
+A	SER	2	73.2	247.1	55.72
+```
+
+Ligands, ions and residues that could not be traced have no line. The
+atoms of an entry do not keep their own B-factors once read, so the value
+is the trace atom's, whichever atoms the selection names; the selection
+says which residues are written and where their centre is.
+
+All three may be given; the lines of `--where` come first, then those of
+`--where-centroid`, then those of `--where-b`. They take one PNG; with an SVG, a movie, the
 viewer or `--out-dir` they are a usage error.
 
 ## Chemical components
