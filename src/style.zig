@@ -248,6 +248,8 @@ pub const Options = struct {
 
     /// Colour of the carbon atoms of ligands; `null` for the usual grey.
     ligand_carbon: ?Rgb = null,
+    /// Colours that replace the built-in ones of the elements named.
+    element_colors: []const ElementColor = &.{},
 
     /// The style of the chains with this id, where `default` is the
     /// picture's; `null` when they are hidden.
@@ -435,6 +437,37 @@ pub fn hydrophobicityColor(comp_key: u32) Rgb {
     return unknown_residue;
 }
 
+/// One element's colour as `--element-color` gives it. The element is
+/// upper case and padded with a space, as atoms have it; `* ` stands for
+/// every element that is not named.
+pub const ElementColor = struct {
+    element: [2]u8,
+    rgb: Rgb,
+
+    /// `C`, `Fe`, `CL` or `*`; null for anything else.
+    pub fn parse(name: []const u8, rgb: Rgb) ?ElementColor {
+        if (name.len == 0 or name.len > 2) return null;
+        var element: [2]u8 = "  ".*;
+        for (name, 0..) |c, i| {
+            if (c != '*' and !std.ascii.isAlphabetic(c)) return null;
+            element[i] = std.ascii.toUpper(c);
+        }
+        if (element[0] == '*' and name.len != 1) return null;
+        return .{ .element = element, .rgb = rgb };
+    }
+};
+
+/// The colour of `element` where `chosen` may replace the built-in one:
+/// the entry that names it, else the `*` entry, else `elementColor`.
+pub fn elementColorIn(chosen: []const ElementColor, element: [2]u8) Rgb {
+    var rest: ?Rgb = null;
+    for (chosen) |entry| {
+        if (std.mem.eql(u8, &entry.element, &element)) return entry.rgb;
+        if (entry.element[0] == '*') rest = entry.rgb;
+    }
+    return rest orelse elementColor(element);
+}
+
 pub fn elementColor(element: [2]u8) Rgb {
     const Entry = struct { []const u8, Rgb };
     const table = [_]Entry{
@@ -521,6 +554,8 @@ pub const Scheme = struct {
     /// Set by whoever draws, from `Options.paints`.
     painted: Painted = .{},
     ligand_carbon: ?Rgb = null,
+    /// Colours that replace the built-in ones of the elements named.
+    element_colors: []const ElementColor = &.{},
     /// Atoms are drawn one by one as sticks or balls: all but carbon keep
     /// the colour of their element.
     by_atom: bool = false,
@@ -547,7 +582,7 @@ pub const Scheme = struct {
     /// the group that is marked (and for the polymer residue that is,
     /// where a link shows its side chain).
     pub fn ligand(self: Scheme, a: structure.Atom) Rgb {
-        var base = elementColor(a.element);
+        var base = elementColorIn(self.element_colors, a.element);
         if (std.mem.eql(u8, &a.element, "C ")) {
             if (a.hetero) {
                 if (self.ligand_carbon) |chosen| base = chosen;
@@ -574,6 +609,7 @@ pub const Scheme = struct {
             .chain_colors = options.chain_colors,
             .chain_ids = options.chain_ids,
             .ligand_carbon = options.ligand_carbon,
+            .element_colors = options.element_colors,
             .by_atom = by_atom,
         };
         if (resolved == .bfactor) {
@@ -637,11 +673,11 @@ pub const Scheme = struct {
             if (by_element) return self.ligand(a);
             const base: Rgb = self.painted.group(a.group) orelse .{ 0xe8, 0x4a, 0x4a };
             if (std.mem.eql(u8, &a.element, "C ")) return mix(base, .{ 255, 255, 255 }, 0.25);
-            if (isMetalOrHeavy(a.element)) return elementColor(a.element);
+            if (isMetalOrHeavy(a.element)) return elementColorIn(self.element_colors, a.element);
             return base;
         }
         const carbon = std.mem.eql(u8, &a.element, "C ");
-        if (by_element and !carbon) return elementColor(a.element);
+        if (by_element and !carbon) return elementColorIn(self.element_colors, a.element);
         const c = s.chains[chain_index.?];
         const base = self.painted.group(a.group) orelse
             if (residue_index) |r| self.residue(c, chain_index.?, r) else self.chain(c, chain_index.?);
@@ -652,12 +688,42 @@ pub const Scheme = struct {
 };
 
 /// Colour of an atom of a chemical component: by element, with carbon in
-/// the palette's first colour when a colour mode other than `auto` asks.
+/// `ligand_carbon` when that is given, else in the palette's first colour
+/// when a colour mode other than `auto` asks. `element_colors` come first.
 pub fn compoundColor(element: [2]u8, options: Options) Rgb {
-    if (std.mem.eql(u8, &element, "C ")) {
+    const carbon = std.mem.eql(u8, &element, "C ");
+    var named = false;
+    for (options.element_colors) |entry| {
+        if (std.mem.eql(u8, &entry.element, &element)) named = true;
+        // Carbon has colours of its own to fall back on, so `*` reaches
+        // it only when nothing more specific was asked for it.
+        if (entry.element[0] == '*' and !(carbon and options.ligand_carbon != null)) named = true;
+    }
+    if (named) return elementColorIn(options.element_colors, element);
+    if (carbon) {
+        if (options.ligand_carbon) |chosen| return chosen;
         return if (options.color == .auto) .{ 0x8e, 0x94, 0x9c } else paletteColor(options.palette, 0);
     }
     return elementColor(element);
+}
+
+test "a component's colours can be chosen by element" {
+    const carbon: [2]u8 = "C ".*;
+    const oxygen: [2]u8 = "O ".*;
+    const pink: Rgb = .{ 0xff, 0x66, 0xaa };
+    const teal: Rgb = .{ 0x10, 0x90, 0x90 };
+    try std.testing.expectEqual(pink, compoundColor(carbon, .{ .ligand_carbon = pink }));
+    try std.testing.expectEqual(elementColor(oxygen), compoundColor(oxygen, .{ .ligand_carbon = pink }));
+    const all = [_]ElementColor{ElementColor.parse("*", teal).?};
+    try std.testing.expectEqual(teal, compoundColor(carbon, .{ .element_colors = &all }));
+    try std.testing.expectEqual(teal, compoundColor(oxygen, .{ .element_colors = &all }));
+    try std.testing.expectEqual(pink, compoundColor(carbon, .{ .element_colors = &all, .ligand_carbon = pink }));
+    const some = [_]ElementColor{ ElementColor.parse("o", pink).?, ElementColor.parse("Fe", teal).? };
+    try std.testing.expectEqual(pink, compoundColor(oxygen, .{ .element_colors = &some }));
+    try std.testing.expectEqual(teal, elementColorIn(&some, "FE".*));
+    try std.testing.expectEqual(elementColor("N ".*), elementColorIn(&some, "N ".*));
+    try std.testing.expect(ElementColor.parse("Xyz", pink) == null);
+    try std.testing.expect(ElementColor.parse("*C", pink) == null);
 }
 
 /// Radius of an atom's ball in a ball-and-stick drawing.

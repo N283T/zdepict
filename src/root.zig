@@ -287,6 +287,15 @@ fn pixelCell(width: u32, height: u32) u32 {
     return @max(2, @min(width, height) / 110);
 }
 
+/// How a chemical component is drawn: as spheres, as sticks alone, or as
+/// balls and sticks for every other style asked for.
+fn compoundStyle(asked: style.Style) style.Style {
+    return switch (asked) {
+        .atoms, .sticks => asked,
+        else => .balls,
+    };
+}
+
 fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) style.Look {
     return switch (requested) {
         .auto => if (chosen == .atoms or chosen == .residues) (if (is_compound) .toon else .flat) else .toon,
@@ -300,7 +309,7 @@ pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
     const view = turned(loaded.view, options.turn);
     return switch (loaded.subject) {
         .entry => |*model| solid.extent(model, view, solid.resolveStyle(model, options.draw.style), options.draw),
-        .compound => |*c| solid.compoundExtent(c, view, if (options.draw.style == .atoms) .atoms else .cartoon),
+        .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style)),
     };
 }
 
@@ -341,7 +350,7 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
         .entry => |*model| solid.resolveStyle(model, options.draw.style),
-        .compound => if (options.draw.style == .atoms) .atoms else .cartoon,
+        .compound => compoundStyle(options.draw.style),
     };
     const look = resolveLook(options.draw.look, chosen, is_compound);
     if (look == .pixel) return options;
@@ -536,7 +545,7 @@ pub fn solidOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) 
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
         .entry => |*model| solid.resolveStyle(model, options.draw.style),
-        .compound => if (options.draw.style == .atoms) .atoms else .cartoon,
+        .compound => compoundStyle(options.draw.style),
     };
     var out: Solid = .{
         .mesh = mesh.Mesh.init(gpa),
@@ -562,7 +571,7 @@ pub fn solidOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) 
 fn drawSolid(gpa: std.mem.Allocator, loaded: *const Loaded, target: *raster.Target, options: Options, view: orient.View, look: style.Look, ss: u32) std.mem.Allocator.Error!style.Style {
     const chosen: style.Style = switch (loaded.subject) {
         .entry => |*model| solid.resolveStyle(model, options.draw.style),
-        .compound => if (options.draw.style == .atoms) .atoms else .cartoon,
+        .compound => compoundStyle(options.draw.style),
     };
     const placed = place(loaded, options, view, chosen, look, ss);
     target.scale = placed.scale;
@@ -583,7 +592,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
         .entry => |*model| solid.resolveStyle(model, options.draw.style),
-        .compound => if (options.draw.style == .atoms) .atoms else .cartoon,
+        .compound => compoundStyle(options.draw.style),
     };
     const look = resolveLook(options.draw.look, chosen, is_compound);
 
