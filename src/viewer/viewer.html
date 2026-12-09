@@ -1757,7 +1757,9 @@ style, look, color, palette, helix, nucleic, ligands, links, pocket
 outline, fog, detail, tint, shade, light, gloss, fill and a number; preset
 through <0-1> the surface as glass; through off
 over <selection> · solid <chains>: over / kept under the glass
+glass <colour> · glass off: the glass in one colour
 glassshade <0-1> · overcolor <colour> · overcolor off · oversize <0.2-5>
+background <colour>: background black · background auto
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
 A selection is /chain, :number, :from-to or :NAME, @atom, joined as in
@@ -1866,19 +1868,45 @@ async function run(line) {
     refresh();
     return say(`${shade ? "glass shade" : "over size"}: ${range.value}${later}`);
   }
-  if (control === "overcolor" || control === "overcolour") {
-    const on = document.getElementById("overColorOn");
+  // Colours that a check turns on: the glass and what Over draws.
+  const colours = {
+    glass: ["glassOn", "glass", "The glass takes the colours of its chains.", "glass"],
+    overcolor: ["overColorOn", "overColor", "Over in its own colours.", "over colour"],
+    overcolour: ["overColorOn", "overColor", "Over in its own colours.", "over colour"],
+  };
+  if (colours[control]) {
+    const [check, field, off, name] = colours[control];
+    const on = document.getElementById(check);
+    if (rest === "") return say(`${verb} takes a colour, or off.`, true);
     if (rest.toLowerCase() === "off") {
       on.checked = false;
       refresh();
-      return say("Over in its own colours.");
+      return say(off);
     }
     const rgb = colourOf(rest);
     if (rgb == null) return say(`Not a colour: ${rest}`, true);
-    document.getElementById("overColor").value = "#" + hex6(rgb);
+    document.getElementById(field).value = "#" + hex6(rgb);
     on.checked = true;
     refresh();
-    return say(`over colour: #${hex6(rgb)}${later}`);
+    return say(`${name}: #${hex6(rgb)}${later}`);
+  }
+  if (control === "background" || control === "bg" || control === "back") {
+    const back = document.getElementById("back"), backColor = document.getElementById("backColor");
+    const wanted = rest.toLowerCase();
+    const option = [...back.options].find(one => one.value !== "custom" && (one.text === wanted || (one.value !== "" && one.value === wanted.replace(/^#/, ""))));
+    if (wanted === "") return say(`${verb} takes a colour, or auto.`, true);
+    if (option || wanted === "off" || wanted === "none") {
+      back.value = option ? option.value : "";
+      backColor.hidden = true;
+    } else {
+      const rgb = colourOf(rest);
+      if (rgb == null) return say(`Not a colour: ${rest}`, true);
+      back.value = "custom";
+      backColor.value = "#" + hex6(rgb);
+      backColor.hidden = false;
+    }
+    refresh();
+    return say(`background: ${back.value === "custom" ? backColor.value : back.value ? "#" + back.value : "auto"}`);
   }
   if (control === "ligandsize" || control === "ligandscale") {
     const range = document.getElementById("ligandScale"), value = Number(rest);

@@ -114,8 +114,9 @@ colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
 control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `ligandcolor <id> <colour>` (`--ligand-color`; `ligandcolor HEM off`,
 `ligandcolor off`), `ligandsize`, `hide <ids>`, `over <selection>`,
-`solid <chains>`, `glassshade 0`, `overcolor #ff20c0` (`overcolor off`),
-`oversize 2`, `preset` and `help`; the up arrow recalls what was typed and `/` goes to
+`solid <chains>`, `glass white` (`glass off`), `glassshade 0`,
+`overcolor #ff20c0` (`overcolor off`), `oversize 2`, `background black`
+(any CSS colour, or `background auto`), `preset` and `help`; the up arrow recalls what was typed and `/` goes to
 the line. The `?` at its end lists what the mouse and the keys do, and the
 `i` beside it says what is open: the file, its chains, residues and atoms,
 the residue picked and the trajectory. The corner of the picture says
