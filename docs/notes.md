@@ -49,8 +49,7 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
   1.2 GB of mmCIF) reads in about 2 GB and ten seconds; what does not fit
   says so. Of an entry whose text is over 256 MB the viewer keeps the atoms
   and not the text, so it plays no further models and takes no trajectory.
-  BinaryCIF of that size still needs about 5 GB to read, on the command
-  line too, and does not open in the viewer.
+  As BinaryCIF (67 MB) the same entry reads in 1.8 GB and five seconds.
 - The first model is drawn, with the first alternate location of each
   residue. Water is left out, and so is hydrogen except in chemical
   components.
