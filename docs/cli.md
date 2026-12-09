@@ -67,12 +67,17 @@ What to draw:
 
 Drawing:
       --style <name>      auto, cartoon, backbone, putty, sticks, balls,
-                          atoms, residues or surface (default: auto;
+                          atoms, residues, surface or hidden (default:
+                          auto;
                           auto draws very large structures coarser).
                           backbone is one tube per chain, putty the
                           same tube made thicker where B-factors are
                           higher, sticks and balls draw every atom's
                           bonds, surface the molecular surface.
+                          hidden draws no chain but what
+                          --style-where and --chain-style name, and
+                          the ligands, such as --style hidden
+                          --style-where ':94,96,119=sticks'.
       --backbone-scale <0.2-5>
                           Multiply the radius of the tube of the
                           backbone style (and of --within backbone),
@@ -103,11 +108,13 @@ Drawing:
                           them), in --chain-style and --solid too.
       --ring-colors <hex,...>
                           Colour the chains, of every copy, by their
-                          order round the axis the picture looks
-                          along (as --along gives it), clockwise from
-                          the top, the list over again past its end,
-                          such as '#d04a4a,#c8c8c8'; --chain-color is
-                          over it
+                          order round the axis of --along or
+                          --upright-axis (else the one the picture
+                          looks along), seen down it, clockwise from
+                          the top (standing up: from the chain
+                          nearest the viewer, clockwise from above),
+                          the list over again past its end, such as
+                          '#d04a4a,#c8c8c8'; --chain-color is over it
       --copy-colors <hex,...>
                           Colour the chains of an assembly by their
                           copy, the first colour for copy 1 (--list
@@ -178,17 +185,23 @@ Drawing:
       --paint <selection>=<hex>
                           Colour these atoms, over any colouring,
                           such as '/A:10-20=#d04a4a' (a ribbon or
-                          tube takes it for the whole residue). May
-                          be given several times; a later one is
-                          over an earlier one.
+                          tube takes it for the whole residue). A
+                          selection with an atom or element term
+                          paints exactly those atoms; one of whole
+                          residues, their carbon atoms. May be given
+                          several times; a later one is over an
+                          earlier one.
                           A selection is /chain, :number, :from-to or
                           :NAME, @atom, joined as in '/A:10-20@CA';
                           all, protein, nucleic, polymer, ligand, ion
-                          or hetero; 'within <A> of <selection>'; and
-                          ~ (not), & (and), | (or) with parentheses,
-                          as in 'protein & @CA'. /A is the label
-                          chain id (unless --chain-ids auth), :30-280
-                          the author's residue numbers.
+                          or hetero; 'element O'; 'within <A> of
+                          <selection>'; and ~ (not), & (and), | (or)
+                          with parentheses, as in 'protein & @CA'.
+                          Names take wildcards, * and ?, as '@O*'. /A
+                          is the label chain id (unless --chain-ids
+                          auth), :30-280 the author's residue numbers.
+                          A selection that selects nothing is warned
+                          of on standard error.
       --ligand-carbon <hex>
                           Colour of the ligands' carbon atoms
                           (default: grey)
@@ -217,6 +230,11 @@ Drawing:
       --waters-within <A> Draw only the waters this near a polymer atom,
                           such as 3.5 for those buried and in the first
                           shell, without the bulk (implies --waters)
+      --waters-where <selection>
+                          Draw only the waters a selection selects,
+                          such as 'within 5 of :HEM' or
+                          ':2001-2010' (implies --waters; not in the
+                          viewer)
       --hide-ligands <ids>
                           Do not draw the ligands with these chemical
                           component ids, such as 'OLA,PEG,SO4'
@@ -237,10 +255,13 @@ Drawing:
                           thinner end up, in place of across it; with
                           --along, the longest extent across the axis
       --upright-axis <n>  Stand an n-fold symmetry axis up the picture,
-                          found as for --along; with --along, the
-                          picture is only turned about its centre
+                          found as for --along; with --along of
+                          another order, the picture is only turned
+                          about its centre (of the same order, it is
+                          an error)
       --upright-end <end> thin or thick: the end that --upright puts
-                          up (implies it; default: thin)
+                          up (implies it; default: thin); with
+                          --upright-axis, the end of the axis
       --lengthwise        Lay the longest extent across the picture,
                           the end --upright-end names to the right
                           (implies --upright)
@@ -248,8 +269,15 @@ Drawing:
                           the picture's x, y and z axes, in that order
       --zoom <factor>     Enlarge about the centre (default: 1)
       --pan <x,y>         Move the picture right and down by these parts
-                          of its width and height, such as 0.1,-0.05
+                          of its width and height, such as 0.1,-0.05,
+                          after --zoom: in parts of the picture as it
+                          is written, not of the unzoomed one
                           (default: 0,0)
+      --center-on <selection>
+                          Put the centre of the atoms of a selection
+                          at the middle of the picture, at any
+                          --zoom, such as ':HEM' (--pan then moves
+                          it from there; PNG)
       --scale <px/A>      Draw at this many pixels per Angstrom instead
                           of fitting the picture: pictures drawn with
                           one scale can be laid side by side (to lay
@@ -257,7 +285,9 @@ Drawing:
                           --keep-frame)
       --keep-frame        Fit the picture to the whole entry, whatever
                           is hidden, so that pictures of its parts
-                          lie over one another
+                          lie over one another; it leaves the room
+                          every look needs, so a shot of the whole is
+                          a few per cent smaller than without it
       --trim              Make a PNG only as large as what is drawn and
                           its margin; --width and --height are then
                           the most it may be
@@ -295,6 +325,10 @@ PNG only:
                           is flat shapes. These two apply to SVG too.
       --outline <px>      Ink width; 0 for none (default: the look's own,
                           1.4 for most)
+      --outline-color <hex>
+                          Colour of the outline in every look, untinted
+                          (default: the look's own ink, tinted as
+                          --ink-tint says)
       --detail <0.1-10>   How readily a step in depth is inked: 2 draws
                           lines at half the step, 0.5 at twice it
                           (default: 1)
@@ -324,15 +358,17 @@ PNG only:
                           dots spread
       --dots-angle <deg>  Angle of the rows of the comic look's dots
                           (default: 45)
-      --dots-pure         Draw the comic look in two tones: flat colour
-                          and dots of solid ink (or --dots-color),
+      --dots-pure         Draw the comic look in two tones: the colour
+                          as given, and dots of solid ink (or
+                          --dots-color, which then outlines too),
                           without shading, gloss or depth fade
       --hatch-lines <0.2-5>
                           Multiply the spacing of the lines of the
                           hatch look; 0.5 is twice as fine (default: 1)
       --hatch-color <hex> Colour of the lines of the hatch look, and of
-                          its outline unless --ink is given (default:
-                          the ink's, tinted as --ink-tint says)
+                          its outline unless --outline-color is given
+                          (default: the ink's, tinted as --ink-tint
+                          says)
       --hatch-paper <hex> The paper the hatch look's shapes are printed
                           on, which their colour tints (default: the
                           background)
@@ -373,6 +409,11 @@ PNG only:
                           CA (or P) after y (the pLDDT of a predicted
                           model), its colour as #rrggbb and its
                           secondary structure, H, E or -
+      --where-depth       End each line of the --where options with
+                          the B-factor and the depth toward the
+                          reader in Angstrom from the middle of the
+                          structure, of the atom or the mean of the
+                          atoms the line places
       --list              Write the entry's title, chains, ligands and
                           assemblies, with the ids the options take,
                           and no picture
