@@ -90,6 +90,9 @@ const usage =
     \\      --within <style>    With --see-through: also draw the chains of
     \\                          the surface in this style under it, such as
     \\                          cartoon
+    \\      --solid <ids>       With --see-through: keep the surface of these
+    \\                          chains opaque, under the glass of the others,
+    \\                          such as 'A,B'
     \\      --chain-ids <name>  label or auth: which id those two and a
     \\                          selection name a chain by, the file's own
     \\                          (label_asym_id, the default) or the authors'
@@ -117,6 +120,9 @@ const usage =
     \\                          names every element not listed, so
     \\                          '*=#ff5fa2' draws a molecule in one colour
     \\      --ligands <name>    auto, sticks, spheres or none
+    \\      --hide-ligands <ids>
+    \\                          Do not draw the ligands with these chemical
+    \\                          component ids, such as 'OLA,PEG,SO4'
     \\      --links <name>      Bonds between residues, from struct_conn: all,
     \\                          covalent (no metal coordination) or none
     \\                          (default: all)
@@ -126,6 +132,10 @@ const usage =
     \\      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
     \\      --reassign-ss       Assign helices and strands from geometry even
     \\                          when the entry records them
+    \\      --along <n>         With --assembly: look down an n-fold symmetry
+    \\                          axis of the assembly, such as 5 for the
+    \\                          five-fold axis of a virus, in place of the
+    \\                          automatic view
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
@@ -186,7 +196,8 @@ const usage =
     \\                          sketch, hatch and chalk keep more of the
     \\                          colour as it rises (default: 1)
     \\      --scale-lines       Take --outline as the width in a picture 800
-    \\                          pixels wide, and widen it with the picture
+    \\                          pixels wide, and widen it with the picture;
+    \\                          the dots of the comic look grow with it
     \\      --fill <0-8>        How heavily the chalk and neon looks fill
     \\                          their shapes, as a multiple of their own
     \\                          (default: 1); 2 is clearly brighter
@@ -200,8 +211,9 @@ const usage =
     \\      --colors <n>        Palette size, 2-256, or 0 for full colour
     \\                          (default: 256; a palette makes a smaller file)
     \\
-    \\      --list              Write the entry's chains and ligands, with
-    \\                          the ids the options take, and no picture
+    \\      --list              Write the entry's title, chains, ligands and
+    \\                          assemblies, with the ids the options take,
+    \\                          and no picture
     \\  -v, --verbose           Report what was drawn on standard error
     \\  -h, --help              Show this help
     \\  -V, --version           Show the version
@@ -243,6 +255,11 @@ const Args = struct {
     chain_style_count: usize = 0,
     paints: [max_chain_colors]zdepict.style.Paint = undefined,
     paint_count: usize = 0,
+    hidden_ligands: [256][]const u8 = undefined,
+    hidden_ligand_count: usize = 0,
+    /// What `options.solid` points into.
+    solid: [max_chain_colors][]const u8 = undefined,
+    solid_count: usize = 0,
     movie: ?movie.Kind = null,
     trajectory: ?[]const u8 = null,
     models: bool = false,
@@ -270,7 +287,7 @@ const valued = [_][]const u8{
     "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
     "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
     "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",
+    "--glass",       "--hide-ligands",  "--solid",   "--along",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -405,6 +422,14 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.see_through = opacity;
     } else if (eql(u8, name, "--glass")) {
         o.glass = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--solid")) {
+        var ids = std.mem.tokenizeScalar(u8, value, ',');
+        while (ids.next()) |id| {
+            if (args.solid_count == max_chain_colors) return false;
+            args.solid[args.solid_count] = id;
+            args.solid_count += 1;
+        }
+        o.solid = args.solid[0..args.solid_count];
     } else if (eql(u8, name, "--within")) {
         const chosen = std.meta.stringToEnum(style.Style, value) orelse return false;
         if (chosen == .surface or chosen == .auto) return false;
@@ -415,12 +440,24 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.links = std.meta.stringToEnum(zdepict.bonds.Links, value) orelse return false;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
+    } else if (eql(u8, name, "--hide-ligands")) {
+        var ids = std.mem.tokenizeScalar(u8, value, ',');
+        while (ids.next()) |id| {
+            if (args.hidden_ligand_count == args.hidden_ligands.len) return false;
+            args.hidden_ligands[args.hidden_ligand_count] = id;
+            args.hidden_ligand_count += 1;
+        }
+        o.draw.hidden_ligands = args.hidden_ligands[0..args.hidden_ligand_count];
     } else if (eql(u8, name, "--colors")) {
         const n = std.fmt.parseInt(u32, value, 10) catch return false;
         if (n == 1 or n > 256) return false;
         o.colors = n;
     } else if (eql(u8, name, "--assembly")) {
         o.assembly = value;
+    } else if (eql(u8, name, "--along")) {
+        const n = std.fmt.parseInt(u32, value, 10) catch return false;
+        if (n < 2 or n > 360) return false;
+        o.along = n;
     } else if (eql(u8, name, "--component")) {
         if (eql(u8, value, "all")) args.all_components = true else o.component = value;
     } else if (eql(u8, name, "--rotate")) {
@@ -543,7 +580,7 @@ const Batch = struct {
             if (index >= self.jobs.len) return;
             self.one(self.jobs[index]) catch |err| {
                 _ = self.failed.fetchAdd(1, .monotonic);
-                fail(self.io, "{s}: {s}", .{ self.jobs[index].name, @errorName(err) });
+                fail(self.io, "{s}: {s}", .{ self.jobs[index].name, reason(err) });
             };
         }
     }
@@ -575,6 +612,15 @@ const Batch = struct {
         if (self.verbose) report(self.io, job.name, summary, out.written().len);
     }
 };
+
+/// Why an input could not be read or drawn, in words where the error's
+/// name does not say it.
+fn reason(err: anyerror) []const u8 {
+    return switch (err) {
+        error.NoSymmetryAxis => "the assembly has no symmetry axis of the order --along asks for",
+        else => @errorName(err),
+    };
+}
 
 fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) void {
     if (summary.chains == 0 and summary.residues == 0 and summary.hetero_atoms == 0) {
@@ -710,6 +756,10 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
                 if (std.ascii.endsWithIgnoreCase(output, "." ++ extension)) args.movie = @field(movie.Kind, extension);
             }
         }
+    }
+    if (args.options.along != null and args.options.assembly == null) {
+        fail(io, "--along needs --assembly", .{});
+        return Exit.usage_error;
     }
     if (args.models and args.trajectory != null) {
         fail(io, "--models and --trajectory cannot be combined", .{});
@@ -1043,7 +1093,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         };
         defer gpa.free(source);
         summary = zdepict.render(gpa, source, &out.writer, args.options) catch |err| {
-            fail(io, "cannot draw {s}: {s}", .{ path, @errorName(err) });
+            fail(io, "cannot draw {s}: {s}", .{ path, reason(err) });
             return Exit.failure;
         };
     }

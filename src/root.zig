@@ -48,6 +48,10 @@ pub const Options = struct {
     reassign_ss: bool = false,
     /// Biological assembly to draw, or `null` for the deposited coordinates.
     assembly: ?[]const u8 = null,
+    /// Look down an axis of the assembly about which a turn of this part
+    /// of a circle is a symmetry (5 for a five-fold axis), instead of
+    /// taking the automatic view. See `orient.symmetryAxis`.
+    along: ?u32 = null,
     /// Which chemical component of a dictionary file to draw, or `null` for
     /// the first.
     component: ?[]const u8 = null,
@@ -86,6 +90,9 @@ pub const Options = struct {
     ligands_over: bool = false,
     /// With `see_through`: one colour for the glass, whatever the chains'.
     glass: ?style.Rgb = null,
+    /// With `see_through`: ids (see `style.Options.chain_ids`) of the
+    /// chains whose surface stays opaque, under the glass of the others.
+    solid: []const []const u8 = &.{},
     /// Leave the drop shadow's room but draw none.
     shadowless: bool = false,
     /// Leave the room of this look around the picture, not of its own.
@@ -94,8 +101,10 @@ pub const Options = struct {
     /// the width and height are then the most it may be (see `sized`).
     trim: bool = false,
     /// Take the outline's width as that of a picture 800 pixels wide and
-    /// widen it with the picture.
+    /// widen it with the picture, and the dot screen of `comic` with it.
     scale_lines: bool = false,
+    /// See `paint.Options.dot_cell`.
+    dot_cell: ?f32 = null,
     /// Empty margin on every side, in pixels.
     margin: f32 = 20,
     /// `null` leaves the background transparent, or gives the look's own
@@ -146,9 +155,17 @@ pub const Summary = struct {
     component: ?[]const u8 = null,
 };
 
-/// Writes what `loaded` holds that an option can name: a line for each
-/// chain and for each kind of ligand in each chain, with both of a
-/// chain's ids.
+/// Writes `text` on one line of a listing: a tab or a line break in it
+/// becomes a space.
+fn writeField(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
+    for (std.mem.trim(u8, text, " \t\r\n")) |c| try w.writeByte(if (c < ' ') ' ' else c);
+}
+
+/// Writes what `loaded` holds that an option can name: the entry's id and
+/// title where the file gives them, a line for each chain and for each
+/// kind of ligand in each chain, with both of a chain's ids and the
+/// component's name where the file gives it, and a line for each
+/// biological assembly.
 pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
     const s = switch (loaded.subject) {
         .entry => |*model| model,
@@ -157,6 +174,11 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
             return;
         },
     };
+    if (s.id.len > 0 or s.title.len > 0) {
+        try w.print("entry\t{s}\t", .{s.id});
+        try writeField(w, s.title);
+        try w.writeByte('\n');
+    }
     for (s.chains) |chain| {
         var protein: usize = 0;
         for (chain.residues) |residue| {
@@ -188,11 +210,20 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
             s.componentId(first.comp_key), s.chainId(first.chain, .label), s.chainId(first.chain, .auth), atoms,
         });
         if (copies > 1) try w.print(" in {d} residues", .{copies});
+        const name = s.componentName(first.comp_key);
+        if (name.len > 0) {
+            try w.writeByte('\t');
+            try writeField(w, name);
+        }
         try w.writeByte('\n');
+    }
+    for (s.assemblies) |assembly| {
+        try w.print("assembly\t{s}\t{d} {s}\n", .{ assembly.id, assembly.copies, if (assembly.copies == 1) "copy" else "copies" });
     }
 }
 
-pub const RenderError = structure.ReadError || compound.ReadError || std.Io.Writer.Error;
+pub const LoadError = structure.ReadError || compound.ReadError || error{NoSymmetryAxis};
+pub const RenderError = LoadError || std.Io.Writer.Error;
 
 pub const Subject = union(enum) {
     entry: structure.Structure,
@@ -229,7 +260,7 @@ pub const Loaded = struct {
 };
 
 /// Reads an entry (mmCIF or PDB format) or a chemical component.
-pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) (structure.ReadError || compound.ReadError)!Loaded {
+pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadError!Loaded {
     var points: std.ArrayList(vec.Vec3) = .empty;
     defer points.deinit(gpa);
 
@@ -250,7 +281,13 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) (struc
     }
 
     const model = try structure.read(gpa, source, .{ .assembly = options.assembly });
-    return adopt(gpa, model, options, null);
+    var loaded = try adopt(gpa, model, options, null);
+    errdefer loaded.deinit();
+    if (options.along) |fold| {
+        const axis = orient.symmetryAxis(loaded.subject.entry.rotations, fold) orelse return error.NoSymmetryAxis;
+        loaded.view = orient.along(loaded.view, axis);
+    }
+    return loaded;
 }
 
 /// Makes a structure ready to be drawn; it is freed if that fails. With
@@ -384,6 +421,7 @@ fn framed(options: Options) style.Options {
     var draw = options.draw;
     if (options.keep_frame) {
         draw.chain_styles = &.{};
+        draw.hidden_ligands = &.{};
         if (draw.ligands == .none) draw.ligands = .auto;
     }
     return draw;
@@ -402,6 +440,15 @@ fn outlineFor(options: Options, look: style.Look) f32 {
     if (look == .pixel) return if (options.outline == null or options.outline.? > 0) own else 0;
     const grow: f32 = if (options.scale_lines) @as(f32, @floatFromInt(options.width)) / 800 else 1;
     return (options.outline orelse own) * grow;
+}
+
+/// The cell of the dot screen of `comic` in pixels: the one asked for, with
+/// `scale_lines` that of a picture 800 pixels wide widened as the outline
+/// is, else (`null`) the look's own. The three differ where the picture is
+/// not as wide as was asked for (`trim`), or too small for the look's own.
+fn dotCellFor(options: Options) ?f32 {
+    if (options.dot_cell) |given| return given;
+    return if (options.scale_lines) paint.dot_cell_share * @as(f32, @floatFromInt(options.width)) else null;
 }
 
 /// Room left around what is drawn, in pixels of the picture, as two parts:
@@ -443,6 +490,7 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
     out.scale = placed.scale;
     if (options.scale_lines) {
         out.outline = outlineFor(options, look);
+        out.dot_cell = dotCellFor(options);
         out.scale_lines = false;
     }
     out.trim = false;
@@ -554,6 +602,7 @@ pub fn pickOn(loaded: *const Loaded, options: Options, geometry: *const mesh.Mes
     var best_d: f32 = 6 * 6;
     for (model.atoms, 0..) |atom, index| {
         if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
+        if (atom.hetero and options.draw.hidesLigand(model.componentId(atom.comp_key))) continue;
         if (!atom.hetero and options.draw.chain_styles.len > 0 and
             options.draw.chainStyle(model.chainId(atom.chain, options.draw.chain_ids), chosen) == null) continue;
         const d = vec.sub(view.apply(atom.pos), spot);
@@ -685,7 +734,10 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     for (model.chains, 0..) |chain, i| {
         const id = chain.id(options.draw.chain_ids);
         const own = options.draw.chainStyle(id, chosen);
-        const is_surface = own != null and own.? == .surface;
+        const kept_solid = for (options.solid) |one| {
+            if (std.mem.eql(u8, one, id)) break true;
+        } else false;
+        const is_surface = own != null and own.? == .surface and !kept_solid;
         any = any or is_surface;
         under[i] = if (is_surface)
             .{ .asym = id, .style = options.within, .ligands = true }
@@ -835,6 +887,7 @@ fn rasterizeOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         .glow = std.math.clamp(options.glow, 0, 8),
         .fill = std.math.clamp(options.fill, 0, 8),
         .saturation = std.math.clamp(options.saturation, 0, 5),
+        .dot_cell = dotCellFor(options),
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
     if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale };
@@ -1017,6 +1070,35 @@ test "hiding a chain hides the hetero atoms that carry its id" {
     try std.testing.expect(covered[1] > 0 and covered[1] < covered[0]);
 }
 
+test "ligands hidden by component id are not drawn and not fitted to" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const box: solid.Box = .{ .min = .{ -8, -8 }, .max = .{ 8, 8 } };
+    // Letter case does not matter, and an id the entry lacks does nothing.
+    const ids = [_][]const u8{ "OLA", "zn" };
+    for ([_]style.Style{ .cartoon, .sticks, .atoms, .surface }) |chosen| {
+        var with = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .box = box, .draw = .{ .style = chosen } });
+        defer with.deinit(gpa);
+        var without = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .box = box, .draw = .{ .style = chosen, .hidden_ligands = &ids } });
+        defer without.deinit(gpa);
+        try std.testing.expect(opaqueCount(&without) > 0 and opaqueCount(&without) < opaqueCount(&with));
+    }
+    const whole = extent(&loaded, .{});
+    const fitted = extent(&loaded, .{ .draw = .{ .hidden_ligands = &ids } });
+    const kept = extent(&loaded, .{ .keep_frame = true, .draw = .{ .hidden_ligands = &ids } });
+    try std.testing.expect(fitted.max[1] - fitted.min[1] < whole.max[1] - whole.min[1]);
+    try std.testing.expectEqual(whole.max, kept.max);
+
+    var plain: std.Io.Writer.Allocating = .init(gpa);
+    defer plain.deinit();
+    _ = try render(gpa, tiny, &plain.writer, .{ .format = .svg });
+    var bare: std.Io.Writer.Allocating = .init(gpa);
+    defer bare.deinit();
+    _ = try render(gpa, tiny, &bare.writer, .{ .format = .svg, .draw = .{ .hidden_ligands = &ids } });
+    try std.testing.expect(std.mem.count(u8, bare.written(), "<circle") < std.mem.count(u8, plain.written(), "<circle"));
+}
+
 fn opaqueCount(image: *const Image) usize {
     var count: usize = 0;
     for (0..image.rgba.len / 4) |i| {
@@ -1072,6 +1154,47 @@ test "a see-through surface covers what the surface does, less than wholly" {
     try std.testing.expect(opaqueCount(&filled) > opaqueCount(&through));
 }
 
+test "a chain kept solid is opaque under the glass of the others" {
+    const gpa = std.testing.allocator;
+    const two =
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ALA A 1 0.0 0.0 0.0
+        \\C CA ALA A 2 3.8 0.0 0.0
+        \\C CA ALA A 3 7.0 2.0 0.5
+        \\C CA ALA B 1 20.0 0.0 0.0
+        \\C CA ALA B 2 23.8 0.0 0.0
+        \\C CA ALA B 3 27.0 2.0 0.5
+        \\
+    ;
+    var loaded = try load(gpa, two, .{});
+    defer loaded.deinit();
+    var options: Options = .{ .width = 160, .height = 90, .shadow = false, .see_through = 0.4, .draw = .{ .style = .surface } };
+    var glass = try rasterize(gpa, &loaded, options);
+    defer glass.deinit(gpa);
+    options.solid = &.{"B"};
+    var half = try rasterize(gpa, &loaded, options);
+    defer half.deinit(gpa);
+    options.solid = &.{ "A", "B" };
+    var both = try rasterize(gpa, &loaded, options);
+    defer both.deinit(gpa);
+    options.see_through = null;
+    var plain = try rasterize(gpa, &loaded, options);
+    defer plain.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 0), opaqueCount(&glass));
+    try std.testing.expect(opaqueCount(&half) > 0 and opaqueCount(&half) < opaqueCount(&both));
+    // With every chain solid nothing is glass: the picture without it.
+    try std.testing.expectEqualSlices(u8, plain.rgba, both.rgba);
+}
+
 test "the listing names each chain and ligand by the ids the options take" {
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, tiny, .{});
@@ -1082,6 +1205,107 @@ test "the listing names each chain and ligand by the ids the options take" {
     try std.testing.expect(std.mem.startsWith(u8, out.written(), "chain\tA\tauth A\t"));
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "\nligand\t") != null);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "\tchain B\t") != null);
+
+    // With what a deposited entry has besides: a title, names, assemblies.
+    const described = tiny ++
+        \\_entry.id T
+        \\_struct.title
+        \\;A title
+        \\of two lines
+        \\;
+        \\_chem_comp.id ZN
+        \\_chem_comp.name 'ZINC ION'
+        \\_pdbx_struct_oper_list.id 1
+        \\_pdbx_struct_oper_list.matrix[1][1] 1
+        \\_pdbx_struct_oper_list.matrix[1][2] 0
+        \\_pdbx_struct_oper_list.matrix[1][3] 0
+        \\_pdbx_struct_oper_list.vector[1] 0
+        \\_pdbx_struct_oper_list.matrix[2][1] 0
+        \\_pdbx_struct_oper_list.matrix[2][2] 1
+        \\_pdbx_struct_oper_list.matrix[2][3] 0
+        \\_pdbx_struct_oper_list.vector[2] 0
+        \\_pdbx_struct_oper_list.matrix[3][1] 0
+        \\_pdbx_struct_oper_list.matrix[3][2] 0
+        \\_pdbx_struct_oper_list.matrix[3][3] 1
+        \\_pdbx_struct_oper_list.vector[3] 0
+        \\_pdbx_struct_assembly_gen.assembly_id 1
+        \\_pdbx_struct_assembly_gen.oper_expression 1
+        \\_pdbx_struct_assembly_gen.asym_id_list A,B
+        \\
+    ;
+    var full = try load(gpa, described, .{});
+    defer full.deinit();
+    var all: std.Io.Writer.Allocating = .init(gpa);
+    defer all.deinit();
+    try list(&full, &all.writer);
+    try std.testing.expectEqualStrings(
+        "entry\tT\tA title of two lines\n" ++
+            "chain\tA\tauth A\tprotein\t3 residues\n" ++
+            "ligand\tZN\tchain B\tauth B\t1 atoms\tZINC ION\n" ++
+            "assembly\t1\t1 copy\n",
+        all.written(),
+    );
+}
+
+test "scaled lines bring the comic look's dots along, in a trimmed picture too" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const comic: Options = .{ .width = 800, .height = 600, .supersample = 1, .draw = .{ .look = .comic, .style = .surface } };
+    var plain = try rasterize(gpa, &loaded, comic);
+    defer plain.deinit(gpa);
+    // At 800 pixels the scaled lines and dots are the look's own.
+    var scaled = comic;
+    scaled.scale_lines = true;
+    var same = try rasterize(gpa, &loaded, scaled);
+    defer same.deinit(gpa);
+    try std.testing.expectEqualSlices(u8, plain.rgba, same.rgba);
+    // A trimmed picture keeps the dots of the width that was asked for.
+    scaled.width = 1600;
+    scaled.scale = 12;
+    scaled.trim = true;
+    const fitted = sized(&loaded, scaled);
+    try std.testing.expect(fitted.width < 1600);
+    try std.testing.expectApproxEqAbs(@as(f32, 17.6), fitted.dot_cell.?, 1e-3);
+    var large = try rasterize(gpa, &loaded, fitted);
+    defer large.deinit(gpa);
+    var own = fitted;
+    own.dot_cell = null;
+    var fine = try rasterize(gpa, &loaded, own);
+    defer fine.deinit(gpa);
+    try std.testing.expect(!std.mem.eql(u8, large.rgba, fine.rgba));
+}
+
+test "an assembly is looked at along its symmetry axis when asked to" {
+    const gpa = std.testing.allocator;
+    // Two copies, the second a half turn about the x axis from the first.
+    const dimer = tiny ++
+        \\loop_
+        \\_pdbx_struct_oper_list.id
+        \\_pdbx_struct_oper_list.matrix[1][1]
+        \\_pdbx_struct_oper_list.matrix[1][2]
+        \\_pdbx_struct_oper_list.matrix[1][3]
+        \\_pdbx_struct_oper_list.vector[1]
+        \\_pdbx_struct_oper_list.matrix[2][1]
+        \\_pdbx_struct_oper_list.matrix[2][2]
+        \\_pdbx_struct_oper_list.matrix[2][3]
+        \\_pdbx_struct_oper_list.vector[2]
+        \\_pdbx_struct_oper_list.matrix[3][1]
+        \\_pdbx_struct_oper_list.matrix[3][2]
+        \\_pdbx_struct_oper_list.matrix[3][3]
+        \\_pdbx_struct_oper_list.vector[3]
+        \\1 1 0 0 0 0 1 0 0 0 0 1 0
+        \\2 1 0 0 0 0 -1 0 12 0 0 -1 0
+        \\_pdbx_struct_assembly_gen.assembly_id 1
+        \\_pdbx_struct_assembly_gen.oper_expression 1,2
+        \\_pdbx_struct_assembly_gen.asym_id_list A,B
+        \\
+    ;
+    var loaded = try load(gpa, dimer, .{ .assembly = "1", .along = 2 });
+    defer loaded.deinit();
+    try std.testing.expectApproxEqAbs(@as(f32, 1), @abs(loaded.view.rotation[2][0]), 1e-5);
+    try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .assembly = "1", .along = 3 }));
+    try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .along = 2 }));
 }
 
 test "chalk fills more heavily when asked to" {

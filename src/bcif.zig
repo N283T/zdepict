@@ -615,6 +615,21 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Error!void {
             );
         }
     }
+    if (try findCategory(scratch, work, block, "entry")) |category| {
+        const id = try category.column("id");
+        if (category.rows > 0) builder.entry_id = (try id.str(0)) orelse "";
+    }
+    if (try findCategory(scratch, work, block, "struct")) |category| {
+        const title = try category.column("title");
+        if (category.rows > 0) builder.title = (try title.str(0)) orelse "";
+    }
+    if (try findCategory(scratch, work, block, "chem_comp")) |category| {
+        const id = try category.column("id");
+        const name = try category.column("name");
+        for (0..category.rows) |row| {
+            try builder.addComponentName((try id.str(row)) orelse continue, (try name.str(row)) orelse continue);
+        }
+    }
     if (try findCategory(scratch, work, block, "chem_comp_bond")) |category| {
         const comp = try category.column("comp_id");
         const first = try category.column("atom_id_1");

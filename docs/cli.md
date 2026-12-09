@@ -93,6 +93,9 @@ Drawing:
       --within <style>    With --see-through: also draw the chains of
                           the surface in this style under it, such as
                           cartoon
+      --solid <ids>       With --see-through: keep the surface of these
+                          chains opaque, under the glass of the others,
+                          such as 'A,B'
       --chain-ids <name>  label or auth: which id those two and a
                           selection name a chain by, the file's own
                           (label_asym_id, the default) or the authors'
@@ -120,6 +123,9 @@ Drawing:
                           names every element not listed, so
                           '*=#ff5fa2' draws a molecule in one colour
       --ligands <name>    auto, sticks, spheres or none
+      --hide-ligands <ids>
+                          Do not draw the ligands with these chemical
+                          component ids, such as 'OLA,PEG,SO4'
       --links <name>      Bonds between residues, from struct_conn: all,
                           covalent (no metal coordination) or none
                           (default: all)
@@ -129,6 +135,10 @@ Drawing:
       --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
       --reassign-ss       Assign helices and strands from geometry even
                           when the entry records them
+      --along <n>         With --assembly: look down an n-fold symmetry
+                          axis of the assembly, such as 5 for the
+                          five-fold axis of a virus, in place of the
+                          automatic view
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
       --zoom <factor>     Enlarge about the centre (default: 1)
@@ -189,7 +199,8 @@ PNG only:
                           sketch, hatch and chalk keep more of the
                           colour as it rises (default: 1)
       --scale-lines       Take --outline as the width in a picture 800
-                          pixels wide, and widen it with the picture
+                          pixels wide, and widen it with the picture;
+                          the dots of the comic look grow with it
       --fill <0-8>        How heavily the chalk and neon looks fill
                           their shapes, as a multiple of their own
                           (default: 1); 2 is clearly brighter
@@ -203,8 +214,9 @@ PNG only:
       --colors <n>        Palette size, 2-256, or 0 for full colour
                           (default: 256; a palette makes a smaller file)
 
-      --list              Write the entry's chains and ligands, with
-                          the ids the options take, and no picture
+      --list              Write the entry's title, chains, ligands and
+                          assemblies, with the ids the options take,
+                          and no picture
   -v, --verbose           Report what was drawn on standard error
   -h, --help              Show this help
   -V, --version           Show the version
@@ -280,12 +292,27 @@ only for ligands deposited with no chain.
 stands for every chain that is not named: `--chain-style '*=ligands-only'`
 draws the ligands alone.
 
+`--hide-ligands OLA,PEG,SO4` leaves out every ligand with one of these
+chemical component ids, whatever chain it is in: the lipids and additives
+of a membrane protein in one option. Letter case does not matter, and the
+picture is fitted to what is left (`--keep-frame` aside). It applies to
+every style, to `--see-through` and to SVG. A side chain drawn because it
+is near such a ligand (`--pocket`) or linked to it stays; the viewer does
+not have the option.
+
 `--see-through 0.35` draws the surface that opaque over the rest of the
 picture, so that a ligand it buries shows through it. It applies to the
 chains whose style is `surface`, the picture's or a chain's own, and
 `--within cartoon` draws those chains in another style under their
 surface as well. The surface is laid over the rest as a sheet of glass:
 what stands in front of it is behind the glass too. PNG only.
+
+`--solid A,B` keeps the surface of those chains opaque: they are drawn
+with the rest, under the glass of the other surface chains, so that an
+inner shell sits solid inside an outer one of glass. The ids are of the
+kind `--chain-style` takes, and a chain that is not drawn as a surface is
+drawn as it would be anyway. In the `sticker` look the white border
+follows the glass alone, not the solid chains.
 
 The glass takes the colours of its chains and dims what is under it.
 `--glass '#ffffff'` gives it one colour of its own, so that the chains
@@ -296,10 +323,23 @@ once more over the glass, in their own colours undimmed.
 ligand, with the ids these options take, and draws nothing:
 
 ```text
+entry	1HSG	CRYSTAL STRUCTURE AT 1.9 ANGSTROMS RESOLUTION OF HUMAN IMMUNODEFICIENCY VIRUS (HIV) II PROTEASE COMPLEXED WITH L-735,524, AN ORALLY BIOAVAILABLE INHIBITOR OF THE HIV PROTEASES
 chain	A	auth A	protein	99 residues
 chain	B	auth B	protein	99 residues
-ligand	MK1	chain C	auth B	45 atoms
+ligand	MK1	chain C	auth B	45 atoms	N-[2(R)-HYDROXY-1(S)-INDANYL]-5-[(2(S)-TERTIARY BUTYLAMINOCARBONYL)-4(3-PYRIDYLMETHYL)PIPERAZINO]-4(S)-HYDROXY-2(R)-PHENYLMETHYLPENTANAMIDE
+assembly	1	1 copy
 ```
+
+The fields are separated by tabs. The `entry` line is the first, with
+`_entry.id` and `_struct.title`, and the last field of a `ligand` line is
+the component's name (`_chem_comp.name`); both are there only where the
+file gives them, which an mmCIF or BinaryCIF entry does and a PDB file is
+not read for. An `assembly` line names a biological assembly by the id
+`--assembly` takes and counts its copies: how many times an operator is
+applied to the deposited chains to make it, so 60 for a whole icosahedral
+capsid and 1 for the deposited coordinates or a part of them. (The
+operators of every `pdbx_struct_assembly_gen` row of the assembly are
+counted, rows with the same expression once; it is not a count of chains.)
 
 A picture is fitted to what it draws, so hiding a chain moves and enlarges
 the rest. `--keep-frame` fits it to the whole entry whatever is hidden:
@@ -439,7 +479,13 @@ that way: `toon`, `flat`, `soft`, `sketch`, `comic`, `neon`, `pixel`,
 saturation, with 0 for grey. `--outline` is a width in pixels; with
 `--scale-lines` it is the width in a picture 800 pixels wide and grows with
 the picture, so that a large picture shown small has the lines of a small
-one.
+one. The dots of `comic` go with the lines: their screen is 8.8 pixels a
+cell in a picture 800 pixels wide and grows by the same factor. Without
+`--scale-lines` the screen follows the width of the picture as it is
+written (and is never finer than 4 pixels), so the two differ only where
+that is not the `--width` asked for: with `--trim`, where the lines grow
+with `--width` and the dots would otherwise stay those of the smaller
+picture, and below 364 pixels.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's
@@ -459,6 +505,20 @@ x,y,z` turns that view by degrees about the picture's axes `--zoom`
 enlarges it about the centre and `--pan x,y` moves it by parts of the
 picture's width and height. The viewer's Save panel writes all three for
 the view that is on show.
+
+`--along 5` looks straight down a five-fold symmetry axis of the assembly
+`--assembly` names, in place of the automatic view: `--assembly 1 --along
+5` puts the pentamer of a virus capsid at the centre of the picture,
+`--along 3` and `--along 2` its three-fold and two-fold axes. The axis is
+found from the assembly's operators: two copies that differ by a turn of
+360/n degrees give it, and the first such pair in the file's order is
+taken where there are several (a capsid has six five-fold axes, all
+alike). Of the two ends of the axis the view takes the one nearer the
+automatic view, and `--rotate`, `--zoom` and `--pan` apply after it; so
+`--rotate 0,0,36` turns the picture about the axis. An assembly with no
+such axis is an error (exit status 1), and so is a PDB file's or any
+other's without operators. It applies to PNG, SVG and movies that turn
+the structure; the viewer does not take it.
 
 `--scale` sets the picture's scale in pixels per Angstrom instead of
 fitting it, so that pictures of different structures can be laid side by

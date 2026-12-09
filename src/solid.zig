@@ -460,6 +460,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
             if (atom.hetero) {
                 if (!chosen.atomic() and ligands == .none) continue;
                 if (some_hidden and scene.heteroHiddenBy(s, options, chosen, atom.chain)) continue;
+                if (options.hidden_ligands.len > 0 and options.hidesLigand(s.componentId(atom.comp_key))) continue;
             } else if (cursor.chainOf(s, atom)) |index| {
                 own = options.chainStyle(s.chains[index].id(options.chain_ids), chosen) orelse continue;
             }
