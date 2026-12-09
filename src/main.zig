@@ -174,9 +174,12 @@ const usage =
     \\      --paint <selection>=<hex>
     \\                          Colour these atoms, over any colouring,
     \\                          such as '/A:10-20=#d04a4a' (a ribbon or
-    \\                          tube takes it for the whole residue). May
-    \\                          be given several times; a later one is
-    \\                          over an earlier one.
+    \\                          tube takes it for the whole residue). A
+    \\                          selection with an atom or element term
+    \\                          paints exactly those atoms; one of whole
+    \\                          residues, their carbon atoms. May be given
+    \\                          several times; a later one is over an
+    \\                          earlier one.
     \\                          A selection is /chain, :number, :from-to or
     \\                          :NAME, @atom, joined as in '/A:10-20@CA';
     \\                          all, protein, nucleic, polymer, ligand, ion

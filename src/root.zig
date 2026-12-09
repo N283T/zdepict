@@ -3474,6 +3474,55 @@ test "paint naming some atoms of a residue colours those atoms alone" {
     }
 }
 
+test "paint that names atoms colours them whatever their element, and paint of residues their carbon alone" {
+    const gpa = std.testing.allocator;
+    const chain =
+        \\data_T
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\ATOM N N SER A 1 -1.0 0.0 0.0
+        \\ATOM C CA SER A 1 0.0 0.0 0.0
+        \\ATOM O OG SER A 1 0.0 1.5 0.0
+        \\ATOM C CA SER A 2 3.8 0.0 0.0
+        \\HETATM C C1 LIG B . 0.0 9.0 0.0
+        \\HETATM O O1 LIG B . 1.5 9.0 0.0
+        \\
+    ;
+    var loaded = try load(gpa, chain, .{});
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const red: style.Rgb = .{ 255, 0, 0 };
+    const blue: style.Rgb = .{ 0, 0, 255 };
+    const atoms = model.atoms;
+    const cases = [_]struct { paints: []const style.Paint, og: ?style.Rgb, o1: ?style.Rgb }{
+        // By name or element: the oxygens themselves.
+        .{ .paints = &.{.{ .selection = "@OG | :LIG & element O", .rgb = red }}, .og = red, .o1 = red },
+        // By residue: the carbons, the oxygens keep their element.
+        .{ .paints = &.{.{ .selection = ":1 | :LIG", .rgb = red }}, .og = null, .o1 = null },
+        // A later paint of the whole residue is over the atom's.
+        .{ .paints = &.{ .{ .selection = "@O*", .rgb = red }, .{ .selection = ":1", .rgb = blue } }, .og = null, .o1 = red },
+    };
+    const oxygen = style.Scheme.init(.{ .color = .chain }, model, .sticks).ligand(atoms[5]);
+    for (cases) |one| {
+        const draw: style.Options = .{ .paints = one.paints, .color = .chain };
+        var scheme = style.Scheme.init(draw, model, .sticks);
+        scheme.painted = try scene.painted(arena, model, draw);
+        try std.testing.expectEqual(one.og orelse oxygen, scheme.atom(atoms[2], model, 0, 0));
+        try std.testing.expectEqual(one.o1 orelse oxygen, scheme.ligand(atoms[5]));
+    }
+}
+
 /// Eight residues of one chain, in a gentle zigzag, with pLDDT-like
 /// B-factors: low at the ends, high in the middle.
 const eight =

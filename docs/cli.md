@@ -824,13 +824,22 @@ leaves the rest of it grey. A surface takes it the same way, patch by
 patch nearest those atoms. A ribbon, a tube, putty and the spheres of
 `residues` have one colour a residue, so there the paint colours the whole
 residue of any atom it names, as `/A:30-40@CA` colours the ribbon of
-residues 30 to 40. The other
+residues 30 to 40.
+
+A selection with an atom or element term (`@NE2`, `@O*`, `element N`)
+paints exactly those atoms, whatever their element: `--paint
+':HEM@N*=#ff00ff'` colours the four nitrogens of each haem, and
+`--paint '/A:87@NE2=#00ff00'` the one nitrogen of a histidine. A
+selection of whole residues alone (`:HEM`, `/A:87`, `ligand`) paints
+their carbon atoms, and the other
 atoms of painted sticks keep the colours of their elements, but where
 `--element-color` names their element (or `*`) the paint is over it:
 `--element-color '*=#1d1d1d' --paint ':RWF=#d12a1f'` draws warfarin all
 red among black ligands. A water is its oxygen alone, so `--paint
 ':HOH=#00ff00'` colours the whole of it, over the colour of oxygen and
-over `--element-color 'O=...'`, in every style.
+over `--element-color 'O=...'`, in every style. Of two paints the later
+is over the earlier here too: a paint of whole residues after one of
+atoms gives those atoms back the colours of their elements.
 
 ```sh
 zdepict 4hhb.cif --chain-ids auth \
