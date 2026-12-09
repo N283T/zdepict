@@ -453,6 +453,8 @@ const PieceDrawer = struct {
     params: ribbon.Params,
     /// Width of a protein's tube.
     width: f32 = coil_width,
+    /// Multiplies the width of the tubes of protein and nucleic acid.
+    scale: f32 = 1,
     helix: style.Helix = .ribbon,
     /// The B-factors the `putty` style draws thinnest and thickest.
     putty: ?[2]f32 = null,
@@ -465,12 +467,12 @@ const PieceDrawer = struct {
                 try b.stick(p.trace[i], self.view.apply(to), 0.7, p.color[i]);
             }
         }
-        if (p.trace.len == 1) return b.ball(p.trace[0], 0.9, p.color[0]);
+        if (p.trace.len == 1) return b.ball(p.trace[0], 0.9 * self.scale, p.color[0]);
 
         const cylinders: []const HelixRun = if (self.helix == .cylinder) try straighten(b.scratch, p) else &.{};
         const path = try ribbon.trace(b.scratch, p.trace, p.guide, p.ss, self.params);
         const strip = b.strip();
-        var width: f32 = if (p.kind == .nucleic) nucleic_width else self.width;
+        var width: f32 = self.scale * if (p.kind == .nucleic) nucleic_width else self.width;
         var previous_run: ?usize = null;
         var previous_arrow = false;
         {
@@ -704,6 +706,7 @@ fn drawPass(
                 .view = view,
                 .params = params,
                 .width = if (chosen == .backbone) backbone_width else coil_width,
+                .scale = if (chosen == .backbone) options.backbone_scale else 1,
                 .helix = if (chosen == .cartoon) options.helix else .ribbon,
                 .putty = if (chosen == .putty) style.bRange(s) else null,
             };
@@ -885,7 +888,9 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
         for (s.atoms, 0..) |atom, i| {
             if (!atom.hetero or passes.hides(s, atom)) continue;
             const lone = bonds.isLone(s.atoms, i);
-            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) @as(f32, 1.15) else 0.36;
+            // As sticks, a joint as wide as a single bond's stick.
+            const ball: f32 = if (options.ligands == .sticks) 0.21 else 0.36;
+            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) @as(f32, 1.15) else ball;
             try b.ball(view.apply(atom.pos), radius, scheme.ligand(atom));
         }
     }

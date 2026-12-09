@@ -81,19 +81,21 @@ will be and, for a movie, how many frames and seconds:
 Style has two parts:
 
 - **Structure**: style, helices, bases, ligands, links, pocket, assembly.
-  Ligand size and Hide ligands are `--ligand-scale` and `--hide-ligands`
-  (component ids, such as `SO4,PEG`).
+  Ligand size, Tube size and Hide ligands are `--ligand-scale`,
+  `--backbone-scale` and `--hide-ligands` (component ids, such as
+  `SO4,PEG`).
 - **See-through**: the Surface slider draws the chains whose style is
   surface as glass over the rest, as `--see-through` does; at the right it
   is off. Within, Ligands over, Glass, Over and Solid chains are
   `--within`, `--ligands-over`, `--glass`, `--over` and `--solid`, and are
-  greyed while it is off. Glass shade, Over colour and Over size are
-  `--glass-shade`, `--over-color` and `--over-scale`. Glass is several
+  greyed while it is off. Glass shade, Glass rim, Glass ink, Over colour
+  and Over size are `--glass-shade`, `--glass-rim`, `--glass-ink`,
+  `--over-color` and `--over-scale`. Glass is several
   pictures laid over one another, so while it is on the moving view is a
   draft.
 - **Look**: the looks as small pictures, each of the same small protein
   (crambin) in that look, and the sliders (Outline, Detail, Ink tint, Light,
-  Gloss, Fill, Shade, Fog) with the drop shadow. Picking a look sets the sliders
+  Gloss, Fill, Shade, Fog, and Dots, `--dots`) with the drop shadow. Picking a look sets the sliders
   to its own values, as Preset does again. A slider that does nothing in
   the look is greyed.
 
@@ -114,8 +116,10 @@ colour), `sticks <selection>`, `paint off`, `sticks off`, `clear`, a
 control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `ligandcolor <id> <colour>` (`--ligand-color`; `ligandcolor HEM off`,
 `ligandcolor off`), `ligandsize`, `hide <ids>`, `over <selection>`,
-`solid <chains>`, `glassshade 0`, `overcolor #ff20c0` (`overcolor off`),
-`oversize 2`, `preset` and `help`; the up arrow recalls what was typed and `/` goes to
+`solid <chains>`, `glass white` (`glass off`), `glassshade 0`,
+`glassrim 1`, `glassink white` (`glassink off`), `overcolor #ff20c0`
+(`overcolor off`), `oversize 2`, `tubesize 0.4`, `dots 2`, `background black`
+(any CSS colour, or `background auto`), `preset` and `help`; the up arrow recalls what was typed and `/` goes to
 the line. The `?` at its end lists what the mouse and the keys do, and the
 `i` beside it says what is open: the file, its chains, residues and atoms,
 the residue picked and the trajectory. The corner of the picture says

@@ -61,6 +61,10 @@ Drawing:
                           same tube made thicker where B-factors are
                           higher, sticks and balls draw every atom's
                           bonds, surface the molecular surface.
+      --backbone-scale <0.2-5>
+                          Multiply the radius of the tube of the
+                          backbone style (and of --within backbone),
+                          such as 0.3 for fine filaments (default: 1)
       --helix <name>      ribbon or cylinder: how a cartoon draws
                           helices (default: ribbon)
       --nucleic <name>    rods, slabs or rings: how the bases of a
@@ -92,6 +96,13 @@ Drawing:
       --glass-shade <0-1> With --see-through: how far the surface is
                           shaded; 0 is its colour alone, an even veil
                           with its outline (default: 1)
+      --glass-rim <0-1>   With --see-through: make the surface clearer
+                          face-on and opaque where it turns away, as
+                          glass and water are; 1 leaves the middle
+                          nearly clear (default: 0)
+      --glass-ink <hex>   With --see-through: the colour of the
+                          surface's outline, such as a light one on a
+                          dark background
       --ligands-over      With --see-through: draw the ligands over the
                           surface, in their own colours undimmed
       --over <selection>  With --see-through: draw these residues over
@@ -140,7 +151,8 @@ Drawing:
                           by element, e.g. 'C=#f4c9a8,O=#ff7a90'; '*'
                           names every element not listed, so
                           '*=#ff5fa2' draws a molecule in one colour
-      --ligands <name>    auto, sticks, spheres or none
+      --ligands <name>    auto (ball and stick), sticks, spheres or
+                          none
       --ligand-scale <0.2-5>
                           Multiply the radius of the ligands' sticks
                           and spheres, so that ions are small stars or
@@ -230,6 +242,8 @@ PNG only:
       --fill <0-8>        How heavily the chalk and neon looks fill
                           their shapes, as a multiple of their own
                           (default: 1); 2 is clearly brighter
+      --dots <0.2-5>      Multiply the size of the dots of the comic
+                          look, apart from --contrast (default: 1)
       --glow <0-8>        Reach of the glow of the neon look, as a
                           multiple of its own; 0 is none (default: 1)
       --no-shadow         No drop shadow
@@ -251,6 +265,11 @@ PNG only:
                           The same, a line for each residue of the
                           selection at the centre of its atoms there,
                           without the atom name: one label a ligand
+      --where-b <selection>
+                          As --where-centroid, for the polymer
+                          residues, with the B-factor of each one's
+                          CA (or P) after y: the pLDDT of a predicted
+                          model
       --list              Write the entry's title, chains, ligands and
                           assemblies, with the ids the options take,
                           and no picture
@@ -301,7 +320,9 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   `-v` says so ("assigned (the file records no strands)"); where it
   finds none, as in an all-helical entry, the record is kept.
 - `backbone`: one smooth tube along each chain, whatever its secondary
-  structure.
+  structure. `--backbone-scale 0.3` makes the tube that much as thick,
+  from 0.2 to 5, for fine filaments; it applies to `--within backbone`
+  too, and not to `putty` or the coil of a cartoon.
 - `putty`: that tube with a radius that follows the B-factor, from 0.2 A at
   the entry's lowest to 1.5 A at its highest (over two standard deviations
   either side of the mean), coloured by B-factor unless told otherwise.
@@ -316,7 +337,10 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   ball and stick on it. It is a Gaussian surface: the level set of a sum of
   Gaussians, one per atom, which is a sphere of the van der Waals radius
   plus 0.3 A around a lone atom and fills crevices narrower than an atom.
-  It is not the solvent-excluded surface. The grid it is sampled on is
+  It is not the solvent-excluded surface, but like that it closes what a
+  water molecule (a probe of 1.4 A) cannot pass: a hole an Angstrom or two
+  wide through a loop of chain, which a sum of Gaussians leaves open and
+  which glass (`--see-through`) would show as a hole in it. The grid it is sampled on is
   0.8 A, coarser for very large structures. Each patch has the colour of
   the atom nearest it, so every colouring applies; `element` colours it by
   atom. In an SVG the surface is its faces toward the reader in two
@@ -343,6 +367,10 @@ a picture is fitted to the larger spheres (`--keep-frame` aside, which
 keeps the frame of the usual ones). A double bond keeps its spacing, so its
 two sticks merge when they are made thick, and the side chains drawn with
 the ligands (`--pocket`, `--sticks`, links) keep their own sticks.
+`--ligands auto` draws ball and stick, `--ligands sticks` sticks alone:
+each atom is a joint as thick as a single bond's stick, not a ball, so
+that `--ligands sticks --ligand-scale 2.2` is a thick stick rather than a
+chain of large balls. A lone ion is a sphere either way.
 
 `--hide-ligands OLA,PEG,SO4` leaves out every ligand with one of these
 chemical component ids, whatever chain it is in: the lipids and additives
@@ -385,6 +413,27 @@ alone, an even veil with its outline, so that white glass over
 `--background '#0a0a14'` is one clean grey at `--see-through 0.5`;
 `--glass-shade 0.5` keeps half the shading, and 1 (the default) all of
 it.
+
+Glass on a dark ground reads as glass where it is clear face-on and bright
+where it turns away from the viewer, as a drop of water or a bubble is.
+`--glass-rim 1` does that: the glass's opacity at each pixel runs from
+`--see-through` face-on (lowered as the rim grows, to 0.15 of it at 1, so
+that the middle clears) up to opaque where the surface is edge-on, at its
+silhouette and in its creases, following the cube of 1 - n.v. 0 (the
+default) is `--see-through` everywhere, and 0.5 keeps more of the veil.
+`--glass-ink '#ffffff'` draws the glass's outline in that colour, untinted,
+so that the rim's line is light on a dark ground. On `#06080e`,
+
+```sh
+zdepict 1flv.cif --style surface --see-through 0.25 --glass '#dfeaf4' \
+  --glass-shade 0 --glass-rim 1 --glass-ink '#ffffff' --within cartoon \
+  --ligands-over --background '#06080e' -o drop.png
+```
+
+is a clear drop with a white rim; amber glass (`--glass '#f0a030'
+--glass-ink '#ffe0a0'`) glows at its edges. On a light ground the same
+settings with `--glass '#9cc4e4'` and the default ink give frosted glass.
+With `--glass-shade 1` the rim keeps the light's shading as well.
 
 `--over <selection>` lifts residues over the glass in the same way, in the
 selection language of `--sticks` and `--paint`: `--over ':CRO'` draws the
@@ -590,7 +639,9 @@ without `--scale-lines`.
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's
 faces twice as bright; `--fill 0.5` thins them. In `comic`, the dark of the
 dots is what `--contrast` sets: `--contrast 0.4` keeps the colours close
-to flat.
+to flat. Their size is `--dots`: `--dots 2.5` makes the screen's cell, and
+each dot in it, two and a half times as large, from 0.2 to 5, whatever the
+contrast; 1 (the default) is the screen described above.
 
 `--background` replaces it, and `--background none` leaves it out, for
 laying the picture on a backdrop of your own. The glow of `neon` is then
@@ -623,8 +674,17 @@ is looked at down its axis with or without `--assembly`. Of the two ends
 of the axis the view takes the one nearer the automatic view, and
 `--rotate`, `--zoom` and `--pan` apply after it; so `--rotate 0,0,36`
 turns the picture about the axis. A structure with no such axis is an
-error (exit status 1). It applies to PNG, SVG and movies that turn
-the structure; the viewer does not take it.
+error (exit status 1), and the message lists the orders of the axes it
+has, looked for in the same two ways. A ring of six built as two rings
+of three, such as `2dga --assembly 1`, `4r2x` or `1dm5`, has a three-fold
+axis and two-fold ones across it but no six-fold one:
+
+```text
+zdepict: 2dga.cif.gz: no 6-fold axis; found: 3-fold, 2-fold. A ring of 6 made as 2 rings of 3 has no 6-fold axis; if this is one, --along 3 looks down its axis
+```
+
+It applies to PNG, SVG and movies that turn the structure; the viewer
+does not take it.
 
 `--scale` sets the picture's scale in pixels per Angstrom instead of
 fitting it, so that pictures of different structures can be laid side by
@@ -648,7 +708,12 @@ the scale is fitted with that margin in place of the usual 20 pixels, so
 of its own what the picture spans in Angstroms at that scale (its width
 and height divided by the pixels per Angstrom), such as `1eve: 102.7 x
 77.0 Angstrom across the picture`, so that a scale bar needs no
-arithmetic.
+arithmetic. A last line gives the size of what is drawn, with or without
+`--trim`: the box around it as the picture is fitted to it, in Angstroms
+and in pixels at that scale, without the outline, the shadow and the
+margin, such as `1hsg: what is drawn spans 57.4 x 35.7 Angstrom, 725 x
+451 pixels`. With `--zoom` or `--scale` the pixels may be more than the
+picture holds.
 
 ## Where atoms are
 
@@ -684,8 +749,31 @@ P	GTP	401	PG	414.0	454.9	2
 selection instead, at the centre of its atoms that the selection names,
 with no atom name: chain, residue name, residue number, x and y, and the
 copy with `--assembly`. `--where-centroid ':HEM'` gives one place for
-each haem, to put one label on each ligand. Both may be given; the lines
-of `--where` come first. They take one PNG; with an SVG, a movie, the
+each haem, to put one label on each ligand.
+
+`--where-b <selection>` writes the lines of `--where-centroid` for the
+polymer residues of the selection, each with one more field after y and
+before the copy: the B-factor of the residue's trace atom, `CA` of an
+amino acid or `P` of a nucleotide, to two decimals. Its fields are chain,
+residue name, residue number, x, y, B-factor, and the copy with
+`--assembly`. In a predicted model (AlphaFold DB and others) the B-factor
+column holds the pLDDT, the same for every atom of a residue, so this is
+one line per residue with its pLDDT, for pieces drawn from the
+confidence:
+
+```text
+$ zdepict AF-A0A024R1R8-F1-model_v6.cif.gz --where-b 'protein & @CA' -o af.png
+A	MET	1	49.8	245.5	57.69
+A	SER	2	73.2	247.1	55.72
+```
+
+Ligands, ions and residues that could not be traced have no line. The
+atoms of an entry do not keep their own B-factors once read, so the value
+is the trace atom's, whichever atoms the selection names; the selection
+says which residues are written and where their centre is.
+
+All three may be given; the lines of `--where` come first, then those of
+`--where-centroid`, then those of `--where-b`. They take one PNG; with an SVG, a movie, the
 viewer or `--out-dir` they are a usage error.
 
 ## Chemical components

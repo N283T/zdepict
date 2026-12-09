@@ -58,6 +58,10 @@ const usage =
     \\                          same tube made thicker where B-factors are
     \\                          higher, sticks and balls draw every atom's
     \\                          bonds, surface the molecular surface.
+    \\      --backbone-scale <0.2-5>
+    \\                          Multiply the radius of the tube of the
+    \\                          backbone style (and of --within backbone),
+    \\                          such as 0.3 for fine filaments (default: 1)
     \\      --helix <name>      ribbon or cylinder: how a cartoon draws
     \\                          helices (default: ribbon)
     \\      --nucleic <name>    rods, slabs or rings: how the bases of a
@@ -89,6 +93,13 @@ const usage =
     \\      --glass-shade <0-1> With --see-through: how far the surface is
     \\                          shaded; 0 is its colour alone, an even veil
     \\                          with its outline (default: 1)
+    \\      --glass-rim <0-1>   With --see-through: make the surface clearer
+    \\                          face-on and opaque where it turns away, as
+    \\                          glass and water are; 1 leaves the middle
+    \\                          nearly clear (default: 0)
+    \\      --glass-ink <hex>   With --see-through: the colour of the
+    \\                          surface's outline, such as a light one on a
+    \\                          dark background
     \\      --ligands-over      With --see-through: draw the ligands over the
     \\                          surface, in their own colours undimmed
     \\      --over <selection>  With --see-through: draw these residues over
@@ -137,7 +148,8 @@ const usage =
     \\                          by element, e.g. 'C=#f4c9a8,O=#ff7a90'; '*'
     \\                          names every element not listed, so
     \\                          '*=#ff5fa2' draws a molecule in one colour
-    \\      --ligands <name>    auto, sticks, spheres or none
+    \\      --ligands <name>    auto (ball and stick), sticks, spheres or
+    \\                          none
     \\      --ligand-scale <0.2-5>
     \\                          Multiply the radius of the ligands' sticks
     \\                          and spheres, so that ions are small stars or
@@ -227,6 +239,8 @@ const usage =
     \\      --fill <0-8>        How heavily the chalk and neon looks fill
     \\                          their shapes, as a multiple of their own
     \\                          (default: 1); 2 is clearly brighter
+    \\      --dots <0.2-5>      Multiply the size of the dots of the comic
+    \\                          look, apart from --contrast (default: 1)
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -248,6 +262,11 @@ const usage =
     \\                          The same, a line for each residue of the
     \\                          selection at the centre of its atoms there,
     \\                          without the atom name: one label a ligand
+    \\      --where-b <selection>
+    \\                          As --where-centroid, for the polymer
+    \\                          residues, with the B-factor of each one's
+    \\                          CA (or P) after y: the pLDDT of a predicted
+    \\                          model
     \\      --list              Write the entry's title, chains, ligands and
     \\                          assemblies, with the ids the options take,
     \\                          and no picture
@@ -284,6 +303,7 @@ const Args = struct {
     /// A selection whose atoms' places in the picture are written.
     where: ?[]const u8 = null,
     where_centroid: ?[]const u8 = null,
+    where_b: ?[]const u8 = null,
     all_components: bool = false,
     options: zdepict.Options = .{},
     /// What `options.draw.chain_colors` points into.
@@ -321,16 +341,17 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 }
 
 const valued = [_][]const u8{
-    "-o",            "--output",        "--format",   "--width",   "--height",      "--background",    "--style",
-    "--color",       "--palette",       "--ligands",  "--links",   "--smooth",      "--look",          "--outline",
-    "--fog",         "--supersample",   "--assembly", "--colors",  "--rotate",      "--zoom",          "--component",
-    "--pan",         "--out-dir",       "--inputs",   "-j",        "--jobs",        "-t",              "--trajectory",
-    "--fps",         "--first",         "--last",     "--stride",  "--frames",      "--smooth-frames", "--occlusion",
-    "--chain-color", "--ligand-carbon", "--helix",    "--nucleic", "--chain-style", "--chain-ids",     "--pocket",
-    "--sticks",      "--paint",         "--ink-tint", "--detail",  "--contrast",    "--gloss",         "--glow",
-    "--saturation",  "--scale",         "--element-color", "--see-through", "--within",    "--fill",
-    "--glass",       "--hide-ligands",  "--solid",   "--along",     "--ligand-color", "--ligand-scale", "--over", "--trim-margin", "--where",
-    "--where-centroid", "--glass-shade", "--over-color", "--over-scale",
+    "-o",             "--output",         "--format",        "--width",        "--height",       "--background",    "--style",
+    "--color",        "--palette",        "--ligands",       "--links",        "--smooth",       "--look",          "--outline",
+    "--fog",          "--supersample",    "--assembly",      "--colors",       "--rotate",       "--zoom",          "--component",
+    "--pan",          "--out-dir",        "--inputs",        "-j",             "--jobs",         "-t",              "--trajectory",
+    "--fps",          "--first",          "--last",          "--stride",       "--frames",       "--smooth-frames", "--occlusion",
+    "--chain-color",  "--ligand-carbon",  "--helix",         "--nucleic",      "--chain-style",  "--chain-ids",     "--pocket",
+    "--sticks",       "--paint",          "--ink-tint",      "--detail",       "--contrast",     "--gloss",         "--glow",
+    "--saturation",   "--scale",          "--element-color", "--see-through",  "--within",       "--fill",          "--glass",
+    "--hide-ligands", "--solid",          "--along",         "--ligand-color", "--ligand-scale", "--over",          "--trim-margin",
+    "--where",        "--where-centroid", "--where-b",       "--glass-shade",  "--glass-rim",    "--glass-ink",     "--over-color",
+    "--over-scale",   "--backbone-scale", "--dots",
 };
 
 fn isValued(arg: []const u8) bool {
@@ -476,6 +497,9 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--where")) {
         if (!isSelection(value)) return false;
         args.where = value;
+    } else if (eql(u8, name, "--where-b")) {
+        if (!isSelection(value)) return false;
+        args.where_b = value;
     } else if (eql(u8, name, "--where-centroid")) {
         if (!isSelection(value)) return false;
         args.where_centroid = value;
@@ -494,6 +518,12 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const shade = std.fmt.parseFloat(f32, value) catch return false;
         if (!(shade >= 0 and shade <= 1)) return false;
         o.glass_shade = shade;
+    } else if (eql(u8, name, "--glass-rim")) {
+        const rim = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(rim >= 0 and rim <= 1)) return false;
+        o.glass_rim = rim;
+    } else if (eql(u8, name, "--glass-ink")) {
+        o.glass_ink = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--solid")) {
         var ids = std.mem.tokenizeScalar(u8, value, ',');
         while (ids.next()) |id| {
@@ -514,6 +544,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.draw.ligand_scale = v;
+    } else if (eql(u8, name, "--backbone-scale")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.draw.backbone_scale = v;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
     } else if (eql(u8, name, "--hide-ligands")) {
@@ -600,6 +634,10 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
         o.fill = v;
+    } else if (eql(u8, name, "--dots")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.dots = v;
     } else if (eql(u8, name, "--glow")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 8)) return false;
@@ -660,7 +698,7 @@ const Batch = struct {
             if (index >= self.jobs.len) return;
             self.one(self.jobs[index]) catch |err| {
                 _ = self.failed.fetchAdd(1, .monotonic);
-                fail(self.io, "{s}: {s}", .{ self.jobs[index].name, reason(err) });
+                if (err != error.Reported) fail(self.io, "{s}: {s}", .{ self.jobs[index].name, reason(err) });
             };
         }
     }
@@ -684,7 +722,11 @@ const Batch = struct {
 
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        const summary = try zdepict.render(gpa, source, &out.writer, self.options);
+        const summary = zdepict.render(gpa, source, &out.writer, self.options) catch |err| {
+            if (err != error.NoSymmetryAxis) return err;
+            noAxis(self.io, gpa, job.name, source, self.options);
+            return error.Reported;
+        };
 
         var name_buffer: [512]u8 = undefined;
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
@@ -703,7 +745,45 @@ fn reason(err: anyerror) []const u8 {
     };
 }
 
-/// Warns that a trimmed picture did not hold all that is drawn, and says
+/// Says that there is no axis of the order `--along` asks for, and which
+/// orders there are, so that a ring of six made as two rings of three
+/// (which has a three-fold axis and no six-fold one) says what to ask for.
+fn noAxis(io: std.Io, gpa: std.mem.Allocator, name: []const u8, source: []const u8, options: zdepict.Options) void {
+    const fold = options.along orelse return;
+    const found = zdepict.symmetryFolds(gpa, source, options) catch {
+        fail(io, "{s}: {s}", .{ name, reason(error.NoSymmetryAxis) });
+        return;
+    };
+    var buffer: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    writeFolds(&w, fold, found, options.assembly != null) catch {};
+    fail(io, "{s}: {s}", .{ name, w.buffered() });
+}
+
+/// The message of `noAxis`: no axis of order `fold`, and those `found`,
+/// from the highest order down, with what to ask for instead.
+fn writeFolds(w: *std.Io.Writer, fold: u32, found: zdepict.orient.Folds, assembly: bool) std.Io.Writer.Error!void {
+    try w.print("no {d}-fold axis", .{fold});
+    if (found.count() == 0) {
+        try w.writeAll("; found none: no two operators of the assembly, nor two chains of one entity, differ by a turn");
+        if (!assembly) try w.writeAll(" (--assembly 1 builds the biological assembly, where there may be one)");
+        return;
+    }
+    try w.writeAll("; found: ");
+    var first = true;
+    var order: usize = zdepict.orient.max_fold;
+    // The highest order found that divides the one asked for: a ring of
+    // that many made of rings of this many.
+    var part: ?usize = null;
+    while (order >= 2) : (order -= 1) {
+        if (!found.isSet(order)) continue;
+        try w.print("{s}{d}-fold", .{ if (first) "" else ", ", order });
+        first = false;
+        if (part == null and fold % order == 0) part = order;
+    }
+    if (part) |p| try w.print(". A ring of {d} made as {d} rings of {d} has no {d}-fold axis; if this is one, --along {d} looks down its axis", .{ fold, fold / p, p, fold, p });
+}
+
 /// what size would.
 fn warnCut(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     const needs = summary.cut orelse return;
@@ -724,8 +804,7 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
         name,                   summary.chains,
         summary.residues,       summary.atoms,
         summary.hetero_atoms,   @tagName(summary.style),
-        @tagName(summary.look),
-        if (summary.strands_missing) "assigned (the file records no strands)" else if (summary.assigned_ss) "assigned" else "recorded",
+        @tagName(summary.look), if (summary.strands_missing) "assigned (the file records no strands)" else if (summary.assigned_ss) "assigned" else "recorded",
         bytes,
     });
     reportSize(io, name, summary);
@@ -739,6 +818,9 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     const width: f32 = @floatFromInt(summary.width);
     const height: f32 = @floatFromInt(summary.height);
     fail(io, "{s}: {d:.1} x {d:.1} Angstrom across the picture", .{ name, width / summary.scale, height / summary.scale });
+    fail(io, "{s}: what is drawn spans {d:.1} x {d:.1} Angstrom, {d:.0} x {d:.0} pixels", .{
+        name, summary.drawn[0], summary.drawn[1], summary.drawn[0] * summary.scale, summary.drawn[1] * summary.scale,
+    });
 }
 
 pub fn main(init: std.process.Init) !u8 {
@@ -858,10 +940,10 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
             }
         }
     }
-    if ((args.where != null or args.where_centroid != null) and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
+    if ((args.where != null or args.where_centroid != null or args.where_b != null) and (args.output == null or args.out_dir != null or args.html or args.movie != null or args.list or
         (args.format orelse .png) != .png or std.ascii.endsWithIgnoreCase(args.output.?, ".svg")))
     {
-        fail(io, "--where and --where-centroid write where atoms are in one PNG written with --output", .{});
+        fail(io, "--where, --where-centroid and --where-b write where atoms are in one PNG written with --output", .{});
         return Exit.usage_error;
     }
     if (args.models and args.trajectory != null) {
@@ -1078,6 +1160,10 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .ligands_over = options.ligands_over,
         .glass = if (options.glass) |rgb| zdepict.style.pack(rgb) else null,
         .glass_shade = options.glass_shade,
+        .glass_rim = options.glass_rim,
+        .glass_ink = if (options.glass_ink) |rgb| zdepict.style.pack(rgb) else null,
+        .backbone_scale = options.draw.backbone_scale,
+        .dots = options.dots,
         .over = options.over,
         .over_color = if (options.over_color) |rgb| zdepict.style.pack(rgb) else null,
         .over_scale = options.over_scale,
@@ -1169,10 +1255,12 @@ fn emit(io: std.Io, args: *const Args, bytes: []const u8) !u8 {
     return Exit.success;
 }
 
-/// What `--where` and `--where-centroid` ask for, in that order.
+/// What `--where`, `--where-centroid` and `--where-b` ask for, in that
+/// order.
 fn writePlaces(gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *const Args, w: *std.Io.Writer) !void {
     if (args.where) |selection| try zdepict.where(gpa, loaded, args.options, selection, .atom, w);
     if (args.where_centroid) |selection| try zdepict.where(gpa, loaded, args.options, selection, .residue, w);
+    if (args.where_b) |selection| try zdepict.where(gpa, loaded, args.options, selection, .b_factor, w);
 }
 
 /// One input to one output file or to standard output.
@@ -1214,7 +1302,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         };
         defer gpa.free(source);
         var loaded = zdepict.load(gpa, source, args.options) catch |err| {
-            fail(io, "cannot draw {s}: {s}", .{ path, reason(err) });
+            if (err == error.NoSymmetryAxis) noAxis(io, gpa, path, source, args.options) else fail(io, "cannot draw {s}: {s}", .{ path, reason(err) });
             return Exit.failure;
         };
         defer loaded.deinit();
@@ -1241,6 +1329,16 @@ fn parseSize(text: []const u8) ?u32 {
     const value = std.fmt.parseInt(u32, text, 10) catch return null;
     if (value == 0 or value > 8192) return null;
     return value;
+}
+
+test "a missing axis is told with the orders there are and what to ask for" {
+    var buffer: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    var found: zdepict.orient.Folds = .empty;
+    found.set(3);
+    found.set(2);
+    try writeFolds(&w, 6, found, true);
+    try std.testing.expectEqualStrings("no 6-fold axis; found: 3-fold, 2-fold. A ring of 6 made as 2 rings of 3 has no 6-fold axis; if this is one, --along 3 looks down its axis", w.buffered());
 }
 
 test {

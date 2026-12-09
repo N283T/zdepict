@@ -68,12 +68,17 @@ pub const Options = struct {
     /// Side of a cell of the dot screen of `comic`, in output pixels;
     /// `null` is the look's own, which follows the picture's width.
     dot_cell: ?f32 = null,
+    /// Multiplies the cell of the dot screen of `comic`, and so its dots.
+    dot_scale: f32 = 1,
     /// Spacing of the lines of `hatch`, in output pixels; `null` is the
     /// look's own, which follows the picture's width.
     hatch_gap: ?f32 = null,
     /// A farthest and a nearest depth the depth cue spans besides what is
     /// drawn: pictures laid over one another then fade alike.
     depth: ?[2]f32 = null,
+    /// The colour of the ink, in place of the look's own and untinted;
+    /// `null` is the look's own.
+    ink: ?Rgb = null,
 };
 
 /// Side of a cell of the dot screen of `comic` in a picture this many
@@ -509,19 +514,19 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const dark = isDark(look);
     // What distance fades into: the paper of a dark look, white otherwise.
     const far: [3]f32 = if (dark) paper else .{ 255, 255, 255 };
-    const plain_ink: [3]f32 = switch (look) {
+    const plain_ink: [3]f32 = if (options.ink) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else switch (look) {
         .sketch, .hatch => .{ 0x3a, 0x36, 0x33 },
         .comic => .{ 0x12, 0x12, 0x16 },
         .blueprint => .{ 0xee, 0xf4, 0xff },
         else => .{ style.ink[0], style.ink[1], style.ink[2] },
     };
-    const tinted = look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker or look == .silhouette;
+    const tinted = options.ink == null and (look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker or look == .silhouette);
     const samples: f32 = @floatFromInt(ss * ss);
     const ss_f: f32 = @floatFromInt(ss);
     const out_w_f: f32 = @floatFromInt(out_w);
     // Screen patterns are sized in output pixels so that they look the same
     // at any supersampling.
-    const dot_cell = (options.dot_cell orelse @max(4.0, dot_cell_share * out_w_f)) * ss_f;
+    const dot_cell = (options.dot_cell orelse @max(4.0, dot_cell_share * out_w_f)) * std.math.clamp(options.dot_scale, 0.2, 5) * ss_f;
     const hatch_gap = (options.hatch_gap orelse @max(3.5, hatch_gap_share * out_w_f)) * ss_f;
     const grid_minor = @max(8.0, @round(0.02 * out_w_f)) * ss_f;
     const use_shadow = options.shadow and !dark and look != .hatch;
@@ -577,7 +582,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                     var rgb: [3]f32 = undefined;
                     var alpha: f32 = 0;
                     var e = ink[i];
-                    const ink_here: [3]f32 = if (e > 0)
+                    const ink_here: [3]f32 = if (e > 0 and options.ink == null)
                         InkColor.of(look, plain_ink, target.albedo[ink_source[i]], options.ink_tint, tinted)
                     else
                         plain_ink;

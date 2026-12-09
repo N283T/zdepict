@@ -40,6 +40,11 @@ pub const Initial = struct {
     glass: ?u32 = null,
     /// With `see_through`: how far the glass is shaded, 0 to 1.
     glass_shade: f32 = 1,
+    /// With `see_through`: how far the glass clears face-on and brightens
+    /// edge-on, 0 to 1.
+    glass_rim: f32 = 0,
+    /// 0xRRGGBB: the colour of the glass's outline.
+    glass_ink: ?u32 = null,
     /// With `see_through`: a selection drawn over the glass, or empty.
     over: []const u8 = "",
     /// 0xRRGGBB: one colour for what `over` draws.
@@ -59,6 +64,10 @@ pub const Initial = struct {
     ligand_carbon: ?u32 = null,
     ligand_colors: []const style.LigandColor = &.{},
     ligand_scale: f32 = 1,
+    /// Multiplies the radius of the backbone style's tube.
+    backbone_scale: f32 = 1,
+    /// Multiplies the size of the comic look's dots.
+    dots: f32 = 1,
     /// Component ids of the ligands not drawn.
     hidden_ligands: []const []const u8 = &.{},
 };
@@ -133,6 +142,10 @@ test "a page opens with the ligand and glass settings it was written with" {
         .over = ":CRO",
         .solid = &.{"A"},
         .glass_shade = 0,
+        .glass_rim = 0.5,
+        .glass_ink = 0xffffff,
+        .backbone_scale = 0.3,
+        .dots = 2,
         .over_color = 0xff20c0,
         .over_scale = 2,
     });
@@ -144,6 +157,10 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"over\":\":CRO\"",
         "\"solid\":[\"A\"]",
         "\"glass_shade\":0",
+        "\"glass_rim\":0.5",
+        "\"glass_ink\":16777215",
+        "\"backbone_scale\":0.3",
+        "\"dots\":2",
         "\"over_color\":16720064",
         "\"over_scale\":2",
     }) |wanted| {

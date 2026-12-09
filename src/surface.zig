@@ -7,6 +7,7 @@
 //! and `R` its van der Waals radius plus 0.3 A, and the surface is where
 //! that density is 1. A lone atom's surface is a sphere of radius `R`;
 //! neighbours merge smoothly and crevices narrower than an atom fill in.
+//! What a water molecule cannot pass is closed besides (`closeTunnels`).
 //!
 //! The density is sampled on a grid and the level set is meshed with
 //! surface nets: every grid cell the surface passes gets one vertex, at the
@@ -154,6 +155,8 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
         }
     }
 
+    try closeTunnels(arena, density, owner, n, spacing);
+
     // One vertex in every cell the surface passes.
     const cx = nx - 1;
     const cy = ny - 1;
@@ -211,6 +214,13 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
                     (values[2] + values[3] + values[6] + values[7]) - (values[0] + values[1] + values[4] + values[5]),
                     (values[4] + values[5] + values[6] + values[7]) - (values[0] + values[1] + values[2] + values[3]),
                 };
+                // A corner that a closed tunnel filled may have no atom
+                // near enough to own it: take one that has.
+                if (owner[((z + corners[best][2]) * ny + (y + corners[best][1])) * nx + (x + corners[best][0])] == none) {
+                    for (corners, 0..) |corner, k| {
+                        if (owner[((z + corner[2]) * ny + (y + corner[1])) * nx + (x + corner[0])] != none) best = k;
+                    }
+                }
                 const c = corners[best];
                 cell_vertex[(z * cy + y) * cx + x] = @intCast(positions.items.len);
                 try positions.append(arena, .{
@@ -278,6 +288,128 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
         .margins = margins.items,
         .quads = quads.items,
     };
+}
+
+/// Radius of the probe, a water molecule, that a tunnel through the
+/// surface must let through to stay open.
+const probe: f32 = 1.4;
+/// How far short of where the probe reaches a closed tunnel's fill stops,
+/// in Angstroms, so that the probe's reach, which the grid makes uneven by
+/// up to half a spacing, never lifts the surface where nothing is closed.
+const probe_slack: f32 = 0.5;
+/// The density added per Angstrom into a closed tunnel, near the slope of
+/// the density across the surface elsewhere.
+const fill_slope: f32 = 2.0;
+
+/// Closes what a probe of radius `probe` cannot pass: a tunnel through the
+/// surface, or a gap in it, too narrow for water, which the sum of
+/// Gaussians leaves open where a loop of chain stands round an opening of
+/// an Angstrom or two. As a solvent-excluded surface does, the region
+/// outside the surface is shrunk by the probe's radius to where its centre
+/// may be, and grown back by it; what that does not reach, less
+/// `probe_slack`, is filled, with a density that rises from the level of
+/// the surface as it goes deeper. Only grid points an atom reaches are
+/// filled, so that every vertex has an owner.
+fn closeTunnels(arena: Allocator, density: []f32, owner: []const u32, n: [3]usize, spacing: f32) Allocator.Error!void {
+    const far = std.math.inf(f32);
+    const field = try arena.alloc(f32, density.len);
+    for (density, field) |d, *f| f.* = if (d > 1) 0 else far;
+    try distanceSquared(arena, field, n);
+    // Where the probe's centre may be: a probe's radius out of the surface.
+    const clear = probe / spacing;
+    for (field) |*f| f.* = if (f.* >= clear * clear) 0 else far;
+    try distanceSquared(arena, field, n);
+    for (density, field, owner) |*d, f, mine| {
+        if (mine == none or d.* > 1) continue;
+        const deep = (@sqrt(f) * spacing - probe - probe_slack) * fill_slope;
+        if (deep > d.* - 1) d.* = 1 + deep;
+    }
+}
+
+/// Replaces each value of a grid of `n` points, 0 at the points of a set
+/// and infinite elsewhere, by its squared distance in grid spacings to the
+/// nearest point of the set (Felzenszwalb and Huttenlocher's transform, one
+/// axis at a time).
+fn distanceSquared(arena: Allocator, field: []f32, n: [3]usize) Allocator.Error!void {
+    const longest = @max(n[0], n[1], n[2]);
+    const line = try arena.alloc(f32, longest);
+    const out = try arena.alloc(f32, longest);
+    const v = try arena.alloc(usize, longest);
+    const z = try arena.alloc(f32, longest + 1);
+    const strides = [3]usize{ 1, n[0], n[0] * n[1] };
+    for (0..3) |axis| {
+        const len = n[axis];
+        const stride = strides[axis];
+        for (0..field.len / len) |t| {
+            const start = t % stride + t / stride * stride * len;
+            for (line[0..len], 0..) |*value, k| value.* = field[start + k * stride];
+            lowerEnvelope(line[0..len], out[0..len], v, z);
+            for (out[0..len], 0..) |value, k| field[start + k * stride] = value;
+        }
+    }
+}
+
+/// The one-dimensional transform: `out[q]` is the least of
+/// `(q - p)^2 + f[p]` over all `p`.
+fn lowerEnvelope(f: []const f32, out: []f32, v: []usize, z: []f32) void {
+    const far = std.math.inf(f32);
+    var k: usize = 0;
+    var any = false;
+    for (f, 0..) |value, q| {
+        if (value == far) continue;
+        const qf: f32 = @floatFromInt(q);
+        if (!any) {
+            any = true;
+            v[0] = q;
+            z[0] = -far;
+            z[1] = far;
+            continue;
+        }
+        var s: f32 = undefined;
+        while (true) {
+            const p: f32 = @floatFromInt(v[k]);
+            s = ((value + qf * qf) - (f[v[k]] + p * p)) / (2 * qf - 2 * p);
+            if (s > z[k]) break;
+            k -= 1;
+        }
+        k += 1;
+        v[k] = q;
+        z[k] = s;
+        z[k + 1] = far;
+    }
+    if (!any) {
+        @memset(out, far);
+        return;
+    }
+    k = 0;
+    for (out, 0..) |*o, q| {
+        const qf: f32 = @floatFromInt(q);
+        while (z[k + 1] < qf) k += 1;
+        const p: f32 = @floatFromInt(v[k]);
+        o.* = (qf - p) * (qf - p) + f[v[k]];
+    }
+}
+
+test "a gap too narrow for water is closed and a wide one is not" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    // Two rings of carbon atoms about the z axis, one round an opening of
+    // about an Angstrom, the other round one of about nine.
+    for ([_]f32{ 3.0, 7.5 }, [_]bool{ true, false }) |radius, closed| {
+        var atoms: [24]structure.Atom = undefined;
+        for (&atoms, 0..) |*atom, k| {
+            const angle = std.math.tau * @as(f32, @floatFromInt(k)) / atoms.len;
+            atom.* = .{ .pos = .{ radius * @cos(angle), radius * @sin(angle), 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 };
+        }
+        const skip: [atoms.len]bool = @splat(false);
+        const mesh = try build(arena_state.allocator(), &atoms, &skip, fine, max_points);
+        // Is any of the surface near the axis, where the opening is?
+        var near_axis = false;
+        for (mesh.positions) |p| {
+            if (p[0] * p[0] + p[1] * p[1] < 0.6 * 0.6) near_axis = true;
+        }
+        try std.testing.expectEqual(closed, near_axis);
+    }
 }
 
 test "the surface of one atom is a closed sphere of its radius" {

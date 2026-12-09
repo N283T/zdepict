@@ -47,6 +47,8 @@ const backbone_radius: f32 = 0.5;
 const stick_radius: f32 = 0.27;
 const ball_stick_radius: f32 = 0.15;
 const ball_radius: f32 = 0.42;
+/// Radius of a single bond's stick among the ligands.
+const ligand_stick_radius: f32 = 0.22;
 const tube_sides = 12;
 
 const Ring = struct {
@@ -227,6 +229,8 @@ const PieceDrawer = struct {
     next_id: *u32,
     /// Radius of a protein's tube.
     radius: f32 = coil_radius,
+    /// Multiplies the radius of the tubes of protein and nucleic acid.
+    scale: f32 = 1,
     nucleic: style.Nucleic = .rods,
     bases: ?*const scene.Bases = null,
     helix: style.Helix = .ribbon,
@@ -309,13 +313,13 @@ const PieceDrawer = struct {
         const id = self.next_id.*;
 
         if (p.trace.len == 1) {
-            t.sphere(p.trace[0], if (p.kind == .nucleic) 1.2 else 0.9, p.color[0], id);
+            t.sphere(p.trace[0], self.scale * @as(f32, if (p.kind == .nucleic) 1.2 else 0.9), p.color[0], id);
             return;
         }
         const cylinders = self.helix == .cylinder;
         const runs: []const scene.HelixRun = if (cylinders) try scene.straighten(self.scratch, p) else &.{};
         const path = try ribbon.trace(self.scratch, p.trace, p.guide, p.ss, self.params);
-        const tube: f32 = if (p.kind == .nucleic) nucleic_radius else self.radius;
+        const tube: f32 = self.scale * if (p.kind == .nucleic) nucleic_radius else self.radius;
         const sub: usize = self.params.subdivisions;
 
         if (p.kind == .nucleic) {
@@ -525,6 +529,7 @@ pub fn draw(
                     .params = params,
                     .next_id = &next_id,
                     .radius = if (chosen == .backbone) backbone_radius else coil_radius,
+                    .scale = if (chosen == .backbone) options.backbone_scale else 1,
                     .nucleic = options.nucleic,
                     .bases = if (bases) |*found| found else null,
                     .helix = if (chosen == .cartoon) options.helix else .ribbon,
@@ -678,7 +683,7 @@ pub fn draw(
                     null;
                 // Side chains drawn with the ligands keep their sticks.
                 const scale = if (a.hetero and c.hetero) options.ligand_scale else 1;
-                const radius = scale * @as(f32, if (bond.kind == .metal) 0.1 else if (bond.order == 1) 0.22 else 0.12);
+                const radius = scale * @as(f32, if (bond.kind == .metal) 0.1 else if (bond.order == 1) ligand_stick_radius else 0.12);
                 for (bonds.offsets(pa, pc, bond.order, neighbour, 0.46).slice()) |offset| {
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
@@ -706,7 +711,10 @@ pub fn draw(
         for (s.atoms, 0..) |atom, i| {
             if (!atom.hetero or passes.hides(s, atom) or out(only, i)) continue;
             const lone = bonds.isLone(s.atoms, i);
-            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) else if (lone) @as(f32, 1.25) else 0.45;
+            // Ball and stick, or as sticks a joint as thick as a single
+            // bond's stick, so that a thicker stick is not a chain of balls.
+            const ball: f32 = if (options.ligands == .sticks) ligand_stick_radius else 0.45;
+            const radius = options.ligand_scale * if (spheres) style.vdwRadius(atom.element) else if (lone) @as(f32, 1.25) else ball;
             target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);
         }
     }

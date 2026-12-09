@@ -288,6 +288,9 @@ pub const Options = struct {
     /// Multiplies the radius of the sticks and balls of the `sticks` and
     /// `balls` styles.
     stick_scale: f32 = 1,
+    /// Multiplies the radius of the tube of the `backbone` style, of
+    /// protein and nucleic acid alike.
+    backbone_scale: f32 = 1,
     /// Every atom drawn by itself (sticks, balls, ligands) in this one
     /// colour, but where it is painted.
     one_color: ?Rgb = null,
