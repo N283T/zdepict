@@ -878,7 +878,8 @@ which is about 3 to 4 A more each way than the shapes'.
 
 `--where <selection>` writes, once the PNG is written with `--output`, one
 line on standard output for each atom of the selection: its chain (by the
-id `--chain-ids` chooses), residue name, residue number, atom name, and x
+id `--chain-ids` chooses), residue name, residue number (with the
+insertion code after it where there is one, as `56A`), atom name, and x
 and y in pixels of the picture as written, after `--trim`, from its top
 left corner, so that the middle of the first pixel is at 0.5. The fields
 are apart by tabs, and labels can be placed from them without a second
@@ -916,7 +917,8 @@ and before the copy. Its fields are, in order:
 
 1. chain;
 2. residue name;
-3. residue number;
+3. residue number, with its insertion code where it has one: `4mkn` has
+   an `ASP 56` and an `ARG 56A`;
 4. x and 5. y, in pixels as above;
 6. the B-factor of the residue's trace atom, `CA` of an amino acid or `P`
    of a nucleotide, to two decimals;

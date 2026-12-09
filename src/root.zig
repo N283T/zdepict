@@ -522,7 +522,10 @@ const Scored = struct { b_factor: f32, rgb: style.Rgb, ss: u8 };
 /// One line of `where`, unless `at` lies outside a picture of `size`.
 fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Options, atom: structure.Atom, name: ?[]const u8, scored: ?Scored, at: [2]f32, size: [2]f32, copies: bool) std.Io.Writer.Error!void {
     if (!(at[0] >= 0 and at[0] <= size[0] and at[1] >= 0 and at[1] <= size[1])) return;
-    try w.print("{s}\t{s}\t{d}\t", .{ model.chainId(atom.chain, options.draw.chain_ids), model.componentId(atom.comp_key), atom.number });
+    try w.print("{s}\t{s}\t{d}", .{ model.chainId(atom.chain, options.draw.chain_ids), model.componentId(atom.comp_key), atom.number });
+    // Two residues of one number differ by their insertion codes: 56, 56A.
+    if (atom.insertion != ' ' and atom.insertion > ' ') try w.writeByte(atom.insertion);
+    try w.writeByte('\t');
     if (name) |text| try w.print("{s}\t", .{text});
     try w.print("{d:.1}\t{d:.1}", .{ at[0], at[1] });
     if (scored) |b| try w.print("\t{d:.2}\t#{x:0>2}{x:0>2}{x:0>2}\t{c}", .{ b.b_factor, b.rgb[0], b.rgb[1], b.rgb[2], b.ss });

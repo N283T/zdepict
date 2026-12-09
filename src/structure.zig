@@ -133,6 +133,9 @@ pub const Atom = struct {
     /// The residue number people know it by: `auth_seq_id`, or failing
     /// that `label_seq_id`.
     number: i32 = 0,
+    /// The insertion code that goes with `number` (`pdbx_PDB_ins_code`,
+    /// column 27 of a PDB file), or a space where there is none.
+    insertion: u8 = ' ',
     /// The atom's name (`label_atom_id`), padded with spaces; a longer one
     /// is cut at four letters.
     name: [4]u8 = "    ".*,
@@ -449,6 +452,7 @@ const AtomField = enum {
     auth_seq_id,
     B_iso_or_equiv,
     label_alt_id,
+    pdbx_PDB_ins_code,
 };
 const ConfField = enum { conf_type_id, beg_label_asym_id, beg_label_seq_id, end_label_seq_id };
 const SheetField = enum { beg_label_asym_id, beg_label_seq_id, end_label_seq_id };
@@ -577,7 +581,17 @@ pub const AtomRow = struct {
     b_factor: f32 = 0,
     /// `auth_seq_id`, when the format has one apart from `seq`.
     number: ?i32 = null,
+    /// See `Atom.insertion`.
+    insertion: u8 = ' ',
 };
+
+/// The insertion code a file gives as text: its first letter, or a space
+/// for none (`?`, `.` or nothing).
+pub fn insertionOf(text: ?[]const u8) u8 {
+    const t = text orelse return ' ';
+    if (t.len == 0 or std.mem.eql(u8, t, "?") or std.mem.eql(u8, t, ".")) return ' ';
+    return t[0];
+}
 
 pub fn key(text: []const u8) u64 {
     return std.hash.Wyhash.hash(0, text);
@@ -866,6 +880,7 @@ pub const Builder = struct {
             .model = if (get(values, AtomField.pdbx_PDB_model_num)) |model| key(model) else null,
             .b_factor = std.fmt.parseFloat(f32, get(values, AtomField.B_iso_or_equiv) orelse "0") catch 0,
             .number = if (get(values, AtomField.auth_seq_id)) |text| std.fmt.parseInt(i32, text, 10) catch null else null,
+            .insertion = insertionOf(get(values, AtomField.pdbx_PDB_ins_code)),
         });
     }
 
@@ -946,6 +961,7 @@ pub const Builder = struct {
                 .comp_key = nameKey(comp),
                 .row = @intCast(@min(this_row, std.math.maxInt(u32))),
                 .number = a.number orelse 0,
+                .insertion = a.insertion,
             });
             self.hetero_count += 1;
             return;
@@ -972,6 +988,7 @@ pub const Builder = struct {
             .comp_key = nameKey(comp),
             .row = @intCast(@min(this_row, std.math.maxInt(u32))),
             .number = a.number orelse s,
+            .insertion = a.insertion,
         });
         const p = &self.pending.?;
         const slots = [_]struct { []const u8, *?Vec3 }{
@@ -1581,6 +1598,31 @@ test "the water is kept when asked for, as a hetero atom of its own" {
     }
     try std.testing.expectEqual(@as(usize, 1), waters);
     try std.testing.expect(!isWater(s.atoms[0]));
+}
+
+test "an atom keeps the insertion code of its residue number" {
+    const text =
+        \\data_INS
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.auth_seq_id
+        \\_atom_site.pdbx_PDB_ins_code
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ASP A 1 56 ? 0.0 0.0 0.0
+        \\C CA ARG A 2 56 A 3.8 0.0 0.0
+        \\
+    ;
+    var s = try read(std.testing.allocator, text, .{});
+    defer s.deinit();
+    try std.testing.expectEqual(@as(i32, 56), s.atoms[1].number);
+    try std.testing.expectEqual(@as(u8, ' '), s.atoms[0].insertion);
+    try std.testing.expectEqual(@as(u8, 'A'), s.atoms[1].insertion);
 }
 
 test "only the waters near the polymer are kept when asked for" {
