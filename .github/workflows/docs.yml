@@ -64,6 +64,21 @@ jobs:
             echo "::warning::artwork pictures not fetched; using docs/artwork"
           fi
 
+      # The gallery's pictures drawn larger (scripts/gallery.sh with
+      # GALLERY_LARGE), shown when a picture is opened. Optional in the same way.
+      - name: Fetch the larger gallery pictures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download artwork-2026-12 --repo "${GITHUB_REPOSITORY}" \
+               --pattern zdepict-gallery-web.zip --dir "${RUNNER_TEMP}"; then
+            mkdir -p website/gallery-web
+            unzip -q "${RUNNER_TEMP}/zdepict-gallery-web.zip" -d website/gallery-web
+            ls website/gallery-web | wc -l
+          else
+            echo "::warning::larger gallery pictures not fetched; using docs/gallery"
+          fi
+
       - name: Build site
         run: uv run website/build.py
 

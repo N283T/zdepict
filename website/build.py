@@ -44,6 +44,10 @@ DIST = WEB / "dist"
 # Optional: the artwork pictures made from the originals by
 # scripts/artwork_web.py (not in git; the Docs workflow fetches them).
 ARTWORK_WEB = WEB / "artwork-web"
+# Optional: the gallery's pictures drawn larger by scripts/gallery.sh with
+# GALLERY_LARGE (not in git; the Docs workflow fetches them).
+GALLERY_WEB = WEB / "gallery-web"
+GALLERY_IMG = re.compile(r'(<img\b[^>]*\bsrc="[^"]*docs/gallery/([^"/]+\.png)")')
 ARTWORK_ORIGINALS = (
     "https://github.com/N283T/zdepict/releases/download/artwork-originals"
 )
@@ -241,6 +245,7 @@ class Site:
         # Artwork pictures taken from website/artwork-web/ instead, by the
         # path they have there ("full/<name>.webp", "thumb/<name>.webp").
         self.artwork_web: set[str] = set()
+        self.gallery_web: set[str] = set()
 
     # ----- links -----
 
@@ -294,6 +299,17 @@ class Site:
             return f'{attr}="{self.resolve(url, page, attr)}"'
 
         body = URL_ATTR.sub(sub, body)
+
+        # A gallery picture that has a larger one says where it is, for the
+        # page to show when the picture is opened.
+        def larger(m: re.Match) -> str:
+            name = m.group(2)
+            if not (GALLERY_WEB / name).is_file():
+                return m.group(1)
+            self.gallery_web.add(name)
+            return f'{m.group(1)} data-large="{page.root}gallery-large/{quote(name)}"'
+
+        body = GALLERY_IMG.sub(larger, body)
         # Pictures below the fold load as they come into view.
         return IMG_TAG.sub('<img loading="lazy" decoding="async"', body)
 
@@ -596,6 +612,10 @@ class Site:
             dest = DIST / path
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO / path, dest)
+        for name in sorted(self.gallery_web):
+            dest = DIST / "gallery-large" / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(GALLERY_WEB / name, dest)
         for web in sorted(self.artwork_web):
             dest = DIST / "artwork" / web
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -613,6 +633,10 @@ class Site:
             f"built {1 + len(self.pages)} pages and the viewer, "
             f"{len(self.media)} pictures from docs/ -> {DIST.relative_to(REPO)}"
         )
+        if self.gallery_web:
+            print(
+                f"{len(self.gallery_web)} larger gallery pictures from website/gallery-web/"
+            )
         if self.artwork_web:
             print(f"{len(self.artwork_web)} artwork pictures from website/artwork-web/")
         else:

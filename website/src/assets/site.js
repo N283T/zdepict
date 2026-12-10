@@ -179,14 +179,36 @@
     });
     const big = zoom.querySelector("[data-zoom-img]");
     const cap = zoom.querySelector("[data-zoom-cap]");
+    const sizeNote = zoom.querySelector("[data-zoom-size]");
+    const view = zoom.querySelector("[data-zoom-view]");
     let at = 0;
     const open = (i) => {
       at = (i + shots.length) % shots.length;
       const img = shots[at];
       const a = img.closest("a");
-      big.src = a ? a.href : img.currentSrc || img.src;
+      const small = a ? a.href : img.currentSrc || img.src;
+      const large = img.dataset.large;
+      // The page's own picture at once, the larger one when it has loaded.
+      big.src = small;
+      if (large) {
+        const next = new Image();
+        next.onload = () => {
+          if (shots[at] === img) big.src = large;
+        };
+        next.src = large;
+      }
+      sizeNote.hidden = !large;
+      big.classList.toggle("zoom--large", Boolean(large));
       big.alt = img.alt;
       cap.textContent = img.alt;
+      // A caption that is an entry and its options opens in the viewer.
+      const m = /^(?:([0-9][a-z0-9]{3})|([A-Za-z0-9]{1,3}|[A-Za-z0-9]{5})\.cif)(?: (.+))?$/.exec(img.alt);
+      const home = document.querySelector(".nav__viewer");
+      view.hidden = !(m && home) || /(^| )-[ot] /.test(` ${m[3] || ""}`);
+      if (!view.hidden) {
+        const id = m[1] || `ccd:${m[2]}`;
+        view.href = `${home.href}#id=${id}${m[3] ? `&args=${encodeURIComponent(m[3])}` : ""}`;
+      }
       if (!zoom.open) zoom.showModal();
     };
     shots.forEach((img, i) => {
@@ -198,7 +220,7 @@
       });
     });
     zoom.addEventListener("click", (e) => {
-      if (e.target !== big) zoom.close();
+      if (e.target !== big && !e.target.closest("figcaption")) zoom.close();
     });
     zoom.addEventListener("keydown", (e) => {
       if (e.key === "ArrowLeft") open(at - 1);

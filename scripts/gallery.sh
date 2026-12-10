@@ -9,6 +9,12 @@
 # files, into GALLERY_CACHE (default: .cache/gallery). The
 # trajectory example is ztraj's test data and is drawn only when ZTRAJ_DATA
 # points at it.
+#
+# With GALLERY_LARGE set to a folder, each still picture is also drawn there
+# three times as wide and high, for the website to show when a picture is
+# opened: the same options with --scale-lines, so that the lines keep their
+# weight, and a --scale made three times as large. The website README says
+# where those go.
 set -eu
 
 bin="${ZDEPICT_BIN:-./zig-out/bin/zdepict}"
@@ -76,6 +82,7 @@ shot() {
     id="$2"
     shift 2
     "$bin" --width 480 --height 360 "$@" -o "$out/$file" "$(entry "$id")"
+    large "$file" "$(entry "$id")" "$@"
     cell "$file" "$id${*:+ $*}"
 }
 
@@ -85,7 +92,36 @@ small() {
     id="$2"
     shift 2
     "$bin" --width 480 --height 360 "$@" -o "$out/$file" "$(component "$id")"
+    large "$file" "$(component "$id")" "$@"
     cell "$file" "$id.cif${*:+ $*}"
+}
+
+# large <file> <input> [options...]: the picture again at three times the
+# size, when GALLERY_LARGE asks for it. An SVG is sharp at any size already,
+# and the picture that shows --scale-lines off would no longer show it.
+large() {
+    [ -n "${GALLERY_LARGE:-}" ] || return 0
+    file="$1"
+    input="$2"
+    shift 2
+    case "$file" in *.svg | view-scale-lines.png) return 0 ;; esac
+    # Rebuild the options with any --scale tripled.
+    n=$#
+    triple=0
+    while [ "$n" -gt 0 ]; do
+        arg="$1"
+        shift
+        if [ "$triple" = 1 ]; then
+            arg=$(awk -v s="$arg" 'BEGIN { print s * 3 }')
+            triple=0
+        elif [ "$arg" = "--scale" ]; then
+            triple=1
+        fi
+        set -- "$@" "$arg"
+        n=$((n - 1))
+    done
+    mkdir -p "$GALLERY_LARGE"
+    "$bin" --width 1440 --height 1080 --scale-lines "$@" -o "$GALLERY_LARGE/$file" "$input"
 }
 
 rm -f "$out"/*.png "$out"/*.svg "$out"/*.gif
