@@ -1585,6 +1585,28 @@ pub fn solidOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) 
     };
     errdefer out.deinit();
     var target = raster.Target.recording(&out.mesh);
+    // With glass, each of its pictures in a layer of its own, in order.
+    if (options.see_through != null) {
+        var arena_state: std.heap.ArenaAllocator = .init(gpa);
+        defer arena_state.deinit();
+        if (try glassOf(arena_state.allocator(), loaded, options)) |layers| {
+            const model = &loaded.subject.entry;
+            const pictures = [_]struct { mesh.Layer, ?Options }{
+                .{ .under, layers.below },
+                .{ .glass, layers.above },
+                .{ .over, layers.lifts[0] },
+                .{ .over, layers.lifts[1] },
+            };
+            for (pictures) |picture| {
+                const layer, const drawn = picture;
+                out.mesh.layer = layer;
+                _ = try solid.draw(gpa, &target, model, view, (drawn orelse continue).draw);
+            }
+            out.mesh.layer = .whole;
+            if (out.mesh.failed) return error.OutOfMemory;
+            return out;
+        }
+    }
     var draw_options = options.draw;
     draw_options.style = chosen;
     switch (loaded.subject) {
@@ -1616,17 +1638,37 @@ fn drawSolid(gpa: std.mem.Allocator, loaded: *const Loaded, target: *raster.Targ
     return chosen;
 }
 
-/// Draws `loaded` as pixels.
-pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
-    const opacity = std.math.clamp(options.see_through orelse return rasterizeOnce(gpa, loaded, options), 0, 1);
+/// The pictures `--see-through` lays over one another: what is under the
+/// glass, the glass, and what is drawn over it. `rasterize` paints each
+/// and lays them together; `solidOf` keeps the geometry of each apart for
+/// the viewer's moving view.
+const Glass = struct {
+    /// How opaque the glass is, 0 to 1.
+    opacity: f32,
+    /// The options all of the pictures start from, framed alike.
+    one: Options,
+    /// What is under the glass: the chains of the surface in the style of
+    /// `within`, and every other chain as it is.
+    below: Options,
+    /// The glass: the surface of the chains not kept solid.
+    above: Options,
+    /// Over the glass: the ligands once more, alone, then the residues
+    /// `over` names, as sticks; laid together by depth.
+    lifts: [2]?Options,
+    /// Whether the look is the sticker, whose border is the glass's alone.
+    sticker: bool,
+};
+
+/// The pictures of `options`' `see_through`, or `null` where it draws no
+/// glass: it is not given, the subject is a compound, or nothing is drawn
+/// as a surface.
+fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!?Glass {
+    const opacity = std.math.clamp(options.see_through orelse return null, 0, 1);
     const model = switch (loaded.subject) {
         .entry => |*model| model,
-        .compound => return rasterizeOnce(gpa, loaded, options),
+        .compound => return null,
     };
     const chosen = solid.resolveStyle(model, options.draw.style);
-    var arena_state: std.heap.ArenaAllocator = .init(gpa);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
 
     // Two pictures in one frame: the surface alone, and all the rest with
     // the surface's chains hidden or in the style asked for within it.
@@ -1660,7 +1702,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     }
     // Residues drawn as a surface in a chain of another style.
     for (options.draw.style_where) |one| any = any or (one.style != null and one.style.? == .surface);
-    if (!any) return rasterizeOnce(gpa, loaded, options);
+    if (!any) return null;
     @memcpy(under[model.chains.len..], given);
     @memcpy(alone[model.chains.len..], given);
     @memcpy(lifted[model.chains.len..], given);
@@ -1688,7 +1730,6 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     above.occlusion *= shade;
     above.fog *= shade;
     if (options.glass_ink) |rgb| above.ink = rgb;
-    const rim = std.math.clamp(options.glass_rim, 0, 1);
     if (options.glass != null) {
         above.draw.chain_colors = tinted;
         above.draw.paints = &.{};
@@ -1696,10 +1737,65 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     }
 
     // A sticker has one border, around everything: the surface's. What
-    // is under it is drawn without one, and a third picture, of the
-    // surface without its border, tells the border from the body, so that
-    // the border stays whole.
+    // is under it is drawn without one.
     const sticker = resolveLook(options.draw.look, chosen, false) == .sticker;
+    if (sticker) {
+        below.background = null;
+        below.outline = outlineFor(options, .sticker);
+        below.scale_lines = false;
+        below.draw.look = .toon;
+        below.room_of = .sticker;
+    }
+
+    // The ligands once more, alone, over the glass, then the residues
+    // `over` names, as sticks, at their own scale and in their own colour.
+    var lifts: [2]?Options = .{ null, null };
+    if (options.ligands_over and options.draw.ligands != .none) {
+        var last = one;
+        last.draw.chain_styles = alone;
+        last.draw.layer = .bare;
+        lifts[0] = last;
+    }
+    if (options.over.len > 0) {
+        var last = one;
+        last.draw.chain_styles = lifted;
+        last.draw.layer = .lifted;
+        last.draw.only = options.over;
+        last.draw.ligand_scale = options.over_scale;
+        last.draw.stick_scale = options.over_scale;
+        last.draw.one_color = options.over_color;
+        lifts[1] = last;
+    }
+    for (&lifts) |*lift| {
+        const last = &(lift.* orelse continue);
+        last.transparent = true;
+        last.background = null;
+        last.shadowless = true;
+        if (sticker) {
+            last.outline = below.outline;
+            last.scale_lines = false;
+            last.draw.look = .toon;
+            last.room_of = .sticker;
+        }
+    }
+    return .{ .opacity = opacity, .one = one, .below = below, .above = above, .lifts = lifts, .sticker = sticker };
+}
+
+/// Draws `loaded` as pixels.
+pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
+    if (options.see_through == null) return rasterizeOnce(gpa, loaded, options);
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const layers = try glassOf(arena_state.allocator(), loaded, options) orelse return rasterizeOnce(gpa, loaded, options);
+    const opacity = layers.opacity;
+    const one = layers.one;
+    const below = layers.below;
+    const above = layers.above;
+    const rim = std.math.clamp(options.glass_rim, 0, 1);
+
+    // A third picture, of the surface without its border, tells a
+    // sticker's border from the body, so that the border stays whole.
+    const sticker = layers.sticker;
     var body: ?Image = null;
     defer if (body) |*drawn| drawn.deinit(gpa);
     // The border is whole where nothing is under it, which a background
@@ -1708,11 +1804,6 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     var backdrop: ?style.Rgb = null;
     if (sticker) {
         if (!options.transparent) backdrop = options.background;
-        below.background = null;
-        below.outline = outlineFor(options, .sticker);
-        below.scale_lines = false;
-        below.draw.look = .toon;
-        below.room_of = .sticker;
         var plain = above;
         plain.outline = below.outline;
         plain.scale_lines = false;
@@ -1781,42 +1872,14 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         }
         base[3] = @intFromFloat(@round(std.math.clamp(a * 255, 0, 255)));
     }
-    // The ligands once more, alone, over the glass, then the residues
-    // `over` names, as sticks, at their own scale and in their own colour.
-    var lifts: [2]?Options = .{ null, null };
-    if (options.ligands_over and options.draw.ligands != .none) {
-        var last = one;
-        last.draw.chain_styles = alone;
-        last.draw.layer = .bare;
-        lifts[0] = last;
-    }
-    if (options.over.len > 0) {
-        var last = one;
-        last.draw.chain_styles = lifted;
-        last.draw.layer = .lifted;
-        last.draw.only = options.over;
-        last.draw.ligand_scale = options.over_scale;
-        last.draw.stick_scale = options.over_scale;
-        last.draw.one_color = options.over_color;
-        lifts[1] = last;
-    }
     // Both are one layer over the glass, drawn each in its own way and
     // then laid together by depth, so that what is nearer covers what is
     // farther whichever it is.
     var lifted_drawn: ?Drawn = null;
     defer if (lifted_drawn) |*drawn| drawn.deinit(gpa);
     var lifted_options: Options = one;
-    for (lifts) |lift| {
-        var last = lift orelse continue;
-        last.transparent = true;
-        last.background = null;
-        last.shadowless = true;
-        if (sticker) {
-            last.outline = below.outline;
-            last.scale_lines = false;
-            last.draw.look = .toon;
-            last.room_of = .sticker;
-        }
+    for (layers.lifts) |lift| {
+        const last = lift orelse continue;
         var drawn = try drawOnce(gpa, loaded, last);
         lifted_options = last;
         if (lifted_drawn) |*first| {
@@ -2728,6 +2791,80 @@ test "a chain kept solid is opaque under the glass of the others" {
     try std.testing.expect(opaqueCount(&half) > 0 and opaqueCount(&half) < opaqueCount(&both));
     // With every chain solid nothing is glass: the picture without it.
     try std.testing.expectEqualSlices(u8, plain.rgba, both.rgba);
+}
+
+test "the geometry of glass comes in its layers: under it, the glass, over it" {
+    const gpa = std.testing.allocator;
+    const two =
+        \\data_T
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\ATOM C CA ALA A 1 0.0 0.0 0.0
+        \\ATOM C CA ALA A 2 3.8 0.0 0.0
+        \\ATOM C CA ALA A 3 7.0 2.0 0.5
+        \\ATOM C CA ALA B 1 20.0 0.0 0.0
+        \\ATOM C CA ALA B 2 23.8 0.0 0.0
+        \\ATOM C CA ALA B 3 27.0 2.0 0.5
+        \\HETATM C C1 LIG C . 3.0 6.0 0.0
+        \\HETATM C C2 LIG C . 4.5 6.0 0.0
+        \\HETATM C C3 LIG C . 5.3 7.3 0.0
+        \\
+    ;
+    var loaded = try load(gpa, two, .{});
+    defer loaded.deinit();
+    // How many elements of each layer, and that they come in order.
+    const Count = struct {
+        vertices: [4]usize = @splat(0),
+        spheres: [4]usize = @splat(0),
+        fn of(options: Options, l: *const Loaded) !@This() {
+            var made = try solidOf(std.testing.allocator, l, options);
+            defer made.deinit();
+            var count: @This() = .{};
+            var last: u8 = 0;
+            for (0..made.mesh.vertexCount()) |i| {
+                const layer = @backingInt(made.mesh.vertexLayer(i));
+                try std.testing.expect(layer >= last);
+                last = layer;
+                count.vertices[layer] += 1;
+            }
+            last = 0;
+            for (0..made.mesh.sphereCount()) |i| {
+                const layer = @backingInt(made.mesh.sphereLayer(i));
+                try std.testing.expect(layer >= last);
+                last = layer;
+                count.spheres[layer] += 1;
+            }
+            return count;
+        }
+    };
+    var options: Options = .{ .see_through = 0.4, .within = .sticks, .ligands_over = true, .draw = .{ .style = .surface } };
+    const glass = try Count.of(options, &loaded);
+    // Under the glass the chains as sticks and the ligand; the glass is
+    // the surface alone; over it the ligand once more.
+    try std.testing.expect(glass.vertices[1] > 0 and glass.spheres[1] > 0);
+    try std.testing.expect(glass.vertices[2] > 0 and glass.spheres[2] == 0);
+    try std.testing.expect(glass.spheres[3] > 0);
+    try std.testing.expectEqual(@as(usize, 0), glass.vertices[0] + glass.spheres[0]);
+    // A chain kept solid is under the glass: the glass is smaller.
+    options.solid = &.{"B"};
+    const half = try Count.of(options, &loaded);
+    try std.testing.expect(half.vertices[2] > 0 and half.vertices[2] < glass.vertices[2]);
+    // Every chain solid is no glass: one picture, as without it.
+    options.solid = &.{ "A", "B" };
+    const none = try Count.of(options, &loaded);
+    options.see_through = null;
+    const plain = try Count.of(options, &loaded);
+    try std.testing.expectEqual(plain, none);
+    try std.testing.expect(plain.vertices[0] > 0);
+    try std.testing.expectEqual(@as(usize, 0), plain.vertices[1] + plain.vertices[2] + plain.vertices[3]);
 }
 
 test "a glass of one colour has no ink where two chains meet" {
