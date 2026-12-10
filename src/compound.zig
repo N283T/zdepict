@@ -7,7 +7,10 @@
 //! Definitions and edge cases:
 //! - Coordinates are the ideal ones (`pdbx_model_Cartn_*_ideal`) when every
 //!   atom has them, otherwise the model ones (`model_Cartn_*`), otherwise the
-//!   component cannot be drawn. The two sets are never mixed.
+//!   component cannot be drawn; `Options.coords` asks for the model ones
+//!   first instead. A set that any atom lacks (`?`) counts as missing as a
+//!   whole: the two sets are never mixed, and no atom is left out.
+//!   `Compound.coords` says which set was drawn.
 //! - Hydrogen and deuterium atoms, and the bonds to them, are dropped unless
 //!   `Options.hydrogens` is set.
 //! - Bond order comes from `value_order` (`SING`, `DOUB`, `TRIP`; anything
@@ -47,6 +50,12 @@ pub const Compound = struct {
     name: []const u8 = "",
     atoms: []Atom = &.{},
     bonds: []Bond = &.{},
+    /// Of a component read from its definition, the set of coordinates
+    /// drawn; null for other formats.
+    coords: ?Coords = null,
+    /// That set is not the one `Options.coords` asked for, which was
+    /// missing.
+    fallback: bool = false,
 
     pub fn deinit(self: *Compound) void {
         self.arena.deinit();
@@ -76,10 +85,16 @@ pub fn bondOffsets(c: *const Compound, index: usize, view: anytype) bonds.Offset
     return bonds.offsets(pa, pb, bond.order, neighbour, 0.38);
 }
 
+/// A component's two sets of coordinates: `pdbx_model_Cartn_*_ideal`, and
+/// `model_Cartn_*`, those of one entry it was seen in.
+pub const Coords = enum { ideal, model };
+
 pub const Options = struct {
     /// Component to read from a file with several, or `null` for the first.
     id: ?[]const u8 = null,
     hydrogens: bool = false,
+    /// The set drawn where every atom has it; else the other.
+    coords: Coords = .ideal,
 };
 
 pub const ReadError = cif.Error || Allocator.Error || error{ NoCoordinates, ComponentNotFound };
@@ -309,6 +324,7 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Comp
         all_model = all_model and atom.model != null;
     }
     if (!all_ideal and !all_model) return error.NoCoordinates;
+    const use_ideal = if (options.coords == .ideal) all_ideal else !all_model;
 
     var result: Compound = .{ .arena = std.heap.ArenaAllocator.init(gpa) };
     errdefer result.deinit();
@@ -324,7 +340,7 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Comp
         if (!options.hydrogens and isHydrogen(atom.element)) continue;
         kept[i] = @intCast(atoms.items.len);
         try atoms.append(scratch, .{
-            .pos = if (all_ideal) atom.ideal.? else atom.model.?,
+            .pos = if (use_ideal) atom.ideal.? else atom.model.?,
             .element = atom.element,
             .charge = atom.charge,
             .name = structure.packName(atom.name),
@@ -341,6 +357,8 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Comp
     result.bonds = try arena.dupe(Bond, kept_bonds.items);
     result.id = try arena.dupe(u8, collector.id);
     result.name = try arena.dupe(u8, collector.name);
+    result.coords = if (use_ideal) .ideal else .model;
+    result.fallback = result.coords != options.coords;
     return result;
 }
 
@@ -412,4 +430,47 @@ test "read finds a block by id and falls back to model coordinates" {
     try std.testing.expectEqualStrings("AAA", blocks.next().?.id);
     try std.testing.expectEqualStrings("ZN", blocks.next().?.id);
     try std.testing.expect(blocks.next() == null);
+}
+
+test "the coordinates asked for are drawn, and the other set where any atom lacks them" {
+    const gpa = std.testing.allocator;
+    // Both sets: each is drawn as asked.
+    var ideal = try read(gpa, demo, .{});
+    defer ideal.deinit();
+    try std.testing.expectEqual(@as(?Coords, .ideal), ideal.coords);
+    try std.testing.expectEqual(@as(f32, 1.2), ideal.atoms[1].pos[0]);
+    var model = try read(gpa, demo, .{ .coords = .model });
+    defer model.deinit();
+    try std.testing.expectEqual(@as(?Coords, .model), model.coords);
+    try std.testing.expectEqual(@as(f32, 11.2), model.atoms[1].pos[0]);
+
+    // No ideal set: the model one, asked for or not.
+    var zinc = try read(gpa, demo, .{ .id = "ZN" });
+    defer zinc.deinit();
+    try std.testing.expectEqual(@as(?Coords, .model), zinc.coords);
+
+    // One atom without a model position: that set is missing as a whole,
+    // and the ideal one is drawn, every atom of it.
+    const part =
+        \\data_PRT
+        \\loop_
+        \\_chem_comp_atom.comp_id
+        \\_chem_comp_atom.atom_id
+        \\_chem_comp_atom.type_symbol
+        \\_chem_comp_atom.model_Cartn_x
+        \\_chem_comp_atom.model_Cartn_y
+        \\_chem_comp_atom.model_Cartn_z
+        \\_chem_comp_atom.pdbx_model_Cartn_x_ideal
+        \\_chem_comp_atom.pdbx_model_Cartn_y_ideal
+        \\_chem_comp_atom.pdbx_model_Cartn_z_ideal
+        \\PRT C1 C 5.0 0.0 0.0 0.0 0.0 0.0
+        \\PRT O1 O ? ? ? 1.4 0.0 0.0
+        \\
+    ;
+    var fallen = try read(gpa, part, .{ .coords = .model });
+    defer fallen.deinit();
+    try std.testing.expectEqual(@as(?Coords, .ideal), fallen.coords);
+    try std.testing.expect(fallen.fallback and !ideal.fallback and !model.fallback and zinc.fallback);
+    try std.testing.expectEqual(@as(usize, 2), fallen.atoms.len);
+    try std.testing.expectEqual(@as(f32, 1.4), fallen.atoms[1].pos[0]);
 }

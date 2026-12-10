@@ -3,6 +3,16 @@ const zdepict = @import("zdepict");
 const build_options = @import("build_options");
 const html = @import("html.zig");
 const movie = @import("movie.zig");
+const cli = @import("cli.zig");
+const Args = cli.Args;
+const apply = cli.apply;
+const settle = cli.settle;
+const initialOf = cli.initialOf;
+const isValued = cli.isValued;
+const nameOf = cli.nameOf;
+const badColor = cli.badColor;
+const one_color = cli.one_color;
+const color_lists = cli.color_lists;
 
 const usage =
     \\Usage: zdepict [options] <input>...
@@ -51,6 +61,11 @@ const usage =
     \\      --component <id>    Draw this chemical component of a dictionary
     \\                          file, or 'all' for every one (default: the
     \\                          first)
+    \\      --component-coords <set>
+    \\                          ideal or model: which coordinates of a
+    \\                          chemical component's definition to draw;
+    \\                          where any atom lacks them, the other set,
+    \\                          with a warning (default: ideal)
     \\      --hydrogens         Keep the hydrogens of a small molecule
     \\      --altloc <id>       Of a residue or ligand with alternate
     \\                          positions, draw this one where it has it
@@ -243,8 +258,12 @@ const usage =
     \\                          A or nearer to a ligand, such as 4 (default:
     \\                          0, none)
     \\      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
-    \\      --reassign-ss       Assign helices and strands from geometry even
-    \\                          when the entry records them
+    \\      --ss <source>       auto, file or compute: where helices and
+    \\                          strands come from: the file's records, and
+    \\                          geometry for the chains they leave out; the
+    \\                          records alone; or geometry alone (default:
+    \\                          auto)
+    \\      --reassign-ss       The same as --ss compute
     \\      --along <n>         Look down an n-fold symmetry axis, such as 5
     \\                          for the five-fold axis of a virus, in place
     \\                          of the automatic view: from the --assembly
@@ -435,601 +454,18 @@ const Exit = struct {
     const usage_error: u8 = 2;
 };
 
-const max_chain_colors = 4096;
-
-const Args = struct {
-    inputs: std.ArrayList([]const u8) = .empty,
-    output: ?[]const u8 = null,
-    out_dir: ?[]const u8 = null,
-    input_list: ?[]const u8 = null,
-    jobs: ?usize = null,
-    format: ?zdepict.Format = null,
-    html: bool = false,
-    /// `zdepict view`: the viewer, opened in the browser.
-    view: bool = false,
-    verbose: bool = false,
-    /// Write what the entry holds instead of a picture.
-    list: bool = false,
-    /// A selection whose atoms' places in the picture are written.
-    where: ?[]const u8 = null,
-    where_centroid: ?[]const u8 = null,
-    where_copies: ?[]const u8 = null,
-    where_b: ?[]const u8 = null,
-    all_components: bool = false,
-    options: zdepict.Options = .{},
-    /// What `options.draw.chain_colors` points into.
-    chain_colors: [max_chain_colors]zdepict.style.ChainColor = undefined,
-    chain_color_count: usize = 0,
-    /// What `options.draw.ring_colors` points into.
-    ring_colors: [64]zdepict.style.Rgb = undefined,
-    /// What `options.draw.copy_colors` points into.
-    copy_colors: [64]zdepict.style.Rgb = undefined,
-    /// What `options.draw.hatch_angles` points into.
-    hatch_angles: [zdepict.style.max_hatch_angles]zdepict.style.HatchAngle = undefined,
-    hatch_angle_count: usize = 0,
-    element_colors: [32]zdepict.style.ElementColor = undefined,
-    element_color_count: usize = 0,
-    chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
-    chain_style_count: usize = 0,
-    /// `--style hidden`: every chain not named in `--chain-style` is
-    /// `ligands-only` (see `settle`).
-    style_hidden: bool = false,
-    /// `--upright-end` was given: it implies `--upright`, unless
-    /// `--upright-axis` is given, which it then turns (see `settle`).
-    upright_end: bool = false,
-    /// What `options.draw.style_where` points into.
-    style_where: [256]zdepict.style.StyleWhere = undefined,
-    style_where_count: usize = 0,
-    paints: [max_chain_colors]zdepict.style.Paint = undefined,
-    /// What `options.altloc_where` points into.
-    altlocs: [64]zdepict.AltlocWhere = undefined,
-    paint_count: usize = 0,
-    ligand_colors: [256]zdepict.style.LigandColor = undefined,
-    ligand_color_count: usize = 0,
-    hidden_ligands: [256][]const u8 = undefined,
-    hidden_ligand_count: usize = 0,
-    /// What `options.solid` points into.
-    solid: [max_chain_colors][]const u8 = undefined,
-    solid_count: usize = 0,
-    movie: ?movie.Kind = null,
-    trajectory: ?[]const u8 = null,
-    models: bool = false,
-    fps: f32 = 20,
-    first: usize = 1,
-    last: ?usize = null,
-    stride: usize = 1,
-    superpose: bool = true,
-    smooth_frames: usize = 1,
-    turn_frames: usize = 72,
-};
+/// What `-v` says of where the secondary structure came from.
+fn ssWord(summary: zdepict.Summary) []const u8 {
+    if (summary.strands_missing) return "assigned (the file records no strands)";
+    if (summary.assigned_ss) return "assigned";
+    if (!summary.recorded_ss) return "none (the file records none)";
+    return "recorded";
+}
 
 fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
     var buffer: [1024]u8 = undefined;
     const text = std.fmt.bufPrint(&buffer, "zdepict: " ++ format ++ "\n", args) catch "zdepict: error (the message was too long to print)\n";
     std.Io.File.stderr().writeStreamingAll(io, text) catch {};
-}
-
-const valued = [_][]const u8{
-    "-o",             "--output",          "--format",         "--width",        "--height",         "--background",     "--style",
-    "--color",        "--palette",         "--ligands",        "--links",        "--smooth",         "--look",           "--outline",
-    "--fog",          "--supersample",     "--assembly",       "--colors",       "--rotate",         "--zoom",           "--component",
-    "--pan",          "--out-dir",         "--inputs",         "-j",             "--jobs",           "-t",               "--trajectory",
-    "--fps",          "--first",           "--last",           "--stride",       "--frames",         "--smooth-frames",  "--occlusion",
-    "--chain-color",  "--ligand-carbon",   "--helix",          "--nucleic",      "--chain-style",    "--chain-ids",      "--pocket",
-    "--sticks",       "--paint",           "--ink-tint",       "--detail",       "--contrast",       "--gloss",          "--glow",
-    "--saturation",   "--scale",           "--element-color",  "--see-through",  "--within",         "--fill",           "--glass",
-    "--hide-ligands", "--solid",           "--along",          "--upright-axis", "--ligand-color",   "--ligand-scale",   "--over",
-    "--trim-margin",  "--where",           "--where-centroid", "--where-copies", "--where-b",        "--glass-shade",    "--glass-rim",
-    "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",   "--backbone-scale", "--surface-smooth", "--dots",
-    "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
-    "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",    "--style-where",    "--outline-color",
-    "--center-on",    "--waters-where",
-};
-
-/// The options whose value is one colour.
-const one_color = [_][]const u8{
-    "--background", "--ligand-carbon", "--glass",       "--glass-ink",   "--glass-rim-color",
-    "--over-color", "--dots-color",    "--hatch-color", "--hatch-paper", "--outline-color",
-};
-
-/// The options whose value is a list of `id=colour` pairs, or of colours.
-const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors" };
-
-/// The first colour in the value of option `name` that is not one, for
-/// the message that refuses it; `null` where every colour is one or the
-/// option takes none.
-fn badColor(name: []const u8, value: []const u8) ?[]const u8 {
-    const eql = std.mem.eql;
-    for (one_color) |one| {
-        if (!eql(u8, one, name)) continue;
-        if (eql(u8, name, "--background") and eql(u8, value, "none")) return null;
-        return if (zdepict.style.parseColor(value) == null) value else null;
-    }
-    for (color_lists) |list| {
-        if (!eql(u8, list, name)) continue;
-        // A selection may hold commas: its colour is after the last '='.
-        if (eql(u8, name, "--paint")) {
-            const at = std.mem.lastIndexOfScalar(u8, value, '=') orelse return null;
-            const given = value[at + 1 ..];
-            return if (zdepict.style.parseColor(given) == null) given else null;
-        }
-        var parts = std.mem.splitScalar(u8, value, ',');
-        while (parts.next()) |part| {
-            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors") or eql(u8, name, "--copy-colors")) part else continue;
-            if (zdepict.style.parseColor(given) == null) return given;
-        }
-        return null;
-    }
-    return null;
-}
-
-fn isValued(arg: []const u8) bool {
-    for (valued) |name| {
-        if (std.mem.eql(u8, arg, name)) return true;
-    }
-    return false;
-}
-
-/// The option's name in `arg`: all of it, or of `--name=value` what is
-/// before the first `=`.
-fn nameOf(arg: []const u8) []const u8 {
-    if (!std.mem.startsWith(u8, arg, "--")) return arg;
-    const at = std.mem.indexOfScalar(u8, arg, '=') orelse return arg;
-    return arg[0..at];
-}
-
-/// Whether `text` names something: a selection, and not an empty one.
-fn isSelection(text: []const u8) bool {
-    if (std.mem.trim(u8, text, " \t").len == 0) return false;
-    var buffer: [4096]u8 = undefined;
-    var fixed: std.heap.FixedBufferAllocator = .init(&buffer);
-    return zdepict.select.valid(fixed.allocator(), text);
-}
-
-/// Calls `context.add(id, value)` for each id of a list of pairs such as
-/// `A=surface,B=hidden`, where several ids may share one value: as
-/// `A+B=surface`, or as `A,B=surface`, an id without a value taking that of
-/// the next pair. False if `add` is, or if the list ends with ids and no
-/// value, or a pair names no id.
-fn forEachPair(value: []const u8, context: anytype) bool {
-    var waiting: [256][]const u8 = undefined;
-    var count: usize = 0;
-    var items = std.mem.tokenizeScalar(u8, value, ',');
-    while (items.next()) |item| {
-        const at = std.mem.indexOfScalar(u8, item, '=') orelse {
-            if (count == waiting.len) return false;
-            waiting[count] = item;
-            count += 1;
-            continue;
-        };
-        const given = item[at + 1 ..];
-        for (waiting[0..count]) |id| {
-            if (!context.add(id, given)) return false;
-        }
-        count = 0;
-        var ids = std.mem.tokenizeScalar(u8, item[0..at], '+');
-        var any = false;
-        while (ids.next()) |id| {
-            any = true;
-            if (!context.add(id, given)) return false;
-        }
-        if (!any) return false;
-    }
-    return count == 0;
-}
-
-/// Applies one option that takes a value; false if the value is invalid.
-fn apply(args: *Args, name: []const u8, value: []const u8) bool {
-    const eql = std.mem.eql;
-    const style = zdepict.style;
-    const o = &args.options;
-    if (eql(u8, name, "-o") or eql(u8, name, "--output")) {
-        args.output = value;
-    } else if (eql(u8, name, "--out-dir")) {
-        args.out_dir = value;
-    } else if (eql(u8, name, "--inputs")) {
-        args.input_list = value;
-    } else if (eql(u8, name, "-j") or eql(u8, name, "--jobs")) {
-        const n = std.fmt.parseInt(usize, value, 10) catch return false;
-        if (n == 0 or n > 1024) return false;
-        args.jobs = n;
-    } else if (eql(u8, name, "-t") or eql(u8, name, "--trajectory")) {
-        args.trajectory = value;
-    } else if (eql(u8, name, "--fps")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.1 and v <= 120)) return false;
-        args.fps = v;
-    } else if (eql(u8, name, "--smooth-frames")) {
-        const n = std.fmt.parseInt(usize, value, 10) catch return false;
-        if (n == 0 or n > 1001) return false;
-        args.smooth_frames = n;
-    } else if (eql(u8, name, "--first") or eql(u8, name, "--last") or eql(u8, name, "--stride") or eql(u8, name, "--frames")) {
-        const n = std.fmt.parseInt(usize, value, 10) catch return false;
-        if (n == 0) return false;
-        if (eql(u8, name, "--first")) args.first = n else if (eql(u8, name, "--last")) args.last = n else if (eql(u8, name, "--stride")) args.stride = n else {
-            if (n > 100000) return false;
-            args.turn_frames = n;
-        }
-    } else if (eql(u8, name, "--format")) {
-        if (eql(u8, value, "html")) {
-            args.html = true;
-        } else if (std.meta.stringToEnum(movie.Kind, value)) |kind| {
-            if (kind == .frames) return false;
-            args.movie = kind;
-        } else {
-            args.format = std.meta.stringToEnum(zdepict.Format, value) orelse return false;
-        }
-    } else if (eql(u8, name, "--width")) {
-        o.width = parseSize(value) orelse return false;
-    } else if (eql(u8, name, "--height")) {
-        o.height = parseSize(value) orelse return false;
-    } else if (eql(u8, name, "--background")) {
-        if (eql(u8, value, "none")) {
-            o.background = null;
-            o.transparent = true;
-        } else {
-            o.background = style.parseColor(value) orelse return false;
-            o.transparent = false;
-        }
-    } else if (eql(u8, name, "--style")) {
-        args.style_hidden = eql(u8, value, "hidden");
-        if (!args.style_hidden) o.draw.style = std.meta.stringToEnum(style.Style, value) orelse return false;
-    } else if (eql(u8, name, "--color")) {
-        o.draw.color = std.meta.stringToEnum(style.ColorBy, value) orelse return false;
-    } else if (eql(u8, name, "--palette")) {
-        o.draw.palette = std.meta.stringToEnum(style.Palette, value) orelse return false;
-    } else if (eql(u8, name, "--chain-color")) {
-        const Add = struct {
-            args: *Args,
-            fn add(self: @This(), id: []const u8, given: []const u8) bool {
-                const a = self.args;
-                if (a.chain_color_count == max_chain_colors) return false;
-                a.chain_colors[a.chain_color_count] = .{ .asym = id, .rgb = style.parseColor(given) orelse return false };
-                a.chain_color_count += 1;
-                return true;
-            }
-        };
-        if (!forEachPair(value, Add{ .args = args })) return false;
-        o.draw.chain_colors = args.chain_colors[0..args.chain_color_count];
-    } else if (eql(u8, name, "--ligand-color")) {
-        const Add = struct {
-            args: *Args,
-            fn add(self: @This(), id: []const u8, given: []const u8) bool {
-                const a = self.args;
-                if (a.ligand_color_count == a.ligand_colors.len) return false;
-                a.ligand_colors[a.ligand_color_count] = .{ .id = id, .rgb = style.parseColor(given) orelse return false };
-                a.ligand_color_count += 1;
-                return true;
-            }
-        };
-        if (!forEachPair(value, Add{ .args = args })) return false;
-        o.draw.ligand_colors = args.ligand_colors[0..args.ligand_color_count];
-    } else if (eql(u8, name, "--element-color")) {
-        const Add = struct {
-            args: *Args,
-            fn add(self: @This(), id: []const u8, given: []const u8) bool {
-                const a = self.args;
-                if (a.element_color_count == a.element_colors.len) return false;
-                const rgb = style.parseColor(given) orelse return false;
-                a.element_colors[a.element_color_count] = style.ElementColor.parse(id, rgb) orelse return false;
-                a.element_color_count += 1;
-                return true;
-            }
-        };
-        if (!forEachPair(value, Add{ .args = args })) return false;
-        o.draw.element_colors = args.element_colors[0..args.element_color_count];
-    } else if (eql(u8, name, "--helix")) {
-        o.draw.helix = std.meta.stringToEnum(style.Helix, value) orelse return false;
-    } else if (eql(u8, name, "--sticks")) {
-        if (!isSelection(value)) return false;
-        o.draw.sticks = value;
-    } else if (eql(u8, name, "--paint")) {
-        const at = std.mem.lastIndexOfScalar(u8, value, '=') orelse return false;
-        if (args.paint_count == max_chain_colors or !isSelection(value[0..at])) return false;
-        const rgb = style.parseColor(value[at + 1 ..]) orelse return false;
-        args.paints[args.paint_count] = .{ .selection = value[0..at], .rgb = rgb };
-        args.paint_count += 1;
-        o.draw.paints = args.paints[0..args.paint_count];
-    } else if (eql(u8, name, "--pocket")) {
-        const reach = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(reach >= 0 and reach <= 20)) return false;
-        o.draw.pocket = reach;
-    } else if (eql(u8, name, "--chain-ids")) {
-        o.draw.chain_ids = std.meta.stringToEnum(zdepict.structure.ChainIds, value) orelse return false;
-    } else if (eql(u8, name, "--nucleic")) {
-        o.draw.nucleic = std.meta.stringToEnum(style.Nucleic, value) orelse return false;
-    } else if (eql(u8, name, "--chain-style")) {
-        const Add = struct {
-            args: *Args,
-            fn add(self: @This(), id: []const u8, wanted: []const u8) bool {
-                const a = self.args;
-                if (a.chain_style_count == max_chain_colors) return false;
-                const ligands_only = std.mem.eql(u8, wanted, "ligands-only");
-                const chosen: ?style.Style = if (std.mem.eql(u8, wanted, "hidden") or ligands_only) null else std.meta.stringToEnum(style.Style, wanted) orelse return false;
-                a.chain_styles[a.chain_style_count] = .{ .asym = id, .style = chosen, .ligands = ligands_only };
-                a.chain_style_count += 1;
-                return true;
-            }
-        };
-        if (!forEachPair(value, Add{ .args = args })) return false;
-        o.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
-    } else if (eql(u8, name, "--style-where")) {
-        const one = style.StyleWhere.parse(value) orelse return false;
-        if (args.style_where_count == args.style_where.len or !isSelection(one.selection)) return false;
-        args.style_where[args.style_where_count] = one;
-        args.style_where_count += 1;
-        o.draw.style_where = args.style_where[0..args.style_where_count];
-    } else if (eql(u8, name, "--see-through")) {
-        const opacity = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(opacity >= 0 and opacity <= 1)) return false;
-        o.see_through = opacity;
-    } else if (eql(u8, name, "--where")) {
-        if (!isSelection(value)) return false;
-        args.where = value;
-    } else if (eql(u8, name, "--where-b")) {
-        if (!isSelection(value)) return false;
-        args.where_b = value;
-    } else if (eql(u8, name, "--where-centroid")) {
-        if (!isSelection(value)) return false;
-        args.where_centroid = value;
-    } else if (eql(u8, name, "--where-copies")) {
-        if (!isSelection(value)) return false;
-        args.where_copies = value;
-    } else if (eql(u8, name, "--center-on")) {
-        if (!isSelection(value)) return false;
-        o.center_on = value;
-    } else if (eql(u8, name, "--over")) {
-        if (!isSelection(value)) return false;
-        o.over = value;
-    } else if (eql(u8, name, "--over-color")) {
-        o.over_color = style.parseColor(value) orelse return false;
-    } else if (eql(u8, name, "--over-scale")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.2 and v <= 5)) return false;
-        o.over_scale = v;
-    } else if (eql(u8, name, "--glass")) {
-        o.glass = style.parseColor(value) orelse return false;
-    } else if (eql(u8, name, "--glass-shade")) {
-        const shade = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(shade >= 0 and shade <= 1)) return false;
-        o.glass_shade = shade;
-    } else if (eql(u8, name, "--glass-rim")) {
-        const rim = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(rim >= 0 and rim <= 1)) return false;
-        o.glass_rim = rim;
-    } else if (eql(u8, name, "--glass-ink")) {
-        o.glass_ink = style.parseColor(value) orelse return false;
-    } else if (eql(u8, name, "--glass-rim-color")) {
-        o.glass_rim_color = style.parseColor(value) orelse return false;
-    } else if (eql(u8, name, "--solid")) {
-        var ids = std.mem.tokenizeScalar(u8, value, ',');
-        while (ids.next()) |id| {
-            if (args.solid_count == max_chain_colors) return false;
-            args.solid[args.solid_count] = id;
-            args.solid_count += 1;
-        }
-        o.solid = args.solid[0..args.solid_count];
-    } else if (eql(u8, name, "--within")) {
-        const chosen = std.meta.stringToEnum(style.Style, value) orelse return false;
-        if (chosen == .surface or chosen == .auto) return false;
-        o.within = chosen;
-    } else if (eql(u8, name, "--ligand-carbon")) {
-        o.draw.ligand_carbon = style.parseColor(value) orelse return false;
-    } else if (eql(u8, name, "--links")) {
-        o.draw.links = std.meta.stringToEnum(zdepict.bonds.Links, value) orelse return false;
-    } else if (eql(u8, name, "--ligand-scale")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.2 and v <= 5)) return false;
-        o.draw.ligand_scale = v;
-    } else if (eql(u8, name, "--upright-end")) {
-        if (eql(u8, value, "thick")) o.stand.thick_up = true else if (eql(u8, value, "thin")) o.stand.thick_up = false else return false;
-        args.upright_end = true;
-    } else if (eql(u8, name, "--water-scale")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.2 and v <= 5)) return false;
-        o.draw.water_scale = v;
-    } else if (eql(u8, name, "--waters-within")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v > 0 and v <= 100)) return false;
-        o.waters_within = v;
-    } else if (eql(u8, name, "--waters-where")) {
-        if (!isSelection(value)) return false;
-        o.waters_where = value;
-    } else if (eql(u8, name, "--surface-smooth")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.5 and v <= 6)) return false;
-        o.draw.surface_smooth = v;
-    } else if (eql(u8, name, "--backbone-scale")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.2 and v <= 5)) return false;
-        o.draw.backbone_scale = v;
-    } else if (eql(u8, name, "--ligands")) {
-        o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
-    } else if (eql(u8, name, "--hide-ligands")) {
-        var ids = std.mem.tokenizeScalar(u8, value, ',');
-        while (ids.next()) |id| {
-            if (args.hidden_ligand_count == args.hidden_ligands.len) return false;
-            args.hidden_ligands[args.hidden_ligand_count] = id;
-            args.hidden_ligand_count += 1;
-        }
-        o.draw.hidden_ligands = args.hidden_ligands[0..args.hidden_ligand_count];
-    } else if (eql(u8, name, "--colors")) {
-        const n = std.fmt.parseInt(u32, value, 10) catch return false;
-        if (n == 1 or n > 256) return false;
-        o.colors = n;
-    } else if (eql(u8, name, "--assembly")) {
-        o.assembly = value;
-    } else if (eql(u8, name, "--altloc")) {
-        if (std.mem.indexOfScalar(u8, value, '=') == null) {
-            if (value.len == 0 or value.len > 4) return false;
-            o.altloc = value;
-            return true;
-        }
-        // Pairs `<selection>=<letter>`, split at the comma after a letter.
-        var count: usize = 0;
-        var start: usize = 0;
-        var at: usize = 0;
-        while (at < value.len) : (at += 1) {
-            if (value[at] != '=') continue;
-            var end = at + 1;
-            while (end < value.len and std.ascii.isAlphanumeric(value[end])) end += 1;
-            if (end - at - 1 == 0 or end - at - 1 > 4 or (end < value.len and value[end] != ',')) continue;
-            if (count == args.altlocs.len or !isSelection(value[start..at])) return false;
-            args.altlocs[count] = .{ .selection = value[start..at], .letter = value[at + 1 .. end] };
-            count += 1;
-            start = end + 1;
-            at = end;
-        }
-        if (count == 0 or start < value.len) return false;
-        o.altloc_where = args.altlocs[0..count];
-    } else if (eql(u8, name, "--along")) {
-        const n = std.fmt.parseInt(u32, value, 10) catch return false;
-        if (n < 2 or n > 360) return false;
-        o.along = n;
-    } else if (eql(u8, name, "--upright-axis")) {
-        const n = std.fmt.parseInt(u32, value, 10) catch return false;
-        if (n < 2 or n > 360) return false;
-        o.upright_axis = n;
-    } else if (eql(u8, name, "--component")) {
-        if (eql(u8, value, "all")) args.all_components = true else o.component = value;
-    } else if (eql(u8, name, "--rotate")) {
-        var degrees: [3]f32 = .{ 0, 0, 0 };
-        var parts = std.mem.splitScalar(u8, value, ',');
-        for (&degrees) |*d| {
-            const part = parts.next() orelse break;
-            d.* = std.fmt.parseFloat(f32, std.mem.trim(u8, part, " ")) catch return false;
-            if (!std.math.isFinite(d.*)) return false;
-        }
-        if (parts.next() != null) return false;
-        o.turn = zdepict.turnFromDegrees(degrees);
-    } else if (eql(u8, name, "--pan")) {
-        var parts = std.mem.splitScalar(u8, value, ',');
-        for (&o.pan) |*p| {
-            const part = parts.next() orelse return false;
-            p.* = std.fmt.parseFloat(f32, std.mem.trim(u8, part, " ")) catch return false;
-            if (!(p.* >= -10 and p.* <= 10)) return false;
-        }
-        if (parts.next() != null) return false;
-    } else if (eql(u8, name, "--zoom")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.1 and v <= 20)) return false;
-        o.zoom = v;
-    } else if (eql(u8, name, "--smooth")) {
-        const n = std.fmt.parseInt(u8, value, 10) catch return false;
-        if (n > 8) return false;
-        o.draw.loop_smoothing = n;
-    } else if (eql(u8, name, "--look")) {
-        o.draw.look = std.meta.stringToEnum(style.Look, value) orelse return false;
-    } else if (eql(u8, name, "--outline")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 8)) return false;
-        o.outline = v;
-    } else if (eql(u8, name, "--outline-color")) {
-        o.ink = style.parseColor(value) orelse return false;
-    } else if (eql(u8, name, "--ink-tint")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 1)) return false;
-        o.ink_tint = v;
-    } else if (eql(u8, name, "--detail")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.1 and v <= 10)) return false;
-        o.detail = v;
-    } else if (eql(u8, name, "--contrast")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 4)) return false;
-        o.contrast = v;
-    } else if (eql(u8, name, "--gloss")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 5)) return false;
-        o.gloss = v;
-    } else if (eql(u8, name, "--saturation")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 5)) return false;
-        o.saturation = v;
-    } else if (eql(u8, name, "--scale")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v > 0 and v <= 1000)) return false;
-        o.scale = v;
-    } else if (eql(u8, name, "--trim-margin")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 1000)) return false;
-        o.trim_margin = v;
-    } else if (eql(u8, name, "--fill")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 8)) return false;
-        o.fill = v;
-    } else if (eql(u8, name, "--dots-color")) {
-        o.dots_color = style.parseColor(value) orelse return false;
-    } else if (eql(u8, name, "--dots-angle")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= -360 and v <= 360)) return false;
-        o.dots_angle = v;
-    } else if (eql(u8, name, "--hatch-color")) {
-        o.hatch_color = style.parseColor(value) orelse return false;
-    } else if (eql(u8, name, "--hatch-paper")) {
-        o.hatch_paper = style.parseColor(value) orelse return false;
-    } else if (eql(u8, name, "--ring-colors")) {
-        var count: usize = 0;
-        var parts = std.mem.splitScalar(u8, value, ',');
-        while (parts.next()) |part| {
-            if (count == args.ring_colors.len) return false;
-            args.ring_colors[count] = style.parseColor(std.mem.trim(u8, part, " ")) orelse return false;
-            count += 1;
-        }
-        o.draw.ring_colors = args.ring_colors[0..count];
-    } else if (eql(u8, name, "--copy-colors")) {
-        var count: usize = 0;
-        var parts = std.mem.splitScalar(u8, value, ',');
-        while (parts.next()) |part| {
-            if (count == args.copy_colors.len) return false;
-            args.copy_colors[count] = style.parseColor(std.mem.trim(u8, part, " ")) orelse return false;
-            count += 1;
-        }
-        o.draw.copy_colors = args.copy_colors[0..count];
-    } else if (eql(u8, name, "--hatch-angle")) {
-        if (std.mem.indexOfScalar(u8, value, '=') == null) {
-            o.hatch_angle = parseAngle(value) orelse return false;
-            return true;
-        }
-        // By chain, as `--chain-color` names them.
-        const Add = struct {
-            args: *Args,
-            fn add(self: @This(), id: []const u8, given: []const u8) bool {
-                const a = self.args;
-                if (a.hatch_angle_count == a.hatch_angles.len) return false;
-                a.hatch_angles[a.hatch_angle_count] = .{ .asym = id, .angle = parseAngle(given) orelse return false };
-                a.hatch_angle_count += 1;
-                return true;
-            }
-        };
-        if (!forEachPair(value, Add{ .args = args })) return false;
-        o.draw.hatch_angles = args.hatch_angles[0..args.hatch_angle_count];
-    } else if (eql(u8, name, "--hatch-lines")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.2 and v <= 5)) return false;
-        o.hatch_lines = v;
-    } else if (eql(u8, name, "--dots")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0.2 and v <= 5)) return false;
-        o.dots = v;
-    } else if (eql(u8, name, "--glow")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 8)) return false;
-        o.glow = v;
-    } else if (eql(u8, name, "--occlusion")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 3)) return false;
-        o.occlusion = v;
-    } else if (eql(u8, name, "--fog")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= 0 and v <= 1)) return false;
-        o.fog = v;
-    } else if (eql(u8, name, "--supersample")) {
-        const n = std.fmt.parseInt(u32, value, 10) catch return false;
-        if (n < 1 or n > 4) return false;
-        o.supersample = n;
-    } else unreachable;
-    return true;
 }
 
 /// The input's file name without its directory and without the extensions
@@ -1114,6 +550,7 @@ const Batch = struct {
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
         try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = out.written() });
         warnCut(self.io, job.name, summary);
+        warnCoords(self.io, job.name, summary);
         if (self.verbose) report(self.io, job.name, summary, out.written().len);
     }
 };
@@ -1191,6 +628,15 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     }
 }
 
+/// Says where a chemical component is drawn from the other set of
+/// coordinates than `--component-coords` asks for, which it lacks.
+fn warnCoords(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
+    if (!summary.coords_fallback) return;
+    const drawn = summary.coords orelse return;
+    const other: []const u8 = if (drawn == .ideal) "model" else "ideal";
+    fail(io, "{s}: warning: the component has no {s} coordinates for every atom: drawn from its {s} ones", .{ name, other, @tagName(drawn) });
+}
+
 /// Says where `--trim` cut what is drawn to the width and height given, and
 /// what size would hold it.
 fn warnCut(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
@@ -1212,7 +658,7 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
         name,                   summary.chains,
         summary.residues,       summary.atoms,
         summary.hetero_atoms,   @tagName(summary.style),
-        @tagName(summary.look), if (summary.strands_missing) "assigned (the file records no strands)" else if (summary.assigned_ss) "assigned" else "recorded",
+        @tagName(summary.look), ssWord(summary),
         bytes,
     });
     reportSize(io, name, summary);
@@ -1265,88 +711,24 @@ pub fn main(init: std.process.Init) !u8 {
     const arena = arena_state.allocator();
 
     var args: Args = .{};
+    var list: std.ArrayList([]const u8) = .empty;
     var iterator = std.process.Args.Iterator.init(init.minimal.args);
     _ = iterator.next();
-    while (iterator.next()) |arg| {
-        const eql = std.mem.eql;
-        if (eql(u8, arg, "-h") or eql(u8, arg, "--help")) {
+    while (iterator.next()) |arg| try list.append(arena, arg);
+    switch (try cli.parse(&args, arena, list.items)) {
+        .go => {},
+        .help => {
             try std.Io.File.stdout().writeStreamingAll(io, usage);
             return Exit.success;
-        } else if (eql(u8, arg, "-V") or eql(u8, arg, "--version")) {
+        },
+        .version => {
             try std.Io.File.stdout().writeStreamingAll(io, "zdepict " ++ build_options.version ++ "\n");
             return Exit.success;
-        } else if (eql(u8, arg, "-v") or eql(u8, arg, "--verbose")) {
-            args.verbose = true;
-        } else if (eql(u8, arg, "--waters-buried")) {
-            args.options.waters_buried = true;
-        } else if (eql(u8, arg, "--waters")) {
-            args.options.waters = true;
-        } else if (eql(u8, arg, "--upright")) {
-            args.options.upright = true;
-        } else if (eql(u8, arg, "--lengthwise")) {
-            args.options.upright = true;
-            args.options.stand.lengthwise = true;
-        } else if (eql(u8, arg, "--reassign-ss")) {
-            args.options.reassign_ss = true;
-        } else if (eql(u8, arg, "--list")) {
-            args.list = true;
-        } else if (eql(u8, arg, "--ligands-over")) {
-            args.options.ligands_over = true;
-        } else if (eql(u8, arg, "--where-depth")) {
-            args.options.where_depth = true;
-        } else if (eql(u8, arg, "--keep-frame")) {
-            args.options.keep_frame = true;
-        } else if (eql(u8, arg, "--trim")) {
-            args.options.trim = true;
-        } else if (eql(u8, arg, "--scale-lines")) {
-            args.options.scale_lines = true;
-        } else if (eql(u8, arg, "--dots-pure")) {
-            args.options.dots_pure = true;
-        } else if (eql(u8, arg, "--hatch-invert")) {
-            args.options.hatch_invert = true;
-        } else if (eql(u8, arg, "--mirror")) {
-            args.options.mirror = true;
-        } else if (eql(u8, arg, "--no-shadow")) {
-            args.options.shadow = false;
-        } else if (eql(u8, arg, "--no-align")) {
-            args.superpose = false;
-        } else if (eql(u8, arg, "--models")) {
-            args.models = true;
-        } else if (eql(u8, arg, "--hydrogens")) {
-            args.options.hydrogens = true;
-        } else if (isValued(arg) or isValued(nameOf(arg))) {
-            // `--name value`, or `--name=value` in one argument.
-            const name = nameOf(arg);
-            const value = if (name.len < arg.len) arg[name.len + 1 ..] else iterator.next() orelse {
-                fail(io, "{s} needs a value", .{arg});
-                return Exit.usage_error;
-            };
-            if (!apply(&args, name, value)) {
-                var buffer: [512]u8 = undefined;
-                if (badColor(name, value)) |bad|
-                    fail(io, "invalid value for {s}: {s}; '{s}' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a", .{ name, value, bad })
-                else if (zdepict.select.suggest(&buffer, value)) |meant|
-                    fail(io, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ name, value, meant })
-                else
-                    fail(io, "invalid value for {s}: {s}", .{ name, value });
-                return Exit.usage_error;
-            }
-        } else if (arg.len > 1 and arg[0] == '-') {
-            fail(io, "unknown option: {s}", .{arg});
+        },
+        .usage => |message| {
+            fail(io, "{s}", .{message});
             return Exit.usage_error;
-        } else if (!args.view and args.inputs.items.len == 0 and eql(u8, arg, "view")) {
-            args.view = true;
-        } else {
-            try args.inputs.append(arena, arg);
-        }
-    }
-    if (!settle(&args)) {
-        fail(io, "too many --chain-style entries", .{});
-        return Exit.usage_error;
-    }
-    if (args.options.along != null and args.options.along == args.options.upright_axis) {
-        fail(io, "--along {d} and --upright-axis {d} name one axis, which cannot both point at the viewer and stand up the picture: give one of them", .{ args.options.along.?, args.options.along.? });
-        return Exit.usage_error;
+        },
     }
     // `view` writes the viewer to a page of its own and opens it.
     if (args.view) {
@@ -1604,81 +986,6 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     return Exit.success;
 }
 
-fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
-    return .{
-        .name = name,
-        .style = @tagName(options.draw.style),
-        .look = @tagName(options.draw.look),
-        .color = @tagName(options.draw.color),
-        .palette = @tagName(options.draw.palette),
-        .ligands = @tagName(options.draw.ligands),
-        .links = @tagName(options.draw.links),
-        .helix = @tagName(options.draw.helix),
-        .nucleic = @tagName(options.draw.nucleic),
-        .chain_ids = @tagName(options.draw.chain_ids),
-        .pocket = options.draw.pocket,
-        .sticks = options.draw.sticks,
-        .outline = options.outline,
-        .fog = options.fog,
-        .shade = options.occlusion,
-        .tint = options.ink_tint,
-        .detail = options.detail,
-        .contrast = options.contrast,
-        .gloss = options.gloss,
-        .fill = options.fill,
-        .see_through = options.see_through,
-        .within = if (options.within) |chosen| @tagName(chosen) else "",
-        .ligands_over = options.ligands_over,
-        .glass = if (options.glass) |rgb| zdepict.style.pack(rgb) else null,
-        .glass_shade = options.glass_shade,
-        .glass_rim = options.glass_rim,
-        .glass_ink = if (options.glass_ink) |rgb| zdepict.style.pack(rgb) else null,
-        .glass_rim_color = if (options.glass_rim_color) |rgb| zdepict.style.pack(rgb) else null,
-        .upright = options.upright,
-        .waters = options.waters,
-        .surface_smooth = options.draw.surface_smooth,
-        .backbone_scale = options.draw.backbone_scale,
-        .dots = options.dots,
-        .dots_color = if (options.dots_color) |rgb| zdepict.style.pack(rgb) else null,
-        .hatch_color = if (options.hatch_color) |rgb| zdepict.style.pack(rgb) else null,
-        .along = options.along orelse 0,
-        .waters_within = options.waters_within orelse 0,
-        .waters_buried = options.waters_buried,
-        .water_scale = options.draw.water_scale orelse 0,
-        .altloc = options.altloc orelse "",
-        .waters_where = options.waters_where,
-        .center_on = options.center_on,
-        .upright_axis = options.upright_axis orelse 0,
-        // Settled: the axis's end, or that of --upright where it differs
-        // from the usual thin one.
-        .upright_end = if (options.axis_end) |thick| (if (thick) "thick" else "thin") else if (options.upright and options.stand.thick_up) "thick" else "",
-        .ring_colors = .{ .list = options.draw.ring_colors },
-        .copy_colors = .{ .list = options.draw.copy_colors },
-        .background = if (options.background) |rgb| zdepict.style.pack(rgb) else null,
-        .dots_pure = options.dots_pure,
-        .hatch_invert = options.hatch_invert,
-        .mirror = options.mirror,
-        .hatch_angle = options.hatch_angle,
-        .hatch_angles = options.draw.hatch_angles,
-        .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
-        .outline_color = if (options.ink) |rgb| zdepict.style.pack(rgb) else null,
-        .over = options.over,
-        .over_color = if (options.over_color) |rgb| zdepict.style.pack(rgb) else null,
-        .over_scale = options.over_scale,
-        .solid = options.solid,
-        .paints = options.draw.paints,
-        .style_where = options.draw.style_where,
-        .assembly = options.assembly orelse "",
-        .component = options.component orelse "",
-        .chain_colors = options.draw.chain_colors,
-        .chain_styles = options.draw.chain_styles,
-        .ligand_carbon = if (options.draw.ligand_carbon) |rgb| zdepict.style.pack(rgb) else null,
-        .ligand_colors = options.draw.ligand_colors,
-        .ligand_scale = options.draw.ligand_scale,
-        .hidden_ligands = options.draw.hidden_ligands,
-    };
-}
-
 /// Fails as a picture of `source` would: a viewer of a file that cannot be
 /// read shows nothing, and says so only once it is opened.
 fn readable(gpa: std.mem.Allocator, source: []const u8, options: zdepict.Options) !void {
@@ -1839,27 +1146,10 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         try std.Io.File.stdout().writeStreamingAll(io, out.written());
     }
     warnCut(io, stem(path), summary);
+    warnCoords(io, stem(path), summary);
     if (args.verbose) report(io, stem(path), summary, out.written().len);
     if (places.written().len > 0) try std.Io.File.stdout().writeStreamingAll(io, places.written());
     return Exit.success;
-}
-
-/// Completes `args` once every option is read: `--upright-end` stands
-/// the axis of `--upright-axis` end up where that is given without
-/// `--upright`, and else implies `--upright`; `--style hidden` becomes
-/// `--chain-style '*=ligands-only'` after the chains given, so that a `*`
-/// of theirs comes first. False where there is no room for it.
-fn settle(args: *Args) bool {
-    const o = &args.options;
-    if (args.upright_end) {
-        if (o.upright_axis != null and !o.upright) o.axis_end = o.stand.thick_up else o.upright = true;
-    }
-    if (!args.style_hidden) return true;
-    if (args.chain_style_count == max_chain_colors) return false;
-    args.chain_styles[args.chain_style_count] = .{ .asym = "*", .style = null, .ligands = true };
-    args.chain_style_count += 1;
-    args.options.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
-    return true;
 }
 
 test "upright end turns an upright axis, and else stands the structure up" {
@@ -1894,12 +1184,6 @@ test "style hidden leaves the chains to --chain-style and --style-where, and the
     try std.testing.expect(!own.options.draw.chainEntry("B", 1).?.ligands);
 }
 
-/// An angle in degrees, -360 to 360.
-fn parseAngle(text: []const u8) ?f32 {
-    const v = std.fmt.parseFloat(f32, std.mem.trim(u8, text, " ")) catch return null;
-    return if (v >= -360 and v <= 360) v else null;
-}
-
 test "a hatch angle is one number, or given chain by chain" {
     var args: Args = .{};
     try std.testing.expect(apply(&args, "--hatch-angle", "30"));
@@ -1920,12 +1204,6 @@ test "a hatch angle is one number, or given chain by chain" {
     var named: Args = .{};
     try std.testing.expect(apply(&named, "--hatch-angle", "A=10"));
     try std.testing.expectEqual(@as(u8, 0), named.options.draw.hatchClass("B", 1));
-}
-
-fn parseSize(text: []const u8) ?u32 {
-    const value = std.fmt.parseInt(u32, text, 10) catch return null;
-    if (value == 0 or value > 8192) return null;
-    return value;
 }
 
 test "several chains may share one style or colour" {

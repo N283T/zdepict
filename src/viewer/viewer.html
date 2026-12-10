@@ -343,8 +343,8 @@ Copyright (c) Zig contributors, under the MIT License as above.
 <canvas id="view"></canvas>
 <canvas id="gl"></canvas>
 <div id="frame"></div>
-<div id="empty">Drop a structure file here<small>or fetch a PDB entry, or an AlphaFold model by its UniProt accession</small>
-  <div class="ask"><input id="emptyId" type="text" placeholder="4hhb or P69905" maxlength="24" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="PDB ID or UniProt accession"><button id="emptyGo">Fetch</button></div></div>
+<div id="empty">Drop a structure file here<small>or fetch a PDB entry, a chemical component, or an AlphaFold model by its UniProt accession</small>
+  <div class="ask"><input id="emptyId" type="text" placeholder="4hhb, ATP or P69905" maxlength="24" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="PDB ID, component ID or UniProt accession" title="4 characters, the first a digit: a PDB entry (4hhb, pdb_00004hhb); 1 to 3 or 5: a chemical component (ATP, A1BJI); 6 or 10: a UniProt accession, for its AlphaFold model (P69905). pdb:, ccd: and afdb: say which"><button id="emptyGo">Fetch</button></div></div>
 <div id="panel" role="toolbar" aria-label="Menu">
   <button id="fold" title="Put the menu and the rest away (H)" aria-label="Put the menu away" aria-expanded="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button>
   <button id="open" class="tool" data-tool="open" data-group="file" data-menu="open" aria-pressed="false" title="Open a structure file, a trajectory with it or after it, or an entry of the PDB by its ID"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open</span></button>
@@ -368,6 +368,8 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <details open><summary>Structure</summary><div class="body">
     <label class="field"><span>Style</span><select id="style"></select></label>
     <label class="field" title="How a cartoon draws helices"><span>Helix</span><select id="helix"></select></label>
+    <label class="field" title="Of a chemical component: its ideal coordinates or those of the entry it was seen in (model); where any atom lacks the set asked for, the other (--component-coords)"><span>Component</span><select id="componentCoords"><option value="ideal">ideal</option><option value="model">model</option></select></label>
+    <label class="field" title="Where helices and strands come from: auto takes the file's records and geometry for the chains they leave out, file the records alone, compute geometry alone (--ss)"><span>Secondary</span><select id="ss"><option value="auto">auto</option><option value="file">file</option><option value="compute">compute</option></select></label>
     <label class="field" title="How the bases of a nucleic acid are drawn"><span>Bases</span><select id="nucleic"></select></label>
     <label class="field"><span>Ligands</span><select id="ligands"></select></label>
     <label class="field slide" title="Radius of the ligands' sticks and spheres, times this"><span>Ligand size</span><input id="ligandScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
@@ -466,7 +468,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <div class="menu" data-menu="open"><div class="body">
     <div class="acts"><button id="openFile" class="go">Choose files…</button></div>
     <p class="note">Or drop files on the page.</p>
-    <label class="field" title="The four characters of an entry of the Protein Data Bank, such as 4hhb, or a UniProt accession, such as P69905, for its AlphaFold model"><span>ID</span><input id="pdbId" type="text" placeholder="4hhb or P69905" maxlength="24" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+    <label class="field" title="4 characters, the first a digit: an entry of the Protein Data Bank (4hhb, pdb_00004hhb); 1 to 3 or 5: a chemical component of its dictionary (ATP, HEM, A1BJI); 6 or 10: a UniProt accession, for its AlphaFold model (P69905). pdb:, ccd: and afdb: say which"><span>ID</span><input id="pdbId" type="text" placeholder="4hhb, ATP or P69905" maxlength="24" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
     <div class="acts"><button id="pdbGo" class="go">Fetch</button></div>
     <p id="pdbNote" class="note"></p>
   </div></div>
@@ -518,6 +520,12 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <textarea id="saveCommand" readonly rows="6" spellcheck="false" aria-label="Command"></textarea>
     <p id="commandNote" class="note"></p>
     <div class="acts"><button id="commandCopy" title="Put the command on the clipboard">Copy</button></div>
+  </div></details>
+  <details><summary>Link</summary><div class="body">
+    <p class="note">A link that opens this page on what is on show: the PDB ID or UniProt accession it was fetched by, the options and the view.</p>
+    <textarea id="linkText" readonly rows="4" spellcheck="false" aria-label="Link"></textarea>
+    <p id="linkNote" class="note"></p>
+    <div class="acts"><button id="linkCopy" title="Put the link on the clipboard (or type link)">Copy link</button></div>
   </div></details>
   </div>
   <div class="menu" data-menu="settings">
@@ -697,6 +705,8 @@ const handle = async event => {
     read[slot.waters_buried] = m.watersBuried ? 1 : 0;
     read[slot.upright_axis] = m.uprightAxis | 0;
     read[slot.upright_end] = m.uprightEnd === "thick" ? 2 : m.uprightEnd === "thin" ? 1 : 0;
+    read[slot.ss] = Math.max(0, ["auto", "file", "compute"].indexOf(m.ss));
+    read[slot.component_coords] = m.componentCoords === "model" ? 1 : 0;
     const where = pass(new TextEncoder().encode(m.watersWhere || ""));
     wasm.zs_waters_where(where[0] || 1, where[1]);
     if (where[0]) wasm.zs_free(where[0], where[1]);
@@ -710,6 +720,7 @@ const handle = async event => {
     // The structure is up, in the usual view, when it has no such axis.
     const axis = message().includes("NoSymmetryAxis") ? m.along : 0;
     const uprightMissing = message().includes("NoUprightAxis") ? m.uprightAxis : 0;
+    const coordsFallback = (/CoordsFallback:(\w+)/.exec(message()) || [])[1] || "";
     let frames = 0, note = "";
     shown = -1;
     if (m.frames && m.frames.length) {
@@ -723,7 +734,13 @@ const handle = async event => {
       frames = wasm.zs_models();
       if (frames) shown = 0;
     }
-    postMessage({ kind: "loaded", ok: true, frames, note, axis, uprightMissing, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
+    postMessage({ kind: "loaded", ok: true, frames, note, axis, uprightMissing, coordsFallback, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
+  } else if (m.kind === "args") {
+    // A link's options, read by the command line's own parser.
+    const [ptr, len] = pass(new TextEncoder().encode(m.text));
+    const size = wasm.zs_args(ptr || 1, len);
+    if (ptr) wasm.zs_free(ptr, len);
+    postMessage({ kind: "args", serial: m.serial, result: JSON.parse(text(wasm.zs_args_json(), size)) });
   } else if (m.kind === "selected") {
     // How many atoms a selection names: -1 when it is not one.
     setSlots(m);
@@ -855,6 +872,17 @@ const WASM_BASE64 = "/*WASM*/";
 const DATA_BASE64 = "/*DATA*/";
 const FRAMES_BASE64 = "/*FRAMES*/";
 const INITIAL = /*INITIAL*/{};
+// What Defaults goes back to: what the page was written with, or what the
+// link it was opened with says.
+let startWith = INITIAL, applyDefaults = () => false;
+// The view the next structure read opens in, once: the page's or a link's.
+let pendingView = viewOf(INITIAL);
+function viewOf(given) {
+  const turned = Array.isArray(given.turn) && given.turn.length === 9 && given.turn.some((value, at) => Math.abs(value - [1, 0, 0, 0, 1, 0, 0, 0, 1][at]) > 1e-6);
+  const zoomed = given.zoom > 0 && given.zoom !== 1, panned = Array.isArray(given.pan) && (given.pan[0] || given.pan[1]);
+  if (!turned && !zoomed && !panned) return null;
+  return { turn: turned ? given.turn.slice() : [1, 0, 0, 0, 1, 0, 0, 0, 1], zoom: zoomed ? given.zoom : 1, pan: panned ? given.pan.slice() : [0, 0] };
+}
 
 const canvas = document.getElementById("view");
 const context = canvas.getContext("2d");
@@ -1735,6 +1763,8 @@ function commandLine() {
   if (uprightAxis()) add("--upright-axis", uprightAxis());
   if (document.getElementById("uprightEnd").value) add("--upright-end", document.getElementById("uprightEnd").value);
   if (centerOn()) add("--center-on", centerOn());
+  if (document.getElementById("ss").value !== "auto") add("--ss", document.getElementById("ss").value);
+  if (document.getElementById("componentCoords").value !== "ideal") add("--component-coords", document.getElementById("componentCoords").value);
   if (altloc()) add("--altloc", altloc());
   if (component) add("--component", component);
   for (const name of controls) {
@@ -1796,7 +1826,7 @@ function commandLine() {
   if (frameCount > 1) left.push("the trajectory or the models (add -t, or --models, for a movie)");
   if (picked) left.push("the mark on what is picked");
   const name = fileName || "input.cif", stem = saveBase || name.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "picture";
-  return { text: ["zdepict -o " + quote(stem + ".png"), ...out, quote(name)].join(" \\\n  "), left };
+  return { text: ["zdepict -o " + quote(stem + ".png"), ...out, quote(name)].join(" \\\n  "), left, options: out };
 }
 function showCommand() {
   const box = document.getElementById("saveCommand");
@@ -1904,8 +1934,10 @@ function askChains() {
 }
 
 // Commands: a line typed under the picture.
-const HELP = `fetch <id>                   an entry of the PDB: fetch 4hhb
-                             or an AlphaFold model: fetch P69905
+const HELP = `fetch <id>                   an entry of the PDB: fetch 4hhb, fetch pdb_00004hhb
+                             or an AlphaFold model: fetch P69905, fetch afdb:P69905
+                             or a chemical component: fetch ATP, fetch ccd:A1BJI
+link                         a link to this view: the ID, the options and the turn
 paint <selection> <colour>   colour residues: paint /A:10-20 orange
 sticks <selection>           side chains: sticks within 4 of ligand
 stylewhere <selection> <style> residues in a style: stylewhere b>=70 surface
@@ -1936,6 +1968,8 @@ watersburied on/off: only the waters no solvent can reach
 waterswhere <selection> · waterswhere off: only the waters it selects
 centeron <selection> · centeron off: its centre at the middle
 uprightaxis <n> · uprightaxis off · uprightend thin/thick/off
+ss auto/file/compute: helices and strands from the file, geometry or both
+componentcoords ideal/model: a chemical component's coordinates
 hatchangle A=30,B=120 · hatchangle chains off: chains at angles of their own
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
@@ -1987,6 +2021,10 @@ async function run(line) {
     say("");
     await fetchEntry(rest);
     return;
+  }
+  if (verb === "link") {
+    if (rest) return say("link takes nothing: it copies a link to what is on show.", true);
+    return copyLink();
   }
   if (verb === "clear") {
     paints = [];
@@ -2179,6 +2217,22 @@ help shows how one is written.`, true);
     else document.getElementById("uprightAxis").value = String(value);
     load();
     return say(wanted === "off" ? "No axis stood up." : `upright axis: ${value}`);
+  }
+  if (control === "componentcoords") {
+    const wanted = rest.toLowerCase();
+    if (!["ideal", "model"].includes(wanted)) return say(`${verb} takes ideal or model.`, true);
+    document.getElementById("componentCoords").value = wanted;
+    load();
+    return say(`A chemical component from its ${wanted} coordinates, where it has them all.`);
+  }
+  if (control === "ss") {
+    const wanted = rest.toLowerCase();
+    if (!["auto", "file", "compute"].includes(wanted)) return say(`${verb} takes auto, file or compute.`, true);
+    document.getElementById("ss").value = wanted;
+    load();
+    return say({ auto: "Helices and strands as the file records them, and from geometry where it records none.",
+      file: "Helices and strands as the file records them, and none where it records none.",
+      compute: "Helices and strands from geometry, whatever the file records." }[wanted]);
   }
   if (control === "uprightend") {
     const wanted = rest.toLowerCase();
@@ -2386,6 +2440,8 @@ function load() {
     watersWithin: watersWithin(), along: alongAxis(), altloc: altloc(),
     watersBuried: document.getElementById("watersBuried").checked,
     watersWhere: watersWhere(), uprightAxis: uprightAxis(), uprightEnd: document.getElementById("uprightEnd").value,
+    ss: document.getElementById("ss").value,
+    componentCoords: document.getElementById("componentCoords").value,
   });
 }
 
@@ -2471,7 +2527,7 @@ const ARCHIVES = {
   ] },
 };
 function archive() { return ARCHIVES[document.getElementById("fetchFrom").value] || ARCHIVES.rcsb; }
-function showArchive() { document.getElementById("pdbNote").textContent = "From " + archive().host + ", or a model from " + AFDB + ", over the network."; }
+function showArchive() { document.getElementById("pdbNote").textContent = "From " + archive().host + ", a component from files.rcsb.org, or a model from " + AFDB + ", over the network."; }
 let fetching = false;
 // A UniProt accession, alone or inside an AlphaFold model's name
 // (AF-P69905-F1): its predicted model, from the AlphaFold Protein
@@ -2479,47 +2535,127 @@ let fetching = false;
 // characters.
 const ACCESSION = /^(?:af-)?([opq][0-9][a-z0-9]{3}[0-9]|[a-nr-z][0-9](?:[a-z][a-z0-9]{2}[0-9]){1,2})(?:-f[0-9]+)?(?:-model_v[0-9]+)?$/;
 const AFDB = "alphafold.ebi.ac.uk";
-async function fetchModel(accession) {
+async function fetchModel(accession, prepare) {
   if (fetching) return false;
   fetching = true;
+  notice = "";
   setStatus(`fetching the AlphaFold model of ${accession}…`);
   let bytes = null, why = `cannot fetch ${accession}: no answer from ${AFDB}`;
   try {
     // The database says where the model of the release it now serves is.
-    const answer = await fetch(`https://${AFDB}/api/prediction/${accession}`);
+    const answer = await fetch(`https://${AFDB}/api/prediction/${encodeURIComponent(accession)}`);
     const found = answer.ok ? await answer.json() : [];
     const url = found.length ? found[0].cifUrl : "";
     if (!url) why = answer.ok || answer.status === 404 ? `the AlphaFold database has no model of ${accession}` : `cannot fetch ${accession}: ${AFDB} answered ${answer.status}`;
     else if (new URL(url).host !== AFDB) why = `cannot fetch ${accession}: its model is not at ${AFDB}`;
     else {
       const file = await fetch(url);
-      if (file.ok) bytes = new Uint8Array(await file.arrayBuffer());
+      if (file.ok) bytes = await received(file, `fetching the AlphaFold model of ${accession}`);
       else why = `cannot fetch ${accession}: ${AFDB} answered ${file.status}`;
     }
-  } catch { /* why says it */ }
+  } catch { why = unanswered(accession, AFDB); }
   fetching = false;
   if (!bytes) { notice = why; setStatus(null); return false; }
   fileBytes = bytes;
   fileName = `AF-${accession}-F1.cif`;
+  sourceId = "afdb:" + accession;
+  fromPage = false;
   component = "";
   tints.clear();
   shows.clear();
   frameBytes = null;
   frameName = "";
   document.getElementById("assembly").value = "";
+  if (prepare) prepare();
   // A model is coloured by its confidence, unless a colouring was chosen.
   const color = document.getElementById("color");
   if (color.value === "auto") color.value = "plddt";
   load();
   return true;
 }
-async function fetchEntry(given) {
-  const id = String(given || "").trim().toLowerCase().replace(/^pdb_0000(?=[0-9][a-z0-9]{3}$)/, "");
-  const model = ACCESSION.exec(id);
-  if (model) return fetchModel(model[1].toUpperCase());
-  if (!/^[0-9][a-z0-9]{3}$/.test(id)) { notice = "a PDB ID is a digit and three letters or digits, such as 4hhb; a UniProt accession, such as P69905, fetches its AlphaFold model"; setStatus(null); return false; }
+// A chemical component of the PDB's dictionary (CCD) by its ID: one to
+// three, or five, letters or digits. No PDB ID (four) and no UniProt
+// accession (six or ten) is one.
+const COMPONENT = /^(?:[a-z0-9]{1,3}|[a-z0-9]{5})$/;
+const ID_RULE = "An ID of four characters, the first a digit (4hhb), or pdb_00004hhb, is a PDB entry; of one to three, or five (ATP, HEM, A1BJI), a chemical component; of six or ten (P69905), a UniProt accession, for its AlphaFold model. pdb:, ccd: and afdb: say which.";
+// A component's definition, from RCSB whatever Fetch from says: drawn as
+// the command line draws a component file, from its ideal coordinates.
+async function fetchComponent(code, prepare) {
   if (fetching) return false;
   fetching = true;
+  notice = "";
+  setStatus(`fetching the component ${code}…`);
+  const url = `https://files.rcsb.org/ligands/download/${code}.cif`;
+  let bytes = null, why = "";
+  try {
+    const answer = await fetch(url);
+    if (answer.ok) bytes = await received(answer, `fetching the component ${code}`);
+    else why = answer.status === 404 ? `there is no component ${code} in the Chemical Component Dictionary` : `cannot fetch ${code}: files.rcsb.org answered ${answer.status}`;
+  } catch { why = unanswered(code, "files.rcsb.org"); }
+  fetching = false;
+  if (!bytes) { notice = why; setStatus(null); return false; }
+  fileBytes = bytes;
+  fileName = code + ".cif";
+  sourceId = "ccd:" + code;
+  fromPage = false;
+  component = "";
+  tints.clear();
+  shows.clear();
+  frameBytes = null;
+  frameName = "";
+  document.getElementById("assembly").value = "";
+  if (prepare) prepare();
+  load();
+  return true;
+}
+// Why nothing came back: no network, or the browser stopped the request.
+function unanswered(id, host) {
+  return navigator.onLine === false ? `cannot fetch ${id}: the browser is offline` : `cannot fetch ${id}: no answer from ${host} (offline, or the request was blocked)`;
+}
+// The body of a response, saying in the corner how much has come.
+async function received(answer, doing) {
+  const total = Number(answer.headers.get("content-length")) || 0;
+  if (!answer.body || !answer.body.getReader) return new Uint8Array(await answer.arrayBuffer());
+  const reader = answer.body.getReader(), parts = [];
+  let size = 0, shown = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    size += value.length;
+    if (size - shown > 256 * 1024) {
+      shown = size;
+      const mb = n => (n / 1048576).toFixed(1);
+      // A compressed body is counted as it arrives and its length as sent.
+      setStatus(`${doing}… ${mb(size)} MB` + (total >= size ? ` of ${mb(total)}` : ""));
+    }
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) { bytes.set(part, at); at += part.length; }
+  return bytes;
+}
+// What was fetched, by the ID it was fetched by: what a link names. Empty
+// for a file opened here or written into the page.
+let sourceId = "", fromPage = false;
+async function fetchEntry(given, prepare) {
+  let id = String(given || "").trim().toLowerCase();
+  // An archive's prefix says which it is.
+  const prefix = /^(pdb|afdb|af|uniprot|ccd):/.exec(id);
+  if (prefix) id = id.slice(prefix[0].length);
+  id = id.replace(/^pdb_0000(?=[0-9][a-z0-9]{3}$)/, "");
+  // Without a prefix the length says which: see ID_RULE.
+  if (prefix ? prefix[1] === "ccd" : COMPONENT.test(id)) {
+    if (!COMPONENT.test(id)) { notice = `not a component ID: ${given}; one has one to three, or five, letters or digits, such as ccd:ATP`; setStatus(null); return false; }
+    return fetchComponent(id.toUpperCase(), prepare);
+  }
+  const model = prefix && prefix[1] === "pdb" ? null : ACCESSION.exec(id);
+  if (model) return fetchModel(model[1].toUpperCase(), prepare);
+  if (prefix && prefix[1] !== "pdb") { notice = `not a UniProt accession: ${given}, such as afdb:P69905`; setStatus(null); return false; }
+  if (!/^[0-9][a-z0-9]{3}$/.test(id)) { notice = `not an ID: ${given}. ${ID_RULE}`; setStatus(null); return false; }
+  if (fetching) return false;
+  fetching = true;
+  notice = "";
   setStatus(`fetching ${id}…`);
   let bytes = null, ending = "", why = "";
   const from = archive();
@@ -2527,27 +2663,124 @@ async function fetchEntry(given) {
     try {
       const answer = await fetch(file.url(id));
       if (answer.ok) {
-        bytes = new Uint8Array(await answer.arrayBuffer());
+        bytes = await received(answer, `fetching ${id}`);
         ending = file.ending;
         break;
       }
       why = answer.status === 404 ? `there is no entry ${id} in the PDB` : `cannot fetch ${id}: the archive answered ${answer.status}`;
     } catch {
-      why = `cannot fetch ${id}: no answer from ${from.host}`;
+      why = unanswered(id, new URL(file.url(id)).host);
     }
   }
   fetching = false;
   if (!bytes) { notice = why; setStatus(null); return false; }
   fileBytes = bytes;
   fileName = id + ending;
+  sourceId = id;
+  fromPage = false;
   component = "";
   tints.clear();
   shows.clear();
   frameBytes = null;
   frameName = "";
   document.getElementById("assembly").value = "";
+  if (prepare) prepare();
   load();
   return true;
+}
+
+// Links. The part of the address after # names the structure and the
+// options, as `#id=4hhb&args=--style%20surface`: the browser sends nothing
+// of it to the host the page is on. The options are read by the command
+// line's own parser, in the renderer.
+function askArgs(text) {
+  return new Promise(resolve => {
+    const serial = ++askSerial;
+    asked.set(serial, resolve);
+    worker.postMessage({ kind: "args", text, serial });
+  });
+}
+async function openLink(hash) {
+  const fail = why => {
+    notice = "link not followed: " + why;
+    setStatus(null);
+    say(`Link not followed: ${why}`, true);
+    if (!fileBytes) document.getElementById("empty").style.display = "flex";
+    else if (!hasModel) load();
+  };
+  const fields = {};
+  for (const part of hash.replace(/^#/, "").split("&")) {
+    if (!part) continue;
+    const at = part.indexOf("=");
+    const key = at < 0 ? part : part.slice(0, at);
+    let value;
+    try { value = decodeURIComponent((at < 0 ? "" : part.slice(at + 1)).replace(/\+/g, " ")); } catch { return fail(`${key} is not written as a link writes it (a % not followed by two hex digits)`); }
+    if (key !== "id" && key !== "args") return fail(`it has ${key}, and a link takes id and args only, as #id=4hhb&args=--look%20hatch`);
+    if (key in fields) return fail(`it has ${key} twice`);
+    fields[key] = value;
+  }
+  if (!("id" in fields) && !("args" in fields)) return fail("it names nothing, as #id=4hhb&args=--look%20hatch would");
+  if ("id" in fields && !fields.id.trim()) return fail("its id is empty");
+  // A link says all: without args it is the usual settings and view.
+  const read = await askArgs(fields.args || "");
+  if (!read.ok) return fail(`its options: ${read.message}`);
+  // The link's settings, and its view, once the file is in hand.
+  const prepare = () => {
+    startWith = read.initial;
+    applyDefaults();
+    pendingView = viewOf(read.initial) || { turn: identity.slice(), zoom: 1, pan: [0, 0] };
+  };
+  const notes = [];
+  if (read.files.length) notes.push(`left out, as a link opens no file and writes none: ${read.files.join(" ")}`);
+  if (read.ignored.length) notes.push(`not in the viewer: ${read.ignored.join(" ")}`);
+  if ("id" in fields) {
+    say("");
+    if (!(await fetchEntry(fields.id, prepare))) return fail(notice.replace(/^link not followed: /, "") || `cannot fetch ${fields.id}`);
+  } else {
+    prepare();
+    if (fileBytes) load();
+    else {
+      document.getElementById("empty").style.display = "flex";
+      notes.push("it names no structure: open one, or fetch one by its ID, and the options apply to it");
+      refresh();
+    }
+  }
+  say(notes.length ? "Link: " + notes.join("; ") + "." : "");
+}
+// A link to what is on show: the ID it was fetched by, the options that
+// are not the usual ones, and the view. A file opened here, or written
+// into the page, cannot go in a link: the link then has the options alone.
+function linkText() {
+  if (!hasModel) return { link: "", note: "Open a structure first." };
+  const made = commandLine();
+  // The size is the window's, not the view's.
+  const options = made.options.filter(option => !/^--(width|height) /.test(option)).join(" ");
+  const parts = [];
+  if (sourceId) parts.push("id=" + encodeURIComponent(sourceId));
+  if (options) parts.push("args=" + encodeURIComponent(options));
+  const link = location.href.split("#")[0] + (parts.length ? "#" + parts.join("&") : "");
+  const notes = [];
+  if (!sourceId) notes.push(fromPage
+    ? `${fileName} is inside this page: the link shows it only where this same page is opened`
+    : `${fileName} was opened from this computer, and a link cannot carry it: this link has the options and the view only, for a structure opened after it`);
+  if (made.left.length) notes.push("not in the link: " + made.left.join("; "));
+  if (location.protocol === "file:") notes.push("the page is a file on this computer: the link works where the page is at the same place");
+  return { link, note: notes.map(one => one[0].toUpperCase() + one.slice(1)).join(". ") + (notes.length ? "." : "") };
+}
+function showLink() {
+  const box = document.getElementById("linkText");
+  if (!box) return;
+  const made = linkText();
+  box.value = made.link;
+  document.getElementById("linkNote").textContent = made.note;
+}
+function copyLink() {
+  const made = linkText();
+  showLink();
+  if (!made.link) return say(made.note, true);
+  const done = () => say(`The link is on the clipboard: ${made.link}` + (made.note ? ` ${made.note}` : ""));
+  const byHand = () => say(`Copy the link: ${made.link}` + (made.note ? ` ${made.note}` : ""));
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(made.link).then(done, byHand); else byHand();
 }
 async function openFiles(files) {
   const list = [...files];
@@ -2557,6 +2790,8 @@ async function openFiles(files) {
   if (structure) {
     fileBytes = new Uint8Array(await structure.arrayBuffer());
     fileName = structure.name;
+    sourceId = "";
+    fromPage = false;
     component = "";
     // Another file has other chains.
     tints.clear();
@@ -3716,7 +3951,11 @@ glCanvas.addEventListener("webglcontextlost", event => {
 worker.onmessage = event => {
   const m = event.data;
   if (m.kind === "mesh") takeMesh(m);
-  else if (m.kind === "selected") {
+  else if (m.kind === "args") {
+    const waiting = asked.get(m.serial);
+    asked.delete(m.serial);
+    if (waiting) waiting(m.result);
+  } else if (m.kind === "selected") {
     const waiting = asked.get(m.serial);
     asked.delete(m.serial);
     if (waiting) waiting(m.count);
@@ -3727,9 +3966,12 @@ worker.onmessage = event => {
     wire();
     if (DATA_BASE64.length > 0) {
       fileBytes = fromBase64(DATA_BASE64);
+      fromPage = true;
       if (FRAMES_BASE64.length > 0) frameBytes = fromBase64(FRAMES_BASE64);
-      load();
     }
+    // A link that names a structure or options; else what the page holds.
+    if (location.hash.length > 1) openLink(location.hash);
+    else if (fileBytes) load();
     else { document.getElementById("empty").style.display = "flex"; setStatus(""); }
   } else if (m.kind === "loaded") {
     hasModel = m.ok;
@@ -3774,6 +4016,8 @@ worker.onmessage = event => {
       notice = `cannot play ${frameName || "the trajectory"}: ${explain(m.note)}`;
     } else if (m.axis) {
       notice = `${fileName} has no ${m.axis}-fold axis: shown in the usual view`;
+    } else if (m.coordsFallback) {
+      notice = `${fileName} has no ${m.coordsFallback === "model" ? "ideal" : "model"} coordinates for every atom: drawn from its ${m.coordsFallback} ones`;
     } else if (m.uprightMissing) {
       notice = m.uprightMissing === alongAxis() ? `the ${m.uprightMissing}-fold axis is looked down: it cannot stand up as well`
         : `${fileName} has no ${m.uprightMissing}-fold axis to stand up`;
@@ -3782,7 +4026,13 @@ worker.onmessage = event => {
     picked = null;
     hideTag();
     document.title = fileName + " · zdepict";
-    turn = identity.slice(); zoom = 1; pan = [0, 0]; lastMs = 0;
+    // The view a page or a link was written with, the first time; else
+    // the usual one.
+    if (pendingView) {
+      turn = pendingView.turn.slice(); zoom = pendingView.zoom; pan = pendingView.pan.slice();
+      pendingView = null;
+    } else { turn = identity.slice(); zoom = 1; pan = [0, 0]; }
+    lastMs = 0;
     refresh();
   } else if (m.kind === "picked" && m.hover) {
     hoverBusy = false;
@@ -3911,6 +4161,11 @@ function wire() {
     const box = document.getElementById("saveCommand");
     box.closest("details").addEventListener("toggle", showCommand);
     for (const kind of ["pointerenter", "focus"]) box.addEventListener(kind, showCommand);
+    const linkBox = document.getElementById("linkText");
+    linkBox.closest("details").addEventListener("toggle", showLink);
+    for (const kind of ["pointerenter", "focus"]) linkBox.addEventListener(kind, showLink);
+    document.getElementById("linkCopy").addEventListener("click", copyLink);
+    window.addEventListener("hashchange", () => openLink(location.hash));
     document.getElementById("commandCopy").addEventListener("click", () => {
       showCommand();
       if (!box.value) return;
@@ -3957,98 +4212,99 @@ function wire() {
     for (const name of controls) {
       const select = document.getElementById(name);
       select.selectedIndex = 0;
-      if (INITIAL[name] && names[name].includes(INITIAL[name])) select.value = INITIAL[name];
+      if (startWith[name] && names[name].includes(startWith[name])) select.value = startWith[name];
     }
     // The background the page was written with, one of the list's or a
     // colour of its own.
     const back = document.getElementById("back"), backColor = document.getElementById("backColor");
-    const given = INITIAL.background != null ? hex6(INITIAL.background) : "";
+    const given = startWith.background != null ? hex6(startWith.background) : "";
     back.value = given === "" || [...back.options].some(option => option.value === given) ? given : "custom";
     backColor.value = "#" + (given || "ffffff");
     backColor.hidden = back.value !== "custom";
     preset();
     for (const name of SLIDERS) {
-      if (INITIAL[name] != null) document.getElementById(name).value = INITIAL[name];
+      if (startWith[name] != null) document.getElementById(name).value = startWith[name];
     }
     readouts();
     const pocket = document.getElementById("pocket");
     pocket.value = "0";
     // A distance the list does not have is added to it.
-    if (INITIAL.pocket > 0) {
-      const given = String(INITIAL.pocket);
+    if (startWith.pocket > 0) {
+      const given = String(startWith.pocket);
       if (![...pocket.options].some(option => option.value === given)) pocket.add(new Option(given + " Å", given));
       pocket.value = given;
     }
-    document.getElementById("shadow").checked = true;
-    document.getElementById("through").value = INITIAL.see_through != null ? INITIAL.see_through : 1;
-    document.getElementById("within").value = INITIAL.within || "";
-    document.getElementById("over").checked = !!INITIAL.ligands_over;
-    document.getElementById("glassOn").checked = INITIAL.glass != null;
-    document.getElementById("glass").value = "#" + (INITIAL.glass != null ? hex6(INITIAL.glass) : "ffffff");
-    document.getElementById("glassShade").value = INITIAL.glass_shade != null ? INITIAL.glass_shade : 1;
-    document.getElementById("glassRim").value = INITIAL.glass_rim > 0 ? INITIAL.glass_rim : 0;
-    document.getElementById("glassInkOn").checked = INITIAL.glass_ink != null;
-    document.getElementById("glassInk").value = "#" + (INITIAL.glass_ink != null ? hex6(INITIAL.glass_ink) : "ffffff");
-    document.getElementById("glassRimColorOn").checked = INITIAL.glass_rim_color != null;
-    document.getElementById("glassRimColor").value = "#" + (INITIAL.glass_rim_color != null ? hex6(INITIAL.glass_rim_color) : "ffffff");
-    document.getElementById("overSel").value = INITIAL.over || "";
-    document.getElementById("overColorOn").checked = INITIAL.over_color != null;
-    document.getElementById("overColor").value = "#" + (INITIAL.over_color != null ? hex6(INITIAL.over_color) : "ff20c0");
-    document.getElementById("overScale").value = INITIAL.over_scale > 0 ? INITIAL.over_scale : 1;
-    document.getElementById("solid").value = (INITIAL.solid || []).join(",");
+    document.getElementById("shadow").checked = startWith.shadow !== false;
+    document.getElementById("through").value = startWith.see_through != null ? startWith.see_through : 1;
+    document.getElementById("within").value = startWith.within || "";
+    document.getElementById("over").checked = !!startWith.ligands_over;
+    document.getElementById("glassOn").checked = startWith.glass != null;
+    document.getElementById("glass").value = "#" + (startWith.glass != null ? hex6(startWith.glass) : "ffffff");
+    document.getElementById("glassShade").value = startWith.glass_shade != null ? startWith.glass_shade : 1;
+    document.getElementById("glassRim").value = startWith.glass_rim > 0 ? startWith.glass_rim : 0;
+    document.getElementById("glassInkOn").checked = startWith.glass_ink != null;
+    document.getElementById("glassInk").value = "#" + (startWith.glass_ink != null ? hex6(startWith.glass_ink) : "ffffff");
+    document.getElementById("glassRimColorOn").checked = startWith.glass_rim_color != null;
+    document.getElementById("glassRimColor").value = "#" + (startWith.glass_rim_color != null ? hex6(startWith.glass_rim_color) : "ffffff");
+    document.getElementById("overSel").value = startWith.over || "";
+    document.getElementById("overColorOn").checked = startWith.over_color != null;
+    document.getElementById("overColor").value = "#" + (startWith.over_color != null ? hex6(startWith.over_color) : "ff20c0");
+    document.getElementById("overScale").value = startWith.over_scale > 0 ? startWith.over_scale : 1;
+    document.getElementById("solid").value = (startWith.solid || []).join(",");
     throughShow();
-    document.getElementById("ligandScale").value = INITIAL.ligand_scale > 0 ? INITIAL.ligand_scale : 1;
-    document.getElementById("backboneScale").value = INITIAL.backbone_scale > 0 ? INITIAL.backbone_scale : 1;
-    document.getElementById("dots").value = INITIAL.dots > 0 ? INITIAL.dots : 1;
-    document.getElementById("dotsColorOn").checked = INITIAL.dots_color != null;
-    document.getElementById("dotsColor").value = "#" + (INITIAL.dots_color != null ? hex6(INITIAL.dots_color) : "d0306f");
-    document.getElementById("hatchColorOn").checked = INITIAL.hatch_color != null;
-    document.getElementById("hatchColor").value = "#" + (INITIAL.hatch_color != null ? hex6(INITIAL.hatch_color) : "2f4f8f");
-    document.getElementById("hatchPaperOn").checked = INITIAL.hatch_paper != null;
-    document.getElementById("hatchPaper").value = "#" + (INITIAL.hatch_paper != null ? hex6(INITIAL.hatch_paper) : "ffffff");
-    document.getElementById("outlineColorOn").checked = INITIAL.outline_color != null;
-    document.getElementById("outlineColor").value = "#" + (INITIAL.outline_color != null ? hex6(INITIAL.outline_color) : "222228");
-    document.getElementById("waterScale").value = INITIAL.water_scale > 0 ? String(INITIAL.water_scale) : "";
-    document.getElementById("ringColors").value = (INITIAL.ring_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
-    document.getElementById("copyColors").value = (INITIAL.copy_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
-    document.getElementById("dotsPure").checked = !!INITIAL.dots_pure;
-    document.getElementById("mirror").checked = !!INITIAL.mirror;
-    document.getElementById("centerOn").value = INITIAL.center_on || "";
-    document.getElementById("hatchInvert").checked = !!INITIAL.hatch_invert;
-    document.getElementById("hatchAngle").value = INITIAL.hatch_angle != null ? INITIAL.hatch_angle : 45;
-    hatchAngles = (INITIAL.hatch_angles || []).map(given => [given.id, given.angle]);
-    document.getElementById("surfaceSmooth").value = INITIAL.surface_smooth > 0 ? INITIAL.surface_smooth : 1;
-    document.getElementById("hideLigands").value = (INITIAL.hidden_ligands || []).join(",");
+    document.getElementById("ligandScale").value = startWith.ligand_scale > 0 ? startWith.ligand_scale : 1;
+    document.getElementById("backboneScale").value = startWith.backbone_scale > 0 ? startWith.backbone_scale : 1;
+    document.getElementById("dots").value = startWith.dots > 0 ? startWith.dots : 1;
+    document.getElementById("dotsColorOn").checked = startWith.dots_color != null;
+    document.getElementById("dotsColor").value = "#" + (startWith.dots_color != null ? hex6(startWith.dots_color) : "d0306f");
+    document.getElementById("hatchColorOn").checked = startWith.hatch_color != null;
+    document.getElementById("hatchColor").value = "#" + (startWith.hatch_color != null ? hex6(startWith.hatch_color) : "2f4f8f");
+    document.getElementById("hatchPaperOn").checked = startWith.hatch_paper != null;
+    document.getElementById("hatchPaper").value = "#" + (startWith.hatch_paper != null ? hex6(startWith.hatch_paper) : "ffffff");
+    document.getElementById("outlineColorOn").checked = startWith.outline_color != null;
+    document.getElementById("outlineColor").value = "#" + (startWith.outline_color != null ? hex6(startWith.outline_color) : "222228");
+    document.getElementById("waterScale").value = startWith.water_scale > 0 ? String(startWith.water_scale) : "";
+    document.getElementById("ringColors").value = (startWith.ring_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
+    document.getElementById("copyColors").value = (startWith.copy_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
+    document.getElementById("dotsPure").checked = !!startWith.dots_pure;
+    document.getElementById("mirror").checked = !!startWith.mirror;
+    document.getElementById("centerOn").value = startWith.center_on || "";
+    document.getElementById("hatchInvert").checked = !!startWith.hatch_invert;
+    document.getElementById("hatchAngle").value = startWith.hatch_angle != null ? startWith.hatch_angle : 45;
+    hatchAngles = (startWith.hatch_angles || []).map(given => [given.id, given.angle]);
+    document.getElementById("surfaceSmooth").value = startWith.surface_smooth > 0 ? startWith.surface_smooth : 1;
+    document.getElementById("hideLigands").value = (startWith.hidden_ligands || []).join(",");
     ligandColors.clear();
-    for (const given of INITIAL.ligand_colors || []) ligandColors.set(given.id.toUpperCase(), given.rgb);
+    for (const given of startWith.ligand_colors || []) ligandColors.set(given.id.toUpperCase(), given.rgb);
     readouts();
     document.getElementById("spin").checked = false;
-    paints = (INITIAL.paints || []).map(given => [given.selection, given.rgb]);
-    styleWheres = (INITIAL.style_where || []).map(given => [given.selection, given.style]);
-    sticks = INITIAL.sticks || "";
+    paints = (startWith.paints || []).map(given => [given.selection, given.rgb]);
+    styleWheres = (startWith.style_where || []).map(given => [given.selection, given.style]);
+    sticks = startWith.sticks || "";
     tints.clear();
     shows.clear();
-    for (const given of INITIAL.chain_colors || []) tints.set(given.id, given.rgb);
-    for (const given of INITIAL.chain_styles || []) shows.set(given.id, given.style);
-    ligandCarbon = INITIAL.ligand_carbon != null ? hex6(INITIAL.ligand_carbon) : "";
+    for (const given of startWith.chain_colors || []) tints.set(given.id, given.rgb);
+    for (const given of startWith.chain_styles || []) shows.set(given.id, given.style);
+    ligandCarbon = startWith.ligand_carbon != null ? hex6(startWith.ligand_carbon) : "";
     document.getElementById("ligandCarbon").value = "#" + (ligandCarbon || "9a9a9a");
     const assembly = document.getElementById("assembly"), was = assembly.value;
-    assembly.value = INITIAL.assembly || "";
+    assembly.value = startWith.assembly || "";
     // These are read with the file, as the assembly is.
     let read = was.trim() !== assembly.value.trim();
     for (const [id, key] of [["upright", "upright"], ["waters", "waters"], ["watersBuried", "waters_buried"]]) {
-      const box = document.getElementById(id), wanted = !!INITIAL[key] || (id === "waters" && (INITIAL.waters_within > 0 || !!INITIAL.waters_buried || !!INITIAL.waters_where));
+      const box = document.getElementById(id), wanted = !!startWith[key] || (id === "waters" && (startWith.waters_within > 0 || !!startWith.waters_buried || !!startWith.waters_where));
       if (box.checked !== wanted) read = true;
       box.checked = wanted;
     }
-    for (const [id, given] of [["watersWithin", INITIAL.waters_within], ["along", INITIAL.along], ["altloc", INITIAL.altloc],
-      ["watersWhere", INITIAL.waters_where || ""], ["uprightAxis", INITIAL.upright_axis], ["uprightEnd", INITIAL.upright_end || ""]]) {
+    for (const [id, given] of [["watersWithin", startWith.waters_within], ["along", startWith.along], ["altloc", startWith.altloc],
+      ["watersWhere", startWith.waters_where || ""], ["uprightAxis", startWith.upright_axis], ["uprightEnd", startWith.upright_end || ""], ["ss", startWith.ss || "auto"], ["componentCoords", startWith.component_coords || "ideal"]]) {
       const field = document.getElementById(id), wanted = typeof given === "string" ? given : given > 0 ? String(given) : "";
       if (field.value !== wanted) read = true;
       field.value = wanted;
     }
     return read;
   };
+  applyDefaults = defaults;
   defaults();
   document.getElementById("pace").addEventListener("click", () => { gpuCostKey = gpuCost(); gpuFullSpeed(); interact(); });
   document.getElementById("defaults").addEventListener("click", () => {
@@ -4129,6 +4385,8 @@ function wire() {
   document.getElementById("along").addEventListener("change", load);
   document.getElementById("uprightAxis").addEventListener("change", load);
   document.getElementById("uprightEnd").addEventListener("change", load);
+  document.getElementById("ss").addEventListener("change", load);
+  document.getElementById("componentCoords").addEventListener("change", load);
   document.getElementById("watersWhere").addEventListener("change", () => {
     if (watersWhere()) document.getElementById("waters").checked = true;
     load();

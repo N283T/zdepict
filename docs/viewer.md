@@ -23,7 +23,10 @@ bytes of the file it was written from, and the frames of a trajectory. For
 unpublished structures, send a picture when the coordinates must stay with
 you. A file opened in the viewer is read in the browser and sent nowhere; only
 fetching an entry by its PDB ID goes to the network, to the archive chosen,
-or, for a UniProt accession, to the AlphaFold Protein Structure Database.
+or, for a UniProt accession, to the AlphaFold Protein Structure Database
+(see [Fetching by ID](#fetching-by-id) for the hosts). The page asks the
+network for nothing until an ID is typed or a [link](#links) that names
+one is opened.
 
 The bar at the top is a menu, each entry a picture over its name. It keeps
 to one row: what does not fit goes under the dots at its end. Open
@@ -62,6 +65,9 @@ will be and, for a movie, how many frames and seconds:
   offer where the browser can write one.
 - **SVG**: a vector drawing from the same direction, fitted to the whole
   structure.
+- **Link**, at the foot of the panel under Command: a link that opens the
+  page on what is on show (see [Links](#links)); Copy link puts it on the
+  clipboard, as the typed command `link` does.
 - **GIF** and **MP4**: the trajectory played (from a first to a last frame,
   by a step), a full turn, or a rock to either side by 15 to 90 degrees; a
   turn or a rock takes one to eight seconds. The longer side is 480, 720 or
@@ -87,7 +93,10 @@ Style has two parts:
   `--waters`, Waters within (Angstroms, empty for all) is
   `--waters-within`, Buried waters only is `--waters-buried`, Waters where
   (a selection, empty for all) is `--waters-where`, Upright axis and
-  Upright end are `--upright-axis` and `--upright-end`, and Along axis (an order such as 5, empty for the
+  Upright end are `--upright-axis` and `--upright-end`, Secondary is
+  `--ss` (auto, file or compute: where helices and strands come from),
+  Component is `--component-coords` (ideal or model: which coordinates of a
+  chemical component's definition are drawn), and Along axis (an order such as 5, empty for the
   usual view) is `--along`, and Altloc (an id such as B, empty for the
   first) is `--altloc`; they read the file again, as a new assembly
   does. A structure without an axis of that order is shown in the usual
@@ -143,7 +152,7 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `tubesize 0.4`, `dots 2`, `smoothness 2`, `upright on`, `waters on`
 (`off`), `waterswithin 3.5`, `watersburied on` (`off`), `waterswhere within 5 of :HEM` (`off`),
 `centeron :HEM` (`off`), `uprightaxis 8` (`off`), `uprightend thick`
-(`thin`, `off`), `along 5` (`off`), `dotscolor #d0306f`,
+(`thin`, `off`), `ss compute` (`file`, `auto`), `componentcoords model` (`ideal`), `link`, `along 5` (`off`), `dotscolor #d0306f`,
 `hatchcolor navy` (`off`), `hatchpaper white` (`off`), `outlinecolor
 red` (`off`), `watersize 0.5`
 (`off`), `altloc B` (`off`), `ringcolors #d04a4a,#c8c8c8` (`off`),
@@ -213,3 +222,138 @@ and the line away so that the picture has the page, and brings them back.
 
 `zdepict --format html -o viewer.html` without an input writes an empty
 viewer; [viewer.html](viewer.html) is one.
+
+## Fetching by ID
+
+Open's ID field, the field on the empty page, and the typed command
+`fetch` (or `open`) take:
+
+- a PDB ID, `4hhb`, also as `pdb_00004hhb` or `pdb:4hhb`;
+- a chemical component of the PDB's Chemical Component Dictionary, drawn
+  alone as `zdepict` draws a component file: `ATP`, `HEM`, `A1BJI`, also
+  as `ccd:ATP`;
+- a UniProt accession, for its AlphaFold model: `P69905`, also as
+  `AF-P69905`, `AF-P69905-F1` or `afdb:P69905`.
+
+Without a prefix the length says which, and the ID field's hint says the
+same: four characters, the first a digit, or `pdb_0000` and four, is a PDB
+entry; one to three, or five, letters or digits is a component; six or ten
+is a UniProt accession (AlphaFold DB's own names, `AF-...`, are taken too).
+No ID is two of these. Anything else, such as `HEMX`, is refused with that
+rule, before any request; `pdb:`, `ccd:` and `afdb:` say which outright.
+
+The browser fetches the file itself, from these hosts, and from no other:
+
+| What | Host | File |
+| --- | --- | --- |
+| PDB entry, Fetch from RCSB (the usual) | `models.rcsb.org`, then `files.rcsb.org` if that fails | `https://models.rcsb.org/4hhb.bcif.gz` (BinaryCIF), else `https://files.rcsb.org/download/4hhb.cif.gz` |
+| PDB entry, Fetch from PDBe | `www.ebi.ac.uk` | `https://www.ebi.ac.uk/pdbe/entry-files/download/4hhb.cif` |
+| PDB entry, Fetch from PDBj | `data.pdbj.org` | `https://data.pdbj.org/pub/pdb/data/structures/divided/mmCIF/hh/4hhb.cif.gz` |
+| Chemical component, whatever Fetch from says | `files.rcsb.org` | `https://files.rcsb.org/ligands/download/ATP.cif` |
+| AlphaFold model | `alphafold.ebi.ac.uk` | `https://alphafold.ebi.ac.uk/api/prediction/P69905`, which says where the model of the database's current release is (`cifUrl`, now `.../files/AF-P69905-F1-model_v6.cif`), then that file |
+
+The page asks the database for the model's address rather than writing a
+version into it, so a new release of the database needs no new page; a
+model whose address is not on `alphafold.ebi.ac.uk` is refused. Each of
+these hosts allows a page from any address to read its files
+(`Access-Control-Allow-Origin: *`, checked on 2026-12-10 from a page on
+`http://localhost`). A request goes out only when an ID is typed or a link
+names one; a file opened from the computer or dropped on the page is read
+in the browser and sent nowhere, and the page works without a network.
+
+A component is drawn from its ideal coordinates unless Component, under
+Structure, says `model` (`--component-coords`); where the definition lacks
+the set asked for, the other is drawn and the corner says so.
+
+While the file comes, the corner says how much has: `fetching 4v9d… 2.3 MB
+of 3.5`. Where nothing comes, it says why: `there is no entry 0zzz in the
+PDB`, `there is no component ZZZZZ in the Chemical Component Dictionary`,
+`the AlphaFold database has no model of Q00000`, `cannot fetch 1crn:
+the browser is offline`, or, where the request got no answer at all,
+`cannot fetch 1crn: no answer from files.rcsb.org (offline, or the request
+was blocked)`; a browser does not tell a page which of the two it was.
+
+## Links
+
+The part of the page's address after `#` can name a structure and the
+options to show it with, so that a link opens the page on a given view:
+
+```text
+viewer.html#id=4hhb&args=--style%20surface%20--look%20hatch
+viewer.html#id=afdb%3AP69905&args=--rotate%2030%2C-20%2C0%20--zoom%201.4
+viewer.html#id=ccd%3AATP&args=--component-coords%20model
+viewer.html#args=--look%20sticker
+```
+
+- `id` is an ID as [Fetching by ID](#fetching-by-id) takes it, and the
+  page fetches it as Open would, from the archive its own Settings name.
+- `args` is options written as on the command line, encoded as a URL
+  encodes text (`encodeURIComponent`: a space is `%20`, `+` is also read
+  as a space). They are read by the command line's own parser, built into
+  the page's renderer: the same names, values, quoting (`'...'`,
+  `"..."`, `\`) and messages as `zdepict` itself, and nothing in them is
+  run. The view is `--rotate`, `--zoom` and `--pan`, as the page's Command
+  writes them.
+- The two are parted by `&`, in either order; a link has nothing else.
+
+The fragment is not sent to the host the page is on: the address after
+`#` stays in the browser. A link sets everything: what it does not name is
+as the page opens without one, and Defaults goes back to what the link
+said. Changing the fragment of an open page (`location.hash`, or a link to
+the same page) applies the new one at once.
+
+What a link cannot do it says, under the command line:
+
+- Options about files and output (`-o`, `--output`, `--out-dir`,
+  `--inputs`, `--format`, `-t`, `--trajectory`, `--component`, `-j`,
+  `--list`, the `--where` options, `-h`, `-V`, `-v`) and input paths are
+  left out, and named: `Link: left out, as a link opens no file and
+  writes none: -o --where-b foo.cif`. The rest of the link applies.
+- Options the viewer does not have (`--width`, `--height`, `--scale`,
+  `--trim`, `--supersample`, `--hydrogens`, `--element-color`, `--smooth`,
+  `--lengthwise`, the movie options and a few others) are left out, and
+  named as `not in the viewer`.
+- A link that cannot be read is not followed at all, and the corner and
+  the line say why: `Link not followed: its options: invalid value for
+  --style: nonsense`, `... unknown option: --bogus`, `... a quote is not
+  closed`, `it has foo, and a link takes id and args only`, an `id` that
+  is not an ID, or one the archive does not have.
+
+Copy link (Save, then Link), or the typed command `link`, writes such a
+link for what is on show: the ID it was fetched by, the options Command
+would write but `--width` and `--height` (the size is the window's), and
+the view. A structure opened from a file on the computer cannot go in a
+link, and the panel says so: the link then has the options and the view
+only, and opens an empty page (or this page's own structure, where the
+page was written with one, as `zdepict -o 4hhb.html 4hhb.cif.gz` writes
+it). The trajectory and the picked residue are not in a link either.
+
+The view comes back as exact as Command writes it: the turn as angles
+about x, y and z to 0.01 degree, and zoom and pan to 0.001, which is
+closer than a pixel. Reading a link with the turn the page wrote, the page
+gives the same `--rotate` back.
+
+## What to expect
+
+The time from opening a link with `#id=...` to the first still picture,
+fetch included, on one machine: Apple M2 Max (12 cores, 32 GB), Chrome
+158 headless (`--headless=new`) on macOS, with WebGL 2 on the graphics
+processor (ANGLE on Metal, not a software renderer), from RCSB's
+BinaryCIF (components: mmCIF) over this machine's network, a window of 1200 by 800, on 2026-12-10.
+The network's share varies.
+
+| Entry | Atoms read | File (BinaryCIF, gzip) | First still picture (two runs) | Works |
+| --- | ---: | ---: | ---: | --- |
+| ATP, a component (`ccd:ATP`) | 31 | 11 KB (mmCIF) | 0.2 to 0.3 s | yes |
+| HEM, a component | 43 | 21 KB (mmCIF) | 0.2 s | yes |
+| 1crn, crambin | 327 | 16 KB | 0.6 to 0.8 s | yes |
+| 4hhb, haemoglobin | 4,558 | 123 KB | 0.7 to 0.8 s | yes |
+| 5ec5, assembly 1 | 20,525 | 560 KB | 0.7 to 1.0 s | yes |
+| 1aon, GroEL-GroES | 58,870 | 756 KB | 0.9 to 1.1 s | yes |
+| 4v9d, two ribosomes | 290,627 | 3.6 MB | 1.3 s | yes |
+| 3j3q, HIV-1 capsid | 2,440,800 | 21.8 MB | 4.9 to 6.8 s | yes |
+| 1m4x, assembly 1 | (too many) | 125 KB | 0.9 s to the message | no: "too large for the browser: draw it with the zdepict command" |
+
+A browser gives the page's renderer four gigabytes at most; an assembly of
+many million atoms, such as the capsid of 1m4x's assembly 1, needs more than
+that to read, and the page says so and stays usable.

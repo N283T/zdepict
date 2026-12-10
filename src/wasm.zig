@@ -17,7 +17,8 @@
 //! nothing). Rows that are not kept are atoms the reader drops anyway.
 
 const std = @import("std");
-const zdepict = @import("root.zig");
+const zdepict = @import("zdepict");
+const cli = @import("cli.zig");
 const ztraj = @import("ztraj-io");
 
 const gpa = @import("pages.zig").allocator;
@@ -97,6 +98,12 @@ const Slot = enum(usize) {
     /// Read when a file is loaded: `--upright-end`, 0 for none, 1 for thin
     /// and 2 for thick.
     upright_end,
+    /// Read when a file is loaded: where the secondary structure comes from
+    /// (`--ss`), as `zdepict.SsSource` numbers it: 0 auto, 1 file, 2 compute.
+    ss,
+    /// Read when a file is loaded: a chemical component's coordinates
+    /// (`--component-coords`), 0 ideal and 1 model.
+    component_coords,
     /// f32 from here on.
     outline,
     fog,
@@ -947,6 +954,8 @@ export fn zs_load(
         .waters_where = if (int(.waters) != 0) waters_where else "",
         .along = if (int(.along) >= 2) @min(int(.along), 360) else null,
         .upright_axis = if (int(.upright_axis) >= 2) @min(int(.upright_axis), 360) else null,
+        .ss = std.enums.fromInt(zdepict.SsSource, int(.ss)) orelse .auto,
+        .component_coords = if (int(.component_coords) == 1) .model else .ideal,
     };
     // As the command line settles --upright-end: the end of the upright
     // axis where that is given without --upright, else --upright's end.
@@ -997,6 +1006,9 @@ export fn zs_load(
         source = &.{};
     }
     message = if (axis_missing and upright_missing) "NoSymmetryAxis,NoUprightAxis" else if (axis_missing) "NoSymmetryAxis" else if (upright_missing) "NoUprightAxis" else "";
+    // A component drawn from the other coordinates than those asked for.
+    const summary = loaded.?.summary();
+    if (summary.coords_fallback and message.len == 0) message = if (summary.coords == .model) "CoordsFallback:model" else "CoordsFallback:ideal";
     return 1;
 }
 
@@ -1254,4 +1266,44 @@ export fn zs_info() [*]const u8 {
 
 export fn zs_info_len() usize {
     return info_len;
+}
+
+/// What `zs_args` wrote, kept until the next call.
+var link_arena: ?std.heap.ArenaAllocator = null;
+var link_json: []const u8 = "";
+
+/// Reads the options of a link to the page, written as on the command
+/// line, with the command line's own parser (`cli.parseLink`), and writes
+/// JSON: `ok`, the `message` of a usage error, the settings the page takes
+/// (`initial`, as `INITIAL` is), and the `files` and `ignored` options
+/// left out. Returns its length; `zs_args_json` is where it is.
+export fn zs_args(ptr: [*]const u8, len: usize) usize {
+    if (link_arena) |*arena| arena.deinit();
+    link_arena = .init(gpa);
+    link_json = argsJson(link_arena.?.allocator(), ptr[0..len]) catch "{\"ok\":false,\"message\":\"out of memory\"}";
+    return link_json.len;
+}
+
+export fn zs_args_json() [*]const u8 {
+    return link_json.ptr;
+}
+
+fn argsJson(arena: std.mem.Allocator, text: []const u8) ![]const u8 {
+    const args = try arena.create(cli.Args);
+    args.reset();
+    const link = try cli.parseLink(args, arena, text);
+    const refusal: []const u8 = switch (link.parsed) {
+        .go => "",
+        .usage => |why| why,
+        .help, .version => "a link takes no -h or -V",
+    };
+    var out: std.Io.Writer.Allocating = .init(arena);
+    try std.json.Stringify.value(.{
+        .ok = refusal.len == 0,
+        .message = refusal,
+        .initial = link.initial,
+        .files = link.files,
+        .ignored = link.ignored,
+    }, .{}, &out.writer);
+    return out.written();
 }

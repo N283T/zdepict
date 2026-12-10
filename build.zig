@@ -24,6 +24,15 @@ pub fn build(b: *std.Build) void {
         // are much faster with them.
         .cpu_features_add = std.Target.wasm.featureSet(&.{ .simd128, .bulk_memory, .nontrapping_fptoint, .sign_ext }),
     });
+    // The library for the viewer, and the command line's options (`cli.zig`)
+    // read with it, as the program reads them.
+    const wasm_lib = b.createModule(.{
+        .root_source_file = b.path("src/root.zig"),
+        .target = wasm_target,
+        .optimize = .ReleaseFast,
+        .strip = true,
+    });
+    const wasm_ztraj = b.dependency("ztraj", .{ .target = wasm_target, .io_only = true }).module("ztraj-io");
     const wasm = b.addExecutable(.{
         .name = "zdepict",
         .root_module = b.createModule(.{
@@ -34,7 +43,8 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 // The viewer reads dropped trajectory files from memory
                 // with the same readers as the program.
-                .{ .name = "ztraj-io", .module = b.dependency("ztraj", .{ .target = wasm_target, .io_only = true }).module("ztraj-io") },
+                .{ .name = "ztraj-io", .module = wasm_ztraj },
+                .{ .name = "zdepict", .module = wasm_lib },
             },
         }),
     });
