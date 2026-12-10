@@ -144,6 +144,13 @@
         0.92,
       );
     });
+    // A random piece, never the one already shown.
+    const random = () => {
+      let i = Math.floor(Math.random() * (pieces.length - 1));
+      if (i >= shown && shown >= 0) i += 1;
+      show(i);
+    };
+    document.querySelectorAll("[data-piece-random]").forEach((b) => b.addEventListener("click", random));
     $("prev").addEventListener("click", () => show(shown - 1));
     $("next").addEventListener("click", () => show(shown + 1));
     $("close").addEventListener("click", () => panel.close());
@@ -159,6 +166,44 @@
     });
     const first = at.get(decodeURIComponent(location.hash.slice(1)));
     if (first !== undefined) show(first);
+  }
+
+  // Docs: a picture opens larger over the page instead of leaving it.
+  const zoom = document.getElementById("zoom");
+  if (zoom && zoom.showModal) {
+    const isPicture = (url) => /\.(png|jpe?g|webp|svg|gif)$/i.test(url.split(/[?#]/)[0]);
+    // A picture inside a link to something else (a page, the viewer) keeps its link.
+    const shots = [...document.querySelectorAll(".prose img")].filter((img) => {
+      const a = img.closest("a");
+      return !a || isPicture(a.getAttribute("href") || "");
+    });
+    const big = zoom.querySelector("[data-zoom-img]");
+    const cap = zoom.querySelector("[data-zoom-cap]");
+    let at = 0;
+    const open = (i) => {
+      at = (i + shots.length) % shots.length;
+      const img = shots[at];
+      const a = img.closest("a");
+      big.src = a ? a.href : img.currentSrc || img.src;
+      big.alt = img.alt;
+      cap.textContent = img.alt;
+      if (!zoom.open) zoom.showModal();
+    };
+    shots.forEach((img, i) => {
+      img.classList.add("zoomable");
+      (img.closest("a") || img).addEventListener("click", (e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        open(i);
+      });
+    });
+    zoom.addEventListener("click", (e) => {
+      if (e.target !== big) zoom.close();
+    });
+    zoom.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") open(at - 1);
+      if (e.key === "ArrowRight") open(at + 1);
+    });
   }
 
   // Docs: mobile sidebar.
