@@ -227,8 +227,7 @@ const usage =
     \\      --waters-where <selection>
     \\                          Draw only the waters a selection selects,
     \\                          such as 'within 5 of :HEM' or
-    \\                          ':2001-2010' (implies --waters; not in the
-    \\                          viewer)
+    \\                          ':2001-2010' (implies --waters)
     \\      --waters-buried     Draw only the buried waters, those with no
     \\                          surface a 1.4 A probe can reach past the
     \\                          other atoms (implies --waters; with
@@ -1647,6 +1646,12 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .waters_buried = options.waters_buried,
         .water_scale = options.draw.water_scale orelse 0,
         .altloc = options.altloc orelse "",
+        .waters_where = options.waters_where,
+        .center_on = options.center_on,
+        .upright_axis = options.upright_axis orelse 0,
+        // Settled: the axis's end, or that of --upright where it differs
+        // from the usual thin one.
+        .upright_end = if (options.axis_end) |thick| (if (thick) "thick" else "thin") else if (options.upright and options.stand.thick_up) "thick" else "",
         .ring_colors = .{ .list = options.draw.ring_colors },
         .copy_colors = .{ .list = options.draw.copy_colors },
         .background = if (options.background) |rgb| zdepict.style.pack(rgb) else null,

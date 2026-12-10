@@ -1083,6 +1083,12 @@ fn radiusOf(view: orient.View, points: []const vec.Vec3, pad: f32) f32 {
     return far + pad;
 }
 
+/// Where a point of the structure lies in the space of the picture's
+/// view (that of `solidOf`'s mesh), before it is scaled and placed.
+pub fn pictured(loaded: *const Loaded, options: Options, point: vec.Vec3) vec.Vec3 {
+    return turned(loaded.view, turnOf(options)).apply(point);
+}
+
 /// The turn the picture is drawn with: `options.turn`, then the mirror.
 pub fn turnOf(options: Options) vec.Mat3 {
     return mirroredIf(options.turn, options.mirror);

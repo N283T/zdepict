@@ -233,8 +233,7 @@ Drawing:
       --waters-where <selection>
                           Draw only the waters a selection selects,
                           such as 'within 5 of :HEM' or
-                          ':2001-2010' (implies --waters; not in the
-                          viewer)
+                          ':2001-2010' (implies --waters)
       --waters-buried     Draw only the buried waters, those with no
                           surface a 1.4 A probe can reach past the
                           other atoms (implies --waters; with
@@ -692,7 +691,8 @@ included, so `within` reaches from the waters as from anything else; it
 leaves the other atoms as they are. With `--waters-within` too, a water
 is kept only where both keep it. A selection that selects no water is
 warned of where it selects nothing at all. It applies to the PNG and SVG
-pictures, not yet to the viewer.
+pictures and to the viewer, where it is Waters where under Structure (or
+the typed command `waterswhere 'within 5 of :HEM'`), read with the file.
 
 `--waters-buried` keeps only the buried waters, and implies `--waters`.
 A water is buried when no solvent molecule can touch its oxygen past the
@@ -1319,7 +1319,9 @@ mean of their positions, at the middle of the picture, at whatever
 is `--zoom 3 --center-on ':VIA'` without working out a pan. `--pan` then
 moves it from there. A selection that selects nothing is warned of and
 leaves the picture as it was. It applies to PNG (and `--where`), not to
-SVG.
+SVG. The viewer has it as Centre on under Structure (or the typed command
+`centeron :VIA`), in the still picture and the moving one, which turns
+about that centre.
 
 `--mirror` flips the finished view left for right, as a looking glass
 would. The picture it makes is not the molecule: a mirror image has the
@@ -1437,6 +1439,12 @@ the cup up, whichever way the automatic view had it. With
 `--upright-axis`, `--upright-end` no longer implies `--upright`; given
 with `--upright` too, it is the end `--upright` stands up, as before, and
 the axis keeps the end nearer the top.
+
+The viewer has both under Structure, as Upright axis and Upright end (or
+the typed commands `uprightaxis 8` and `uprightend thick`), and they read
+the file again as Along axis does. Where there is no axis of that order,
+or it is the one Along axis looks down, the viewer does not stop as the
+command line does: it stands no axis up and says why in its corner.
 
 `--scale` sets the picture's scale in pixels per Angstrom instead of
 fitting it, so that pictures of different structures can be laid side by
@@ -1612,6 +1620,8 @@ the mean of the atoms of its residue or chain copy. So a script can tell
 a label on the near face of a molecule from one whose atoms are behind
 it, and leave out or dim the latter, and get a ligand's or a chain's
 B-factor as well as its place. Of a chemical component it adds nothing.
+The viewer writes no `--where` lines (it has none of the four options),
+so it has no `--where-depth` either.
 
 ```text
 $ zdepict 1udt.cif.gz --where-centroid ':VIA,817' --where-depth -o 1udt.png

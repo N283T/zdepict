@@ -378,7 +378,10 @@ Copyright (c) Zig contributors, under the MIT License as above.
       <label class="check" title="Draw the water of a crystal structure as small balls"><input id="waters" type="checkbox"> Waters</label></div>
     <label class="field" title="Keep only the waters this near the polymer, in Angstroms, such as 3.5 for the first shell; empty for all. With Waters"><span>Waters within</span><input id="watersWithin" type="number" min="0" max="100" step="0.5" placeholder="all"></label>
     <div class="acts"><label class="check" title="Keep only the buried waters: those with no surface a 1.4 A probe can reach past the other atoms (--waters-buried). With Waters"><input id="watersBuried" type="checkbox"> Buried waters only</label><span style="flex:1"></span></div>
+    <label class="field" title="Keep only the waters a selection selects, such as within 5 of :HEM; empty for all. With Waters (--waters-where)"><span>Waters where</span><input id="watersWhere" type="text" spellcheck="false" placeholder="all"></label>
     <label class="field" title="Look down a symmetry axis of this order, such as 5 for a five-fold ring or 3 for a trimer; empty for the usual view"><span>Along axis</span><input id="along" type="number" min="2" max="360" step="1" placeholder="off"></label>
+    <label class="field" title="Stand a symmetry axis of this order up the picture, found as for Along axis, such as 8 for an octameric ring seen side on; empty for none (--upright-axis)"><span>Upright axis</span><input id="uprightAxis" type="number" min="2" max="360" step="1" placeholder="off"></label>
+    <label class="field" title="Which end goes up: of the upright axis where one is given and Upright is not ticked, else of Upright, which it ticks; thin is where the structure trails off, thick its bulk (--upright-end)"><span>Upright end</span><select id="uprightEnd"><option value="">usual</option><option value="thin">thin</option><option value="thick">thick</option></select></label>
     <label class="field" title="Radius of the waters' balls, times this, in place of Ligand size; empty for that"><span>Water size</span><input id="waterScale" type="number" min="0.2" max="5" step="0.05" placeholder="as ligands"></label>
     <label class="field" title="Of a residue with alternate positions, draw this one where it has it, such as B; empty for the first"><span>Altloc</span><input id="altloc" type="text" maxlength="4" spellcheck="false" placeholder="first"></label>
     <label class="field" title="Chemical component ids of ligands not to draw, such as SO4,PEG"><span>Hide ligands</span><input id="hideLigands" type="text" spellcheck="false" placeholder="SO4,PEG"></label>
@@ -387,6 +390,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
       <option value="0">off</option><option value="3.5">3.5 Å</option><option value="4">4 Å</option>
       <option value="5">5 Å</option><option value="6">6 Å</option><option value="8">8 Å</option></select></label>
     <label class="field" title="Biological assembly id; empty for the deposited coordinates"><span>Assembly</span><input id="assembly" type="text"></label>
+    <label class="field" title="Put the centre of a selection's atoms at the middle of the picture, such as :HEM; empty for the usual middle. Zoom and pan go on from there (--center-on)"><span>Centre on</span><input id="centerOn" type="text" spellcheck="false" placeholder="off"></label>
   </div></details>
   <details id="throughBox"><summary>See-through</summary><div class="body">
     <label class="field slide" title="Opacity of the chains drawn as a surface, with the rest seen through them; opaque at the right"><span>Surface</span><input id="through" type="range" min="0" max="1" step="0.05" value="1"><output></output></label>
@@ -632,7 +636,7 @@ function setSlots(m) {
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
     m.ligandColors || [], m.hideLigands || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [],
-    m.styleWhere || [], m.hatchAngles || []]);
+    m.styleWhere || [], m.hatchAngles || [], m.centerOn || ""]);
   if (tints === tinted) return;
   tinted = tints;
   wasm.zs_chain_colors_clear();
@@ -667,6 +671,7 @@ function setSlots(m) {
   each(m.ligandColors, wasm.zs_ligand_color);
   each(m.tints, wasm.zs_chain_color);
   each(m.hatchAngles, wasm.zs_hatch_angle);
+  each([[m.centerOn || "", 0]], wasm.zs_center_on);
   // A style by its number, or -1 for a hidden chain.
   each(m.shows, wasm.zs_chain_style);
 }
@@ -690,6 +695,11 @@ const handle = async event => {
     read[slot.upright] = m.upright ? 1 : 0;
     read[slot.waters] = m.waters ? 1 : 0;
     read[slot.waters_buried] = m.watersBuried ? 1 : 0;
+    read[slot.upright_axis] = m.uprightAxis | 0;
+    read[slot.upright_end] = m.uprightEnd === "thick" ? 2 : m.uprightEnd === "thin" ? 1 : 0;
+    const where = pass(new TextEncoder().encode(m.watersWhere || ""));
+    wasm.zs_waters_where(where[0] || 1, where[1]);
+    if (where[0]) wasm.zs_free(where[0], where[1]);
     read[slot.along] = m.along | 0;
     // The alternate location's characters, from the lowest byte up.
     read[slot.altloc] = [...(m.altloc || "")].slice(0, 4).reduce((packed, c, at) => packed | ((c.charCodeAt(0) & 0x7f) << (8 * at)), 0) >>> 0;
@@ -698,7 +708,8 @@ const handle = async event => {
     for (const [ptr, len] of [data, assembly, component]) if (ptr) wasm.zs_free(ptr, len);
     if (!ok) { postMessage({ kind: "loaded", ok: false, message: message() }); return; }
     // The structure is up, in the usual view, when it has no such axis.
-    const axis = message() === "NoSymmetryAxis" ? m.along : 0;
+    const axis = message().includes("NoSymmetryAxis") ? m.along : 0;
+    const uprightMissing = message().includes("NoUprightAxis") ? m.uprightAxis : 0;
     let frames = 0, note = "";
     shown = -1;
     if (m.frames && m.frames.length) {
@@ -712,7 +723,7 @@ const handle = async event => {
       frames = wasm.zs_models();
       if (frames) shown = 0;
     }
-    postMessage({ kind: "loaded", ok: true, frames, note, axis, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
+    postMessage({ kind: "loaded", ok: true, frames, note, axis, uprightMissing, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
   } else if (m.kind === "selected") {
     // How many atoms a selection names: -1 when it is not one.
     setSlots(m);
@@ -768,13 +779,15 @@ const handle = async event => {
     setSlots(m);
     const at = wasm.zs_mesh();
     if (!at) { postMessage({ ...reply, failed: message() }); return; }
-    const head = new Uint32Array(wasm.memory.buffer, at, 7);
+    const head = new Uint32Array(wasm.memory.buffer, at, 11);
     const copy = (ptr, count) => new Uint8Array(wasm.memory.buffer, ptr, count * 24).slice().buffer;
     reply.vertices = copy(head[0], head[1]);
     reply.vertexCount = head[1];
     reply.spheres = copy(head[2], head[3]);
     reply.sphereCount = head[3];
     reply.look = looks[head[4]];
+    // Where the picture is centred, in the mesh's space, or null.
+    reply.center = head[7] ? [...new Float32Array(wasm.memory.buffer, at + 32, 3)] : null;
     reply.radius = new Float32Array(wasm.memory.buffer, at + 24, 1)[0];
     // The renderer keeps its geometry: a pick asks it what is seen.
     built = m.base + "|" + m.frame;
@@ -1153,7 +1166,7 @@ function describe(quality) {
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
     styleWhere: styleWheres.map(([selection, name]) => [selection, name === "hidden" ? -1 : names.style.indexOf(name)]),
-    hatchAngles: hatchAngles.slice(),
+    hatchAngles: hatchAngles.slice(), centerOn: centerOn(),
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
       fog: Number(document.getElementById("fog").value), zoom, pan_x: pan[0], pan_y: pan[1],
@@ -1715,9 +1728,13 @@ function commandLine() {
     const buried = document.getElementById("watersBuried").checked;
     if (watersWithin() > 0) add("--waters-within", short(watersWithin()));
     if (buried) add("--waters-buried");
-    if (!(watersWithin() > 0) && !buried) add("--waters");
+    if (watersWhere()) add("--waters-where", watersWhere());
+    if (!(watersWithin() > 0) && !buried && !watersWhere()) add("--waters");
   }
   if (alongAxis()) add("--along", alongAxis());
+  if (uprightAxis()) add("--upright-axis", uprightAxis());
+  if (document.getElementById("uprightEnd").value) add("--upright-end", document.getElementById("uprightEnd").value);
+  if (centerOn()) add("--center-on", centerOn());
   if (altloc()) add("--altloc", altloc());
   if (component) add("--component", component);
   for (const name of controls) {
@@ -1916,6 +1933,9 @@ copycolors <colour>,<colour>… · copycolors off: an assembly's copies in turn
 dotspure on/off · hatchinvert on/off · hatchangle <-90 to 90>
 mirror on/off: the picture left for right, of the wrong handedness
 watersburied on/off: only the waters no solvent can reach
+waterswhere <selection> · waterswhere off: only the waters it selects
+centeron <selection> · centeron off: its centre at the middle
+uprightaxis <n> · uprightaxis off · uprightend thin/thick/off
 hatchangle A=30,B=120 · hatchangle chains off: chains at angles of their own
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
@@ -2136,6 +2156,37 @@ async function run(line) {
     load();
     return say(`${name}: ${wanted}`);
   }
+  // Selections: the waters kept (read with the file) and the centre.
+  if (control === "waterswhere" || control === "centeron" || control === "centreon") {
+    const id = control === "waterswhere" ? "watersWhere" : "centerOn";
+    if (rest === "") return say(`${verb} takes a selection, or off.`, true);
+    const off = rest.toLowerCase() === "off";
+    if (!off && hasModel && names && (await countSelected(rest)) < 0) return say(`Not a selection: ${rest}
+help shows how one is written.`, true);
+    document.getElementById(id).value = off ? "" : rest;
+    if (id === "watersWhere") {
+      if (!off) document.getElementById("waters").checked = true;
+      load();
+      return say(off ? "Every water, as Waters and Waters within keep them." : `waters where: ${rest}`);
+    }
+    refresh();
+    return say(off ? "The usual middle." : `centre on: ${rest}`);
+  }
+  if (control === "uprightaxis") {
+    const wanted = rest.toLowerCase(), value = Number(wanted);
+    if (wanted === "off") document.getElementById("uprightAxis").value = "";
+    else if (!Number.isInteger(value) || value < 2 || value > 360) return say(`${verb} takes a whole number from 2 to 360, or off.`, true);
+    else document.getElementById("uprightAxis").value = String(value);
+    load();
+    return say(wanted === "off" ? "No axis stood up." : `upright axis: ${value}`);
+  }
+  if (control === "uprightend") {
+    const wanted = rest.toLowerCase();
+    if (!["thin", "thick", "off"].includes(wanted)) return say(`${verb} takes thin, thick or off.`, true);
+    document.getElementById("uprightEnd").value = wanted === "off" ? "" : wanted;
+    load();
+    return say(wanted === "off" ? "The usual end up." : `upright end: ${wanted}`);
+  }
   if (control === "watersburied" || control === "buried") {
     const wanted = rest.toLowerCase();
     if (wanted !== "on" && wanted !== "off") return say(`${verb} takes on or off.`, true);
@@ -2334,6 +2385,7 @@ function load() {
     upright: document.getElementById("upright").checked, waters: document.getElementById("waters").checked,
     watersWithin: watersWithin(), along: alongAxis(), altloc: altloc(),
     watersBuried: document.getElementById("watersBuried").checked,
+    watersWhere: watersWhere(), uprightAxis: uprightAxis(), uprightEnd: document.getElementById("uprightEnd").value,
   });
 }
 
@@ -2361,6 +2413,12 @@ function watersWithin() {
   const value = Number(document.getElementById("watersWithin").value);
   return document.getElementById("watersWithin").value.trim() && value > 0 && value <= 100 ? value : 0;
 }
+function uprightAxis() {
+  const value = Number(document.getElementById("uprightAxis").value);
+  return Number.isInteger(value) && value >= 2 && value <= 360 ? value : 0;
+}
+function watersWhere() { return document.getElementById("watersWhere").value.trim(); }
+function centerOn() { return document.getElementById("centerOn").value.trim(); }
 function alongAxis() {
   const value = Number(document.getElementById("along").value);
   return Number.isInteger(value) && value >= 2 && value <= 360 ? value : 0;
@@ -3319,6 +3377,8 @@ function gpuDraw(g) {
   // A mirrored mesh was made mirrored: the turn since is mirrored about it.
   if (mesh.mirror) for (const at of [1, 2, 3, 6]) relative[at] = -relative[at];
   const deep = mesh.radius * 1.25 + 8;
+  // A centre to put at the middle (--center-on), where it is now.
+  const centre = [0, 1].map(i => mesh.center ? relative[i * 3] * mesh.center[0] + relative[i * 3 + 1] * mesh.center[1] + relative[i * 3 + 2] * mesh.center[2] : 0);
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, g.geometry);
   gl.viewport(0, 0, width, height);
@@ -3334,7 +3394,7 @@ function gpuDraw(g) {
     gl.useProgram(program.program);
     gl.uniformMatrix3fv(program.uniforms.uTurn, true, relative);
     gl.uniform3f(program.uniforms.uScale, 2 * scale / width, 2 * scale / height, 1 / deep);
-    gl.uniform2f(program.uniforms.uShift, 2 * pan[0], -2 * pan[1]);
+    gl.uniform2f(program.uniforms.uShift, 2 * pan[0] - centre[0] * 2 * scale / width, -2 * pan[1] - centre[1] * 2 * scale / height);
     gl.bindVertexArray(array);
     draw();
   }
@@ -3461,7 +3521,7 @@ function meshBase() {
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
     JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), idList("hideLigands"), JSON.stringify([...ligandColors]),
     document.getElementById("backboneScale").value, document.getElementById("surfaceSmooth").value,
-    waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles), mirrored()].join();
+    waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles), mirrored(), centerOn()].join();
 }
 
 // What a frame of the moving view costs depends on these. The pace found
@@ -3545,7 +3605,7 @@ function takeMesh(m) {
     hideGl();
     return;
   }
-  mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, radius: m.radius, mirror: m.mirror };
+  mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, radius: m.radius, mirror: m.mirror, center: m.center };
   idleSliders();
   if (glUp || spinning() || playing) scheduleGl();
 }
@@ -3714,6 +3774,9 @@ worker.onmessage = event => {
       notice = `cannot play ${frameName || "the trajectory"}: ${explain(m.note)}`;
     } else if (m.axis) {
       notice = `${fileName} has no ${m.axis}-fold axis: shown in the usual view`;
+    } else if (m.uprightMissing) {
+      notice = m.uprightMissing === alongAxis() ? `the ${m.uprightMissing}-fold axis is looked down: it cannot stand up as well`
+        : `${fileName} has no ${m.uprightMissing}-fold axis to stand up`;
     } else notice = "";
     info = m.info;
     picked = null;
@@ -3950,6 +4013,7 @@ function wire() {
     document.getElementById("copyColors").value = (INITIAL.copy_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("dotsPure").checked = !!INITIAL.dots_pure;
     document.getElementById("mirror").checked = !!INITIAL.mirror;
+    document.getElementById("centerOn").value = INITIAL.center_on || "";
     document.getElementById("hatchInvert").checked = !!INITIAL.hatch_invert;
     document.getElementById("hatchAngle").value = INITIAL.hatch_angle != null ? INITIAL.hatch_angle : 45;
     hatchAngles = (INITIAL.hatch_angles || []).map(given => [given.id, given.angle]);
@@ -3973,11 +4037,12 @@ function wire() {
     // These are read with the file, as the assembly is.
     let read = was.trim() !== assembly.value.trim();
     for (const [id, key] of [["upright", "upright"], ["waters", "waters"], ["watersBuried", "waters_buried"]]) {
-      const box = document.getElementById(id), wanted = !!INITIAL[key] || (id === "waters" && (INITIAL.waters_within > 0 || !!INITIAL.waters_buried));
+      const box = document.getElementById(id), wanted = !!INITIAL[key] || (id === "waters" && (INITIAL.waters_within > 0 || !!INITIAL.waters_buried || !!INITIAL.waters_where));
       if (box.checked !== wanted) read = true;
       box.checked = wanted;
     }
-    for (const [id, given] of [["watersWithin", INITIAL.waters_within], ["along", INITIAL.along], ["altloc", INITIAL.altloc]]) {
+    for (const [id, given] of [["watersWithin", INITIAL.waters_within], ["along", INITIAL.along], ["altloc", INITIAL.altloc],
+      ["watersWhere", INITIAL.waters_where || ""], ["uprightAxis", INITIAL.upright_axis], ["uprightEnd", INITIAL.upright_end || ""]]) {
       const field = document.getElementById(id), wanted = typeof given === "string" ? given : given > 0 ? String(given) : "";
       if (field.value !== wanted) read = true;
       field.value = wanted;
@@ -4062,6 +4127,13 @@ function wire() {
     load();
   });
   document.getElementById("along").addEventListener("change", load);
+  document.getElementById("uprightAxis").addEventListener("change", load);
+  document.getElementById("uprightEnd").addEventListener("change", load);
+  document.getElementById("watersWhere").addEventListener("change", () => {
+    if (watersWhere()) document.getElementById("waters").checked = true;
+    load();
+  });
+  document.getElementById("centerOn").addEventListener("change", refresh);
   document.getElementById("altloc").addEventListener("change", load);
   document.getElementById("waterScale").addEventListener("change", refresh);
   document.getElementById("ringColors").addEventListener("change", refresh);

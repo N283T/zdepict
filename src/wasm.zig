@@ -91,6 +91,12 @@ const Slot = enum(usize) {
     mirror,
     /// Read when a file is loaded: 1 to keep only the buried waters.
     waters_buried,
+    /// Read when a file is loaded: the order of the axis stood up the
+    /// picture (`--upright-axis`), 0 for none.
+    upright_axis,
+    /// Read when a file is loaded: `--upright-end`, 0 for none, 1 for thin
+    /// and 2 for thick.
+    upright_end,
     /// f32 from here on.
     outline,
     fog,
@@ -626,6 +632,30 @@ export fn zs_sticks(ptr: [*]const u8, len: usize) u32 {
     return 1;
 }
 
+/// The selection of the waters kept (`--waters-where`), read when a file
+/// is loaded, and the selection whose centre is put at the middle of the
+/// picture (`--center-on`); empty for none. Copies.
+var waters_where: []u8 = &.{};
+var center_on: []u8 = &.{};
+
+/// Keeps only the waters this selection selects in the files loaded from
+/// now on; an empty one keeps them all. Returns 1 on success.
+export fn zs_waters_where(ptr: [*]const u8, len: usize) u32 {
+    const text = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    gpa.free(waters_where);
+    waters_where = text;
+    return 1;
+}
+
+/// Puts the centre of this selection at the middle of the pictures that
+/// follow; an empty one for the usual middle. Returns 1 on success.
+export fn zs_center_on(ptr: [*]const u8, len: usize) u32 {
+    const text = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    gpa.free(center_on);
+    center_on = text;
+    return 1;
+}
+
 /// Colours the page gave to whole ligands, by chemical component id. The
 /// ids are copies.
 var ligand_colors: std.ArrayList(zdepict.style.LigandColor) = .empty;
@@ -785,7 +815,7 @@ fn options(width: u32, height: u32) zdepict.Options {
     }
     const bg = int(.background);
     const styles = std.enums.values(zdepict.style.Style);
-    return .{
+    const asked: zdepict.Options = .{
         .draw = .{
             .style = enumOf(zdepict.style.Style, .style),
             .look = enumOf(zdepict.style.Look, .look),
@@ -855,7 +885,12 @@ fn options(width: u32, height: u32) zdepict.Options {
         .over_scale = if (float(.over_scale, 0) > 0) std.math.clamp(float(.over_scale, 0), 0.2, 5) else 1,
         .solid = solid_chains.ids.items,
         .supersample = std.math.clamp(int(.supersample), 1, 4),
+        .center_on = center_on,
     };
+    // The centre is found once here, for the picture, the mesh and a pick
+    // alike; a selection that selects nothing leaves the usual middle.
+    const subject = &(loaded orelse return asked);
+    return zdepict.centered(gpa, subject, asked) catch asked;
 }
 
 export fn zs_alloc(len: usize) ?[*]u8 {
@@ -909,8 +944,24 @@ export fn zs_load(
         .waters = int(.waters) != 0,
         .waters_within = if (int(.waters) != 0 and within > 0) @min(within, 100) else null,
         .waters_buried = int(.waters) != 0 and int(.waters_buried) != 0,
+        .waters_where = if (int(.waters) != 0) waters_where else "",
         .along = if (int(.along) >= 2) @min(int(.along), 360) else null,
+        .upright_axis = if (int(.upright_axis) >= 2) @min(int(.upright_axis), 360) else null,
     };
+    // As the command line settles --upright-end: the end of the upright
+    // axis where that is given without --upright, else --upright's end.
+    if (int(.upright_end) != 0) {
+        reading.stand.thick_up = int(.upright_end) == 2;
+        if (reading.upright_axis != null and !reading.upright) reading.axis_end = reading.stand.thick_up else reading.upright = true;
+    }
+    // One axis cannot both point at the reader and stand up the picture:
+    // the page then stands none up and says so.
+    var upright_missing = false;
+    if (reading.upright_axis != null and reading.upright_axis == reading.along) {
+        reading.upright_axis = null;
+        reading.axis_end = null;
+        upright_missing = true;
+    }
     // A structure with no axis of the order asked for is still shown, in
     // the usual view; `zs_message` says that there was none.
     var axis_missing = false;
@@ -918,6 +969,18 @@ export fn zs_load(
         if (err != error.NoSymmetryAxis) {
             message = @errorName(err);
             return 0;
+        }
+        // The upright axis first, then the one looked down.
+        if (reading.upright_axis != null) {
+            upright_missing = true;
+            reading.upright_axis = null;
+            reading.axis_end = null;
+            if (zdepict.load(gpa, text, reading)) |found| break :retry found else |again| {
+                if (again != error.NoSymmetryAxis) {
+                    message = @errorName(again);
+                    return 0;
+                }
+            }
         }
         axis_missing = true;
         reading.along = null;
@@ -933,7 +996,7 @@ export fn zs_load(
         gpa.free(source);
         source = &.{};
     }
-    message = if (axis_missing) "NoSymmetryAxis" else "";
+    message = if (axis_missing and upright_missing) "NoSymmetryAxis,NoUprightAxis" else if (axis_missing) "NoSymmetryAxis" else if (upright_missing) "NoUprightAxis" else "";
     return 1;
 }
 
@@ -988,16 +1051,18 @@ export fn zs_svg_bytes() [*]const u8 {
 }
 
 var geometry: ?zdepict.Solid = null;
-var geometry_info: [7]u32 = @splat(0);
+var geometry_info: [11]u32 = @splat(0);
 /// The turn the geometry was made with.
 var geometry_turn: zdepict.vec.Mat3 = zdepict.vec.identity;
 
 /// Makes the solid geometry of what is loaded, as the options now in the
 /// slots draw it and in the space of their view, for the page to draw with
-/// the graphics processor (layout in `mesh.zig`). Returns seven 32-bit
+/// the graphics processor (layout in `mesh.zig`). Returns eleven 32-bit
 /// values, or null: where the triangle vertices are and how many, where
 /// the spheres are and how many, the look and the style (as `zs_names`
-/// numbers them), and the radius (f32) a picture is fitted to. They stay
+/// numbers them), the radius (f32) a picture is fitted to, then 1 when
+/// the picture is centred on a selection (`--center-on`) and where its
+/// centre lies in the mesh's space (three f32), else 0. They stay
 /// valid until `zs_mesh_free` or the next call.
 export fn zs_mesh() ?[*]const u32 {
     const subject = &(loaded orelse return null);
@@ -1017,7 +1082,16 @@ export fn zs_mesh() ?[*]const u32 {
         @backingInt(made.look),
         @backingInt(made.style),
         @bitCast(made.radius),
+        @intFromBool(asked.center != null),
+        0,
+        0,
+        0,
     };
+    // Where the centre the picture is put at lies in the mesh's space.
+    if (asked.center) |at| {
+        const p = zdepict.pictured(subject, asked, at);
+        for (0..3) |k| geometry_info[8 + k] = @bitCast(p[k]);
+    }
     return &geometry_info;
 }
 

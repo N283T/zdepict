@@ -85,12 +85,15 @@ Style has two parts:
   `--backbone-scale`, `--surface-smooth` and `--hide-ligands` (component
   ids, such as `SO4,PEG`). Upright and Waters are `--upright` and
   `--waters`, Waters within (Angstroms, empty for all) is
-  `--waters-within`, Buried waters only is `--waters-buried`, and Along axis (an order such as 5, empty for the
+  `--waters-within`, Buried waters only is `--waters-buried`, Waters where
+  (a selection, empty for all) is `--waters-where`, Upright axis and
+  Upright end are `--upright-axis` and `--upright-end`, and Along axis (an order such as 5, empty for the
   usual view) is `--along`, and Altloc (an id such as B, empty for the
   first) is `--altloc`; they read the file again, as a new assembly
   does. A structure without an axis of that order is shown in the usual
   view, and the corner says so. Water size (empty for the ligands' size)
-  is `--water-scale`. Mirror is `--mirror`: the picture flipped left for
+  is `--water-scale`. Centre on (a selection) is `--center-on`: its centre
+  at the middle of the picture, still or moving. Mirror is `--mirror`: the picture flipped left for
   right, a mirror image of the wrong handedness; a drag still turns it
   the way the mouse moves.
 - **See-through**: the Surface slider draws the chains whose style is
@@ -138,7 +141,9 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `glassrim 1`, `glassink white` (`glassink off`), `glassrimcolor white`
 (`glassrimcolor off`), `overcolor #ff20c0` (`overcolor off`), `oversize 2`,
 `tubesize 0.4`, `dots 2`, `smoothness 2`, `upright on`, `waters on`
-(`off`), `waterswithin 3.5`, `watersburied on` (`off`), `along 5` (`off`), `dotscolor #d0306f`,
+(`off`), `waterswithin 3.5`, `watersburied on` (`off`), `waterswhere within 5 of :HEM` (`off`),
+`centeron :HEM` (`off`), `uprightaxis 8` (`off`), `uprightend thick`
+(`thin`, `off`), `along 5` (`off`), `dotscolor #d0306f`,
 `hatchcolor navy` (`off`), `hatchpaper white` (`off`), `outlinecolor
 red` (`off`), `watersize 0.5`
 (`off`), `altloc B` (`off`), `ringcolors #d04a4a,#c8c8c8` (`off`),
