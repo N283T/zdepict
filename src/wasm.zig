@@ -501,6 +501,29 @@ export fn zs_copy_color(rgb: u32) u32 {
     return 1;
 }
 
+/// The hatch look's angles the page chose for single chains. The ids are
+/// copies.
+var hatch_angles: std.ArrayList(zdepict.style.HatchAngle) = .empty;
+
+/// Forgets every chain's own hatch angle.
+export fn zs_hatch_angles_clear() void {
+    for (hatch_angles.items) |one| gpa.free(one.asym);
+    hatch_angles.clearRetainingCapacity();
+}
+
+/// Hatches the chains with this `label_asym_id` (or `*`, `A#2`, as
+/// `--hatch-angle` names them) at `angle` degrees in the pictures that
+/// follow. Returns 1 on success, 0 when there is no memory or no room.
+export fn zs_hatch_angle(ptr: [*]const u8, len: usize, angle: f32) u32 {
+    if (hatch_angles.items.len == zdepict.style.max_hatch_angles) return 0;
+    const asym = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    hatch_angles.append(gpa, .{ .asym = asym, .angle = std.math.clamp(angle, -360, 360) }) catch {
+        gpa.free(asym);
+        return 0;
+    };
+    return 1;
+}
+
 /// Forgets every chain's own colour.
 export fn zs_chain_colors_clear() void {
     for (chain_colors.items) |one| gpa.free(one.asym);
@@ -771,6 +794,7 @@ fn options(width: u32, height: u32) zdepict.Options {
             .loop_smoothing = @intCast(@min(int(.smooth), 8)),
             .mark = mark,
             .chain_colors = chain_colors.items,
+            .hatch_angles = hatch_angles.items,
             .chain_styles = chain_styles.items,
             .style_where = style_where.items,
             .pocket = float(.pocket, 0),

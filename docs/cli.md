@@ -377,7 +377,10 @@ PNG only:
                           --hatch-color on a dark --background
       --hatch-angle <deg> Angle of the hatch look's first set of
                           lines; the second crosses it and the third
-                          runs 45 degrees below it (default: 45)
+                          runs 45 degrees below it (default: 45).
+                          Also by chain, as --chain-color names them,
+                          such as 'A=30,B=120' ('*' every chain not
+                          named)
       --glow <0-8>        Reach of the glow of the neon look, as a
                           multiple of its own; 0 is none (default: 1)
       --no-shadow         No drop shadow
@@ -1169,6 +1172,16 @@ coarser `--hatch-lines` or a lower `--contrast` thins it there.
 degrees, anticlockwise from level, the second crosses it at 120 and the
 third runs at -15 (45 degrees below the first); the default, 45, gives
 the first rising to the right, the second falling, and the third level.
+Given by chain, `--hatch-angle 'A=30,B=120'` hatches each chain at its
+own angle, so that chains of one colour still tell apart where they
+touch; the chains are named as `--chain-color` names them (`A,B=30` or
+`A+B=30` for several, `A#2=120` for one copy of an assembly, `*=0` for
+every chain not named), and a chain not named keeps the plain angle,
+which can be given too, as another `--hatch-angle 60`. A surface is
+hatched by the chain under each point of it (all at the plain angle with
+`--one-surface`), a ligand by the chain it is filed under, and the
+`--compound` drawings at the plain angle. At most 127 chains can be
+named.
 `--hatch-invert` lays the lines by the light instead of the shade, as
 scraperboard does: none where the surface faces from the light, and
 more, crossing, where it faces into it, and fewer into the distance,

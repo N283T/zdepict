@@ -630,7 +630,7 @@ function setSlots(m) {
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
     m.ligandColors || [], m.hideLigands || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [],
-    m.styleWhere || []]);
+    m.styleWhere || [], m.hatchAngles || []]);
   if (tints === tinted) return;
   tinted = tints;
   wasm.zs_chain_colors_clear();
@@ -642,6 +642,7 @@ function setSlots(m) {
   for (const rgb of m.ringColors || []) wasm.zs_ring_color(rgb);
   wasm.zs_copy_colors_clear();
   for (const rgb of m.copyColors || []) wasm.zs_copy_color(rgb);
+  wasm.zs_hatch_angles_clear();
   const encoder = new TextEncoder();
   const each = (list, give) => {
     for (const [id, value] of list || []) {
@@ -663,6 +664,7 @@ function setSlots(m) {
   each([[m.solid || "", 0]], wasm.zs_solid);
   each(m.ligandColors, wasm.zs_ligand_color);
   each(m.tints, wasm.zs_chain_color);
+  each(m.hatchAngles, wasm.zs_hatch_angle);
   // A style by its number, or -1 for a hidden chain.
   each(m.shows, wasm.zs_chain_style);
 }
@@ -858,6 +860,27 @@ let paints = [], sticks = "";
 // Styles given to selections of residues ([selection, style name or
 // "hidden"], a later one over an earlier one).
 let styleWheres = [];
+// The hatch look's angles of chains of their own ([chain as --hatch-angle
+// names it, degrees]), in the order given; the first that names a chain
+// is its angle.
+let hatchAngles = [];
+// Reads 'A=30,B=120' as --hatch-angle does: ids before an '=' share its
+// angle, joined by ',' or '+'. Null when it is not such a list.
+function hatchAnglesOf(text) {
+  const out = [];
+  let waiting = [];
+  for (const item of text.split(",").map(t => t.trim()).filter(Boolean)) {
+    const at = item.indexOf("=");
+    if (at < 0) { waiting.push(item); continue; }
+    const angle = Number(item.slice(at + 1));
+    if (item.slice(at + 1).trim() === "" || !(angle >= -360 && angle <= 360)) return null;
+    const ids = item.slice(0, at).split("+").map(t => t.trim()).filter(Boolean);
+    if (!ids.length) return null;
+    for (const id of [...waiting, ...ids]) out.push([id, angle]);
+    waiting = [];
+  }
+  return waiting.length || !out.length || out.length > 127 ? null : out;
+}
 // The background as six hex digits, or "" for the look's own.
 function backHex() {
   const back = document.getElementById("back").value;
@@ -1122,6 +1145,7 @@ function describe(quality) {
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
     styleWhere: styleWheres.map(([selection, name]) => [selection, name === "hidden" ? -1 : names.style.indexOf(name)]),
+    hatchAngles: hatchAngles.slice(),
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
       fog: Number(document.getElementById("fog").value), zoom, pan_x: pan[0], pan_y: pan[1],
@@ -1718,6 +1742,7 @@ function commandLine() {
   if (document.getElementById("dotsPure").checked) add("--dots-pure");
   if (document.getElementById("hatchInvert").checked) add("--hatch-invert");
   if (m.floats.hatch_angle !== 45) add("--hatch-angle", short(m.floats.hatch_angle));
+  if (m.hatchAngles.length) add("--hatch-angle", m.hatchAngles.map(([id, angle]) => id + "=" + short(angle)).join(","));
   if (Math.abs(m.floats.surface_smooth - 1) > 1e-6) add("--surface-smooth", short(m.floats.surface_smooth));
   if (m.hideLigands) add("--hide-ligands", m.hideLigands);
   if (ligandColors.size) add("--ligand-color", [...ligandColors].map(([id, colour]) => id + "=#" + hex6(colour)).join(","));
@@ -1876,6 +1901,7 @@ watersize <0.2-5> · watersize off · altloc <id> · altloc off
 ringcolors <colour>,<colour>… · ringcolors off: a ring's chains in turn
 copycolors <colour>,<colour>… · copycolors off: an assembly's copies in turn
 dotspure on/off · hatchinvert on/off · hatchangle <-90 to 90>
+hatchangle A=30,B=120 · hatchangle chains off: chains at angles of their own
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
 A selection is /chain, :number, :from-to or :NAME, @atom, joined as in
@@ -2009,6 +2035,18 @@ async function run(line) {
     smoothness: ["surfaceSmooth", 0.5, 6, "smoothness", false],
     surfacesmooth: ["surfaceSmooth", 0.5, 6, "smoothness", false],
   };
+  if (control === "hatchangle" && /^chains\s+off$/i.test(rest)) {
+    hatchAngles = [];
+    refresh();
+    return say("Every chain at the hatch angle.");
+  }
+  if (control === "hatchangle" && rest.includes("=")) {
+    const given = hatchAnglesOf(rest);
+    if (!given) return say("hatchangle takes chains and angles, such as A=30,B=120 (* for every other chain).", true);
+    hatchAngles = given;
+    refresh();
+    return say(`hatch angles: ${given.map(([id, angle]) => id + "=" + angle).join(",")}`);
+  }
   if (numbers[control]) {
     const [id, low, high, name, glassy] = numbers[control];
     const range = document.getElementById(id), value = Number(rest);
@@ -2738,6 +2776,7 @@ uniform vec4 uHatchInk;      // the hatch look's lines' colour; w is 1 when ther
 uniform vec4 uHatchPaper;    // the paper the hatch look prints on; w is 1 when there is one
 uniform float uHatchInvert;  // 1 to lay the hatch look's lines by the light
 uniform float uHatchAngle;   // the angle of the hatch look's first lines, in degrees
+uniform vec4 uHatchAngles[32]; // that angle by class, the tag's low seven bits; class 0 is uHatchAngle
 uniform float uFog;
 uniform float uShadow;
 uniform float uHasPaper;
@@ -2964,8 +3003,10 @@ void main() {
         : clamp((1.0 - tone) * uContrast, 0.0, 1.0);
       // The lines run at the angle, a right angle from it and 45 degrees
       // below it; each is found across its normal, in rows from the top.
+      uint hatchClass = tagAt(p) & 127u;
+      float hatchAngle = hatchClass == 0u ? uHatchAngle : uHatchAngles[hatchClass >> 2][hatchClass & 3u];
       for (int layer = 0; layer < 3; layer++) {
-        float across = radians(90.0 - (uHatchAngle + (layer == 0 ? 0.0 : layer == 1 ? 90.0 : -45.0)));
+        float across = radians(90.0 - (hatchAngle + (layer == 0 ? 0.0 : layer == 1 ? 90.0 : -45.0)));
         if (hatchLine(xf * cos(across) + yf * sin(across), gap, hatchWidth(shadeOf, layer))) { lines = hatchInk(shadeOf); break; }
       }
       fog = 0.0;
@@ -3367,6 +3408,9 @@ function gpuDraw(g) {
   gl.uniform1f(u.uDotsPure, document.getElementById("dotsPure").checked ? 1 : 0);
   gl.uniform1f(u.uHatchInvert, document.getElementById("hatchInvert").checked ? 1 : 0);
   gl.uniform1f(u.uHatchAngle, Number(document.getElementById("hatchAngle").value));
+  const classes = new Float32Array(128);
+  hatchAngles.forEach(([, angle], at) => { classes[at + 1] = angle; });
+  gl.uniform4fv(u["uHatchAngles[0]"], classes);
   gl.uniform4f(u.uHatchInk, ...inkOf("hatchColorOn", "hatchColor"));
   gl.uniform4f(u.uHatchPaper, ...inkOf("hatchPaperOn", "hatchPaper"));
   gl.uniform1f(u.uFog, Number(document.getElementById("fog").value));
@@ -3391,7 +3435,7 @@ function meshBase() {
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
     JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), idList("hideLigands"), JSON.stringify([...ligandColors]),
     document.getElementById("backboneScale").value, document.getElementById("surfaceSmooth").value,
-    waterScale(), ringColors().join("/"), copyColors().join("/")].join();
+    waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles)].join();
 }
 
 // What a frame of the moving view costs depends on these. The pace found
@@ -3881,6 +3925,7 @@ function wire() {
     document.getElementById("dotsPure").checked = !!INITIAL.dots_pure;
     document.getElementById("hatchInvert").checked = !!INITIAL.hatch_invert;
     document.getElementById("hatchAngle").value = INITIAL.hatch_angle != null ? INITIAL.hatch_angle : 45;
+    hatchAngles = (INITIAL.hatch_angles || []).map(given => [given.id, given.angle]);
     document.getElementById("surfaceSmooth").value = INITIAL.surface_smooth > 0 ? INITIAL.surface_smooth : 1;
     document.getElementById("hideLigands").value = (INITIAL.hidden_ligands || []).join(",");
     ligandColors.clear();

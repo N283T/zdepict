@@ -103,6 +103,8 @@ pub const Initial = struct {
     hatch_invert: bool = false,
     /// The angle of the hatch look's first lines, in degrees.
     hatch_angle: f32 = 45,
+    /// That angle on chains of their own.
+    hatch_angles: []const style.HatchAngle = &.{},
     /// 0xRRGGBB: the paper the hatch look prints on.
     hatch_paper: ?u32 = null,
     /// 0xRRGGBB: the ink of every look's outline.
@@ -217,6 +219,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         .dots_pure = true,
         .hatch_invert = true,
         .hatch_angle = 30,
+        .hatch_angles = &.{.{ .asym = "B", .angle = 120 }},
     });
     const page = out.written();
     for ([_][]const u8{
@@ -250,6 +253,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"dots_pure\":true",
         "\"hatch_invert\":true",
         "\"hatch_angle\":30",
+        "\"hatch_angles\":[{\"id\":\"B\",\"angle\":120}]",
     }) |wanted| {
         try std.testing.expect(std.mem.indexOf(u8, page, wanted) != null);
     }

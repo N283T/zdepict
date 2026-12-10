@@ -371,7 +371,10 @@ const usage =
     \\                          --hatch-color on a dark --background
     \\      --hatch-angle <deg> Angle of the hatch look's first set of
     \\                          lines; the second crosses it and the third
-    \\                          runs 45 degrees below it (default: 45)
+    \\                          runs 45 degrees below it (default: 45).
+    \\                          Also by chain, as --chain-color names them,
+    \\                          such as 'A=30,B=120' ('*' every chain not
+    \\                          named)
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -455,6 +458,9 @@ const Args = struct {
     ring_colors: [64]zdepict.style.Rgb = undefined,
     /// What `options.draw.copy_colors` points into.
     copy_colors: [64]zdepict.style.Rgb = undefined,
+    /// What `options.draw.hatch_angles` points into.
+    hatch_angles: [zdepict.style.max_hatch_angles]zdepict.style.HatchAngle = undefined,
+    hatch_angle_count: usize = 0,
     element_colors: [32]zdepict.style.ElementColor = undefined,
     element_color_count: usize = 0,
     chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
@@ -975,9 +981,23 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         }
         o.draw.copy_colors = args.copy_colors[0..count];
     } else if (eql(u8, name, "--hatch-angle")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= -360 and v <= 360)) return false;
-        o.hatch_angle = v;
+        if (std.mem.indexOfScalar(u8, value, '=') == null) {
+            o.hatch_angle = parseAngle(value) orelse return false;
+            return true;
+        }
+        // By chain, as `--chain-color` names them.
+        const Add = struct {
+            args: *Args,
+            fn add(self: @This(), id: []const u8, given: []const u8) bool {
+                const a = self.args;
+                if (a.hatch_angle_count == a.hatch_angles.len) return false;
+                a.hatch_angles[a.hatch_angle_count] = .{ .asym = id, .angle = parseAngle(given) orelse return false };
+                a.hatch_angle_count += 1;
+                return true;
+            }
+        };
+        if (!forEachPair(value, Add{ .args = args })) return false;
+        o.draw.hatch_angles = args.hatch_angles[0..args.hatch_angle_count];
     } else if (eql(u8, name, "--hatch-lines")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -1620,6 +1640,7 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .dots_pure = options.dots_pure,
         .hatch_invert = options.hatch_invert,
         .hatch_angle = options.hatch_angle,
+        .hatch_angles = options.draw.hatch_angles,
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
         .outline_color = if (options.ink) |rgb| zdepict.style.pack(rgb) else null,
         .over = options.over,
@@ -1852,6 +1873,34 @@ test "style hidden leaves the chains to --chain-style and --style-where, and the
     try std.testing.expect(apply(&own, "--chain-style", "*=hidden"));
     try std.testing.expect(settle(&own));
     try std.testing.expect(!own.options.draw.chainEntry("B", 1).?.ligands);
+}
+
+/// An angle in degrees, -360 to 360.
+fn parseAngle(text: []const u8) ?f32 {
+    const v = std.fmt.parseFloat(f32, std.mem.trim(u8, text, " ")) catch return null;
+    return if (v >= -360 and v <= 360) v else null;
+}
+
+test "a hatch angle is one number, or given chain by chain" {
+    var args: Args = .{};
+    try std.testing.expect(apply(&args, "--hatch-angle", "30"));
+    try std.testing.expectEqual(@as(f32, 30), args.options.hatch_angle);
+    try std.testing.expect(apply(&args, "--hatch-angle", "A,B=120,*=-15,C#2=60"));
+    const draw = args.options.draw;
+    try std.testing.expectEqual(@as(usize, 4), draw.hatch_angles.len);
+    try std.testing.expectEqual(@as(f32, 120), draw.hatch_angles[draw.hatchClass("A", 1) - 1].angle);
+    try std.testing.expectEqual(@as(f32, 120), draw.hatch_angles[draw.hatchClass("B", 3) - 1].angle);
+    try std.testing.expectEqual(@as(f32, -15), draw.hatch_angles[draw.hatchClass("C", 1) - 1].angle);
+    try std.testing.expectEqual(@as(f32, 60), draw.hatch_angles[draw.hatchClass("C", 2) - 1].angle);
+    // The plain angle is left as it was.
+    try std.testing.expectEqual(@as(f32, 30), args.options.hatch_angle);
+    try std.testing.expect(!apply(&args, "--hatch-angle", "A=400"));
+    try std.testing.expect(!apply(&args, "--hatch-angle", "A=x"));
+    try std.testing.expect(!apply(&args, "--hatch-angle", "500"));
+    // Without a `*`, a chain not named is of no class.
+    var named: Args = .{};
+    try std.testing.expect(apply(&named, "--hatch-angle", "A=10"));
+    try std.testing.expectEqual(@as(u8, 0), named.options.draw.hatchClass("B", 1));
 }
 
 fn parseSize(text: []const u8) ?u32 {
