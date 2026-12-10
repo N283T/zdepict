@@ -6,9 +6,12 @@ Structures are from the [Protein Data Bank](https://www.wwpdb.org/) and small mo
 The first pictures, with how they were made, are in [art.md](art.md); plain examples of every option are in the [gallery](gallery.md).
 
 > [!NOTE]
-> These pieces were made by Claude, an AI model, with zdepict. The numbers and
-> captions in them were checked, but scientific errors may remain. They are
-> meant to be enjoyed as art; please do not use them as a reference.
+> These pieces were made by Claude Code, an AI coding agent, with zdepict.
+> None of it is AI image generation: every molecule is drawn by zdepict from
+> the coordinates of a public structure, and the layout around it is HTML and
+> CSS. The numbers and captions were checked, but scientific errors may
+> remain. The pieces are meant to be enjoyed as art; please do not use them
+> as a reference.
 
 ## Placed by the numbers
 

@@ -23,5 +23,7 @@ Not covered:
 - zdepict itself and the plain example pictures of the gallery, which are
   under the [MIT License](../../LICENSE).
 
-The pieces were made by Claude, an AI model, with zdepict. They were checked,
-but scientific errors may remain: they are meant as art, not as a reference.
+The pieces were made by Claude Code, an AI coding agent, with zdepict. None of
+it is AI image generation: the molecules are drawn by zdepict from public
+structures, and the layout is HTML and CSS. They were checked, but scientific
+errors may remain: they are meant as art, not as a reference.
