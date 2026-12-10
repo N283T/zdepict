@@ -243,8 +243,12 @@ const usage =
     \\                          A or nearer to a ligand, such as 4 (default:
     \\                          0, none)
     \\      --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
-    \\      --reassign-ss       Assign helices and strands from geometry even
-    \\                          when the entry records them
+    \\      --ss <source>       auto, file or compute: where helices and
+    \\                          strands come from: the file's records, and
+    \\                          geometry for the chains they leave out; the
+    \\                          records alone; or geometry alone (default:
+    \\                          auto)
+    \\      --reassign-ss       The same as --ss compute
     \\      --along <n>         Look down an n-fold symmetry axis, such as 5
     \\                          for the five-fold axis of a virus, in place
     \\                          of the automatic view: from the --assembly
@@ -503,6 +507,14 @@ const Args = struct {
     turn_frames: usize = 72,
 };
 
+/// What `-v` says of where the secondary structure came from.
+fn ssWord(summary: zdepict.Summary) []const u8 {
+    if (summary.strands_missing) return "assigned (the file records no strands)";
+    if (summary.assigned_ss) return "assigned";
+    if (!summary.recorded_ss) return "none (the file records none)";
+    return "recorded";
+}
+
 fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
     var buffer: [1024]u8 = undefined;
     const text = std.fmt.bufPrint(&buffer, "zdepict: " ++ format ++ "\n", args) catch "zdepict: error (the message was too long to print)\n";
@@ -523,7 +535,7 @@ const valued = [_][]const u8{
     "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",   "--backbone-scale", "--surface-smooth", "--dots",
     "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",  "--dots-color",     "--dots-angle",     "--altloc",
     "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",  "--hatch-paper",    "--style-where",    "--outline-color",
-    "--center-on",    "--waters-where",
+    "--center-on",    "--waters-where",    "--ss",
 };
 
 /// The options whose value is one colour.
@@ -718,6 +730,8 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         };
         if (!forEachPair(value, Add{ .args = args })) return false;
         o.draw.element_colors = args.element_colors[0..args.element_color_count];
+    } else if (eql(u8, name, "--ss")) {
+        o.ss = std.meta.stringToEnum(zdepict.SsSource, value) orelse return false;
     } else if (eql(u8, name, "--helix")) {
         o.draw.helix = std.meta.stringToEnum(style.Helix, value) orelse return false;
     } else if (eql(u8, name, "--sticks")) {
@@ -1212,7 +1226,7 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
         name,                   summary.chains,
         summary.residues,       summary.atoms,
         summary.hetero_atoms,   @tagName(summary.style),
-        @tagName(summary.look), if (summary.strands_missing) "assigned (the file records no strands)" else if (summary.assigned_ss) "assigned" else "recorded",
+        @tagName(summary.look), ssWord(summary),
         bytes,
     });
     reportSize(io, name, summary);
@@ -1287,7 +1301,7 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.upright = true;
             args.options.stand.lengthwise = true;
         } else if (eql(u8, arg, "--reassign-ss")) {
-            args.options.reassign_ss = true;
+            args.options.ss = .compute;
         } else if (eql(u8, arg, "--list")) {
             args.list = true;
         } else if (eql(u8, arg, "--ligands-over")) {
@@ -1649,6 +1663,7 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .waters_where = options.waters_where,
         .center_on = options.center_on,
         .upright_axis = options.upright_axis orelse 0,
+        .ss = @tagName(options.ss),
         // Settled: the axis's end, or that of --upright where it differs
         // from the usual thin one.
         .upright_end = if (options.axis_end) |thick| (if (thick) "thick" else "thin") else if (options.upright and options.stand.thick_up) "thick" else "",

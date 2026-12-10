@@ -249,8 +249,12 @@ Drawing:
                           A or nearer to a ligand, such as 4 (default:
                           0, none)
       --smooth <n>        Loop smoothing passes, 0-8 (default: 1)
-      --reassign-ss       Assign helices and strands from geometry even
-                          when the entry records them
+      --ss <source>       auto, file or compute: where helices and
+                          strands come from: the file's records, and
+                          geometry for the chains they leave out; the
+                          records alone; or geometry alone (default:
+                          auto)
+      --reassign-ss       The same as --ss compute
       --along <n>         Look down an n-fold symmetry axis, such as 5
                           for the five-fold axis of a virus, in place
                           of the automatic view: from the --assembly
@@ -508,11 +512,12 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   always draws the rod. Helices and strands are those the entry records
   (`struct_conf`, `struct_sheet_range`, `HELIX`, `SHEET`); a chain it
   records none for is assigned them from the geometry of its trace atoms,
-  and so is everything with `--reassign-ss`. An entry that records
+  and so is everything with `--ss compute`. An entry that records
   helices but no strand at all, as AlphaFold DB models do, is assigned
-  from geometry as `--reassign-ss` would where that finds strands, and
+  from geometry as `--ss compute` would where that finds strands, and
   `-v` says so ("assigned (the file records no strands)"); where it
-  finds none, as in an all-helical entry, the record is kept.
+  finds none, as in an all-helical entry, the record is kept. `--ss`
+  chooses, as described below.
 - `backbone`: one smooth tube along each chain, whatever its secondary
   structure. `--backbone-scale 0.3` makes the tube that much as thick,
   from 0.2 to 5, for fine filaments; it applies to `--within backbone`
@@ -961,6 +966,36 @@ as sulfate included; an amino acid is drawn from `CB` on, so a glycine
 shows nothing, and a nucleotide whole. It needs `--ligands` other than
 `spheres` and `none`. The side chains a link shows (a disulfide's
 cysteines, a glycosylated asparagine) are coloured the same way.
+
+`--ss` says where helices and strands come from. `auto`, the default, is
+what the cartoon bullet above describes: the file's records
+(`struct_conf`, `struct_sheet_range` of mmCIF and BinaryCIF, `HELIX` and
+`SHEET` of a PDB file), and the geometry of the trace atoms for the
+protein chains they leave out, or for the whole entry where it records
+helices and no strand and geometry finds strands. `file` takes the records
+and nothing else: a chain they leave out, and every chain of a file that
+records none (a `.gro` file, a model written without them), is coil.
+`compute` ignores the records and assigns every protein chain from
+geometry, as `--reassign-ss` always did (that option stays, as another
+name for it). The assignment from geometry is that of TM-align on CA
+atoms alone (`src/secondary.zig`): cruder than DSSP, as it sees no
+hydrogen bonds. Whatever shows secondary structure follows it: the
+cartoon, `--helix cylinder`, `--color ss`, the PNG, the SVG and the
+viewer's two pictures, a movie, and the H, E or - that `--where-b` writes.
+`-v` says which it was: "recorded", "assigned", or "none (the file records
+none)". In crambin (1crn) the file has two short strands that `compute`
+does not find, and in haemoglobin (4hhb) `compute` breaks the recorded
+helices in more places:
+
+```text
+$ zdepict 1crn.cif.gz --ss file --where-b /A -o 1crn.png | cut -f8 | tr -d '\n'
+EEEE--HHHHHHHHHHHHH---HHHHHHHH-EEEE-----------
+$ zdepict 1crn.cif.gz --ss compute --where-b /A -o 1crn.png | cut -f8 | tr -d '\n'
+-------HHHHHHHHHHHH----HHHHHH-----------------
+```
+
+The viewer has it as Secondary under Structure (or the typed command
+`ss compute`), read with the file.
 
 ## Selections
 

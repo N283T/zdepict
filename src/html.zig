@@ -103,6 +103,8 @@ pub const Initial = struct {
     upright_axis: u32 = 0,
     /// `--upright-end`: "thin", "thick", or empty where it is not given.
     upright_end: []const u8 = "",
+    /// `--ss`: "auto", "file" or "compute".
+    ss: []const u8 = "auto",
     /// The colours of the chains of a ring in turn.
     ring_colors: Colors = .{},
     /// The colours of the copies of an assembly in turn.
@@ -228,6 +230,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         .center_on = ":HEM",
         .upright_axis = 3,
         .upright_end = "thick",
+        .ss = "file",
         .ring_colors = .{ .list = &.{ .{ 0xd0, 0x4a, 0x4a }, .{ 0xc8, 0xc8, 0xc8 } } },
         .hatch_paper = 0xffffff,
         .outline_color = 0x102040,
@@ -268,6 +271,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"center_on\":\":HEM\"",
         "\"upright_axis\":3",
         "\"upright_end\":\"thick\"",
+        "\"ss\":\"file\"",
         "\"ring_colors\":[13650506,13158600]",
         "\"hatch_paper\":16777215",
         "\"outline_color\":1056832",

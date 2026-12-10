@@ -97,6 +97,9 @@ const Slot = enum(usize) {
     /// Read when a file is loaded: `--upright-end`, 0 for none, 1 for thin
     /// and 2 for thick.
     upright_end,
+    /// Read when a file is loaded: where the secondary structure comes from
+    /// (`--ss`), as `zdepict.SsSource` numbers it: 0 auto, 1 file, 2 compute.
+    ss,
     /// f32 from here on.
     outline,
     fog,
@@ -947,6 +950,7 @@ export fn zs_load(
         .waters_where = if (int(.waters) != 0) waters_where else "",
         .along = if (int(.along) >= 2) @min(int(.along), 360) else null,
         .upright_axis = if (int(.upright_axis) >= 2) @min(int(.upright_axis), 360) else null,
+        .ss = std.enums.fromInt(zdepict.SsSource, int(.ss)) orelse .auto,
     };
     // As the command line settles --upright-end: the end of the upright
     // axis where that is given without --upright, else --upright's end.

@@ -40,13 +40,24 @@ pub const vec = @import("vec.zig");
 
 pub const Format = enum { svg, png };
 
+/// Where the secondary structure drawn comes from (`--ss`).
+pub const SsSource = enum {
+    /// The file's records (`struct_conf`, `struct_sheet_range`, `HELIX`,
+    /// `SHEET`), and geometry for the protein chains they leave out. An
+    /// entry that records helices and no strand at all is assigned from
+    /// geometry where that finds strands.
+    auto,
+    /// The file's records alone: a chain they leave out is coil.
+    file,
+    /// Geometry alone, for every protein chain, whatever the file records.
+    compute,
+};
+
 pub const Options = struct {
     format: Format = .png,
     draw: style.Options = .{},
-    /// Assign secondary structure from geometry even when the entry
-    /// records it. An entry that records helices and no strand at all is
-    /// assigned from geometry anyway where that finds strands.
-    reassign_ss: bool = false,
+    /// Where helices and strands come from (`--ss`).
+    ss: SsSource = .auto,
     /// Biological assembly to draw, or `null` for the deposited coordinates.
     assembly: ?[]const u8 = null,
     /// The alternate location drawn of a residue that has several, where
@@ -248,6 +259,8 @@ pub const Summary = struct {
     /// The secondary structure was assigned because the entry records
     /// helices but no strand, and strands were found.
     strands_missing: bool = false,
+    /// The entry records helices or strands.
+    recorded_ss: bool = true,
     /// Of a PNG: pixels per Angstrom, and the picture's size.
     scale: f32 = 0,
     /// The PNG is a mirror image (`Options.mirror`).
@@ -813,6 +826,7 @@ pub const Loaded = struct {
                 .hetero_atoms = model.hetero_count,
                 .assigned_ss = self.assigned_ss,
                 .strands_missing = self.strands_missing,
+                .recorded_ss = model.recorded_ss,
             },
             .compound => |*c| .{ .atoms = c.atoms.len, .component = c.id },
         };
@@ -1016,17 +1030,28 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
             return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss, .strands_missing = reference.strands_missing };
         }
     }
-    var assigned = !model.recorded_ss or options.reassign_ss;
+    var assigned = false;
     var strands_missing = false;
-    if (assigned) {
-        try secondary.assign(gpa, &model);
-    } else if (!model.recorded_strands) {
-        // Predicted models (AlphaFold DB) record their helices and no
-        // strand: where geometry finds strands, it assigns the whole.
-        strands_missing = try secondary.assignWhereStrands(gpa, &model);
-        assigned = strands_missing;
-        if (!strands_missing) _ = try secondary.assignMissing(gpa, &model);
-    } else _ = try secondary.assignMissing(gpa, &model);
+    switch (options.ss) {
+        // What the file records and nothing else.
+        .file => {},
+        .compute => {
+            try secondary.assign(gpa, &model);
+            assigned = true;
+        },
+        .auto => if (!model.recorded_ss) {
+            try secondary.assign(gpa, &model);
+            assigned = true;
+        } else if (!model.recorded_strands) {
+            // Predicted models (AlphaFold DB) record their helices and no
+            // strand: where geometry finds strands, it assigns the whole.
+            strands_missing = try secondary.assignWhereStrands(gpa, &model);
+            assigned = strands_missing;
+            if (!strands_missing) _ = try secondary.assignMissing(gpa, &model);
+        } else {
+            _ = try secondary.assignMissing(gpa, &model);
+        },
+    }
 
     const points = try shapeOf(gpa, &model, null);
     defer gpa.free(points);
@@ -3600,6 +3625,66 @@ test "where writes each polymer residue's B-factor last when asked to" {
     var expected: [7]u8 = undefined;
     _ = try std.fmt.bufPrint(&expected, "#{x:0>2}{x:0>2}{x:0>2}", .{ rgb[0], rgb[1], rgb[2] });
     try std.testing.expect(std.mem.indexOf(u8, first, &expected) != null);
+}
+
+/// An ideal alpha helix of twelve CA atoms (radius 2.3 A, rise 1.5 A,
+/// 100 degrees a residue), with `records` before it.
+fn helixEntry(gpa: std.mem.Allocator, records: []const u8) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    errdefer out.deinit();
+    try out.writer.print("data_SS\n{s}loop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n_atom_site.label_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n", .{records});
+    for (0..12) |k| {
+        const angle = @as(f32, @floatFromInt(k)) * std.math.degreesToRadians(100.0);
+        try out.writer.print("C CA ALA A {d} {d:.3} {d:.3} {d:.3}\n", .{ k + 1, 2.3 * @cos(angle), 2.3 * @sin(angle), 1.5 * @as(f32, @floatFromInt(k)) });
+    }
+    return out.toOwnedSlice();
+}
+
+/// The secondary structure `where` gives each residue, H, E or -, in turn.
+fn ssLetters(gpa: std.mem.Allocator, source: []const u8, ss: SsSource) ![12]u8 {
+    var loaded = try load(gpa, source, .{ .ss = ss });
+    defer loaded.deinit();
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try where(gpa, &loaded, .{ .ss = ss }, "all", .b_factor, &out.writer);
+    var letters: [12]u8 = undefined;
+    var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\n');
+    for (&letters) |*letter| {
+        const line = lines.next().?;
+        letter.* = line[line.len - 1];
+    }
+    try std.testing.expectEqual(@as(?[]const u8, null), lines.next());
+    return letters;
+}
+
+test "--ss takes the file's records, geometry, or the records and geometry where they are missing" {
+    const gpa = std.testing.allocator;
+    // The file calls the helix a strand: the records and geometry differ.
+    const recorded = try helixEntry(gpa,
+        \\_struct_sheet_range.sheet_id A
+        \\_struct_sheet_range.id 1
+        \\_struct_sheet_range.beg_label_asym_id A
+        \\_struct_sheet_range.beg_label_seq_id 3
+        \\_struct_sheet_range.end_label_asym_id A
+        \\_struct_sheet_range.end_label_seq_id 10
+        \\
+    );
+    defer gpa.free(recorded);
+    try std.testing.expectEqualStrings("--EEEEEEEE--", &try ssLetters(gpa, recorded, .auto));
+    try std.testing.expectEqualStrings("--EEEEEEEE--", &try ssLetters(gpa, recorded, .file));
+    const computed = try ssLetters(gpa, recorded, .compute);
+    try std.testing.expect(std.mem.indexOfScalar(u8, &computed, 'E') == null);
+    for (computed[2..10]) |letter| try std.testing.expectEqual('H', letter);
+
+    // A file that records nothing: coil with file, a helix otherwise.
+    const bare = try helixEntry(gpa, "");
+    defer gpa.free(bare);
+    try std.testing.expectEqualStrings("------------", &try ssLetters(gpa, bare, .file));
+    try std.testing.expectEqualStrings(&computed, &try ssLetters(gpa, bare, .auto));
+    try std.testing.expectEqualStrings(&computed, &try ssLetters(gpa, bare, .compute));
+    var loaded = try load(gpa, bare, .{ .ss = .file });
+    defer loaded.deinit();
+    try std.testing.expect(!loaded.summary().assigned_ss);
 }
 
 test "render writes a deterministic SVG" {

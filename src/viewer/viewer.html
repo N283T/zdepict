@@ -368,6 +368,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <details open><summary>Structure</summary><div class="body">
     <label class="field"><span>Style</span><select id="style"></select></label>
     <label class="field" title="How a cartoon draws helices"><span>Helix</span><select id="helix"></select></label>
+    <label class="field" title="Where helices and strands come from: auto takes the file's records and geometry for the chains they leave out, file the records alone, compute geometry alone (--ss)"><span>Secondary</span><select id="ss"><option value="auto">auto</option><option value="file">file</option><option value="compute">compute</option></select></label>
     <label class="field" title="How the bases of a nucleic acid are drawn"><span>Bases</span><select id="nucleic"></select></label>
     <label class="field"><span>Ligands</span><select id="ligands"></select></label>
     <label class="field slide" title="Radius of the ligands' sticks and spheres, times this"><span>Ligand size</span><input id="ligandScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
@@ -697,6 +698,7 @@ const handle = async event => {
     read[slot.waters_buried] = m.watersBuried ? 1 : 0;
     read[slot.upright_axis] = m.uprightAxis | 0;
     read[slot.upright_end] = m.uprightEnd === "thick" ? 2 : m.uprightEnd === "thin" ? 1 : 0;
+    read[slot.ss] = Math.max(0, ["auto", "file", "compute"].indexOf(m.ss));
     const where = pass(new TextEncoder().encode(m.watersWhere || ""));
     wasm.zs_waters_where(where[0] || 1, where[1]);
     if (where[0]) wasm.zs_free(where[0], where[1]);
@@ -1735,6 +1737,7 @@ function commandLine() {
   if (uprightAxis()) add("--upright-axis", uprightAxis());
   if (document.getElementById("uprightEnd").value) add("--upright-end", document.getElementById("uprightEnd").value);
   if (centerOn()) add("--center-on", centerOn());
+  if (document.getElementById("ss").value !== "auto") add("--ss", document.getElementById("ss").value);
   if (altloc()) add("--altloc", altloc());
   if (component) add("--component", component);
   for (const name of controls) {
@@ -1936,6 +1939,7 @@ watersburied on/off: only the waters no solvent can reach
 waterswhere <selection> · waterswhere off: only the waters it selects
 centeron <selection> · centeron off: its centre at the middle
 uprightaxis <n> · uprightaxis off · uprightend thin/thick/off
+ss auto/file/compute: helices and strands from the file, geometry or both
 hatchangle A=30,B=120 · hatchangle chains off: chains at angles of their own
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
@@ -2180,6 +2184,15 @@ help shows how one is written.`, true);
     load();
     return say(wanted === "off" ? "No axis stood up." : `upright axis: ${value}`);
   }
+  if (control === "ss") {
+    const wanted = rest.toLowerCase();
+    if (!["auto", "file", "compute"].includes(wanted)) return say(`${verb} takes auto, file or compute.`, true);
+    document.getElementById("ss").value = wanted;
+    load();
+    return say({ auto: "Helices and strands as the file records them, and from geometry where it records none.",
+      file: "Helices and strands as the file records them, and none where it records none.",
+      compute: "Helices and strands from geometry, whatever the file records." }[wanted]);
+  }
   if (control === "uprightend") {
     const wanted = rest.toLowerCase();
     if (!["thin", "thick", "off"].includes(wanted)) return say(`${verb} takes thin, thick or off.`, true);
@@ -2386,6 +2399,7 @@ function load() {
     watersWithin: watersWithin(), along: alongAxis(), altloc: altloc(),
     watersBuried: document.getElementById("watersBuried").checked,
     watersWhere: watersWhere(), uprightAxis: uprightAxis(), uprightEnd: document.getElementById("uprightEnd").value,
+    ss: document.getElementById("ss").value,
   });
 }
 
@@ -4042,7 +4056,7 @@ function wire() {
       box.checked = wanted;
     }
     for (const [id, given] of [["watersWithin", INITIAL.waters_within], ["along", INITIAL.along], ["altloc", INITIAL.altloc],
-      ["watersWhere", INITIAL.waters_where || ""], ["uprightAxis", INITIAL.upright_axis], ["uprightEnd", INITIAL.upright_end || ""]]) {
+      ["watersWhere", INITIAL.waters_where || ""], ["uprightAxis", INITIAL.upright_axis], ["uprightEnd", INITIAL.upright_end || ""], ["ss", INITIAL.ss || "auto"]]) {
       const field = document.getElementById(id), wanted = typeof given === "string" ? given : given > 0 ? String(given) : "";
       if (field.value !== wanted) read = true;
       field.value = wanted;
@@ -4129,6 +4143,7 @@ function wire() {
   document.getElementById("along").addEventListener("change", load);
   document.getElementById("uprightAxis").addEventListener("change", load);
   document.getElementById("uprightEnd").addEventListener("change", load);
+  document.getElementById("ss").addEventListener("change", load);
   document.getElementById("watersWhere").addEventListener("change", () => {
     if (watersWhere()) document.getElementById("waters").checked = true;
     load();
