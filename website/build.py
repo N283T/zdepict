@@ -17,6 +17,7 @@ and sends a link to anything else in the repository to GitHub.
 from __future__ import annotations
 
 import html
+import json
 import posixpath
 import re
 import shutil
@@ -43,6 +44,7 @@ DIST = WEB / "dist"
 # Optional: the artwork pictures made from the originals by
 # scripts/artwork_web.py (not in git; the Docs workflow fetches them).
 ARTWORK_WEB = WEB / "artwork-web"
+ARTWORK_RELEASE = "https://github.com/N283T/zdepict/releases/download/artwork-2026-12"
 
 SITE_URL = "https://n283t.github.io/zdepict/"
 BASE_PATH = "/zdepict/"  # prefix the deployed site lives under (the 404 page uses it)
@@ -424,6 +426,90 @@ class Site:
             self.fill((TEMPLATES / "doc.html").read_text(), values, page.root)
         )
 
+    # ----- the artwork page -----
+
+    def write_artwork(self, page: Page) -> None:
+        """The artwork as a wall of pictures, each opening a panel of details.
+
+        docs/artwork.md is a table of pictures with captions, which is what
+        reads on GitHub. Here the same cells become tiles; the caption, the
+        download and the source go into the panel a tile opens.
+        """
+        text = page.source.read_text()
+        sizes = json.loads((WEB / "data" / "artwork.json").read_text())
+        cell = re.compile(
+            r'<td[^>]*><a href="(artwork/([^"/]+)\.(?:jpg|png))"><img src="[^"]+" alt="[^"]*"></a>'
+            r"<br><b>(.*?)</b><br>(.*?)</td>",
+            re.DOTALL,
+        )
+        pieces, tiles = [], []
+        for href, name, title, rest in cell.findall(text):
+            parts = rest.split("<br>")
+            kind = re.sub(r"<[^>]+>", "", parts[0]).strip()
+            structures = options = ""
+            for part in parts[1:]:
+                inner = re.sub(r"</?sub>", "", part).strip()
+                if inner.startswith("<code>"):
+                    options = re.sub(r"</?code>", "", inner)
+                else:
+                    structures = inner
+            info = sizes.get(name)
+            if info is None:
+                self.errors.append(
+                    f"artwork: {name} is not in website/data/artwork.json"
+                )
+                continue
+            thumb = self.resolve(href, page, "src")
+            full = self.resolve(href, page, "href")
+            piece = {
+                "id": name,
+                "title": html.unescape(title),
+                "kind": html.unescape(kind),
+                "structures": html.unescape(structures),
+                "options": html.unescape(options),
+                "thumb": html.unescape(thumb),
+                "full": html.unescape(full),
+                "width": info["width"],
+                "height": info["height"],
+            }
+            if rnd := info.get("round"):
+                piece["zip"] = f"{ARTWORK_RELEASE}/zdepict-artwork-sources-{rnd}.zip"
+                piece["zipname"] = f"zdepict-artwork-sources-{rnd}.zip"
+                piece["html"] = info.get("html", "")
+            pieces.append(piece)
+            tiles.append(
+                f'    <li><a class="tile" href="{full}" data-piece="{name}">'
+                f'<img loading="lazy" decoding="async" src="{thumb}" width="{info["width"]}" '
+                f'height="{info["height"]}" alt="{title}"><span class="tile__name">{title}</span></a></li>'
+            )
+        if len(pieces) != text.count('<a href="artwork/'):
+            self.errors.append(
+                "artwork: a table cell of docs/artwork.md was not understood"
+            )
+
+        intro = text.split("\n## ", 1)[0].split("\n", 1)[1]
+        about = self.rewrite_urls(self.md.render(intro), page)
+        values = {
+            "root": page.root,
+            "version": self.version,
+            "title": "Artwork · zdepict",
+            "desc": f"{len(pieces)} posters, covers, stickers and other pieces made with zdepict.",
+            "menu_hidden": " hidden",
+        } | self.nav_values("artwork")
+        values |= self.chrome(values, page.root)
+        values |= {
+            "count": str(len(pieces)),
+            "tiles": "\n".join(tiles),
+            "about": about,
+            # "</" must not end the script element early.
+            "data": json.dumps(pieces, ensure_ascii=False).replace("</", "<\\/"),
+        }
+        out_dir = DIST / page.path
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "index.html").write_text(
+            self.fill((TEMPLATES / "artwork.html").read_text(), values, page.root)
+        )
+
     def write_landing(self) -> None:
         root = "./"
         values = {
@@ -508,7 +594,10 @@ class Site:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ARTWORK_WEB / web, dest)
         for page in self.pages.values():
-            self.write_doc(page)
+            if page.doc_id == "artwork":
+                self.write_artwork(page)
+            else:
+                self.write_doc(page)
         self.write_landing()
         if self.errors:
             raise SystemExit("landing page:\n  " + "\n  ".join(self.errors))
