@@ -1921,6 +1921,24 @@ code .nw {
   gap: 10px;
 }
 
+.piece__acts {
+  align-items: center;
+}
+
+.piece__dl {
+  flex-basis: 100%;
+}
+
+.piece__acts .cut {
+  padding: 10px 16px;
+  border: 0;
+  cursor: pointer;
+}
+
+.piece__src {
+  margin-left: auto;
+}
+
 .piece__note {
   margin: 0;
   font-size: 12.5px;

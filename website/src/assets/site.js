@@ -91,9 +91,10 @@
       panel.querySelector('[data-piece-row="structures"]').hidden = !p.structures;
       panel.querySelector('[data-piece-row="options"]').hidden = !p.options;
       $("size").textContent = `${p.width} × ${p.height} px`;
-      const dl = $("download");
-      dl.href = p.full;
-      dl.setAttribute("download", p.full.split("/").pop());
+      $("png").href = p.png;
+      const webp = $("webp");
+      webp.href = p.full;
+      webp.setAttribute("download", `${p.id}.webp`);
       const src = $("source");
       const note = $("note");
       src.hidden = !p.zip;
@@ -116,6 +117,32 @@
       if (!tile || e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
       show(at.get(tile.dataset.piece));
+    });
+    // JPG is made here from the full-size picture; JPEG has no transparency,
+    // so a see-through background becomes white.
+    $("jpg").addEventListener("click", async () => {
+      const p = pieces[shown];
+      const img = new Image();
+      img.src = p.full;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0);
+      canvas.toBlob(
+        (blob) => {
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = `${p.id}.jpg`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        },
+        "image/jpeg",
+        0.92,
+      );
     });
     $("prev").addEventListener("click", () => show(shown - 1));
     $("next").addEventListener("click", () => show(shown + 1));
