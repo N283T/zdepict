@@ -47,6 +47,23 @@ jobs:
       # The pictures of the home page are checked in (website/static/img/home,
       # drawn by website/scripts/pictures.sh from local copies of the archives);
       # the docs' own pictures and the viewer page come from docs/.
+      # The artwork page shows pictures made from the full-size originals
+      # (website/scripts/artwork_web.py), kept as an asset of the artwork
+      # release, not in git. Without them the build falls back to the small
+      # pictures of docs/artwork, so a failed download does not stop the site.
+      - name: Fetch the artwork pictures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download artwork-2026-12 --repo "${GITHUB_REPOSITORY}" \
+               --pattern zdepict-artwork-web.zip --dir "${RUNNER_TEMP}"; then
+            mkdir -p website/artwork-web
+            unzip -q "${RUNNER_TEMP}/zdepict-artwork-web.zip" -d website/artwork-web
+            ls website/artwork-web/full | wc -l
+          else
+            echo "::warning::artwork pictures not fetched; using docs/artwork"
+          fi
+
       - name: Build site
         run: uv run website/build.py
 

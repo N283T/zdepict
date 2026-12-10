@@ -52,3 +52,19 @@ MMCIF_DIR=/path/to/mmCIF CCD_FILE=/path/to/components.cif.gz AFDB_DIR=/path/to/a
 ## Deploying
 
 `.github/workflows/docs.yml` builds and checks the site on pull requests that touch it, and on pushes to `main` also deploys it to GitHub Pages. Pages must be enabled with GitHub Actions as its source (Settings, Pages, Build and deployment, Source: GitHub Actions).
+
+## Artwork pictures
+
+The repository's `docs/artwork/` holds small JPEGs, so the page reads on
+GitHub. The site shows better ones: when `website/artwork-web/` exists (it is
+not in git), the build takes each artwork picture from there, a small WebP for
+the grid and a full-size one behind the link. The Docs workflow fetches them
+from the `zdepict-artwork-web.zip` asset of the `artwork-2026-12` release.
+
+To make that archive again after adding artwork, unpack the release's
+`zdepict-artwork-finals.zip` (plus the new originals, as
+`finals/<set>/<name>.png`) and run
+
+    uv run website/scripts/artwork_web.py <finals> website/artwork-web
+    (cd website/artwork-web && zip -r -0 ../../zdepict-artwork-web.zip full thumb)
+    gh release upload artwork-2026-12 zdepict-artwork-web.zip --clobber

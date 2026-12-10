@@ -40,6 +40,9 @@ STATIC = WEB / "static"
 SRC = WEB / "src"
 TEMPLATES = WEB / "templates"
 DIST = WEB / "dist"
+# Optional: the artwork pictures made from the originals by
+# scripts/artwork_web.py (not in git; the Docs workflow fetches them).
+ARTWORK_WEB = WEB / "artwork-web"
 
 SITE_URL = "https://n283t.github.io/zdepict/"
 BASE_PATH = "/zdepict/"  # prefix the deployed site lives under (the 404 page uses it)
@@ -230,10 +233,13 @@ class Site:
         self.errors: list[str] = []
         # Files of docs/ that pages show or link to, by repository path.
         self.media: set[str] = set()
+        # Artwork pictures taken from website/artwork-web/ instead, by the
+        # path they have there ("full/<name>.webp", "thumb/<name>.webp").
+        self.artwork_web: set[str] = set()
 
     # ----- links -----
 
-    def resolve(self, href: str, page: Page) -> str:
+    def resolve(self, href: str, page: Page, attr: str = "href") -> str:
         """Rewrite a link or picture URL of a doc to one relative to its page.
 
         Relative URLs are read from docs/, where the repository's docs are
@@ -258,6 +264,16 @@ class Site:
         if path == VIEWER.relative_to(REPO).as_posix():
             return page.root + "viewer/" + anchor
         file = REPO / path
+        # The repository's artwork pictures are small JPEGs, so that the page
+        # reads on GitHub. Where website/artwork-web/ has the picture made
+        # from the original, the site shows that: a small one in the grid
+        # (src) and the full-size one behind the link (href).
+        if path.startswith("docs/artwork/") and file.is_file():
+            kind = "thumb" if attr == "src" else "full"
+            web = f"{kind}/{file.stem}.webp"
+            if (ARTWORK_WEB / web).is_file():
+                self.artwork_web.add(web)
+                return page.root + "artwork/" + quote(web) + anchor
         if path.startswith("docs/") and file.is_file():
             self.media.add(path)
             return page.root + quote(path) + anchor
@@ -270,7 +286,7 @@ class Site:
     def rewrite_urls(self, body: str, page: Page) -> str:
         def sub(m: re.Match) -> str:
             attr, url = m.groups()
-            return f'{attr}="{self.resolve(url, page)}"'
+            return f'{attr}="{self.resolve(url, page, attr)}"'
 
         body = URL_ATTR.sub(sub, body)
         # Pictures below the fold load as they come into view.
@@ -487,6 +503,10 @@ class Site:
             dest = DIST / path
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO / path, dest)
+        for web in sorted(self.artwork_web):
+            dest = DIST / "artwork" / web
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ARTWORK_WEB / web, dest)
         for page in self.pages.values():
             self.write_doc(page)
         self.write_landing()
@@ -497,6 +517,10 @@ class Site:
             f"built {1 + len(self.pages)} pages and the viewer, "
             f"{len(self.media)} pictures from docs/ -> {DIST.relative_to(REPO)}"
         )
+        if self.artwork_web:
+            print(f"{len(self.artwork_web)} artwork pictures from website/artwork-web/")
+        else:
+            print("artwork: the repository's small pictures (no website/artwork-web/)")
 
 
 if __name__ == "__main__":
