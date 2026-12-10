@@ -87,22 +87,36 @@ pub const Initial = struct {
     /// With `waters`: keep only those this near the polymer, in
     /// Angstroms; 0 keeps them all.
     waters_within: f32 = 0,
+    /// With `waters`: keep only the buried ones.
+    waters_buried: bool = false,
     /// Component ids of the ligands not drawn.
     hidden_ligands: []const []const u8 = &.{},
     /// Multiplies the radius of the waters' balls; 0 for the ligands'.
     water_scale: f32 = 0,
     /// The alternate location drawn, or empty for the first.
     altloc: []const u8 = "",
+    /// With `waters`: the selection of the waters kept, or empty for all.
+    waters_where: []const u8 = "",
+    /// The selection whose centre is put at the middle, or empty.
+    center_on: []const u8 = "",
+    /// The order of the axis stood up the picture; 0 for none.
+    upright_axis: u32 = 0,
+    /// `--upright-end`: "thin", "thick", or empty where it is not given.
+    upright_end: []const u8 = "",
     /// The colours of the chains of a ring in turn.
     ring_colors: Colors = .{},
     /// The colours of the copies of an assembly in turn.
     copy_colors: Colors = .{},
     /// The comic look in two tones.
     dots_pure: bool = false,
+    /// A mirror image (`--mirror`).
+    mirror: bool = false,
     /// The hatch look's lines laid by the light.
     hatch_invert: bool = false,
     /// The angle of the hatch look's first lines, in degrees.
     hatch_angle: f32 = 45,
+    /// That angle on chains of their own.
+    hatch_angles: []const style.HatchAngle = &.{},
     /// 0xRRGGBB: the paper the hatch look prints on.
     hatch_paper: ?u32 = null,
     /// 0xRRGGBB: the ink of every look's outline.
@@ -205,10 +219,15 @@ test "a page opens with the ligand and glass settings it was written with" {
         .hatch_color = 0x2f4f8f,
         .along = 5,
         .waters_within = 3.5,
+        .waters_buried = true,
         .over_color = 0xff20c0,
         .over_scale = 2,
         .water_scale = 0.5,
         .altloc = "B",
+        .waters_where = "within 5 of :HEM",
+        .center_on = ":HEM",
+        .upright_axis = 3,
+        .upright_end = "thick",
         .ring_colors = .{ .list = &.{ .{ 0xd0, 0x4a, 0x4a }, .{ 0xc8, 0xc8, 0xc8 } } },
         .hatch_paper = 0xffffff,
         .outline_color = 0x102040,
@@ -216,7 +235,9 @@ test "a page opens with the ligand and glass settings it was written with" {
         .background = 0x2a2d34,
         .dots_pure = true,
         .hatch_invert = true,
+        .mirror = true,
         .hatch_angle = 30,
+        .hatch_angles = &.{.{ .asym = "B", .angle = 120 }},
     });
     const page = out.written();
     for ([_][]const u8{
@@ -238,10 +259,15 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"hatch_color\":3100559",
         "\"along\":5",
         "\"waters_within\":3.5",
+        "\"waters_buried\":true",
         "\"over_color\":16720064",
         "\"over_scale\":2",
         "\"water_scale\":0.5",
         "\"altloc\":\"B\"",
+        "\"waters_where\":\"within 5 of :HEM\"",
+        "\"center_on\":\":HEM\"",
+        "\"upright_axis\":3",
+        "\"upright_end\":\"thick\"",
         "\"ring_colors\":[13650506,13158600]",
         "\"hatch_paper\":16777215",
         "\"outline_color\":1056832",
@@ -249,7 +275,9 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"background\":2764084",
         "\"dots_pure\":true",
         "\"hatch_invert\":true",
+        "\"mirror\":true",
         "\"hatch_angle\":30",
+        "\"hatch_angles\":[{\"id\":\"B\",\"angle\":120}]",
     }) |wanted| {
         try std.testing.expect(std.mem.indexOf(u8, page, wanted) != null);
     }

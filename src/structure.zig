@@ -472,6 +472,113 @@ pub const Structure = struct {
         try self.keepWaters(scratch, keeps);
     }
 
+    /// The number of points on a water's sphere `keepWatersBuried` tries.
+    pub const buried_points = 10_000;
+    /// The radius of the solvent probe, in Angstrom.
+    pub const probe_radius = 1.4;
+
+    /// Bondi's van der Waals radius of an element (C, N, O, S), and 1.80
+    /// Angstrom for every other.
+    pub fn buriedRadius(element: [2]u8) f64 {
+        return switch (element[0]) {
+            'C' => if (element[1] == ' ') 1.70 else 1.80,
+            'N' => if (element[1] == ' ') 1.55 else 1.80,
+            'O' => if (element[1] == ' ') 1.52 else 1.80,
+            else => 1.80,
+        };
+    }
+
+    /// Keeps only the buried waters: those whose oxygen has no surface a
+    /// solvent molecule can touch when the other atoms are there. It is
+    /// the method of Shrake and Rupley: `points` points (golden-spiral,
+    /// the same every time) on the sphere of the water's oxygen, 1.52
+    /// Angstrom, grown by the probe's 1.4, and a water is buried when
+    /// every one of them lies inside some atom's sphere grown by the
+    /// probe too. The atoms are every atom that is not a water (radii from
+    /// `buriedRadius`); the other waters stand aside, so that the water
+    /// in a cavity full of water is buried as well.
+    pub fn keepWatersBuried(self: *Structure, scratch: Allocator, points: usize) Allocator.Error!void {
+        const reach = 1.52 + probe_radius;
+        // Two spheres meet only within this: the water's and the largest
+        // atom's, each grown by the probe.
+        const side: f64 = reach + 1.80 + probe_radius;
+        const Cell = [3]i64;
+        const cellOf = struct {
+            fn f(p: [3]f64, size: f64) Cell {
+                return .{ @intFromFloat(@floor(p[0] / size)), @intFromFloat(@floor(p[1] / size)), @intFromFloat(@floor(p[2] / size)) };
+            }
+        }.f;
+        const wide = struct {
+            fn f(p: Vec3) [3]f64 {
+                return .{ p[0], p[1], p[2] };
+            }
+        }.f;
+        var cells: std.AutoHashMapUnmanaged(Cell, std.ArrayList(u32)) = .empty;
+        defer {
+            var lists = cells.valueIterator();
+            while (lists.next()) |list| list.deinit(scratch);
+            cells.deinit(scratch);
+        }
+        var any_water = false;
+        for (self.atoms, 0..) |atom, i| {
+            if (isWater(atom)) {
+                any_water = true;
+                continue;
+            }
+            const entry = try cells.getOrPut(scratch, cellOf(wide(atom.pos), side));
+            if (!entry.found_existing) entry.value_ptr.* = .empty;
+            try entry.value_ptr.append(scratch, @intCast(i));
+        }
+        if (!any_water) return;
+        // The points, from pole to pole round a golden-angle spiral.
+        const dots = try scratch.alloc([3]f64, @max(points, 1));
+        defer scratch.free(dots);
+        const turn = std.math.pi * (3 - @sqrt(5.0));
+        for (dots, 0..) |*dot, k| {
+            const kf: f64 = @floatFromInt(k);
+            const y = 1 - (kf + 0.5) * 2 / @as(f64, @floatFromInt(dots.len));
+            const r = @sqrt(1 - y * y);
+            dot.* = .{ @cos(kf * turn) * r, y, @sin(kf * turn) * r };
+        }
+        // The atoms whose grown spheres reach the water's, their centres
+        // and their grown radii squared.
+        var near: std.ArrayList(struct { at: [3]f64, r2: f64 }) = .empty;
+        defer near.deinit(scratch);
+        const keeps = try scratch.alloc(bool, self.atoms.len);
+        defer scratch.free(keeps);
+        for (self.atoms, keeps) |atom, *keep| {
+            if (!isWater(atom)) {
+                keep.* = true;
+                continue;
+            }
+            const c = wide(atom.pos);
+            near.clearRetainingCapacity();
+            const at = cellOf(c, side);
+            for (0..27) |k| {
+                const offset: Cell = .{ @as(i64, @intCast(k % 3)) - 1, @as(i64, @intCast(k / 3 % 3)) - 1, @as(i64, @intCast(k / 9)) - 1 };
+                const list = cells.get(.{ at[0] + offset[0], at[1] + offset[1], at[2] + offset[2] }) orelse continue;
+                for (list.items) |index| {
+                    const other = wide(self.atoms[index].pos);
+                    const grown = buriedRadius(self.atoms[index].element) + probe_radius;
+                    const d = @sqrt((c[0] - other[0]) * (c[0] - other[0]) + (c[1] - other[1]) * (c[1] - other[1]) + (c[2] - other[2]) * (c[2] - other[2]));
+                    if (d < reach + grown) try near.append(scratch, .{ .at = other, .r2 = grown * grown });
+                }
+            }
+            // Buried until a point is found outside every grown sphere.
+            keep.* = for (dots) |dot| {
+                const p: [3]f64 = .{ c[0] + reach * dot[0], c[1] + reach * dot[1], c[2] + reach * dot[2] };
+                const open = for (near.items) |one| {
+                    const dx = p[0] - one.at[0];
+                    const dy = p[1] - one.at[1];
+                    const dz = p[2] - one.at[2];
+                    if (dx * dx + dy * dy + dz * dz < one.r2) break false;
+                } else true;
+                if (open) break false;
+            } else true;
+        }
+        try self.keepWaters(scratch, keeps);
+    }
+
     /// Leaves out the waters (`isWater`) that `keep`, true or false for
     /// each atom, does not keep; the links of the rest are kept, between
     /// the same atoms.

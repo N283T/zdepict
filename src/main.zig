@@ -227,8 +227,12 @@ const usage =
     \\      --waters-where <selection>
     \\                          Draw only the waters a selection selects,
     \\                          such as 'within 5 of :HEM' or
-    \\                          ':2001-2010' (implies --waters; not in the
-    \\                          viewer)
+    \\                          ':2001-2010' (implies --waters)
+    \\      --waters-buried     Draw only the buried waters, those with no
+    \\                          surface a 1.4 A probe can reach past the
+    \\                          other atoms (implies --waters; with
+    \\                          --waters-within and --waters-where, a water
+    \\                          must pass all)
     \\      --hide-ligands <ids>
     \\                          Do not draw the ligands with these chemical
     \\                          component ids, such as 'OLA,PEG,SO4'
@@ -261,6 +265,8 @@ const usage =
     \\                          (implies --upright)
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
+    \\      --mirror            Flip the finished view left for right: a
+    \\                          mirror image, of the wrong handedness
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
     \\      --pan <x,y>         Move the picture right and down by these parts
     \\                          of its width and height, such as 0.1,-0.05,
@@ -371,7 +377,10 @@ const usage =
     \\                          --hatch-color on a dark --background
     \\      --hatch-angle <deg> Angle of the hatch look's first set of
     \\                          lines; the second crosses it and the third
-    \\                          runs 45 degrees below it (default: 45)
+    \\                          runs 45 degrees below it (default: 45).
+    \\                          Also by chain, as --chain-color names them,
+    \\                          such as 'A=30,B=120' ('*' every chain not
+    \\                          named)
     \\      --glow <0-8>        Reach of the glow of the neon look, as a
     \\                          multiple of its own; 0 is none (default: 1)
     \\      --no-shadow         No drop shadow
@@ -455,6 +464,9 @@ const Args = struct {
     ring_colors: [64]zdepict.style.Rgb = undefined,
     /// What `options.draw.copy_colors` points into.
     copy_colors: [64]zdepict.style.Rgb = undefined,
+    /// What `options.draw.hatch_angles` points into.
+    hatch_angles: [zdepict.style.max_hatch_angles]zdepict.style.HatchAngle = undefined,
+    hatch_angle_count: usize = 0,
     element_colors: [32]zdepict.style.ElementColor = undefined,
     element_color_count: usize = 0,
     chain_styles: [max_chain_colors]zdepict.style.ChainStyle = undefined,
@@ -975,9 +987,23 @@ fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         }
         o.draw.copy_colors = args.copy_colors[0..count];
     } else if (eql(u8, name, "--hatch-angle")) {
-        const v = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(v >= -360 and v <= 360)) return false;
-        o.hatch_angle = v;
+        if (std.mem.indexOfScalar(u8, value, '=') == null) {
+            o.hatch_angle = parseAngle(value) orelse return false;
+            return true;
+        }
+        // By chain, as `--chain-color` names them.
+        const Add = struct {
+            args: *Args,
+            fn add(self: @This(), id: []const u8, given: []const u8) bool {
+                const a = self.args;
+                if (a.hatch_angle_count == a.hatch_angles.len) return false;
+                a.hatch_angles[a.hatch_angle_count] = .{ .asym = id, .angle = parseAngle(given) orelse return false };
+                a.hatch_angle_count += 1;
+                return true;
+            }
+        };
+        if (!forEachPair(value, Add{ .args = args })) return false;
+        o.draw.hatch_angles = args.hatch_angles[0..args.hatch_angle_count];
     } else if (eql(u8, name, "--hatch-lines")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -1197,6 +1223,7 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
 fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     if (summary.scale <= 0) return;
     fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
+    if (summary.mirror) fail(io, "{s}: a mirror image, left for right: its handedness is the wrong one", .{name});
     const width: f32 = @floatFromInt(summary.width);
     const height: f32 = @floatFromInt(summary.height);
     fail(io, "{s}: {d:.1} x {d:.1} Angstrom across the picture", .{ name, width / summary.scale, height / summary.scale });
@@ -1250,6 +1277,8 @@ pub fn main(init: std.process.Init) !u8 {
             return Exit.success;
         } else if (eql(u8, arg, "-v") or eql(u8, arg, "--verbose")) {
             args.verbose = true;
+        } else if (eql(u8, arg, "--waters-buried")) {
+            args.options.waters_buried = true;
         } else if (eql(u8, arg, "--waters")) {
             args.options.waters = true;
         } else if (eql(u8, arg, "--upright")) {
@@ -1275,6 +1304,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.dots_pure = true;
         } else if (eql(u8, arg, "--hatch-invert")) {
             args.options.hatch_invert = true;
+        } else if (eql(u8, arg, "--mirror")) {
+            args.options.mirror = true;
         } else if (eql(u8, arg, "--no-shadow")) {
             args.options.shadow = false;
         } else if (eql(u8, arg, "--no-align")) {
@@ -1612,14 +1643,23 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .hatch_color = if (options.hatch_color) |rgb| zdepict.style.pack(rgb) else null,
         .along = options.along orelse 0,
         .waters_within = options.waters_within orelse 0,
+        .waters_buried = options.waters_buried,
         .water_scale = options.draw.water_scale orelse 0,
         .altloc = options.altloc orelse "",
+        .waters_where = options.waters_where,
+        .center_on = options.center_on,
+        .upright_axis = options.upright_axis orelse 0,
+        // Settled: the axis's end, or that of --upright where it differs
+        // from the usual thin one.
+        .upright_end = if (options.axis_end) |thick| (if (thick) "thick" else "thin") else if (options.upright and options.stand.thick_up) "thick" else "",
         .ring_colors = .{ .list = options.draw.ring_colors },
         .copy_colors = .{ .list = options.draw.copy_colors },
         .background = if (options.background) |rgb| zdepict.style.pack(rgb) else null,
         .dots_pure = options.dots_pure,
         .hatch_invert = options.hatch_invert,
+        .mirror = options.mirror,
         .hatch_angle = options.hatch_angle,
+        .hatch_angles = options.draw.hatch_angles,
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
         .outline_color = if (options.ink) |rgb| zdepict.style.pack(rgb) else null,
         .over = options.over,
@@ -1852,6 +1892,34 @@ test "style hidden leaves the chains to --chain-style and --style-where, and the
     try std.testing.expect(apply(&own, "--chain-style", "*=hidden"));
     try std.testing.expect(settle(&own));
     try std.testing.expect(!own.options.draw.chainEntry("B", 1).?.ligands);
+}
+
+/// An angle in degrees, -360 to 360.
+fn parseAngle(text: []const u8) ?f32 {
+    const v = std.fmt.parseFloat(f32, std.mem.trim(u8, text, " ")) catch return null;
+    return if (v >= -360 and v <= 360) v else null;
+}
+
+test "a hatch angle is one number, or given chain by chain" {
+    var args: Args = .{};
+    try std.testing.expect(apply(&args, "--hatch-angle", "30"));
+    try std.testing.expectEqual(@as(f32, 30), args.options.hatch_angle);
+    try std.testing.expect(apply(&args, "--hatch-angle", "A,B=120,*=-15,C#2=60"));
+    const draw = args.options.draw;
+    try std.testing.expectEqual(@as(usize, 4), draw.hatch_angles.len);
+    try std.testing.expectEqual(@as(f32, 120), draw.hatch_angles[draw.hatchClass("A", 1) - 1].angle);
+    try std.testing.expectEqual(@as(f32, 120), draw.hatch_angles[draw.hatchClass("B", 3) - 1].angle);
+    try std.testing.expectEqual(@as(f32, -15), draw.hatch_angles[draw.hatchClass("C", 1) - 1].angle);
+    try std.testing.expectEqual(@as(f32, 60), draw.hatch_angles[draw.hatchClass("C", 2) - 1].angle);
+    // The plain angle is left as it was.
+    try std.testing.expectEqual(@as(f32, 30), args.options.hatch_angle);
+    try std.testing.expect(!apply(&args, "--hatch-angle", "A=400"));
+    try std.testing.expect(!apply(&args, "--hatch-angle", "A=x"));
+    try std.testing.expect(!apply(&args, "--hatch-angle", "500"));
+    // Without a `*`, a chain not named is of no class.
+    var named: Args = .{};
+    try std.testing.expect(apply(&named, "--hatch-angle", "A=10"));
+    try std.testing.expectEqual(@as(u8, 0), named.options.draw.hatchClass("B", 1));
 }
 
 fn parseSize(text: []const u8) ?u32 {

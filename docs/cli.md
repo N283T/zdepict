@@ -233,8 +233,12 @@ Drawing:
       --waters-where <selection>
                           Draw only the waters a selection selects,
                           such as 'within 5 of :HEM' or
-                          ':2001-2010' (implies --waters; not in the
-                          viewer)
+                          ':2001-2010' (implies --waters)
+      --waters-buried     Draw only the buried waters, those with no
+                          surface a 1.4 A probe can reach past the
+                          other atoms (implies --waters; with
+                          --waters-within and --waters-where, a water
+                          must pass all)
       --hide-ligands <ids>
                           Do not draw the ligands with these chemical
                           component ids, such as 'OLA,PEG,SO4'
@@ -267,6 +271,8 @@ Drawing:
                           (implies --upright)
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
+      --mirror            Flip the finished view left for right: a
+                          mirror image, of the wrong handedness
       --zoom <factor>     Enlarge about the centre (default: 1)
       --pan <x,y>         Move the picture right and down by these parts
                           of its width and height, such as 0.1,-0.05,
@@ -377,7 +383,10 @@ PNG only:
                           --hatch-color on a dark --background
       --hatch-angle <deg> Angle of the hatch look's first set of
                           lines; the second crosses it and the third
-                          runs 45 degrees below it (default: 45)
+                          runs 45 degrees below it (default: 45).
+                          Also by chain, as --chain-color names them,
+                          such as 'A=30,B=120' ('*' every chain not
+                          named)
       --glow <0-8>        Reach of the glow of the neon look, as a
                           multiple of its own; 0 is none (default: 1)
       --no-shadow         No drop shadow
@@ -682,7 +691,45 @@ included, so `within` reaches from the waters as from anything else; it
 leaves the other atoms as they are. With `--waters-within` too, a water
 is kept only where both keep it. A selection that selects no water is
 warned of where it selects nothing at all. It applies to the PNG and SVG
-pictures, not yet to the viewer.
+pictures and to the viewer, where it is Waters where under Structure (or
+the typed command `waterswhere 'within 5 of :HEM'`), read with the file.
+
+`--waters-buried` keeps only the buried waters, and implies `--waters`.
+A water is buried when no solvent molecule can touch its oxygen past the
+other atoms: its solvent-accessible surface is zero. That is found as
+Shrake and Rupley found it. 10,000 points are laid on a sphere round the
+oxygen, on a golden-angle spiral that is the same every time. The
+sphere's radius is the oxygen's (1.52 A) plus a 1.4 A probe. Each other
+atom's sphere is grown by the probe too, and a point inside one is
+covered; the water is buried when every point is covered. The radii are
+Bondi's: carbon 1.70, nitrogen 1.55, oxygen 1.52 and every other element
+1.80 A, metals and sulphur included. Hydrogens are not read, so they do
+not count.
+
+The atoms that cover a water are all the atoms that are not water, as
+the entry is read: polymer and ligand alike, in the first model and at
+the alternate location drawn, and with `--assembly` every copy, so that
+a water between two copies is buried by both. Chains and ligands left
+out of the picture by `--chain-style` or `--hide-ligands` still count,
+since being drawn does not move them. The other waters do not count: a
+water in a cavity full of water is buried when the cavity is closed,
+and a cage of waters alone buries nothing. Neither does the crystal's
+lattice, so a water between symmetry mates is not buried unless
+`--assembly` builds them.
+
+Near zero the count depends on the number of points. A water whose
+open surface is smaller than one point's share (about 0.01 A² at 10,000)
+counts as buried, and a few waters are open by a few hundredths of an A²
+only. With 400 points, 1gqv, 1g6x, 6jgi, 3m5q and 4awt have 1, 2, 13,
+23 and 30 buried waters. With 10,000 they have 0, 1, 10, 22 and 29,
+which are also the counts at more points still. A point found open ends
+the search for that water, so the cost falls on the buried waters and is
+small: a few milliseconds for those entries.
+
+With `--waters-within` and `--waters-where`, a water is kept only when
+each of them keeps it, and `--list` gives the number kept on its
+`waters` line, as it does for those two. In the viewer it is Buried
+waters only under Structure, or the typed command `watersburied on`.
 
 In a selection the waters are `:HOH`, and ions are their own word:
 `ligand` names the hetero groups of several atoms, `ion` those of one, and
@@ -1169,6 +1216,16 @@ coarser `--hatch-lines` or a lower `--contrast` thins it there.
 degrees, anticlockwise from level, the second crosses it at 120 and the
 third runs at -15 (45 degrees below the first); the default, 45, gives
 the first rising to the right, the second falling, and the third level.
+Given by chain, `--hatch-angle 'A=30,B=120'` hatches each chain at its
+own angle, so that chains of one colour still tell apart where they
+touch; the chains are named as `--chain-color` names them (`A,B=30` or
+`A+B=30` for several, `A#2=120` for one copy of an assembly, `*=0` for
+every chain not named), and a chain not named keeps the plain angle,
+which can be given too, as another `--hatch-angle 60`. A surface is
+hatched by the chain under each point of it (all at the plain angle with
+`--one-surface`), a ligand by the chain it is filed under, and the
+`--compound` drawings at the plain angle. At most 127 chains can be
+named.
 `--hatch-invert` lays the lines by the light instead of the shade, as
 scraperboard does: none where the surface faces from the light, and
 more, crossing, where it faces into it, and fewer into the distance,
@@ -1179,10 +1236,15 @@ paper, such as `--hatch-invert --background '#1d1b1a' --hatch-color
 however high it is, they stop at the width they have at a shade of 0.9,
 three crossing sets with the paper showing between them, so that the most
 brightly lit faces are a fine lattice and not solid blobs of light. The
-outline around the shapes keeps the light ink; a crease within a shape,
-where one fold of the surface lies over another, is cut in the paper's
-colour instead, as a groove in the board, so that it shows as a dark line
-across the light lines rather than a thin light crack.
+outline around the shapes keeps the light ink; a crease within a broad
+shape, a cartoon, a tube or a surface (and the spheres of `--style atoms`
+or `--ligands spheres`), where one fold lies over another, is cut in the
+paper's colour instead, as a groove in the board, so that it shows as a
+dark line across the light lines rather than a thin light crack. Balls
+and sticks are too thin for grooves: cut between every ball and its
+sticks they would leave a ligand or a side chain a dark smudge, so their
+creases keep the light ink, and so does the outline of a ball or stick
+where it lies in front of a broad shape.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's
@@ -1257,7 +1319,27 @@ mean of their positions, at the middle of the picture, at whatever
 is `--zoom 3 --center-on ':VIA'` without working out a pan. `--pan` then
 moves it from there. A selection that selects nothing is warned of and
 leaves the picture as it was. It applies to PNG (and `--where`), not to
-SVG.
+SVG. The viewer has it as Centre on under Structure (or the typed command
+`centeron :VIA`), in the still picture and the moving one, which turns
+about that centre.
+
+`--mirror` flips the finished view left for right, as a looking glass
+would. The picture it makes is not the molecule: a mirror image has the
+wrong handedness, so its helices turn left-handed and its amino acids
+are D, and no turn of the real molecule looks like it. It is for a pair
+of pictures that face each other, or a page laid out the other way
+round, not for showing the structure as it is. It applies after
+`--rotate`, `--upright`, `--along` and the rest of the view, and before
+`--zoom` and `--pan`, so `--pan 0.1,0` still moves the picture to the
+right; a movie is the mirror image of the same movie unflipped, so a
+spin turns the other way. The light, the shadow, the hatch's lines and
+the comic look's dots stay as they are in any picture (lit from the
+upper left), so the picture is not the plain picture's pixels reversed.
+Text is not reversed: `--where` and its kin give the places of atoms in
+the mirrored picture, `-v` says it is a mirror image and gives the
+places of what it reports there too. `--mirror` applies to PNG, SVG and
+the movies; the viewer has it as Mirror under Structure, and there a
+drag turns the picture the way the mouse moves.
 
 The view is chosen from the structure alone, never from the picture's
 size: `--width` and `--height` set only the scale it is fitted at. So
@@ -1357,6 +1439,12 @@ the cup up, whichever way the automatic view had it. With
 `--upright-axis`, `--upright-end` no longer implies `--upright`; given
 with `--upright` too, it is the end `--upright` stands up, as before, and
 the axis keeps the end nearer the top.
+
+The viewer has both under Structure, as Upright axis and Upright end (or
+the typed commands `uprightaxis 8` and `uprightend thick`), and they read
+the file again as Along axis does. Where there is no axis of that order,
+or it is the one Along axis looks down, the viewer does not stop as the
+command line does: it stands no axis up and says why in its corner.
 
 `--scale` sets the picture's scale in pixels per Angstrom instead of
 fitting it, so that pictures of different structures can be laid side by
@@ -1532,6 +1620,8 @@ the mean of the atoms of its residue or chain copy. So a script can tell
 a label on the near face of a molecule from one whose atoms are behind
 it, and leave out or dim the latter, and get a ligand's or a chain's
 B-factor as well as its place. Of a chemical component it adds nothing.
+The viewer writes no `--where` lines (it has none of the four options),
+so it has no `--where-depth` either.
 
 ```text
 $ zdepict 1udt.cif.gz --where-centroid ':VIA,817' --where-depth -o 1udt.png

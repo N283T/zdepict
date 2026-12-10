@@ -374,9 +374,14 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field slide" title="Radius of the tube of the backbone style, times this; fine filaments at the left"><span>Tube size</span><input id="backboneScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="How smooth the surface is: fewer, rounder lobes to the right, close to the atoms at the left"><span>Smoothness</span><input id="surfaceSmooth" type="range" min="0.5" max="6" step="0.05" value="1"><output></output></label>
     <div class="acts"><label class="check" title="Turn the picture so that what is drawn is taller than wide, its thinner end up"><input id="upright" type="checkbox"> Upright</label><span style="flex:1"></span>
+      <label class="check" title="Flip the picture left for right: a mirror image, of the wrong handedness (--mirror)"><input id="mirror" type="checkbox"> Mirror</label><span style="flex:1"></span>
       <label class="check" title="Draw the water of a crystal structure as small balls"><input id="waters" type="checkbox"> Waters</label></div>
     <label class="field" title="Keep only the waters this near the polymer, in Angstroms, such as 3.5 for the first shell; empty for all. With Waters"><span>Waters within</span><input id="watersWithin" type="number" min="0" max="100" step="0.5" placeholder="all"></label>
+    <div class="acts"><label class="check" title="Keep only the buried waters: those with no surface a 1.4 A probe can reach past the other atoms (--waters-buried). With Waters"><input id="watersBuried" type="checkbox"> Buried waters only</label><span style="flex:1"></span></div>
+    <label class="field" title="Keep only the waters a selection selects, such as within 5 of :HEM; empty for all. With Waters (--waters-where)"><span>Waters where</span><input id="watersWhere" type="text" spellcheck="false" placeholder="all"></label>
     <label class="field" title="Look down a symmetry axis of this order, such as 5 for a five-fold ring or 3 for a trimer; empty for the usual view"><span>Along axis</span><input id="along" type="number" min="2" max="360" step="1" placeholder="off"></label>
+    <label class="field" title="Stand a symmetry axis of this order up the picture, found as for Along axis, such as 8 for an octameric ring seen side on; empty for none (--upright-axis)"><span>Upright axis</span><input id="uprightAxis" type="number" min="2" max="360" step="1" placeholder="off"></label>
+    <label class="field" title="Which end goes up: of the upright axis where one is given and Upright is not ticked, else of Upright, which it ticks; thin is where the structure trails off, thick its bulk (--upright-end)"><span>Upright end</span><select id="uprightEnd"><option value="">usual</option><option value="thin">thin</option><option value="thick">thick</option></select></label>
     <label class="field" title="Radius of the waters' balls, times this, in place of Ligand size; empty for that"><span>Water size</span><input id="waterScale" type="number" min="0.2" max="5" step="0.05" placeholder="as ligands"></label>
     <label class="field" title="Of a residue with alternate positions, draw this one where it has it, such as B; empty for the first"><span>Altloc</span><input id="altloc" type="text" maxlength="4" spellcheck="false" placeholder="first"></label>
     <label class="field" title="Chemical component ids of ligands not to draw, such as SO4,PEG"><span>Hide ligands</span><input id="hideLigands" type="text" spellcheck="false" placeholder="SO4,PEG"></label>
@@ -385,6 +390,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
       <option value="0">off</option><option value="3.5">3.5 Å</option><option value="4">4 Å</option>
       <option value="5">5 Å</option><option value="6">6 Å</option><option value="8">8 Å</option></select></label>
     <label class="field" title="Biological assembly id; empty for the deposited coordinates"><span>Assembly</span><input id="assembly" type="text"></label>
+    <label class="field" title="Put the centre of a selection's atoms at the middle of the picture, such as :HEM; empty for the usual middle. Zoom and pan go on from there (--center-on)"><span>Centre on</span><input id="centerOn" type="text" spellcheck="false" placeholder="off"></label>
   </div></details>
   <details id="throughBox"><summary>See-through</summary><div class="body">
     <label class="field slide" title="Opacity of the chains drawn as a surface, with the rest seen through them; opaque at the right"><span>Surface</span><input id="through" type="range" min="0" max="1" step="0.05" value="1"><output></output></label>
@@ -630,7 +636,7 @@ function setSlots(m) {
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
     m.ligandColors || [], m.hideLigands || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [],
-    m.styleWhere || []]);
+    m.styleWhere || [], m.hatchAngles || [], m.centerOn || ""]);
   if (tints === tinted) return;
   tinted = tints;
   wasm.zs_chain_colors_clear();
@@ -642,6 +648,7 @@ function setSlots(m) {
   for (const rgb of m.ringColors || []) wasm.zs_ring_color(rgb);
   wasm.zs_copy_colors_clear();
   for (const rgb of m.copyColors || []) wasm.zs_copy_color(rgb);
+  wasm.zs_hatch_angles_clear();
   const encoder = new TextEncoder();
   const each = (list, give) => {
     for (const [id, value] of list || []) {
@@ -663,6 +670,8 @@ function setSlots(m) {
   each([[m.solid || "", 0]], wasm.zs_solid);
   each(m.ligandColors, wasm.zs_ligand_color);
   each(m.tints, wasm.zs_chain_color);
+  each(m.hatchAngles, wasm.zs_hatch_angle);
+  each([[m.centerOn || "", 0]], wasm.zs_center_on);
   // A style by its number, or -1 for a hidden chain.
   each(m.shows, wasm.zs_chain_style);
 }
@@ -685,6 +694,12 @@ const handle = async event => {
     const read = new Uint32Array(wasm.memory.buffer, wasm.zs_slots(), wasm.zs_slot_count());
     read[slot.upright] = m.upright ? 1 : 0;
     read[slot.waters] = m.waters ? 1 : 0;
+    read[slot.waters_buried] = m.watersBuried ? 1 : 0;
+    read[slot.upright_axis] = m.uprightAxis | 0;
+    read[slot.upright_end] = m.uprightEnd === "thick" ? 2 : m.uprightEnd === "thin" ? 1 : 0;
+    const where = pass(new TextEncoder().encode(m.watersWhere || ""));
+    wasm.zs_waters_where(where[0] || 1, where[1]);
+    if (where[0]) wasm.zs_free(where[0], where[1]);
     read[slot.along] = m.along | 0;
     // The alternate location's characters, from the lowest byte up.
     read[slot.altloc] = [...(m.altloc || "")].slice(0, 4).reduce((packed, c, at) => packed | ((c.charCodeAt(0) & 0x7f) << (8 * at)), 0) >>> 0;
@@ -693,7 +708,8 @@ const handle = async event => {
     for (const [ptr, len] of [data, assembly, component]) if (ptr) wasm.zs_free(ptr, len);
     if (!ok) { postMessage({ kind: "loaded", ok: false, message: message() }); return; }
     // The structure is up, in the usual view, when it has no such axis.
-    const axis = message() === "NoSymmetryAxis" ? m.along : 0;
+    const axis = message().includes("NoSymmetryAxis") ? m.along : 0;
+    const uprightMissing = message().includes("NoUprightAxis") ? m.uprightAxis : 0;
     let frames = 0, note = "";
     shown = -1;
     if (m.frames && m.frames.length) {
@@ -707,7 +723,7 @@ const handle = async event => {
       frames = wasm.zs_models();
       if (frames) shown = 0;
     }
-    postMessage({ kind: "loaded", ok: true, frames, note, axis, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
+    postMessage({ kind: "loaded", ok: true, frames, note, axis, uprightMissing, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
   } else if (m.kind === "selected") {
     // How many atoms a selection names: -1 when it is not one.
     setSlots(m);
@@ -755,7 +771,7 @@ const handle = async event => {
     postMessage({ kind: "svg", bytes }, [bytes.buffer]);
   } else if (m.kind === "mesh") {
     // The geometry, for the page to draw with the graphics processor.
-    const reply = { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn };
+    const reply = { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn, mirror: !!m.ints.mirror };
     if (m.frame >= 0 && m.frame !== shown) {
       if (!wasm.zs_frame(m.frame)) { postMessage({ ...reply, failed: message() }); return; }
       shown = m.frame;
@@ -763,13 +779,15 @@ const handle = async event => {
     setSlots(m);
     const at = wasm.zs_mesh();
     if (!at) { postMessage({ ...reply, failed: message() }); return; }
-    const head = new Uint32Array(wasm.memory.buffer, at, 7);
+    const head = new Uint32Array(wasm.memory.buffer, at, 11);
     const copy = (ptr, count) => new Uint8Array(wasm.memory.buffer, ptr, count * 24).slice().buffer;
     reply.vertices = copy(head[0], head[1]);
     reply.vertexCount = head[1];
     reply.spheres = copy(head[2], head[3]);
     reply.sphereCount = head[3];
     reply.look = looks[head[4]];
+    // Where the picture is centred, in the mesh's space, or null.
+    reply.center = head[7] ? [...new Float32Array(wasm.memory.buffer, at + 32, 3)] : null;
     reply.radius = new Float32Array(wasm.memory.buffer, at + 24, 1)[0];
     // The renderer keeps its geometry: a pick asks it what is seen.
     built = m.base + "|" + m.frame;
@@ -820,7 +838,7 @@ onmessage = async event => {
     const m = event.data, failed = String(error && error.message || error);
     const reply = {
       draw: { kind: "drawn", id: m.id }, shot: { kind: "shot", copy: m.copy, as: m.as }, gif: { kind: "gif" },
-      film: { kind: "film" }, svg: { kind: "svg" }, mesh: { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn },
+      film: { kind: "film" }, svg: { kind: "svg" }, mesh: { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn, mirror: !!(m.ints && m.ints.mirror) },
       selected: { kind: "selected", serial: m.serial, count: -1 },
       pick: { kind: "picked", found: null, at: m.at, hover: m.hover, motion: m.motion, lost: true },
       load: { kind: "loaded", ok: false, message: failed },
@@ -858,6 +876,27 @@ let paints = [], sticks = "";
 // Styles given to selections of residues ([selection, style name or
 // "hidden"], a later one over an earlier one).
 let styleWheres = [];
+// The hatch look's angles of chains of their own ([chain as --hatch-angle
+// names it, degrees]), in the order given; the first that names a chain
+// is its angle.
+let hatchAngles = [];
+// Reads 'A=30,B=120' as --hatch-angle does: ids before an '=' share its
+// angle, joined by ',' or '+'. Null when it is not such a list.
+function hatchAnglesOf(text) {
+  const out = [];
+  let waiting = [];
+  for (const item of text.split(",").map(t => t.trim()).filter(Boolean)) {
+    const at = item.indexOf("=");
+    if (at < 0) { waiting.push(item); continue; }
+    const angle = Number(item.slice(at + 1));
+    if (item.slice(at + 1).trim() === "" || !(angle >= -360 && angle <= 360)) return null;
+    const ids = item.slice(0, at).split("+").map(t => t.trim()).filter(Boolean);
+    if (!ids.length) return null;
+    for (const id of [...waiting, ...ids]) out.push([id, angle]);
+    waiting = [];
+  }
+  return waiting.length || !out.length || out.length > 127 ? null : out;
+}
 // The background as six hex digits, or "" for the look's own.
 function backHex() {
   const back = document.getElementById("back").value;
@@ -1009,7 +1048,11 @@ function orthonormal(m) {
   return [...x, ...ny, x[1] * ny[2] - x[2] * ny[1], x[2] * ny[0] - x[0] * ny[2], x[0] * ny[1] - x[1] * ny[0]];
 }
 
+function mirrored() { return document.getElementById("mirror").checked; }
+// Turns the view by these angles as the reader sees it: in a mirror image
+// the turns about the upright and toward the reader run the other way.
 function rotate(ax, ay, az) {
+  if (mirrored()) { ay = -ay; az = -az; }
   const cx = Math.cos(ax), sx = Math.sin(ax), cy = Math.cos(ay), sy = Math.sin(ay), cz = Math.cos(az), sz = Math.sin(az);
   const rx = [1, 0, 0, 0, cx, -sx, 0, sx, cx];
   const ry = [cy, 0, sy, 0, 1, 0, -sy, 0, cy];
@@ -1112,6 +1155,7 @@ function describe(quality) {
     outline_color: parseInt(document.getElementById("outlineColor").value.slice(1), 16),
     dots_pure: document.getElementById("dotsPure").checked ? 1 : 0,
     hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0,
+    mirror: mirrored() ? 1 : 0,
   };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
   const m = {
@@ -1122,6 +1166,7 @@ function describe(quality) {
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
     styleWhere: styleWheres.map(([selection, name]) => [selection, name === "hidden" ? -1 : names.style.indexOf(name)]),
+    hatchAngles: hatchAngles.slice(), centerOn: centerOn(),
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
       fog: Number(document.getElementById("fog").value), zoom, pan_x: pan[0], pan_y: pan[1],
@@ -1677,10 +1722,19 @@ function commandLine() {
   const assembly = document.getElementById("assembly").value.trim();
   if (assembly) add("--assembly", assembly);
   if (document.getElementById("upright").checked) add("--upright");
+  if (mirrored()) add("--mirror");
   if (document.getElementById("waters").checked) {
-    if (watersWithin() > 0) add("--waters-within", short(watersWithin())); else add("--waters");
+    // Each of these implies --waters.
+    const buried = document.getElementById("watersBuried").checked;
+    if (watersWithin() > 0) add("--waters-within", short(watersWithin()));
+    if (buried) add("--waters-buried");
+    if (watersWhere()) add("--waters-where", watersWhere());
+    if (!(watersWithin() > 0) && !buried && !watersWhere()) add("--waters");
   }
   if (alongAxis()) add("--along", alongAxis());
+  if (uprightAxis()) add("--upright-axis", uprightAxis());
+  if (document.getElementById("uprightEnd").value) add("--upright-end", document.getElementById("uprightEnd").value);
+  if (centerOn()) add("--center-on", centerOn());
   if (altloc()) add("--altloc", altloc());
   if (component) add("--component", component);
   for (const name of controls) {
@@ -1718,6 +1772,7 @@ function commandLine() {
   if (document.getElementById("dotsPure").checked) add("--dots-pure");
   if (document.getElementById("hatchInvert").checked) add("--hatch-invert");
   if (m.floats.hatch_angle !== 45) add("--hatch-angle", short(m.floats.hatch_angle));
+  if (m.hatchAngles.length) add("--hatch-angle", m.hatchAngles.map(([id, angle]) => id + "=" + short(angle)).join(","));
   if (Math.abs(m.floats.surface_smooth - 1) > 1e-6) add("--surface-smooth", short(m.floats.surface_smooth));
   if (m.hideLigands) add("--hide-ligands", m.hideLigands);
   if (ligandColors.size) add("--ligand-color", [...ligandColors].map(([id, colour]) => id + "=#" + hex6(colour)).join(","));
@@ -1876,6 +1931,12 @@ watersize <0.2-5> · watersize off · altloc <id> · altloc off
 ringcolors <colour>,<colour>… · ringcolors off: a ring's chains in turn
 copycolors <colour>,<colour>… · copycolors off: an assembly's copies in turn
 dotspure on/off · hatchinvert on/off · hatchangle <-90 to 90>
+mirror on/off: the picture left for right, of the wrong handedness
+watersburied on/off: only the waters no solvent can reach
+waterswhere <selection> · waterswhere off: only the waters it selects
+centeron <selection> · centeron off: its centre at the middle
+uprightaxis <n> · uprightaxis off · uprightend thin/thick/off
+hatchangle A=30,B=120 · hatchangle chains off: chains at angles of their own
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
 A selection is /chain, :number, :from-to or :NAME, @atom, joined as in
@@ -2009,6 +2070,18 @@ async function run(line) {
     smoothness: ["surfaceSmooth", 0.5, 6, "smoothness", false],
     surfacesmooth: ["surfaceSmooth", 0.5, 6, "smoothness", false],
   };
+  if (control === "hatchangle" && /^chains\s+off$/i.test(rest)) {
+    hatchAngles = [];
+    refresh();
+    return say("Every chain at the hatch angle.");
+  }
+  if (control === "hatchangle" && rest.includes("=")) {
+    const given = hatchAnglesOf(rest);
+    if (!given) return say("hatchangle takes chains and angles, such as A=30,B=120 (* for every other chain).", true);
+    hatchAngles = given;
+    refresh();
+    return say(`hatch angles: ${given.map(([id, angle]) => id + "=" + angle).join(",")}`);
+  }
   if (numbers[control]) {
     const [id, low, high, name, glassy] = numbers[control];
     const range = document.getElementById(id), value = Number(rest);
@@ -2083,12 +2156,51 @@ async function run(line) {
     load();
     return say(`${name}: ${wanted}`);
   }
-  if (control === "dotspure" || control === "hatchinvert") {
+  // Selections: the waters kept (read with the file) and the centre.
+  if (control === "waterswhere" || control === "centeron" || control === "centreon") {
+    const id = control === "waterswhere" ? "watersWhere" : "centerOn";
+    if (rest === "") return say(`${verb} takes a selection, or off.`, true);
+    const off = rest.toLowerCase() === "off";
+    if (!off && hasModel && names && (await countSelected(rest)) < 0) return say(`Not a selection: ${rest}
+help shows how one is written.`, true);
+    document.getElementById(id).value = off ? "" : rest;
+    if (id === "watersWhere") {
+      if (!off) document.getElementById("waters").checked = true;
+      load();
+      return say(off ? "Every water, as Waters and Waters within keep them." : `waters where: ${rest}`);
+    }
+    refresh();
+    return say(off ? "The usual middle." : `centre on: ${rest}`);
+  }
+  if (control === "uprightaxis") {
+    const wanted = rest.toLowerCase(), value = Number(wanted);
+    if (wanted === "off") document.getElementById("uprightAxis").value = "";
+    else if (!Number.isInteger(value) || value < 2 || value > 360) return say(`${verb} takes a whole number from 2 to 360, or off.`, true);
+    else document.getElementById("uprightAxis").value = String(value);
+    load();
+    return say(wanted === "off" ? "No axis stood up." : `upright axis: ${value}`);
+  }
+  if (control === "uprightend") {
+    const wanted = rest.toLowerCase();
+    if (!["thin", "thick", "off"].includes(wanted)) return say(`${verb} takes thin, thick or off.`, true);
+    document.getElementById("uprightEnd").value = wanted === "off" ? "" : wanted;
+    load();
+    return say(wanted === "off" ? "The usual end up." : `upright end: ${wanted}`);
+  }
+  if (control === "watersburied" || control === "buried") {
     const wanted = rest.toLowerCase();
     if (wanted !== "on" && wanted !== "off") return say(`${verb} takes on or off.`, true);
-    document.getElementById(control === "dotspure" ? "dotsPure" : "hatchInvert").checked = wanted === "on";
+    document.getElementById("watersBuried").checked = wanted === "on";
+    if (wanted === "on") document.getElementById("waters").checked = true;
+    load();
+    return say(wanted === "on" ? "Only the buried waters." : "The waters, buried or not.");
+  }
+  if (control === "dotspure" || control === "hatchinvert" || control === "mirror") {
+    const wanted = rest.toLowerCase();
+    if (wanted !== "on" && wanted !== "off") return say(`${verb} takes on or off.`, true);
+    document.getElementById({ dotspure: "dotsPure", hatchinvert: "hatchInvert", mirror: "mirror" }[control]).checked = wanted === "on";
     interact();
-    return say(`${control === "dotspure" ? "pure dots" : "hatch by light"}: ${wanted}`);
+    return say(`${{ dotspure: "pure dots", hatchinvert: "hatch by light", mirror: "mirror image" }[control]}: ${wanted}`);
   }
   if (control === "copycolors" || control === "copycolours") {
     const field = document.getElementById("copyColors");
@@ -2272,6 +2384,8 @@ function load() {
     assembly: frameBytes ? "" : document.getElementById("assembly").value.trim(), component,
     upright: document.getElementById("upright").checked, waters: document.getElementById("waters").checked,
     watersWithin: watersWithin(), along: alongAxis(), altloc: altloc(),
+    watersBuried: document.getElementById("watersBuried").checked,
+    watersWhere: watersWhere(), uprightAxis: uprightAxis(), uprightEnd: document.getElementById("uprightEnd").value,
   });
 }
 
@@ -2299,6 +2413,12 @@ function watersWithin() {
   const value = Number(document.getElementById("watersWithin").value);
   return document.getElementById("watersWithin").value.trim() && value > 0 && value <= 100 ? value : 0;
 }
+function uprightAxis() {
+  const value = Number(document.getElementById("uprightAxis").value);
+  return Number.isInteger(value) && value >= 2 && value <= 360 ? value : 0;
+}
+function watersWhere() { return document.getElementById("watersWhere").value.trim(); }
+function centerOn() { return document.getElementById("centerOn").value.trim(); }
 function alongAxis() {
   const value = Number(document.getElementById("along").value);
   return Number.isInteger(value) && value >= 2 && value <= 360 ? value : 0;
@@ -2738,12 +2858,14 @@ uniform vec4 uHatchInk;      // the hatch look's lines' colour; w is 1 when ther
 uniform vec4 uHatchPaper;    // the paper the hatch look prints on; w is 1 when there is one
 uniform float uHatchInvert;  // 1 to lay the hatch look's lines by the light
 uniform float uHatchAngle;   // the angle of the hatch look's first lines, in degrees
+uniform vec4 uHatchAngles[32]; // that angle by class, the tag's low seven bits; class 0 is uHatchAngle
 uniform float uFog;
 uniform float uShadow;
 uniform float uHasPaper;
 uniform vec3 uPaper;
 uniform vec3 uPlainInk;
 uniform float uOwnInk;       // 1 where uPlainInk is an ink given (--outline-color), for every outline
+uniform sampler2D uId;       // object id; alpha is the tag: 128 for balls and sticks, plus the chain's class
 out vec4 oColor;
 
 const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
@@ -2760,6 +2882,7 @@ float grain(uint x, uint y) {
   return float(h & 0xffffu) / 65535.0;
 }
 float phase(float x, float period) { return fract(x / period); }
+uint tagAt(ivec2 q) { return uint(floor(texelFetch(uId, q, 0).a * 255.0 + 0.5)); }
 // The comic look's tone: clear where the light falls face-on, rising
 // evenly to solid where it grazes past the far side, and with the contact
 // shade.
@@ -2962,8 +3085,10 @@ void main() {
         : clamp((1.0 - tone) * uContrast, 0.0, 1.0);
       // The lines run at the angle, a right angle from it and 45 degrees
       // below it; each is found across its normal, in rows from the top.
+      uint hatchClass = tagAt(p) & 127u;
+      float hatchAngle = hatchClass == 0u ? uHatchAngle : uHatchAngles[hatchClass >> 2][hatchClass & 3u];
       for (int layer = 0; layer < 3; layer++) {
-        float across = radians(90.0 - (uHatchAngle + (layer == 0 ? 0.0 : layer == 1 ? 90.0 : -45.0)));
+        float across = radians(90.0 - (hatchAngle + (layer == 0 ? 0.0 : layer == 1 ? 90.0 : -45.0)));
         if (hatchLine(xf * cos(across) + yf * sin(across), gap, hatchWidth(shadeOf, layer))) { lines = hatchInk(shadeOf); break; }
       }
       fog = 0.0;
@@ -2986,10 +3111,12 @@ void main() {
     c += (far - c) * fog;
     // The lines of hatch take the colour of what they lie on.
     if (lines > 0.0) c += ((uHatchInk.w > 0.5 ? uHatchInk.rgb : inkColour(texelFetch(uAlbedo, p, 0).rgb, tinted)) - c) * lines;
-    // Inverted, a crease within a shape is cut in the paper's shade, as a
-    // scraperboard's lines are grooves: the light ink outlines the shapes
-    // alone.
-    vec3 crease = uLook == HATCH && uHatchInvert > 0.5 && uOwnInk < 0.5 ? (uHatchPaper.w > 0.5 ? uHatchPaper.rgb : paper) : inkHere;
+    // Inverted, a crease within a broad shape (a cartoon, a surface) is cut
+    // in the paper's shade, as a scraperboard's lines are grooves: the light
+    // ink outlines the shapes alone. Between the balls and sticks of atoms
+    // the light ink stays.
+    bool fine = e > 0.0 && ((tagAt(p) | tagAt(source)) & 128u) != 0u;
+    vec3 crease = uLook == HATCH && uHatchInvert > 0.5 && uOwnInk < 0.5 && !fine ? (uHatchPaper.w > 0.5 ? uHatchPaper.rgb : paper) : inkHere;
     vec3 faded = crease + (far - crease) * fog * 0.8;
     rgb = c + (faded - c) * e;
     alpha = 1.0;
@@ -3247,7 +3374,11 @@ function gpuDraw(g) {
   const from = mesh.turn, relative = new Float32Array(9);
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
     relative[i * 3 + j] = turn[i * 3] * from[j * 3] + turn[i * 3 + 1] * from[j * 3 + 1] + turn[i * 3 + 2] * from[j * 3 + 2];
+  // A mirrored mesh was made mirrored: the turn since is mirrored about it.
+  if (mesh.mirror) for (const at of [1, 2, 3, 6]) relative[at] = -relative[at];
   const deep = mesh.radius * 1.25 + 8;
+  // A centre to put at the middle (--center-on), where it is now.
+  const centre = [0, 1].map(i => mesh.center ? relative[i * 3] * mesh.center[0] + relative[i * 3 + 1] * mesh.center[1] + relative[i * 3 + 2] * mesh.center[2] : 0);
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, g.geometry);
   gl.viewport(0, 0, width, height);
@@ -3263,7 +3394,7 @@ function gpuDraw(g) {
     gl.useProgram(program.program);
     gl.uniformMatrix3fv(program.uniforms.uTurn, true, relative);
     gl.uniform3f(program.uniforms.uScale, 2 * scale / width, 2 * scale / height, 1 / deep);
-    gl.uniform2f(program.uniforms.uShift, 2 * pan[0], -2 * pan[1]);
+    gl.uniform2f(program.uniforms.uShift, 2 * pan[0] - centre[0] * 2 * scale / width, -2 * pan[1] - centre[1] * 2 * scale / height);
     gl.bindVertexArray(array);
     draw();
   }
@@ -3344,6 +3475,7 @@ function gpuDraw(g) {
   bind(6, largeBlur, u.uLarge);
   bind(7, dropBlur, u.uDrop);
   bind(8, g.coarseTexture, u.uCoarse);
+  bind(9, g.id, u.uId);
   gl.uniform1f(u.uGlowGain, 1.1 * Math.max(inkWidth, 1) * tune.strength);
   gl.uniform2f(u.uSize, width, height);
   gl.uniform1f(u.uScale, scale);
@@ -3362,6 +3494,9 @@ function gpuDraw(g) {
   gl.uniform1f(u.uDotsPure, document.getElementById("dotsPure").checked ? 1 : 0);
   gl.uniform1f(u.uHatchInvert, document.getElementById("hatchInvert").checked ? 1 : 0);
   gl.uniform1f(u.uHatchAngle, Number(document.getElementById("hatchAngle").value));
+  const classes = new Float32Array(128);
+  hatchAngles.forEach(([, angle], at) => { classes[at + 1] = angle; });
+  gl.uniform4fv(u["uHatchAngles[0]"], classes);
   gl.uniform4f(u.uHatchInk, ...inkOf("hatchColorOn", "hatchColor"));
   gl.uniform4f(u.uHatchPaper, ...inkOf("hatchPaperOn", "hatchPaper"));
   gl.uniform1f(u.uFog, Number(document.getElementById("fog").value));
@@ -3386,7 +3521,7 @@ function meshBase() {
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
     JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), idList("hideLigands"), JSON.stringify([...ligandColors]),
     document.getElementById("backboneScale").value, document.getElementById("surfaceSmooth").value,
-    waterScale(), ringColors().join("/"), copyColors().join("/")].join();
+    waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles), mirrored(), centerOn()].join();
 }
 
 // What a frame of the moving view costs depends on these. The pace found
@@ -3470,7 +3605,7 @@ function takeMesh(m) {
     hideGl();
     return;
   }
-  mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, radius: m.radius };
+  mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, radius: m.radius, mirror: m.mirror, center: m.center };
   idleSliders();
   if (glUp || spinning() || playing) scheduleGl();
 }
@@ -3639,6 +3774,9 @@ worker.onmessage = event => {
       notice = `cannot play ${frameName || "the trajectory"}: ${explain(m.note)}`;
     } else if (m.axis) {
       notice = `${fileName} has no ${m.axis}-fold axis: shown in the usual view`;
+    } else if (m.uprightMissing) {
+      notice = m.uprightMissing === alongAxis() ? `the ${m.uprightMissing}-fold axis is looked down: it cannot stand up as well`
+        : `${fileName} has no ${m.uprightMissing}-fold axis to stand up`;
     } else notice = "";
     info = m.info;
     picked = null;
@@ -3874,8 +4012,11 @@ function wire() {
     document.getElementById("ringColors").value = (INITIAL.ring_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("copyColors").value = (INITIAL.copy_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("dotsPure").checked = !!INITIAL.dots_pure;
+    document.getElementById("mirror").checked = !!INITIAL.mirror;
+    document.getElementById("centerOn").value = INITIAL.center_on || "";
     document.getElementById("hatchInvert").checked = !!INITIAL.hatch_invert;
     document.getElementById("hatchAngle").value = INITIAL.hatch_angle != null ? INITIAL.hatch_angle : 45;
+    hatchAngles = (INITIAL.hatch_angles || []).map(given => [given.id, given.angle]);
     document.getElementById("surfaceSmooth").value = INITIAL.surface_smooth > 0 ? INITIAL.surface_smooth : 1;
     document.getElementById("hideLigands").value = (INITIAL.hidden_ligands || []).join(",");
     ligandColors.clear();
@@ -3895,12 +4036,13 @@ function wire() {
     assembly.value = INITIAL.assembly || "";
     // These are read with the file, as the assembly is.
     let read = was.trim() !== assembly.value.trim();
-    for (const id of ["upright", "waters"]) {
-      const box = document.getElementById(id), wanted = !!INITIAL[id] || (id === "waters" && INITIAL.waters_within > 0);
+    for (const [id, key] of [["upright", "upright"], ["waters", "waters"], ["watersBuried", "waters_buried"]]) {
+      const box = document.getElementById(id), wanted = !!INITIAL[key] || (id === "waters" && (INITIAL.waters_within > 0 || !!INITIAL.waters_buried || !!INITIAL.waters_where));
       if (box.checked !== wanted) read = true;
       box.checked = wanted;
     }
-    for (const [id, given] of [["watersWithin", INITIAL.waters_within], ["along", INITIAL.along], ["altloc", INITIAL.altloc]]) {
+    for (const [id, given] of [["watersWithin", INITIAL.waters_within], ["along", INITIAL.along], ["altloc", INITIAL.altloc],
+      ["watersWhere", INITIAL.waters_where || ""], ["uprightAxis", INITIAL.upright_axis], ["uprightEnd", INITIAL.upright_end || ""]]) {
       const field = document.getElementById(id), wanted = typeof given === "string" ? given : given > 0 ? String(given) : "";
       if (field.value !== wanted) read = true;
       field.value = wanted;
@@ -3976,16 +4118,28 @@ function wire() {
   document.getElementById("surfaceSmooth").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("upright").addEventListener("change", load);
   document.getElementById("waters").addEventListener("change", load);
+  document.getElementById("watersBuried").addEventListener("change", () => {
+    if (document.getElementById("watersBuried").checked) document.getElementById("waters").checked = true;
+    load();
+  });
   document.getElementById("watersWithin").addEventListener("change", () => {
     if (watersWithin() > 0) document.getElementById("waters").checked = true;
     load();
   });
   document.getElementById("along").addEventListener("change", load);
+  document.getElementById("uprightAxis").addEventListener("change", load);
+  document.getElementById("uprightEnd").addEventListener("change", load);
+  document.getElementById("watersWhere").addEventListener("change", () => {
+    if (watersWhere()) document.getElementById("waters").checked = true;
+    load();
+  });
+  document.getElementById("centerOn").addEventListener("change", refresh);
   document.getElementById("altloc").addEventListener("change", load);
   document.getElementById("waterScale").addEventListener("change", refresh);
   document.getElementById("ringColors").addEventListener("change", refresh);
   document.getElementById("copyColors").addEventListener("change", refresh);
   document.getElementById("dotsPure").addEventListener("change", interact);
+  document.getElementById("mirror").addEventListener("change", interact);
   document.getElementById("hatchInvert").addEventListener("change", interact);
   document.getElementById("hatchAngle").addEventListener("input", () => { readouts(); interact(); });
   for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"], ["hatchPaperOn", "hatchPaper"], ["outlineColorOn", "outlineColor"]]) {

@@ -85,6 +85,10 @@ pub const Options = struct {
     /// Of the waters, keep only those a selection selects, such as
     /// `within 5 of :HEM`; "" for every one. Implies `waters`.
     waters_where: []const u8 = "",
+    /// Of the waters, keep only the buried ones, with no surface a solvent
+    /// probe can touch (`structure.Structure.keepWatersBuried`). Implies
+    /// `waters`; with the two above, a water is kept when all keep it.
+    waters_buried: bool = false,
     /// Which chemical component of a dictionary file to draw, or `null` for
     /// the first.
     component: ?[]const u8 = null,
@@ -93,6 +97,9 @@ pub const Options = struct {
     /// Applied after the automatic view: rows are where the picture's x, y
     /// and z axes go.
     turn: vec.Mat3 = vec.identity,
+    /// Flips the finished view left for right: a mirror image, of the
+    /// opposite handedness. Applied after `turn`.
+    mirror: bool = false,
     /// Enlarges the picture about its centre; what does not fit is cut off.
     zoom: f32 = 1,
     /// Moves the picture right and down, after the zoom, by these fractions
@@ -243,6 +250,8 @@ pub const Summary = struct {
     strands_missing: bool = false,
     /// Of a PNG: pixels per Angstrom, and the picture's size.
     scale: f32 = 0,
+    /// The PNG is a mirror image (`Options.mirror`).
+    mirror: bool = false,
     width: u32 = 0,
     height: u32 = 0,
     /// Id of the chemical component, when that is what was drawn.
@@ -594,7 +603,7 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options, sele
     const arena = arena_state.allocator();
     const chosen = try select.lenientAtoms(arena, model, selection, options.draw.chain_ids);
     const drawn = sized(loaded, options);
-    const view = turned(loaded.view, drawn.turn);
+    const view = turned(loaded.view, turnOf(drawn));
     const style_drawn = solid.resolveStyle(model, drawn.draw.style);
     const placed = place(loaded, drawn, view, style_drawn, resolveLook(drawn.draw.look, style_drawn, false), 1);
     const passes = try scene.Passes.init(arena, model, drawn.draw, style_drawn);
@@ -690,7 +699,7 @@ fn whereCompound(gpa: std.mem.Allocator, loaded: *const Loaded, c: *const compou
     const model: structure.Structure = .{ .arena = .init(gpa), .atoms = atoms, .hetero_count = atoms.len, .components = @constCast(&components) };
     const chosen = try select.lenientAtoms(arena, &model, selection, options.draw.chain_ids);
     const drawn = sized(loaded, options);
-    const view = turned(loaded.view, drawn.turn);
+    const view = turned(loaded.view, turnOf(drawn));
     const style_drawn = compoundStyle(drawn.draw.style);
     const placed = place(loaded, drawn, view, style_drawn, resolveLook(drawn.draw.look, style_drawn, true), 1);
     const cell: f32 = @floatFromInt(placed.cell);
@@ -855,7 +864,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null or options.waters_where.len > 0, .altloc = options.altloc };
+    var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null or options.waters_where.len > 0 or options.waters_buried, .altloc = options.altloc };
     // The view and the kept frame are those of the first alternate
     // location, whichever is drawn; it also says which residues a
     // selection of `altloc_where` names.
@@ -920,7 +929,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     // The chains of a ring are ranked round its axis, seen down it, as the
     // finished picture turns it; without an axis, round the picture's
     // middle as it shows them.
-    const finished = turned(loaded.view, options.turn);
+    const finished = turned(loaded.view, turnOf(options));
     try loaded.subject.entry.rankRound(if (ring_axis) |axis| ringView(finished, axis, looked_down) else finished);
     return loaded;
 }
@@ -966,6 +975,7 @@ fn readEntry(gpa: std.mem.Allocator, source: []const u8, reading: structure.Opti
         defer arena.deinit();
         try model.keepWaters(gpa, try select.lenientAtoms(arena.allocator(), &model, options.waters_where, options.draw.chain_ids));
     }
+    if (options.waters_buried) try model.keepWatersBuried(gpa, structure.Structure.buried_points);
     return model;
 }
 
@@ -1021,7 +1031,7 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
     const points = try shapeOf(gpa, &model, null);
     defer gpa.free(points);
     const view = orient.principalView(points);
-    try model.rankRound(turned(view, options.turn));
+    try model.rankRound(turned(view, turnOf(options)));
     return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points, 4.0), .assigned_ss = assigned, .strands_missing = strands_missing };
 }
 
@@ -1071,6 +1081,23 @@ fn radiusOf(view: orient.View, points: []const vec.Vec3, pad: f32) f32 {
     var far: f32 = 0;
     for (points) |p| far = @max(far, vec.distance(p, view.center));
     return far + pad;
+}
+
+/// Where a point of the structure lies in the space of the picture's
+/// view (that of `solidOf`'s mesh), before it is scaled and placed.
+pub fn pictured(loaded: *const Loaded, options: Options, point: vec.Vec3) vec.Vec3 {
+    return turned(loaded.view, turnOf(options)).apply(point);
+}
+
+/// The turn the picture is drawn with: `options.turn`, then the mirror.
+pub fn turnOf(options: Options) vec.Mat3 {
+    return mirroredIf(options.turn, options.mirror);
+}
+
+/// `turn` with the picture's x axis reversed when `mirror` is set.
+pub fn mirroredIf(turn: vec.Mat3, mirror: bool) vec.Mat3 {
+    if (!mirror) return turn;
+    return .{ vec.scale(turn[0], -1), turn[1], turn[2] };
 }
 
 fn turned(view: orient.View, turn: vec.Mat3) orient.View {
@@ -1152,7 +1179,7 @@ fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) st
 /// What `loaded` covers of the view plane, in the view's own coordinates:
 /// what a picture of it is fitted to.
 pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
-    const view = turned(loaded.view, options.turn);
+    const view = turned(loaded.view, turnOf(options));
     return switch (loaded.subject) {
         .entry => |*model| solid.extent(framedModel(loaded, options), view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options)),
         .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style)),
@@ -1275,7 +1302,7 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
     if (!given.trim) return null;
     var options = given;
     options.margin = given.trim_margin orelse given.margin;
-    const view = turned(loaded.view, options.turn);
+    const view = turned(loaded.view, turnOf(options));
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
         .entry => |*model| solid.resolveStyle(model, options.draw.style),
@@ -1408,16 +1435,19 @@ pub fn pickOn(loaded: *const Loaded, options: Options, geometry: *const mesh.Mes
         .entry => |*entry| entry,
         .compound => return null,
     };
-    const view = turned(loaded.view, options.turn);
+    const view = turned(loaded.view, turnOf(options));
     const chosen = solid.resolveStyle(model, options.draw.style);
     const placed = place(loaded, options, view, chosen, resolveLook(options.draw.look, chosen, false), 1);
     const cell: f32 = @floatFromInt(placed.cell);
     // A point of the mesh is the point of the picture turned back by the
-    // turn of now and on by the turn the mesh was made with.
+    // turn of now and on by the turn the mesh was made with, each with the
+    // mirror (its own inverse) where there is one.
+    const made = mirroredIf(made_turn, options.mirror);
+    const now = turnOf(options);
     var back: vec.Mat3 = undefined;
     for (0..3) |i| {
         for (0..3) |j| {
-            back[i][j] = made_turn[i][0] * options.turn[j][0] + made_turn[i][1] * options.turn[j][1] + made_turn[i][2] * options.turn[j][2];
+            back[i][j] = made[i][0] * now[j][0] + made[i][1] * now[j][1] + made[i][2] * now[j][2];
         }
     }
     const toward = vec.apply(back, .{ 0, 0, 1 });
@@ -1508,7 +1538,7 @@ pub const Solid = struct {
 /// The geometry `rasterize` would draw with these options, in the space of
 /// their view, for something else to draw.
 pub fn solidOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Solid {
-    const view = turned(loaded.view, options.turn);
+    const view = turned(loaded.view, turnOf(options));
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
         .entry => |*model| solid.resolveStyle(model, options.draw.style),
@@ -1604,7 +1634,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     over[model.chains.len] = .{ .asym = "*", .style = null };
 
     var one = options;
-    one.box = boxOf(loaded, options, turned(loaded.view, options.turn), chosen);
+    one.box = boxOf(loaded, options, turned(loaded.view, turnOf(options)), chosen);
     one.see_through = null;
     one.draw.style = chosen;
     one.draw.layer_within = options.within;
@@ -1915,7 +1945,7 @@ fn unionOf(a: ?[2]f32, b: ?[2]f32) ?[2]f32 {
 }
 
 fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Drawn {
-    const view = turned(loaded.view, options.turn);
+    const view = turned(loaded.view, turnOf(options));
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
         .entry => |*model| solid.resolveStyle(model, options.draw.style),
@@ -1930,6 +1960,9 @@ fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std
     const ss = std.math.clamp(options.supersample, 1, 4);
     var target = try raster.Target.init(gpa, width * ss, height * ss);
     errdefer target.deinit(gpa);
+    // The hatch look tells chains of their own angles apart, and inverted
+    // the balls and sticks of atoms from broad shapes, by the tags.
+    if (look == .hatch and (options.hatch_invert or options.draw.hatch_angles.len > 0)) try target.keepTags(gpa);
     _ = try drawSolid(gpa, loaded, &target, options, view, look, ss);
     return .{ .target = target, .chosen = chosen, .look = look, .cell = cell };
 }
@@ -1975,6 +2008,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .hatch_paper = options.hatch_paper,
         .hatch_invert = options.hatch_invert,
         .hatch_angle = options.hatch_angle,
+        .hatch_angles = options.draw.hatch_angles,
         .ink = options.ink,
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));
@@ -2036,7 +2070,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
     var summary = loaded.summary();
     switch (options.format) {
         .svg => {
-            const view = turned(loaded.view, options.turn);
+            const view = turned(loaded.view, turnOf(options));
             if (options.draw.look == .silhouette) {
                 // Shapes traced from the picture a PNG would be made of.
                 const n = outlines.samples;
@@ -2109,7 +2143,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             summary.body = image.body;
             const longest = try longestEnds(gpa, loaded, options);
             summary.longest = longest.length;
-            const view = turned(loaded.view, sized(loaded, options).turn);
+            const view = turned(loaded.view, turnOf(sized(loaded, options)));
             for (longest.ends, longest.at, &summary.longest_ends, &summary.longest_atoms) |end, index, *at, *named| {
                 const p = view.apply(end);
                 at.* = .{ image.origin[0] + p[0] * image.scale, image.origin[1] - p[1] * image.scale };
@@ -2129,6 +2163,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                 }
             }
             summary.scale = image.scale;
+            summary.mirror = options.mirror;
             summary.width = image.width;
             summary.height = image.height;
             if (options.colors == 0) {
@@ -2473,6 +2508,50 @@ test "waters where a selection selects them are kept, the rest left out" {
         try std.testing.expectEqual(one.waters, waters);
         // The rest stay.
         try std.testing.expectEqual(@as(usize, 4 + one.waters), loaded.subject.entry.atoms.len);
+    }
+}
+
+test "a water closed in by other atoms is buried, one closed in by waters alone is not" {
+    const gpa = std.testing.allocator;
+    // The twelve corners of an icosahedron, 3.4 Angstrom from its middle.
+    const g: f64 = (1 + @sqrt(5.0)) / 2.0;
+    const unit = 3.4 / @sqrt(1 + g * g);
+    var corners: [12][3]f64 = undefined;
+    var at: usize = 0;
+    for ([_]f64{ -1, 1 }) |a| {
+        for ([_]f64{ -g, g }) |b| {
+            corners[at] = .{ 0, a * unit, b * unit };
+            corners[at + 1] = .{ a * unit, b * unit, 0 };
+            corners[at + 2] = .{ b * unit, 0, a * unit };
+            at += 3;
+        }
+    }
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    const w = &text.writer;
+    try w.writeAll(tiny);
+    // A cage of carbon round a water at 20,0,0, and a cage of waters round
+    // one at 40,0,0.
+    for (corners, 1..) |c, n| try w.print("C C{d} CGE E . {d:.3} {d:.3} {d:.3}\n", .{ n, 20 + c[0], c[1], c[2] });
+    try w.writeAll("O O HOH F . 20.0 0.0 0.0\nO O HOH G . 40.0 0.0 0.0\n");
+    for (corners, 0..) |c, n| try w.print("O O HOH {c} . {d:.3} {d:.3} {d:.3}\n", .{ @as(u8, 'H') + @as(u8, @intCast(n)), 40 + c[0], c[1], c[2] });
+    for ([_]struct { options: Options, waters: usize }{
+        .{ .options = .{ .waters = true }, .waters = 14 },
+        .{ .options = .{ .waters_buried = true }, .waters = 1 },
+        // Both apply.
+        .{ .options = .{ .waters_buried = true, .waters_where = "/F,G" }, .waters = 1 },
+        .{ .options = .{ .waters_buried = true, .waters_where = "/G" }, .waters = 0 },
+    }) |one| {
+        var loaded = try load(gpa, text.written(), one.options);
+        defer loaded.deinit();
+        var waters: usize = 0;
+        for (loaded.subject.entry.atoms) |atom| {
+            if (structure.isWater(atom)) {
+                waters += 1;
+                if (one.options.waters_buried) try std.testing.expectApproxEqAbs(@as(f32, 20), atom.pos[0], 1e-3);
+            }
+        }
+        try std.testing.expectEqual(one.waters, waters);
     }
 }
 
@@ -3359,6 +3438,51 @@ test "where an atom is said to be is the middle of its sphere in the picture" {
     try std.testing.expectApproxEqAbs(sum[1] / sum[2], y, 0.1);
 }
 
+test "a mirror image flips the picture and where its atoms are left for right" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const zinc = [_]style.ChainStyle{ .{ .asym = "*", .style = null }, .{ .asym = "B", .style = null, .ligands = true } };
+    var found: [2][3]f64 = undefined;
+    for ([_]bool{ false, true }, &found) |mirror, *at| {
+        const options: Options = .{ .width = 160, .height = 120, .shadow = false, .keep_frame = true, .mirror = mirror, .turn = turnFromDegrees(.{ 10, 30, 0 }), .draw = .{ .ligands = .spheres, .chain_styles = &zinc } };
+        var image = try rasterize(gpa, &loaded, options);
+        defer image.deinit(gpa);
+        var sum = [3]f64{ 0, 0, 0 };
+        for (0..image.height) |y| {
+            for (0..image.width) |x| {
+                const a: f64 = @floatFromInt(image.rgba[(y * image.width + x) * 4 + 3]);
+                sum[0] += a * (@as(f64, @floatFromInt(x)) + 0.5);
+                sum[1] += a * (@as(f64, @floatFromInt(y)) + 0.5);
+                sum[2] += a;
+            }
+        }
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        try where(gpa, &loaded, options, ":ZN", .atom, &out.writer);
+        var fields = std.mem.splitScalar(u8, std.mem.trimEnd(u8, out.written(), "\n"), '\t');
+        for (0..4) |_| _ = fields.next();
+        const x = try std.fmt.parseFloat(f64, fields.next().?);
+        // Where says where the sphere is drawn, mirrored or not.
+        try std.testing.expectApproxEqAbs(sum[0] / sum[2], x, 0.1);
+        at.* = .{ x, try std.fmt.parseFloat(f64, fields.next().?), sum[0] / sum[2] };
+    }
+    // Off the middle, so that the flip moves it.
+    try std.testing.expect(@abs(found[0][0] - 80) > 1);
+    try std.testing.expectApproxEqAbs(160 - found[0][0], found[1][0], 0.05);
+    try std.testing.expectApproxEqAbs(found[0][1], found[1][1], 0.05);
+}
+
+test "a mirrored turn reverses x alone and is its own inverse" {
+    const t = turnFromDegrees(.{ 10, 30, 50 });
+    const m = turnOf(.{ .turn = t, .mirror = true });
+    for (0..3) |j| {
+        try std.testing.expectEqual(-t[0][j], m[0][j]);
+        try std.testing.expectEqual(t[1][j], m[1][j]);
+    }
+    try std.testing.expectEqual(t, turnOf(.{ .turn = t }));
+}
+
 test "where with depth ends each line with the B-factor and the depth of the atoms it places" {
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, tiny, .{});
@@ -3621,7 +3745,7 @@ test "the recorded geometry covers the same pixels as the drawn picture" {
     const model = &loaded.subject.entry;
     for ([_]style.Style{ .cartoon, .atoms, .residues }) |chosen| {
         const options: Options = .{ .width = 96, .height = 72, .draw = .{ .style = chosen } };
-        const view = turned(loaded.view, options.turn);
+        const view = turned(loaded.view, turnOf(options));
         const placed = place(&loaded, options, view, chosen, .toon, 1);
 
         var drawn = try raster.Target.init(gpa, 96, 72);

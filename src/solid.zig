@@ -224,6 +224,8 @@ fn rod(t: *Target, a: Vec3, b: Vec3, radius: f32, rgb: Rgb, id: u32) void {
 const PieceDrawer = struct {
     target: *Target,
     scratch: Allocator,
+    /// The chains the pieces are of, for the target's tags.
+    chains: []const structure.Chain,
     view: orient.View,
     params: ribbon.Params,
     next_id: *u32,
@@ -311,6 +313,7 @@ const PieceDrawer = struct {
         // One id per piece: pieces of one chain are separate bodies.
         self.next_id.* += 1;
         const id = self.next_id.*;
+        t.setChain(self.chains[p.chain].ordinal, false);
 
         if (p.trace.len == 1) {
             t.sphere(p.trace[0], self.scale * @as(f32, if (p.kind == .nucleic) 1.2 else 0.9), p.color[0], id);
@@ -555,6 +558,19 @@ pub fn draw(
     }.f;
     // Ids of a cartoon's pieces, kept apart from pass to pass.
     var next_id: u32 = 0;
+    // Each chain's class of `options.hatch_angles`, for the target's tags.
+    defer {
+        target.chain_tags = &.{};
+        target.ids_are_chains = false;
+        target.tag = 0;
+    }
+    if (options.hatch_angles.len > 0) {
+        var most: usize = 0;
+        for (s.atoms) |atom| most = @max(most, atom.chain);
+        const classes = try scratch.alloc(u8, if (s.atoms.len > 0) most + 1 else 0);
+        for (classes, 0..) |*class, ordinal| class.* = options.hatchClass(s.chainId(@intCast(ordinal), options.chain_ids), s.copyOf(@intCast(ordinal)));
+        target.chain_tags = classes;
+    }
 
     for (std.enums.values(style.Style)) |pass| {
         if (!passes.has(pass)) continue;
@@ -571,6 +587,7 @@ pub fn draw(
                 const drawer: PieceDrawer = .{
                     .target = target,
                     .scratch = scratch,
+                    .chains = s.chains,
                     .view = view,
                     .params = params,
                     .next_id = &next_id,
@@ -585,6 +602,7 @@ pub fn draw(
             },
             .residues => for (s.chains, 0..) |chain, chain_index| {
                 if (skip.chain(chain_index)) continue;
+                target.setChain(chain.ordinal, false);
                 for (chain.residues, 0..) |residue, i| {
                     if (skip.residue(chain_index, i)) continue;
                     target.sphere(
@@ -624,6 +642,10 @@ pub fn draw(
                 const roomy = @import("builtin").cpu.arch != .wasm32 and target.record == null;
                 const budget = if (roomy) surface.max_points * std.math.clamp(pixels / (2400.0 * 1800.0), 1, 5) else surface.max_points;
                 const made = try surface.build(scratch, s.atoms, left_out, surface.fine, budget, options.surface_smooth);
+                // Each pixel of the surface takes its own chain's tag.
+                target.ids_are_chains = !options.one_surface;
+                target.tag = 0;
+                defer target.ids_are_chains = false;
                 const places = try scratch.alloc(Vec3, made.positions.len);
                 const facing = try scratch.alloc(Vec3, made.positions.len);
                 for (made.positions, made.normals, places, facing) |p, n, *place, *normal| {
@@ -670,6 +692,7 @@ pub fn draw(
                     // asked for as sticks or not at all.
                     if (atom.hetero and (chosen != .atoms or options.ligands == .sticks or options.ligands == .none)) continue;
                     const polymer = !atom.hetero and chain_index != null;
+                    target.setChain(atom.chain, chosen != .atoms);
                     target.sphere(
                         view.apply(atom.pos),
                         switch (chosen) {
@@ -691,6 +714,7 @@ pub fn draw(
                         const from = view.apply(s.atoms[bond.a].pos);
                         const to = view.apply(s.atoms[bond.b].pos);
                         const id = s.atoms[bond.a].chain + 1;
+                        target.setChain(s.atoms[bond.a].chain, true);
                         if (std.mem.eql(u8, &colors[bond.a], &colors[bond.b])) {
                             cylinder(target, from, to, radius, sides, colors[bond.a], id);
                         } else {
@@ -735,7 +759,9 @@ pub fn draw(
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
                     const mid = vec.lerp(from, to, 0.5);
+                    target.setChain(a.chain, true);
                     halfBond(target, from, mid, radius, sides.of(scheme, s, bond.a), hetero_id_base + a.group);
+                    target.setChain(c.chain, true);
                     halfBond(target, to, mid, radius, sides.of(scheme, s, bond.b), hetero_id_base + c.group);
                 }
             }
@@ -747,6 +773,7 @@ pub fn draw(
                 const on_trace = for ([_][]const u8{ "CA", "P", "C4'" }) |name| {
                     if (atom.name_key == structure.nameKey(name)) break true;
                 } else false;
+                target.setChain(atom.chain, true);
                 target.sphere(
                     anchors.place(s, view, index),
                     if (on_trace) 0.24 else 0.45,
@@ -762,6 +789,7 @@ pub fn draw(
             // bond's stick, so that a thicker stick is not a chain of balls.
             const ball: f32 = if (options.ligands == .sticks) ligand_stick_radius else 0.45;
             const radius = options.heteroScale(atom) * if (spheres) style.vdwRadius(atom.element) else if (lone) loneRadius(atom) else ball;
+            target.setChain(atom.chain, !spheres);
             target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);
         }
     }
@@ -806,6 +834,8 @@ pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: st
 /// ball from its bonds and the sticks of a double bond from each other.
 pub fn drawCompound(target: *Target, c: *const compound.Compound, view: orient.View, options: style.Options) void {
     const spacefill = options.style == .atoms;
+    target.tag = if (spacefill) 0 else raster.fine_tag;
+    defer target.tag = 0;
     if (!spacefill) {
         for (c.bonds, 0..) |bond, bond_index| {
             const a = c.atoms[bond.a];
