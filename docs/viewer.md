@@ -12,37 +12,65 @@ on, write it instead:
 zdepict -o 4hhb.html 4hhb.cif.gz
 ```
 
-An `.html` output is one self-contained file: the page, a WebAssembly build
-of the same renderer, and the structure. It needs no server and no network.
-Drag turns the picture, shift-drag rolls it, right-drag (or Control-drag, or
-two fingers) moves it, the wheel zooms, and a click names the residue under
-it.
+An `.html` output is one self-contained file that needs no server and no
+network. Drag turns the picture, right-drag moves it, the wheel zooms, and
+a click names the residue under it.
 
-Whoever gets the page gets the data: the bytes of the file it was written
-from, and the frames of a trajectory. For unpublished structures, send a
-picture instead. A file opened in the viewer is read in the browser and
-sent nowhere; the page uses the network only to fetch an entry by its ID
-(see [Fetching by ID](#fetching-by-id)), when an ID is typed or a
-[link](#links) names one.
+<details><summary>More on the page and privacy</summary>
 
-The bar at the top is a menu; what does not fit in one row goes under the
-dots at its end.
+- The file holds the page, a WebAssembly build of the same renderer, and
+  the structure.
+- Shift-drag rolls the picture; Control-drag or two fingers also move it.
+- Whoever gets the page gets the data: the bytes of the file it was
+  written from, and the frames of a trajectory. For unpublished
+  structures, send a picture instead.
+- A file opened in the viewer is read in the browser and sent nowhere; the
+  page uses the network only to fetch an entry by its ID (see
+  [Fetching by ID](#fetching-by-id)), when an ID is typed or a
+  [link](#links) names one.
+
+</details>
+
+The bar at the top is a menu:
 
 | Entry | Does |
 |---|---|
-| Open | Opens a file (dropping one on the page does too), or fetches a PDB entry, a component or an AlphaFold model by its ID (`fetch 4hhb`, `fetch P69905` on the page's command line). An AlphaFold model opens coloured by plddt unless Colour by was set to something other than auto. |
-| Snapshot | Saves the picture as it is (a PNG unless Settings says otherwise). |
+| Open | Opens a file, or fetches an entry by its ID. |
+| Snapshot | Saves the picture as it is. |
 | Pick | Names what the pointer is on. |
 | Spin | Turns the view. |
-| Reset | Puts the view back, as a double-click on the picture does. |
-| Clear | Undoes what was done by hand: painted colours, side chains, the picked residue, the chains' own colours and styles, the residues' own styles. |
-| Save, Style, Colour | Bring a panel up beside the picture, and put it away when chosen again. Drag the panel's edge to resize it (a double-click there puts it back); the browser remembers the width. |
-| Refresh (set apart at the end) | Has the moving view find its pace afresh; it turns amber, and says how, when the view has slowed itself to keep up. |
+| Reset | Puts the view back (a double-click does too). |
+| Clear | Undoes what was done by hand. |
+| Save, Style, Colour | Open a panel beside the picture. |
+| Refresh | Has the moving view find its pace afresh. |
 
-Save has the name, shape and background at the top, then Picture and
-Movie, each with its own format, settings and Save button, and the size
-of the file's picture (and a movie's frames and seconds):
+<details><summary>More on the menu</summary>
 
+- What does not fit in one row goes under the dots at its end.
+- Open: dropping a file on the page opens it too. An ID may be a PDB
+  entry, a component or an AlphaFold model (`fetch 4hhb`, `fetch P69905`
+  on the page's command line). An AlphaFold model opens coloured by plddt
+  unless Colour by was set to something other than auto.
+- Snapshot saves a PNG unless Settings says otherwise.
+- Clear undoes painted colours, side chains, the picked residue, the
+  chains' own colours and styles, and the residues' own styles.
+- A panel goes away when its entry is chosen again. Drag the panel's edge
+  to resize it (a double-click there puts it back); the browser remembers
+  the width.
+- Refresh is set apart at the end; it turns amber, and says how, when the
+  view has slowed itself to keep up.
+
+</details>
+
+**Save** writes a picture (PNG, JPEG, WebP or SVG) or a movie (GIF or
+MP4), and, at its foot, the `zdepict` command or a link for what is on
+show.
+
+<details><summary>More on Save</summary>
+
+- At the top are the name, shape and background; then Picture and Movie,
+  each with its own format, settings and Save button, and the size of the
+  file's picture (and a movie's frames and seconds).
 - **PNG**, **JPEG** and **WebP**: the picture as seen or the whole
   structure fitted to it; one, two or three pixels to each point on the
   page, or a width in pixels; smoothing; and whether to trim the empty
@@ -64,32 +92,78 @@ of the file's picture (and a movie's frames and seconds):
 - **Background**: clear, as the page shows it, white, or any colour. A
   background chosen under Colour, or a look's own paper, stays, and an MP4
   has the page's colour where a clear one is asked.
-- **Command**, at the foot: what is on show as a `zdepict` command (the
-  choices that are not the usual ones, the view as `--rotate`, `--zoom`,
-  `--pan`, and what was done by hand), to make the picture again or of
-  other files.
+- **Command**: what is on show as a `zdepict` command (the choices that
+  are not the usual ones, the view as `--rotate`, `--zoom`, `--pan`, and
+  what was done by hand), to make the picture again or of other files.
 - **Link**, under Command: a link that opens the page on what is on show
   (see [Links](#links)); Copy link puts it on the clipboard, as the typed
   command `link` does.
+- What was last chosen under Save (but not the name or the frames) is
+  kept by the browser.
 
-Style has two parts, and Colour two more. Most controls are a command-line
-option of the same meaning:
+</details>
+
+**Style** and **Colour** hold the drawing controls, most of them a
+command-line option of the same meaning. Defaults, under either, puts
+every setting back to how the page opened and leaves the view.
 
 | Part | Controls |
 |---|---|
-| **Structure** | Style, helices, bases, ligands, links, pocket, assembly. Ligand size `--ligand-scale`, Water size `--water-scale` (empty for the ligands' size), Tube size `--backbone-scale`, Smoothness `--surface-smooth`, Hide ligands `--hide-ligands` (such as `SO4,PEG`), Upright `--upright`, Waters `--waters`, Centre on `--center-on` (still or moving), Mirror `--mirror` (a drag still turns the way the mouse moves). These read the file again, as a new assembly does: Waters within `--waters-within`, Buried waters only `--waters-buried`, Waters where `--waters-where`, Upright axis and Upright end `--upright-axis` and `--upright-end`, Along axis `--along`, Secondary `--ss`, Component `--component-coords`, Altloc `--altloc` (each empty for the usual). Where there is no axis of the order asked, the usual view is shown and the corner says so. |
-| **See-through** | The Surface slider is `--see-through` (off at the right). Within, Ligands over, Glass, Over and Solid chains are `--within`, `--ligands-over`, `--glass`, `--over` and `--solid`, greyed while it is off. Glass shade, Glass rim, Glass ink, Rim colour, Over colour and Over size are `--glass-shade`, `--glass-rim`, `--glass-ink`, `--glass-rim-color`, `--over-color` and `--over-scale`. The moving view draws the glass too, but for the sticker look, which moves as a draft. |
-| **Look** | The looks, each shown on crambin, and the sliders (Outline, Detail, Ink tint, Light, Gloss, Fill, Shade, Fog, Dots) with the drop shadow. Dots colour, Pure dots, Hatch colour, Hatch paper, Outline colour, Hatch angle and Hatch by light are `--dots-color`, `--dots-pure`, `--hatch-color`, `--hatch-paper`, `--outline-color`, `--hatch-angle` and `--hatch-invert`. Picking a look sets the sliders to its own values, as Preset does; a slider that does nothing in the look is greyed. |
-| **Colour** | Colouring, palette, background (any colour as `custom`; a page written with `--background` opens on it), the ligands' carbon colour, Ring colours `--ring-colors` and Copy colours `--copy-colors`. |
-| **Chains** | A colour and a style (or `hidden`) for each chain, and a colour for all. Ids switches the list, and the chain a click names, between the file's ids and the authors' (choices made by id are dropped). |
+| Structure (Style) | Style, ligands, waters, assembly, and the options that read the file again. |
+| See-through (Style) | The Surface slider (`--see-through`) and the glass options. |
+| Look (Style) | The looks and their sliders. |
+| Colour (Colour) | Colouring, palette, background, ligand carbon, ring and copy colours. |
+| Chains (Colour) | A colour and a style for each chain. |
 
-Defaults, under either panel, puts every setting back to how the page
-opened and leaves the view.
+<details><summary>More on Style and Colour</summary>
 
-The line at the bottom takes commands; the up arrow recalls what was
-typed, and `/` goes to the line. A control's name and a value set it
-(`look sticker`, `pocket 5`, `gloss 1.5`). Those marked (`off`) also take
-`off`:
+- **Structure**: style, helices, bases, ligands, links, pocket, assembly.
+  Ligand size `--ligand-scale`, Water size `--water-scale` (empty for the
+  ligands' size), Tube size `--backbone-scale`, Smoothness
+  `--surface-smooth`, Hide ligands `--hide-ligands` (such as `SO4,PEG`),
+  Upright `--upright`, Waters `--waters`, Centre on `--center-on` (still
+  or moving), Mirror `--mirror` (a drag still turns the way the mouse
+  moves).
+- These Structure controls read the file again, as a new assembly does,
+  and are empty for the usual: Waters within `--waters-within`, Buried
+  waters only `--waters-buried`, Waters where `--waters-where`, Upright
+  axis and Upright end `--upright-axis` and `--upright-end`, Along axis
+  `--along`, Secondary `--ss`, Component `--component-coords`, Altloc
+  `--altloc`. Where there is no axis of the order asked, the usual view is
+  shown and the corner says so.
+- **See-through**: the Surface slider is off at the right. Within,
+  Ligands over, Glass, Over and Solid chains are `--within`,
+  `--ligands-over`, `--glass`, `--over` and `--solid`, greyed while it is
+  off. Glass shade, Glass rim, Glass ink, Rim colour, Over colour and Over
+  size are `--glass-shade`, `--glass-rim`, `--glass-ink`,
+  `--glass-rim-color`, `--over-color` and `--over-scale`. The moving view
+  draws the glass too, but for the sticker look, which moves as a draft.
+- **Look**: the looks, each shown on crambin, and the sliders (Outline,
+  Detail, Ink tint, Light, Gloss, Fill, Shade, Fog, Dots) with the drop
+  shadow. Dots colour, Pure dots, Hatch colour, Hatch paper, Outline
+  colour, Hatch angle and Hatch by light are `--dots-color`,
+  `--dots-pure`, `--hatch-color`, `--hatch-paper`, `--outline-color`,
+  `--hatch-angle` and `--hatch-invert`. Picking a look sets the sliders to
+  its own values, as Preset does; a slider that does nothing in the look
+  is greyed.
+- **Colour**: background takes any colour as `custom`, and a page written
+  with `--background` opens on it. Ring colours and Copy colours are
+  `--ring-colors` and `--copy-colors`.
+- **Chains**: a colour and a style (or `hidden`) for each chain, and a
+  colour for all. Ids switches the list, and the chain a click names,
+  between the file's ids and the authors' (choices made by id are
+  dropped).
+
+</details>
+
+**Commands.** The line at the bottom takes typed commands, such as `look
+sticker`, `paint /A:10-20 red` or `waters on`; `help` lists them.
+
+<details><summary>More on typed commands</summary>
+
+The up arrow recalls what was typed, and `/` goes to the line. A
+control's name and a value set it (`look sticker`, `pocket 5`, `gloss
+1.5`). Those marked (`off`) also take `off`:
 
 | Command | Option |
 |---|---|
@@ -114,15 +188,21 @@ the `i` beside it says what is open: the file, its chains, residues and
 atoms, the residue picked and the trajectory. The corner of the picture
 says what is going on: a file being read, a picture being made.
 
-The gear beside them opens Settings, which the browser remembers:
+</details>
+
+**Settings**, under the gear beside them, hold the theme, light or dark
+mode, what Snapshot saves, the mouse buttons, and which archive IDs are
+fetched from. The browser remembers them.
+
+<details><summary>More on Settings</summary>
 
 - **Theme**: ZBioKit's paper, black and orange for the menus and panels,
   or `simple`, plain greys and a blue. What is behind the picture is the
   same in both.
 - **Mode**: light or dark as the system has it, or one of the two always.
-- **Snapshot**: what the Snapshot button saves: a PNG, a JPEG or a WebP; at
-  the screen's own density or at one, two or three pixels to a point; on a
-  clear background, the page's colour or white.
+- **Snapshot**: a PNG, a JPEG or a WebP; at the screen's own density or at
+  one, two or three pixels to a point; on a clear background, the page's
+  colour or white.
 - **Opens with**: the panel open when the page opens: Style where the
   window is wide enough, Style always, or none.
 - **Spin**: how fast and which way Spin turns the view.
@@ -133,25 +213,30 @@ The gear beside them opens Settings, which the browser remembers:
 - **Menu bar**: which entries are on the bar, and in which order.
 - **Moving view**: `auto` gives up smoothness or frames where the graphics
   processor cannot keep pace; `full` never does.
+- Reset settings puts all of it back, the choices kept under Save too.
+- The arrow at the start of the menu bar, or `H`, hides the menu, the
+  panel and the line, and brings them back.
 
-What was last chosen under Save (but not the name or the frames) is kept as
-well. Reset settings puts all of it back. The arrow at the start of the
-menu bar, or `H`, hides the menu, the panel and the line, and brings them
-back.
+</details>
 
-- While the view moves, the picture is drawn by the graphics processor
-  with WebGL 2, at full size and in the same look; at rest the renderer's
-  own picture replaces it. The two agree but for the glow of `neon`,
-  which is close. The pixel look, glass in the sticker look, `chalk` and
-  `neon` with Fill below full, and a browser without WebGL 2 get a small
-  stretched draft instead. The Drop shadow box turns off the drop shadow
-  and the contact shadows alike.
+**Moving and playing.** While the view moves, the graphics processor draws
+it; at rest the renderer's own picture replaces it. A trajectory or a file
+with several models gets a player.
+
+<details><summary>More on moving and playing</summary>
+
+- The moving picture is drawn with WebGL 2, at full size and in the same
+  look. The two agree but for the glow of `neon`, which is close. The
+  pixel look, glass in the sticker look, `chalk` and `neon` with Fill
+  below full, and a browser without WebGL 2 get a small stretched draft
+  instead. The Drop shadow box turns off the drop shadow and the contact
+  shadows alike.
 - A click on a residue or ligand names it (`LYS 139 · chain C`) and
   highlights it; a click on nothing clears that. What is seen at that
   point is picked, so what lies in front hides what is behind. Pick (or
   P) names and circles what the pointer is on before any click.
-- With `--trajectory` the page carries the frames and gets a player: Play
-  (or the space bar), a slider, and the arrow keys to step. Frames are
+- With `--trajectory` the page carries the frames. The player is Play (or
+  the space bar), a slider, and the arrow keys to step. Frames are
   superposed and reduced to the atoms drawn, to 0.01 A: 250 frames of a
   2,500-atom protein add 3 MB.
 - A trajectory file (`.xtc`, `.trr` or `.dcd`) dropped on the page, alone
@@ -163,6 +248,8 @@ back.
 - A movie from Save is the trajectory that is up, or one full turn of a
   structure that stands still, unless Motion says otherwise.
 
+</details>
+
 `zdepict --format html -o viewer.html` without an input writes an empty
 viewer; [viewer.html](viewer.html) is one.
 
@@ -171,17 +258,9 @@ viewer; [viewer.html](viewer.html) is one.
 Open's ID field, the field on the empty page, and the typed command
 `fetch` (or `open`) take:
 
-- a PDB ID, `4hhb`, also as `pdb_00004hhb` or `pdb:4hhb`;
-- a chemical component of the Chemical Component Dictionary, drawn alone
-  as `zdepict` draws a component file: `ATP`, `HEM`, `A1BJI`, also as
-  `ccd:ATP`;
-- a UniProt accession, for its AlphaFold model: `P69905`, also as
-  `AF-P69905`, `AF-P69905-F1` or `afdb:P69905`.
-
-Without a prefix the length decides: four characters with a digit first
-(or `pdb_0000` and four) is a PDB entry; one to three, or five, letters or
-digits a component; six or ten a UniProt accession. Anything else, such as
-`HEMX`, is refused before any request.
+- a PDB ID: `4hhb`, `pdb_00004hhb` or `pdb:4hhb`;
+- a chemical component: `ATP`, `HEM`, `A1BJI` or `ccd:ATP`;
+- a UniProt accession, for its AlphaFold model: `P69905` or `afdb:P69905`.
 
 The browser fetches the file itself, from these hosts and no other:
 
@@ -193,24 +272,34 @@ The browser fetches the file itself, from these hosts and no other:
 | Chemical component, whatever Fetch from says | `files.rcsb.org` | `https://files.rcsb.org/ligands/download/ATP.cif` |
 | AlphaFold model | `alphafold.ebi.ac.uk` | `https://alphafold.ebi.ac.uk/api/prediction/P69905`, which says where the model of the database's current release is (`cifUrl`, now `.../files/AF-P69905-F1-model_v6.cif`), then that file |
 
-A model whose address is not on `alphafold.ebi.ac.uk` is refused. Each
-host allows a page from any address to read its files
-(`Access-Control-Allow-Origin: *`, checked on 2026-12-10). A component is
-drawn from its ideal coordinates unless Component, under Structure, says
-`model`; where the definition lacks that set, the other is drawn and the
-corner says so.
+<details><summary>More on fetching</summary>
 
-While the file comes, the corner says how much has: `fetching 4v9d… 2.3 MB
-of 3.5`. Where nothing comes, it says why: `there is no entry 0zzz in the
-PDB`, `there is no component ZZZZZ in the Chemical Component Dictionary`,
-`the AlphaFold database has no model of Q00000`, `cannot fetch 1crn:
-the browser is offline`, or `cannot fetch 1crn: no answer from
-files.rcsb.org (offline, or the request was blocked)`.
+- A component is drawn alone, as `zdepict` draws a component file. An
+  AlphaFold model is also taken as `AF-P69905` or `AF-P69905-F1`.
+- Without a prefix the length decides: four characters with a digit first
+  (or `pdb_0000` and four) is a PDB entry; one to three, or five, letters
+  or digits a component; six or ten a UniProt accession. Anything else,
+  such as `HEMX`, is refused before any request.
+- A model whose address is not on `alphafold.ebi.ac.uk` is refused. Each
+  host allows a page from any address to read its files
+  (`Access-Control-Allow-Origin: *`, checked on 2026-12-10).
+- A component is drawn from its ideal coordinates unless Component, under
+  Structure, says `model`; where the definition lacks that set, the other
+  is drawn and the corner says so.
+- While the file comes, the corner says how much has: `fetching 4v9d…
+  2.3 MB of 3.5`. Where nothing comes, it says why: `there is no entry
+  0zzz in the PDB`, `there is no component ZZZZZ in the Chemical Component
+  Dictionary`, `the AlphaFold database has no model of Q00000`, `cannot
+  fetch 1crn: the browser is offline`, or `cannot fetch 1crn: no answer
+  from files.rcsb.org (offline, or the request was blocked)`.
+
+</details>
 
 ## Links
 
-The part of the page's address after `#` can name a structure and the
-options to show it with, so that a link opens the page on a given view:
+The part of the page's address after `#` can name a structure, by `id`,
+and the options to show it with, by `args`, so that a link opens the page
+on a given view:
 
 ```text
 viewer.html#id=4hhb&args=--style%20surface%20--look%20hatch
@@ -218,6 +307,11 @@ viewer.html#id=afdb%3AP69905&args=--rotate%2030%2C-20%2C0%20--zoom%201.4
 viewer.html#id=ccd%3AATP&args=--component-coords%20model
 viewer.html#args=--look%20sticker
 ```
+
+Copy link (Save, then Link), or the typed command `link`, writes such a
+link for what is on show.
+
+<details><summary>More on links</summary>
 
 - `id` is an ID as [Fetching by ID](#fetching-by-id) takes it, fetched
   from the archive the page's own Settings name.
@@ -227,19 +321,16 @@ viewer.html#args=--look%20sticker
   the same names, values, quoting (`'...'`, `"..."`, `\`) and messages,
   and nothing in them is run.
 - The two are parted by `&`, in either order; a link has nothing else.
-
-The fragment stays in the browser and is not sent to the host. A link sets
-everything: what it does not name is as the page opens without one, and
-Defaults goes back to what the link said. Changing the fragment of an open
-page applies it at once.
-
-What a link cannot do it says, under the command line:
-
+- The fragment stays in the browser and is not sent to the host. A link
+  sets everything: what it does not name is as the page opens without
+  one, and Defaults goes back to what the link said. Changing the
+  fragment of an open page applies it at once.
 - Options about files and output (`-o`, `--output`, `--out-dir`,
   `--inputs`, `--format`, `-t`, `--trajectory`, `--component`, `-j`,
   `--list`, the `--where` options, `-h`, `-V`, `-v`) and input paths are
-  left out and named: `Link: left out, as a link opens no file and
-  writes none: -o --where-b foo.cif`. The rest of the link applies.
+  left out and named under the command line: `Link: left out, as a link
+  opens no file and writes none: -o --where-b foo.cif`. The rest of the
+  link applies.
 - Options the viewer does not have (`--width`, `--height`, `--scale`,
   `--trim`, `--supersample`, `--hydrogens`, `--element-color`, `--smooth`,
   `--lengthwise`, the movie options and a few others) are left out, and
@@ -249,21 +340,20 @@ What a link cannot do it says, under the command line:
   --style: nonsense`, `... unknown option: --bogus`, `... a quote is not
   closed`, `it has foo, and a link takes id and args only`, an `id` that
   is not an ID, or one the archive does not have.
+- A written link has the ID the structure was fetched by, the options
+  Command would write but `--width` and `--height`, and the view, to 0.01
+  degree and 0.001 of zoom and pan, so it comes back exactly.
+- A structure opened from a file cannot go in a link, and the panel says
+  so: the link then opens an empty page (or the page's own structure,
+  where it was written with one). The trajectory and the picked residue
+  are not in a link either.
 
-Copy link (Save, then Link), or the typed command `link`, writes a link
-for what is on show: the ID it was fetched by, the options Command would
-write but `--width` and `--height`, and the view, to 0.01 degree and 0.001
-of zoom and pan, so it comes back exactly. A structure opened from a file
-cannot go in a link, and the panel says so: the link then opens an empty
-page (or the page's own structure, where it was written with one). The
-trajectory and the picked residue are not in a link either.
+</details>
 
 ## What to expect
 
 The time from opening a link with `#id=...` to the first still picture,
-fetch included: Apple M2 Max (12 cores, 32 GB), Chrome 158 headless on
-macOS with WebGL 2 on the GPU, from RCSB's BinaryCIF (components: mmCIF),
-a window of 1200 by 800, on 2026-12-10. The network's share varies.
+fetch included, on an Apple M2 Max with Chrome, a window of 1200 by 800:
 
 | Entry | Atoms read | File (BinaryCIF, gzip) | First still picture (two runs) | Works |
 | --- | ---: | ---: | ---: | --- |
@@ -277,6 +367,13 @@ a window of 1200 by 800, on 2026-12-10. The network's share varies.
 | 3j3q, HIV-1 capsid | 2,440,800 | 21.8 MB | 4.9 to 6.8 s | yes |
 | 1m4x, assembly 1 | (too many) | 125 KB | 0.9 s to the message | no: "too large for the browser: draw it with the zdepict command" |
 
-A browser gives the page's renderer four gigabytes at most; an assembly of
-many million atoms, such as 1m4x's assembly 1, needs more than that to
-read, and the page says so and stays usable.
+<details><summary>More on the timings</summary>
+
+- The machine: Apple M2 Max (12 cores, 32 GB), Chrome 158 headless on
+  macOS with WebGL 2 on the GPU, from RCSB's BinaryCIF (components:
+  mmCIF), on 2026-12-10. The network's share varies.
+- A browser gives the page's renderer four gigabytes at most; an assembly
+  of many million atoms, such as 1m4x's assembly 1, needs more than that
+  to read, and the page says so and stays usable.
+
+</details>

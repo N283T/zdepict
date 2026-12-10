@@ -5,9 +5,10 @@ zdepict -o 4hhb.png 4hhb.cif.gz
 ```
 
 The format follows the output file's extension, and the same input and
-options always give the same bytes. An option's value is the next
-argument or follows `=`: `--rotate 10,20,30` is `--rotate=10,20,30` (the
-value is all that follows the first `=`).
+options always give the same bytes.
+
+An option's value is the next argument or all that follows the first
+`=`: `--rotate 10,20,30` is `--rotate=10,20,30`.
 
 ```text
 Usage: zdepict [options] <input>...
@@ -444,23 +445,41 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 
 ## Input
 
-- PDBx/mmCIF, BinaryCIF, PDB format (PQR is read as PDB, in PDB's columns
-  or split by spaces) and GROMACS `.gro` are told apart by their content,
-  not by the file name. Any of them may be compressed with gzip or
-  Zstandard.
+zdepict reads PDBx/mmCIF, BinaryCIF, PDB and `.gro` structures, chemical
+components, and SDF, MOL2 and XYZ small molecules, plain or compressed
+with gzip or Zstandard. The format is told from the content.
+
+<details><summary>More on input formats</summary>
+
+- The file name does not matter. `.gro` is GROMACS's format; SDF covers
+  molfiles too.
+- PQR is read as PDB, in PDB's columns or split by spaces.
 - A file with `chem_comp_atom` and no `atom_site` is a chemical component
   (below). A molfile or SDF (V2000 or V3000, the first record), a MOL2 file
   (the first molecule) or an XYZ file (the first frame) is a small molecule,
   drawn as a chemical component is. Hydrogens are left out unless
   `--hydrogens` is given.
-- Of a residue with alternate positions, the first in the file is drawn
-  (`A` in nearly every entry). `--altloc B` draws `B` wherever a residue
-  has it: saquinavir in `3oxc` is bound both ways round, and `--altloc B`
-  turns it over. `--altloc '/B:165-176=B,:2PG=A'` chooses the letter part
-  by part.
+- In a PDB file a `HETATM` after a chain's `TER` is a ligand. An `ATOM`
+  after it takes the chain up again: stretches of one chain id split by
+  `TER` are one polymer chain, joined in the file's order.
+- A `.gro` file names neither chains nor polymers: a residue with a `CA`,
+  `P` or `C4'` is traced, anything else is a hetero group, everything is
+  chain `A`, and water and the bath's ions are left out by name. With a
+  trajectory, a `.gro` input is read by ztraj, to the same picture.
+- XYZ has no bonds: atoms closer than 1.9 A are bonded, 1.3 A when either
+  is hydrogen, 2.45 A when either is heavier than fluorine. An aromatic
+  bond in a molfile, SDF or MOL2 file is drawn single.
 
-<details><summary>Details</summary>
+</details>
 
+Of a residue with alternate positions, the first in the file is drawn
+(`A` in nearly every entry). `--altloc B` draws `B` wherever a residue has
+it, and `--altloc '/B:165-176=B,:2PG=A'` chooses the letter part by part.
+
+<details><summary>More on --altloc</summary>
+
+- Saquinavir in `3oxc` is bound both ways round, and `--altloc B` turns
+  it over.
 - One position is drawn for polymer residues, ligands and waters alike,
   and every picture and `--where` show the same atoms. There is no way to
   draw all positions at once.
@@ -478,16 +497,6 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
   an earlier one, and a plain `--altloc B` given as well is the letter for
   the rest. Pairs are split at the comma after each letter, so a selection
   may hold commas (`/A:10,15=B`).
-- In a PDB file a `HETATM` after a chain's `TER` is a ligand. An `ATOM`
-  after it takes the chain up again: stretches of one chain id split by
-  `TER` are one polymer chain, joined in the file's order.
-- A `.gro` file names neither chains nor polymers: a residue with a `CA`,
-  `P` or `C4'` is traced, anything else is a hetero group, everything is
-  chain `A`, and water and the bath's ions are left out by name. With a
-  trajectory, a `.gro` input is read by ztraj, to the same picture.
-- XYZ has no bonds: atoms closer than 1.9 A are bonded, 1.3 A when either
-  is hydrogen, 2.45 A when either is heavier than fluorine. An aromatic
-  bond in a molfile, SDF or MOL2 file is drawn single.
 
 </details>
 
@@ -495,59 +504,63 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 
 | Style | What it draws |
 |---|---|
-| `auto` | `cartoon`, or `atoms` above 3500 residues (the default). An SVG uses one disc per residue above 6000 residues. |
-| `cartoon` | Helices as ribbons, strands as arrows, coil and nucleic acid backbone as tubes with a rod per base, ligands as ball and stick. |
-| `backbone` | One smooth tube along each chain, whatever its secondary structure. |
-| `putty` | That tube, its radius following the B-factor from 0.2 A at the entry's lowest to 1.5 A at its highest (two standard deviations either side of the mean); coloured by B-factor unless told otherwise. |
+| `auto` | `cartoon`, or `atoms` above 3500 residues (the default). |
+| `cartoon` | Ribbons, arrows and tubes, a rod per base, ligands as ball and stick. |
+| `backbone` | One smooth tube along each chain. |
+| `putty` | That tube, thicker where the B-factor is higher. |
 | `sticks` | Every heavy atom's bonds as thick sticks. |
 | `balls` | The same bonds as thin sticks between balls. |
 | `atoms` | One sphere per heavy atom. |
 | `residues` | One sphere per residue. |
-| `surface` | The molecular surface of the polymer, with the ligands as ball and stick on it. |
-| `hidden` | No chain, but what `--style-where` and `--chain-style` name, and the ligands. |
+| `surface` | The molecular surface, with the ligands on it. |
+| `hidden` | Only what `--style-where` and `--chain-style` name, and the ligands. |
 
-- `--helix cylinder` draws each helix as a straight cylinder along its
-  axis; the loops either side run to the middle of its ends.
-- `--nucleic slabs` draws a flat box over each base and `--nucleic rings`
-  fills the sugar and the rings of each base. Both need the base's atoms
-  and fall back to the rod without them; an SVG always draws the rod.
-- `--backbone-scale 0.3` multiplies the tube of `backbone` (and of
-  `--within backbone`), from 0.2 to 5; not `putty` or a cartoon's coil.
+| Option | Effect |
+|---|---|
+| `--helix cylinder` | Helices as straight cylinders. |
+| `--nucleic slabs`, `rings` | A box over each base, or the sugar and base rings filled. |
+| `--backbone-scale 0.3` | Thinner (or thicker) `backbone` tubes, 0.2 to 5. |
+| `--surface-smooth 3` | A smoother surface of fewer, rounder lobes, 0.5 to 6 (default 1). |
+
+<details><summary>More on the styles</summary>
+
+- `auto`: an SVG uses one disc per residue above 6000 residues.
+- `cartoon`: helices are ribbons, strands arrows, coil and nucleic acid
+  backbone tubes. With `--helix cylinder` the loops either side of a
+  cylinder run to the middle of its ends. `--nucleic slabs` and `rings`
+  need the base's atoms and fall back to the rod without them; an SVG
+  always draws the rod.
+- `backbone` draws the tube whatever the secondary structure.
+  `--backbone-scale` also applies to `--within backbone`, not to `putty`
+  or a cartoon's coil.
+- `putty`: the radius runs from 0.2 A at the entry's lowest B-factor to
+  1.5 A at its highest (two standard deviations either side of the mean),
+  and it is coloured by B-factor unless told otherwise.
 - In `sticks` and `balls` the bonds inside a residue are those its
   component records, or else atoms closer than 1.95 A (2.2 A with sulfur
   or heavier); residues are joined `C` to `N` and `O3'` to `P`.
-- `--surface-smooth 3` melts the surface into fewer, rounder lobes and
-  swells it a little; `0.5` follows the atoms more closely. From 0.5 to 6,
-  default 1.
-
-<details><summary>Details of the surface</summary>
-
-- It is a Gaussian surface: the level set of a sum of Gaussians, one per
-  atom, a sphere of the van der Waals radius plus 0.3 A around a lone atom.
-  It is not the solvent-excluded surface, but like it, it closes holes a
-  1.4 A probe cannot pass.
-- The grid is 0.8 A, coarser for very large structures. Each patch takes
-  the colour of the atom nearest it, so every colouring applies; `element`
-  colours it by atom.
+- `surface` is the surface of the polymer, the ligands as ball and stick
+  on it. It is a Gaussian surface: the level set of a sum of Gaussians,
+  one per atom, a sphere of the van der Waals radius plus 0.3 A around a
+  lone atom. It is not the solvent-excluded surface, but like it, it
+  closes holes a 1.4 A probe cannot pass.
+- The surface grid is 0.8 A, coarser for very large structures. Each patch
+  takes the colour of the atom nearest it, so every colouring applies;
+  `element` colours it by atom.
 - In an SVG the surface is its faces toward the reader in two tones, with
   ink along its outline and where two chains meet, on a grid of 1.2 A or
   more to keep the file near 1 to 2 MB.
-- `--surface-smooth` never makes one bead of a protein: the large knobs
-  stay (the small inhibitor 5pti is five or six lumps at 6). A lone atom
-  stays a sphere of its radius at any setting. The picture and `--trim`
-  are fitted to the surface as it swells, so none of it is cut.
+- `--surface-smooth` swells the surface a little; 0.5 follows the atoms
+  more closely. It never makes one bead of a protein: the large knobs stay
+  (the small inhibitor 5pti is five or six lumps at 6). A lone atom stays
+  a sphere of its radius at any setting. The picture and `--trim` are
+  fitted to the surface as it swells, so none of it is cut.
 
 </details>
 
-**Secondary structure.** Helices and strands are those the entry records
-(`struct_conf`, `struct_sheet_range`, `HELIX`, `SHEET`); a protein chain
-it records none for is assigned them from the geometry of its trace. An
-entry that records helices but no strand (as AlphaFold DB models do) is
-assigned from geometry where that finds strands. `--ss file` takes the
-records alone (a chain they leave out is coil); `--ss compute` (or
-`--reassign-ss`) assigns every protein chain from geometry. `-v` says
-which: "recorded", "assigned" (with the reason where the file records no
-strands) or "none (the file records none)".
+**Secondary structure.** Helices and strands come from the file's records,
+and from geometry for chains it records none for. `--ss file` takes the
+records alone; `--ss compute` (or `--reassign-ss`) geometry alone.
 
 ```text
 $ zdepict 1crn.cif.gz --ss file --where-b /A -o 1crn.png | cut -f8 | tr -d '\n'
@@ -556,16 +569,32 @@ $ zdepict 1crn.cif.gz --ss compute --where-b /A -o 1crn.png | cut -f8 | tr -d '\
 -------HHHHHHHHHHHH----HHHHHH-----------------
 ```
 
-The assignment from geometry is TM-align's, on CA atoms alone
-(`src/secondary.zig`): cruder than DSSP. Everything that shows secondary
-structure follows `--ss`: the cartoon, `--helix cylinder`, `--color ss`,
-PNG, SVG, the viewer, movies and `--where-b`.
+<details><summary>More on --ss</summary>
+
+- The records are `struct_conf` and `struct_sheet_range` (mmCIF,
+  BinaryCIF) or `HELIX` and `SHEET` (PDB). Geometry is used only for
+  protein chains.
+- With `auto` (the default), an entry that records helices but no strand
+  (as AlphaFold DB models do) is assigned from geometry where that finds
+  strands.
+- With `--ss file` a chain the records leave out is coil.
+- `-v` says which it was: "recorded", "assigned" (with the reason where
+  the file records no strands) or "none (the file records none)".
+- The assignment from geometry is TM-align's, on CA atoms alone
+  (`src/secondary.zig`): cruder than DSSP.
+- Everything that shows secondary structure follows `--ss`: the cartoon,
+  `--helix cylinder`, `--color ss`, PNG, SVG, the viewer, movies and
+  `--where-b`.
+
+</details>
 
 **Chains.** `--chain-style A=surface,C=hidden` draws chains in a style of
-their own, or leaves them out; the rest keep `--style`.
-`A=ligands-only` hides a chain but not its ligands, and `*` is every chain
-not named, so `--chain-style '*=ligands-only'` draws the ligands alone.
+their own, or leaves them out; the rest keep `--style`. `A=ligands-only`
+hides a chain but not its ligands, and `*` is every chain not named.
 
+<details><summary>More on --chain-style</summary>
+
+- `--chain-style '*=ligands-only'` draws the ligands alone.
 - Several chains share a value as `E,H=surface` or `E+H=surface`: an id
   with no `=` takes the value of the next pair. `--chain-color`,
   `--ligand-color` and `--element-color` read lists the same way.
@@ -581,11 +610,11 @@ not named, so `--chain-style '*=ligands-only'` draws the ligands alone.
   `--chain-style '*=hidden,A#2=surface'` draws the ligands of the second
   copy of A alone.
 
+</details>
+
 **Residues.** `--style-where '<selection>=<style>'` draws the residues a
-selection names (see Selections) in a style of their own, or not at all
-with `hidden`. The style is after the last `=`, so `b>=70=surface` is the
-selection `b>=70`. It may be given several times, a later one over an
-earlier one, and it is over `--chain-style`.
+selection names (see Selections) in a style of their own, or hides them.
+It may be given several times, a later one over an earlier one.
 
 ```sh
 # an AlphaFold model: the confident core as a surface, the tails as thread
@@ -597,8 +626,10 @@ earlier one, and it is over `--chain-style`.
 --style hidden --style-where ':94,96,119=sticks'
 ```
 
-<details><summary>Details</summary>
+<details><summary>More on --style-where</summary>
 
+- The style is after the last `=`, so `b>=70=surface` is the selection
+  `b>=70`. It is over `--chain-style`.
 - `--style hidden` is short for `--chain-style '*=ligands-only'`, so a
   chain `--chain-style` names keeps its style (`--style hidden
   --chain-style A=cartoon` is chain A alone), and `--ligands none` leaves
@@ -619,49 +650,69 @@ earlier one, and it is over `--chain-style`.
 
 </details>
 
-**Ligands.** `--ligands` is `auto` (ball and stick), `sticks`, `spheres`
-or `none`. `--ligand-scale 2.5` draws the ligands' sticks and spheres two
-and a half times as thick, from 0.2 to 5, in every style and in SVG.
-`--hide-ligands OLA,PEG,SO4` leaves out every ligand with these component
-ids, in any chain (letter case does not matter).
+**Ligands.** `--ligands` draws ligands as `auto` (ball and stick),
+`sticks`, `spheres` or `none`.
 
-- With `--ligands sticks` each atom is a joint as thick as a single
-  bond's stick, so `--ligands sticks --ligand-scale 2.2` is a thick stick
-  rather than a chain of large balls. A lone ion is a sphere either way.
+| Option | Effect |
+|---|---|
+| `--ligand-scale 2.5` | Ligands' sticks and spheres this many times as thick, 0.2 to 5. |
+| `--hide-ligands OLA,PEG,SO4` | Leaves out every ligand with these component ids. |
+| `--pocket 4` | Adds the side chains within 4 A of a ligand, as sticks. |
+
+<details><summary>More on ligands</summary>
+
+- `--ligand-scale` applies in every style and in SVG. With `--ligands
+  sticks` each atom is a joint as thick as a single bond's stick, so
+  `--ligands sticks --ligand-scale 2.2` is a thick stick rather than a
+  chain of large balls. A lone ion is a sphere either way.
 - A double bond keeps its spacing, so its two sticks merge when thick. The
   side chains drawn with the ligands (`--pocket`, `--sticks`, links) keep
   their own size.
+- `--hide-ligands` acts in any chain, and letter case does not matter.
 - The picture is fitted to what is drawn: larger ligands, and what is left
   after `--hide-ligands` (not with `--keep-frame`).
 - A link to a ligand that is not drawn (hidden, or in a hidden chain) is
   not drawn either, nor the side chain it would bring, and a hidden ligand
   brings no `--pocket` side chains.
-- `--pocket 4` adds, to a cartoon, tube or putty, the side chains of the
-  residues with any atom within 4 A of a hetero atom (ions and additives
-  included, waters not), as sticks that end on the ribbon: carbon in the colour of its
-  residue, the rest by element. An amino acid is drawn from `CB` on (a
-  glycine shows nothing), a nucleotide whole. It needs `--ligands` other
-  than `spheres` and `none`. Side chains a link shows (a disulfide's
-  cysteines, a glycosylated asparagine) are coloured the same way.
+- `--pocket` adds the side chains to a cartoon, tube or putty. A residue
+  counts when any atom is within the distance of a hetero atom (ions and
+  additives included, waters not). The sticks end on the ribbon: carbon in
+  the colour of its residue, the rest by element. An amino acid is drawn
+  from `CB` on (a glycine shows nothing), a nucleotide whole. It needs
+  `--ligands` other than `spheres` and `none`. Side chains a link shows (a
+  disulfide's cysteines, a glycosylated asparagine) are coloured the same
+  way.
 
-**Waters.** `--waters` draws the water of a crystal structure (`HOH`,
-`DOD`), otherwise not read, as a small ball (0.55 A; an ion is 1.25 A) on
-each oxygen, in oxygen's colour. `3zoj --waters --style surface
---see-through 0.3 --ligands-over` shows the line of waters in the pore of
-an aquaporin. Three options keep only some waters, and each implies
-`--waters`:
+</details>
+
+**Waters.** `--waters` draws the water of a crystal structure as a small
+ball on each oxygen. These options keep only some waters, and each
+implies `--waters`:
 
 | Option | Keeps |
 |---|---|
-| `--waters-within 3.5` | waters 3.5 A or nearer to a polymer atom of any chain, drawn or hidden: the buried ones and the first shell (2.5 keeps fewer, 5 the second shell too). Other ligands do not count. |
-| `--waters-where <selection>` | waters the selection selects, such as `'within 6 of :HEM'` or `'/A:2001-2010'`. The selection is made among all atoms, waters included. |
-| `--waters-buried` | waters with no solvent-accessible surface: no 1.4 A probe reaches the oxygen past the other atoms. |
+| `--waters-within 3.5` | Waters 3.5 A or nearer to a polymer atom. |
+| `--waters-where <selection>` | Waters the selection selects, such as `'within 6 of :HEM'`. |
+| `--waters-buried` | Waters no solvent can reach. |
 
-Given together, a water must pass each. `--list` counts the waters kept on
-its `waters` line.
+```sh
+zdepict 3zoj.cif.gz --waters --style surface --see-through 0.3 --ligands-over -o pore.png
+```
 
-<details><summary>Details</summary>
+shows the line of waters in the pore of an aquaporin.
 
+<details><summary>More on waters</summary>
+
+- Waters are `HOH` and `DOD`, and are not read without `--waters`. The
+  ball is 0.55 A (an ion's is 1.25 A), in oxygen's colour.
+- Given together, the three options keep a water only where each keeps
+  it. `--list` counts the waters kept on its `waters` line.
+- `--waters-within` measures to polymer atoms of any chain, drawn or
+  hidden: 3.5 keeps the buried waters and the first shell, 2.5 fewer, 5
+  the second shell too. Other ligands do not count.
+- `--waters-where` selects among all atoms, waters included, so
+  `'/A:2001-2010'` names ten waters by number. A selection that selects no
+  water is warned of only where it selects nothing at all.
 - A water is a ligand of one atom: it follows `--ligands`,
   `--ligand-scale` (or `--water-scale`, 0.2 to 5, where given),
   `--hide-ligands HOH` and `--ligands-over`, and `--element-color
@@ -672,33 +723,28 @@ its `waters` line.
   not: every atom stays at the same pixel with or without waters, and a
   water far out may fall past the edge.
 - A water's link to something left out is left out with it.
-- A `--waters-where` selection that selects no water is warned of only
-  where it selects nothing at all.
-- `--waters-buried` follows Shrake and Rupley: 10,000 points on a
-  golden-angle spiral round the oxygen, at its radius plus the 1.4 A
-  probe; a point inside another atom's sphere (also grown by the probe) is
-  covered, and the water is buried when every point is. Bondi's radii:
-  carbon 1.70, nitrogen 1.55, oxygen 1.52, every other element 1.80 A.
-  Hydrogens are not read. A water whose open surface is smaller than one
-  point's share (about 0.01 A²) counts as buried.
+- `--waters-buried` keeps waters with no solvent-accessible surface,
+  following Shrake and Rupley: 10,000 points on a golden-angle spiral
+  round the oxygen, at its radius plus a 1.4 A probe; a point inside
+  another atom's sphere (also grown by the probe) is covered, and the
+  water is buried when every point is. Bondi's radii: carbon 1.70,
+  nitrogen 1.55, oxygen 1.52, every other element 1.80 A. Hydrogens are
+  not read. A water whose open surface is smaller than one point's share
+  (about 0.01 A²) counts as buried.
 - The atoms that cover a water are every atom that is not water, as read:
   the first model, the alternate location drawn, every copy of an
   `--assembly`, and chains and ligands hidden from the picture. Other
   waters do not count, and neither does the crystal lattice unless
   `--assembly` builds it.
+- In a selection `ligand` is a hetero group of several atoms and `ion` one
+  of one atom, waters included. So `--where-centroid ligand` leaves out
+  ions and waters, `'ion | ligand'` gives them all, and `'ligand | (ion &
+  ~:HOH)'` all but the waters.
 
 </details>
 
-In a selection `ligand` is a hetero group of several atoms and `ion` one
-of one atom, waters included. So `--where-centroid ligand` leaves out ions
-and waters, `'ion | ligand'` gives them all, and `'ligand | (ion &
-~:HOH)'` all but the waters.
-
-**See-through.** `--see-through 0.35` draws the chains whose style is
-`surface` as glass of that opacity over the rest of the picture, so that a
-ligand it buries shows through. PNG only. The glass takes the colours of
-its chains and dims what is under it; what stands in front of it is behind
-the glass too.
+**See-through.** `--see-through 0.35` draws the surface chains as glass of
+that opacity over the rest, so a ligand it buries shows through. PNG only.
 
 ```sh
 zdepict 1flv.cif --style surface --see-through 0.25 --glass '#dfeaf4' \
@@ -706,53 +752,67 @@ zdepict 1flv.cif --style surface --see-through 0.25 --glass '#dfeaf4' \
   --ligands-over --background '#06080e' -o drop.png
 ```
 
-is a clear drop with a white rim on a dark ground. On a light ground the
-same settings with `--glass '#9cc4e4'` and the default ink give frosted
-glass.
-
 | Option | Effect |
 |---|---|
 | `--within cartoon` | Also draws the glass chains in this style under it. |
-| `--solid A,B` | Keeps those chains' surface opaque, under the glass of the others: a solid inner shell in an outer one of glass. |
-| `--glass '#ffffff'` | One colour for the glass, so the chains under it keep theirs; the glass is then one body, with no ink where its chains meet (in `silhouette`, one shape). |
-| `--glass-shade 0` | The glass is its colour alone, an even veil with its outline. The default, 1, shades it by light, contact shadows and fog, which makes it murky on a dark background. |
-| `--glass-rim 1` | Clear face-on, opaque where the surface turns edge-on, like a drop of water. 0 (default) is `--see-through` everywhere, 0.5 in between. |
-| `--glass-rim-color '#ffffff'` | The colour the glass turns to at its edge, such as a white or lit rim on coloured glass. |
-| `--glass-ink '#ffffff'` | The glass's outline in this colour, untinted. |
-| `--ligands-over` | Draws the ligands again over the glass, in their own colours undimmed. |
-| `--over ':CRO'` | Draws these residues over the glass too, as sticks by element with carbon in the residue's colour. |
-| `--over-color '#e0309a'` | Everything `--over` lifts in this one colour (`--paint` is over it). |
-| `--over-scale 2` | Multiplies the radius of those sticks, 0.2 to 5. `--ligand-scale` does not apply to them. |
+| `--solid A,B` | Keeps those chains' surface opaque, under the glass. |
+| `--glass '#ffffff'` | One colour for the glass. |
+| `--glass-shade 0` | No shading on the glass: an even veil. |
+| `--glass-rim 1` | Clear face-on, opaque edge-on, like a drop of water. |
+| `--glass-rim-color '#ffffff'` | The colour the glass turns to at its edge. |
+| `--glass-ink '#ffffff'` | The glass's outline colour. |
+| `--ligands-over` | Draws the ligands again over the glass. |
+| `--over ':CRO'` | Draws these residues over the glass too, as sticks. |
+| `--over-color '#e0309a'` | Those sticks in one colour. |
+| `--over-scale 2` | Multiplies their radius, 0.2 to 5. |
 
-<details><summary>Details</summary>
+<details><summary>More on --see-through</summary>
 
-- With `--solid`, a chain not drawn as a surface is drawn as usual. In the
+- The example is a clear drop with a white rim on a dark ground. On a
+  light ground the same settings with `--glass '#9cc4e4'` and the default
+  ink give frosted glass.
+- It applies to the chains whose style is `surface`. The glass takes the
+  colours of its chains and dims what is under it; what stands in front
+  of it is behind the glass too.
+- `--solid` makes a solid inner shell inside an outer one of glass; a
+  chain it names that is not drawn as a surface is drawn as usual. In the
   `sticker` look the white border follows the glass alone, and is opaque
   white where nothing is under it, over a `--background` too.
-- `--ligands-over` draws the ligands with the fog of the picture as a
-  whole. The pale looks stay pale there: `sketch` and `hatch` keep a fifth
-  of the colour (`--saturation 3` keeps more), and `neon` draws a glowing
-  rim on a dark face.
-- `--over` draws its residues as sticks whether or not they are drawn
-  under the glass, and a ligand it names in the ligands' style. With
-  `--ligands-over` both are one layer, sorted by depth together.
-- The rim's opacity follows the cube of 1 - n.v. A full rim clears the
-  face to 0.15 of `--see-through` up to 0.25, and by less above, so denser
-  glass stays denser: face-on, 0.25 becomes 0.04, 0.5 becomes 0.22 and
-  0.8 becomes 0.62.
-- `--glass-rim-color` rises closer to the silhouette than the opacity does
-  (with the square), so turning faces keep the glass's colour; it lies on
-  the glass, not on its outline. Coloured glass on black is not darkened
-  by the rim: it is its full colour edge-on.
+- With `--glass` the chains under the glass keep their colours, and the
+  glass is one body, with no ink where its chains meet (in `silhouette`,
+  one shape).
+- `--glass-shade` runs from 0 (the glass's colour alone, with its outline)
+  to 1 (the default: shaded by light, contact shadows and fog, which makes
+  it murky on a dark background).
+- `--glass-rim` 0 (the default) is `--see-through` everywhere, 0.5 in
+  between. The rim's opacity follows the cube of 1 - n.v. A full rim
+  clears the face to 0.15 of `--see-through` up to 0.25, and by less
+  above, so denser glass stays denser: face-on, 0.25 becomes 0.04, 0.5
+  becomes 0.22 and 0.8 becomes 0.62.
+- `--glass-rim-color` (default: the glass's own) rises closer to the
+  silhouette than the opacity does (with the square), so turning faces
+  keep the glass's colour; it lies on the glass, not on its outline.
+  Coloured glass on black is not darkened by the rim: it is its full
+  colour edge-on.
+- `--glass-ink` is untinted.
 - The glass is mixed with the background by `--see-through` where nothing
   is under it. Coloured glass on a coloured background therefore reads
   faint (blue at 0.25 on yellow is a faint olive). Raise `--see-through`,
   keep `--glass-rim` at 0.5 or less, or leave out `--glass-rim-color`.
+- `--ligands-over` draws the ligands in their own colours undimmed, with
+  the fog of the picture as a whole. The pale looks stay pale there:
+  `sketch` and `hatch` keep a fifth of the colour (`--saturation 3` keeps
+  more), and `neon` draws a glowing rim on a dark face.
+- `--over` draws its residues as sticks by element, carbon in the
+  residue's colour, whether or not they are drawn under the glass, and a
+  ligand it names in the ligands' style. With `--ligands-over` both are
+  one layer, sorted by depth together. `--paint` is over `--over-color`,
+  and `--ligand-scale` does not apply to what `--over` lifts.
 
 </details>
 
-**What an entry holds.** `--list` writes one line for each chain, ligand
-and assembly, with the ids these options take, and draws nothing:
+**What an entry holds.** `--list` writes the entry's chains, ligands,
+waters and assemblies, with the ids these options take, and draws nothing:
 
 ```text
 entry	1HSG	CRYSTAL STRUCTURE AT 1.9 ANGSTROMS RESOLUTION OF HUMAN IMMUNODEFICIENCY VIRUS (HIV) II PROTEASE COMPLEXED WITH L-735,524, AN ORALLY BIOAVAILABLE INHIBITOR OF THE HIV PROTEASES
@@ -763,7 +823,7 @@ waters	127
 assembly	1	1 copy
 ```
 
-<details><summary>Details</summary>
+<details><summary>More on --list</summary>
 
 - Fields are separated by tabs. The `entry` line (`_entry.id`,
   `_struct.title`) and a ligand's name (`_chem_comp.name`) come from an
@@ -795,11 +855,20 @@ waters	89	9 more only at another altloc
 </details>
 
 **Copies of an assembly.** With `--assembly` the copies of a chain share
-its id, and `A` names every copy. `A#2` names the second copy alone, in
-`--chain-color`, `--chain-style` and `--solid`; `A#2` is over `A`, which
-is over `*`. Copies are counted from 1 in the order the assembly's
-operators make them (the seventh field of `--where`), and `--list
---assembly 1` names each:
+its id: `A` names every copy, and `A#2` the second copy alone.
+
+```sh
+zdepict 5bps.cif.gz --assembly 1 --along 10 \
+  --chain-color '*=#c8c8c8,A#1,C#1,E#1,B#2,D#2=#d04a4a' -o ring.png
+```
+
+<details><summary>More on copies</summary>
+
+- The example stripes a ring of ten.
+- `A#2` works in `--chain-color`, `--chain-style` and `--solid`; `A#2` is
+  over `A`, which is over `*`.
+- Copies are counted from 1 in the order the assembly's operators make
+  them (the seventh field of `--where`). `--list --assembly 1` names each:
 
 ```text
 chain	A#1	auth A#1	protein	74 residues
@@ -808,20 +877,19 @@ chain	A#2	auth A#2	protein	74 residues
 ligand	EFO	chain K#2	auth B#2	56 atoms	Oligomycin A
 ```
 
-So `5bps --assembly 1 --along 10 --chain-color
-'*=#c8c8c8,A#1,C#1,E#1,B#2,D#2=#d04a4a'` stripes a ring of ten. Without
-`--assembly`, or of an assembly of one copy, `A#1` is chain A.
+- Without `--assembly`, or of an assembly of one copy, `A#1` is chain A.
 
-`--ring-colors '#d04a4a,#c8c8c8'` does that without naming chains: the
-polymer chains of every copy take the colours in turn, clockwise from
-twelve o'clock round the middle of the finished picture, the list over
-again past its end. `--copy-colors '#d04a4a,#4a7cd0'` colours each copy
-of an assembly in one colour, the first for copy 1. A chain named in
-`--chain-color` keeps its colour over both, and `--ring-colors` is over
-`--copy-colors`; the `*` of `--chain-color` is under both.
+</details>
 
-<details><summary>Details of --ring-colors</summary>
+**Ring and copy colours.** `--ring-colors '#d04a4a,#c8c8c8'` colours the
+chains in turn, clockwise round the picture. `--copy-colors
+'#d04a4a,#4a7cd0'` colours each copy of an assembly in one colour.
 
+<details><summary>More on --ring-colors and --copy-colors</summary>
+
+- `--ring-colors` takes the polymer chains of every copy, by the centre of
+  their trace round the middle of the finished picture, the list over
+  again past its end.
 - With `--along` or `--upright-axis` the chains are ranked by the angle of
   their trace's centre about that axis, in three dimensions, seen down the
   axis clockwise from twelve o'clock. Down `--along`, twelve o'clock is up
@@ -833,22 +901,39 @@ of an assembly in one colour, the first for copy 1. A chain named in
   o'clock would take, the other direction stands in.
 - A ring whose subunit is two chains alternates within the subunit too;
   name those chains with `--chain-color` instead.
+- `--copy-colors` gives the first colour to copy 1 (the numbers `--list`
+  gives), the list over again past its end.
+- A chain named in `--chain-color` keeps its colour over both, and
+  `--ring-colors` is over `--copy-colors`; the `*` of `--chain-color` is
+  under both.
 
 </details>
 
 **Frame.** A picture is fitted to what it draws, so hiding a chain moves
-and enlarges the rest. `--keep-frame` fits it to the whole entry whatever
-is hidden, so that shots of its parts, with the same view options and
-size, put every atom at the same pixel in any style and look and can be
-laid over one another. It leaves the room the widest look needs (3.6% of
-the width a side), so a shot of the whole entry is a few per cent smaller
-than without it.
+the rest. `--keep-frame` fits it to the whole entry, so shots of its parts
+can be laid over one another.
 
-**Chain ids.** These options and selections name a chain by its
+<details><summary>More on --keep-frame</summary>
+
+- Without it, hiding a chain also enlarges the rest.
+- With the same view options and size, every atom is at the same pixel in
+  any style and look.
+- It leaves the room the widest look needs (3.6% of the width a side), so
+  a shot of the whole entry is a few per cent smaller than without it.
+
+</details>
+
+**Chain ids.** Options and selections name a chain by its
 `label_asym_id`, the id the file keeps. `--chain-ids auth` makes them take
-`auth_asym_id`, the authors' id that papers use (`H` and `L` of an
-antibody). In mmCIF the two often differ, and one author id covers every
-label chain that carries it. A PDB file has one id.
+`auth_asym_id`, the authors' id that papers use.
+
+<details><summary>More on --chain-ids</summary>
+
+- The authors' ids are such as `H` and `L` of an antibody. In mmCIF the
+  two often differ, and one author id covers every label chain that
+  carries it. A PDB file has one id.
+
+</details>
 
 ## Selections
 
@@ -856,22 +941,21 @@ A selection is written much as in ChimeraX:
 
 | | |
 |---|---|
-| `/A`, `/A,B` | chains, by the ids `--chain-ids` chooses: the file's own `label_asym_id` unless `--chain-ids auth` |
-| `:10`, `:10-20`, `:10,15,20-30` | residues by number: the author's `auth_seq_id`, the one papers use, or `label_seq_id` where there is no other, whichever ids name the chains |
+| `/A`, `/A,B` | chains, by the ids `--chain-ids` chooses |
+| `:10`, `:10-20`, `:10,15,20-30` | residues by the authors' number |
 | `:HEM`, `:ALA,GLY` | residues by component id |
 | `@CA`, `@N,CA,C` | atoms by name |
-| `@O*`, `:?A?` | names with wildcards: `*` any letters, none included, `?` any one letter, in atom and residue names alike |
+| `@O*`, `:?A?` | names with wildcards: `*` any letters, `?` one |
 | `element O`, `elem FE,ZN` | atoms by element |
 | `/A:10-20@CA` | the three together, each narrowing the one before |
 | `all`, `protein`, `nucleic`, `polymer` | |
 | `ligand`, `ion`, `hetero` | a hetero group of several atoms, of one atom, either |
-| `within 4 of <selection>` | every residue with an atom 4 A or nearer to it, its own residues included |
-| `b>=70`, `b<50` | atoms by B-factor (`B_iso_or_equiv`), also `b>`, `b<=`, `b=`; in an AlphaFold model it is the pLDDT |
+| `within 4 of <selection>` | every residue with an atom 4 A or nearer to it |
+| `b>=70`, `b<50` | atoms by B-factor (pLDDT in an AlphaFold model) |
 | `~x`, `x & y`, `x \| y`, `( )` | not, and, or (also as words), binding in that order |
 
-`--sticks <selection>` draws the side chains of the residues it names, as
-`--pocket` does around ligands. `--paint <selection>=<hex>` colours what
-it names over any colouring; it may be given several times, a later one
+`--sticks <selection>` draws the side chains of the residues it names.
+`--paint <selection>=<hex>` colours them over any colouring, a later one
 over an earlier one.
 
 ```sh
@@ -880,17 +964,26 @@ zdepict 4hhb.cif --chain-ids auth \
   --paint '/A:58,87=#e0a020' --paint '/A:HEM=#30a060'
 ```
 
-- `/A:30-280` is, by default, the chain whose `label_asym_id` is A,
+<details><summary>More on selections</summary>
+
+- Chains are the file's own `label_asym_id` unless `--chain-ids auth`.
+  Residue numbers are the author's `auth_seq_id`, the one papers use, or
+  `label_seq_id` where there is no other, whichever ids name the chains.
+  So `/A:30-280` is, by default, the chain whose `label_asym_id` is A,
   residues 30 to 280 as the authors number them. In mmCIF a ligand has a
   `label_asym_id` of its own, so `/A:HEM` finds chain A's haem only with
   `--chain-ids auth`.
-- Names match whole and ignore letter case: `@O*` is `O`, `OG`, `OD1`,
-  `O1A`; `:H?M` any three-letter name from H to M. `element O` (or `elem
-  O`) names atoms by element, which a ligand with oxygens named `O1`,
-  `O2A` and `OXT` needs: `:HEM & element FE` is the iron of each haem.
-- `b` compares each atom's `B_iso_or_equiv`. In a predicted model it is
-  the pLDDT, 0 to 100, so `b<50` is very low confidence and `b>=90` very
-  high; in a crystal structure higher is more mobile.
+- Wildcards work in atom and residue names alike, and `*` matches none
+  too. Names match whole and ignore letter case: `@O*` is `O`, `OG`,
+  `OD1`, `O1A`; `:H?M` any three-letter name from H to M. `element O` (or
+  `elem O`) names atoms by element, which a ligand with oxygens named
+  `O1`, `O2A` and `OXT` needs: `:HEM & element FE` is the iron of each
+  haem.
+- `within` includes the residues of the selection itself.
+- `b` compares each atom's `B_iso_or_equiv`, also as `b>`, `b<=`, `b=`. In
+  a predicted model it is the pLDDT, 0 to 100, so `b<50` is very low
+  confidence and `b>=90` very high; in a crystal structure higher is more
+  mobile.
 - Hydrogen is never selected, and water only when `--waters` keeps it
   (as `:HOH`). What is drawn is always whole residues.
 - A word and an address are joined with `&`: `protein & @CA`, not
@@ -900,8 +993,11 @@ zdepict 4hhb.cif --chain-ids auth \
   matches no atom gets a warning on standard error, such as `zdepict:
   4hhb: warning: --paint '/Q' selects nothing`. The picture is drawn and
   the exit status is unchanged.
+- `--sticks` draws side chains as `--pocket` does around ligands.
 
-How `--paint` colours:
+</details>
+
+<details><summary>More on --paint</summary>
 
 - Where atoms are drawn one by one (sticks, balls, `atoms`, the ligands,
   the side chains of `--sticks` and `--pocket`), and on a surface, it
@@ -920,110 +1016,141 @@ How `--paint` colours:
 - A paint of whole residues after one of atoms gives those atoms back
   their elements' colours.
 
+</details>
+
 ## Colours
 
-- `chain`, `entity`: one palette colour per chain, or per entity.
-- `ss`: helix, strand and coil.
-- `rainbow`: blue at the start of each chain to red at its end.
-- `plddt`: AlphaFold's confidence bands, from the B-factor column.
-- `element`: by element, carbon in the colour of its chain. It is what
-  `sticks` and `balls` use by default, where every atom but carbon keeps
-  its element's colour under any colouring; a cartoon has no atoms to
-  colour and draws `chain`.
-- `bfactor`: blue for low B-factors through white to red for high, by
-  residue, over two standard deviations either side of the entry's mean.
-- `hydrophobicity`: Kyte and Doolittle's hydropathy of each amino acid, blue
-  (hydrophilic) through white to orange (hydrophobic).
-- `residue`: a colour for each kind of amino acid and nucleotide.
+| `--color` | Colours by |
+|---|---|
+| `chain`, `entity` | one palette colour per chain, or per entity |
+| `ss` | helix, strand and coil |
+| `rainbow` | blue at the start of each chain to red at its end |
+| `plddt` | AlphaFold's confidence bands, from the B-factor column |
+| `element` | element, carbon in the colour of its chain |
+| `bfactor` | B-factor, blue (low) through white to red (high) |
+| `hydrophobicity` | Kyte and Doolittle's hydropathy, blue through white to orange |
+| `residue` | a colour for each kind of amino acid and nucleotide |
 
-A colour is written `#rgb` or `#rrggbb` in every option that takes one;
-anything else, such as `#1bc50000` or `red`, is a usage error (exit
-status 2) whose message names it.
+| Option | Effect |
+|---|---|
+| `--palette colorblind` | Okabe and Ito's set. |
+| `--chain-color '*=#c8c8c8,A=#d04a4a'` | Chain A in red among grey ones. |
+| `--ligand-carbon '#hex'` | The ligands' carbon atoms. |
+| `--ligand-color 'HEM=#ff3030'` | Every ligand with this component id in one colour. |
+| `--element-color 'C=#f4c9a8,O=#ff7a90'` | The colours of elements. |
 
-- `--palette colorblind` is Okabe and Ito's set.
-- `--chain-color A=#d04a4a` gives a chain its own colour over any
-  colouring; `*` is every chain not named, so `'*=#c8c8c8,A=#d04a4a'` is
-  chain A in red among grey ones.
-- `--ligand-carbon` colours the ligands' carbon atoms.
-- `--ligand-color 'HEM=#ff3030,BCL=#30ff80'` draws every ligand with
-  these component ids all in one colour, over `--ligand-carbon` and the
-  element colours (letter case does not matter); `--paint` is over it. It
-  applies to every style and to SVG.
-- `--element-color 'C=#f4c9a8,O=#ff7a90'` replaces element colours
-  wherever atoms are coloured by element: ligands, sticks and balls, and
-  small molecules. `*` is every element not listed, so `'*=#ff5fa2'` draws
-  a small molecule in one colour. On a small molecule `--ligand-carbon`
-  sets the carbon colour, and `--style sticks` draws the bonds without
-  balls.
+A colour is written `#rgb` or `#rrggbb`; anything else, such as `red`, is
+a usage error (exit status 2).
+
+<details><summary>More on colours</summary>
+
+- `element` is what `sticks` and `balls` use by default, where every atom
+  but carbon keeps its element's colour under any colouring; a cartoon has
+  no atoms to colour and draws `chain`.
+- `bfactor` colours by residue, over two standard deviations either side
+  of the entry's mean. `hydrophobicity` runs from hydrophilic (blue) to
+  hydrophobic (orange).
+- The colour error's message names the value, such as `#1bc50000`.
+- `--chain-color` is over any colouring; `*` is every chain not named.
+- `--ligand-color` colours all of a ligand's atoms, over `--ligand-carbon`
+  and the element colours (letter case does not matter); `--paint` is over
+  it. It applies to every style and to SVG.
+- `--element-color` applies wherever atoms are coloured by element:
+  ligands, sticks and balls, and small molecules. `*` is every element
+  not listed, so `'*=#ff5fa2'` draws a small molecule in one colour.
+- On a small molecule `--ligand-carbon` sets the carbon colour, and
+  `--style sticks` draws the bonds without balls.
+
+</details>
 
 ## Looks (PNG)
 
-- `toon`: two-tone shading with ink outlines.
-- `flat`: unshaded colour, outlines and contact shadows, in the manner of
-  David Goodsell's illustrations.
-- `soft`: smooth shading without hard ink. Use `--colors 0` with it; a
-  palette bands the gradients.
-- `sketch`: pale colour under a pencil-like outline.
-- `comic`: saturated colour, heavy black ink, shade as a screen of dots.
-- `hatch`: an engraving on cream paper, tone built from crossed lines.
-- `blueprint`: white line on drafting blue, over a grid.
-- `chalk`: coloured chalk on a blackboard.
-- `neon`: glowing outlines on black. Use `--colors 0` for a smooth glow.
-- `pixel`: pixel art, large square pixels and 28 colours.
-- `sticker`: a die-cut sticker for slides and icons: bright cel shading and
-  bold ink inside a white border that follows the whole shape and fills
-  its gaps (a hole wider than about three times the border, such as the
-  middle of a ring, is cut out). Without `--background` everything outside
-  the border is transparent.
-- `silhouette`: flat shapes. Every body (a chain of a surface, a stretch
-  of chain in a cartoon, a ligand) is its plain colour with ink only
-  around it, and `--color auto` is one colour a chain. It suits
-  `--style surface` and `atoms` best.
+| Look | |
+|---|---|
+| `toon` | Two-tone shading with ink outlines. |
+| `flat` | Unshaded colour, outlines and contact shadows, after David Goodsell. |
+| `soft` | Smooth shading without hard ink; use `--colors 0`. |
+| `sketch` | Pale colour under a pencil-like outline. |
+| `comic` | Saturated colour, heavy ink, shade as a screen of dots. |
+| `hatch` | An engraving on cream paper, tone from crossed lines. |
+| `blueprint` | White line on drafting blue, over a grid. |
+| `chalk` | Coloured chalk on a blackboard. |
+| `neon` | Glowing outlines on black; use `--colors 0`. |
+| `pixel` | Pixel art, large square pixels and 28 colours. |
+| `sticker` | A die-cut sticker inside a white border, for slides and icons. |
+| `silhouette` | Flat shapes, each its plain colour with ink around it. |
 
-  | ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) |
-  |---|---|
-  | `--look sticker` | `--look silhouette --style surface -o 4hhb.svg` |
-
-`sticker` and `silhouette` work in SVG too. An SVG sticker puts the white
-border, as one path, behind the usual drawing, with a darker copy for a
-shadow (`--no-shadow` leaves it out). An SVG silhouette is one smooth path
-per body in the mean of its colours (a surface of haemoglobin is six paths,
-under 50 kB); `--outline` sets the line's width.
+| ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) |
+|---|---|
+| `--look sticker` | `--look silhouette --style surface -o 4hhb.svg` |
 
 A look is a preset, and these options adjust it:
 
 | Option | Adjusts |
 |---|---|
-| `--outline` | Ink width in pixels (1.4 for most looks, 2.1 for `comic`). |
-| `--outline-color` | One outline colour in every look, untinted, in place of the look's ink and `--ink-tint`. In `hatch` the lines take it too unless `--hatch-color` is given; `--glass-ink` is over it for glass. |
+| `--outline` | Ink width in pixels. |
+| `--outline-color` | One outline colour in every look. |
 | `--detail` | How small a step in depth is inked. |
 | `--ink-tint` | How much the ink takes the colour of what it outlines. |
-| `--contrast` | Depth of the shading by light, in `toon`, `flat`, `soft`, `sketch`, `comic`, `neon`, `pixel` and `sticker`. In `toon`, `sticker` and `pixel` the darkest tone is black from about 3. |
+| `--contrast` | Depth of the shading by light. |
 | `--gloss` | The highlight. |
-| `--saturation` | Strength of colour; 0 is grey. `sketch`, `hatch` and `chalk` are pale by design and keep more colour as it rises (`--look hatch --saturation 3`). |
-| `--fill` | How heavily `chalk` and `neon` fill their shapes: 2 is twice as heavy and bright, 0.5 thinner. |
+| `--saturation` | Strength of colour; 0 is grey. |
+| `--fill` | How heavily `chalk` and `neon` fill their shapes. |
 | `--fog`, `--occlusion`, `--no-shadow` | The same in every look. |
 
 So `--look toon --contrast 0 --gloss 0 --detail 2` is flat colour with
-many lines, and `--look soft --gloss 2` is shiny. `hatch`, `blueprint`,
-`chalk` and `neon` bring their own background. `--background` replaces it
-and `--background none` leaves it out; the glow of `neon` is then
-translucent light, made for a dark backdrop.
+many lines, and `--look soft --gloss 2` is shiny.
 
-**Line and dot size.** `--outline` is a width in pixels. With
-`--scale-lines` it is the width in a picture 800 pixels wide and grows
-with the picture, so a large picture shown small has the lines of a small
-one. The comic dots (8.8 pixels a cell at 800 wide) and the hatch lines
-(4.96 pixels apart at 800 wide) follow the picture's width either way, so a
-large engraving looks coarse at full size: `--hatch-lines 0.5` sets the
-lines twice as fine and `--dots 2.5` makes the dots two and a half times
-as large (each 0.2 to 5). `--width 3200 --hatch-lines 0.25` keeps the
-5-pixel lines of an 800-pixel picture. The spacing belongs to the picture,
-not the molecule: `--zoom` and `--scale` leave it alone; to tie it to the
-molecule, divide `--hatch-lines` by the zoom.
+<details><summary>More on the looks</summary>
 
-<details><summary>Details of the sizes</summary>
+- `soft`: a palette bands the gradients, hence `--colors 0`. `neon`:
+  `--colors 0` gives a smooth glow.
+- `sticker` has bright cel shading and bold ink. Its border follows the
+  whole shape and fills its gaps; a hole wider than about three times the
+  border, such as the middle of a ring, is cut out. Without `--background`
+  everything outside the border is transparent.
+- `silhouette`: every body (a chain of a surface, a stretch of chain in a
+  cartoon, a ligand) is one shape, and `--color auto` is one colour a
+  chain. It suits `--style surface` and `atoms` best.
+- `sticker` and `silhouette` work in SVG too. An SVG sticker puts the
+  white border, as one path, behind the usual drawing, with a darker copy
+  for a shadow (`--no-shadow` leaves it out). An SVG silhouette is one
+  smooth path per body in the mean of its colours (a surface of
+  haemoglobin is six paths, under 50 kB); `--outline` sets the line's
+  width.
+- `hatch`, `blueprint`, `chalk` and `neon` bring their own background.
+  `--background` replaces it and `--background none` leaves it out; the
+  glow of `neon` is then translucent light, made for a dark backdrop.
+- `--outline` is 1.4 for most looks, 2.1 for `comic`.
+- `--outline-color` is untinted and takes the place of the look's ink and
+  `--ink-tint`. In `hatch` the lines take it too unless `--hatch-color` is
+  given; `--glass-ink` is over it for glass.
+- `--contrast` acts in `toon`, `flat`, `soft`, `sketch`, `comic`, `neon`,
+  `pixel` and `sticker`. In `toon`, `sticker` and `pixel` the darkest tone
+  is black from about 3.
+- `--saturation`: `sketch`, `hatch` and `chalk` are pale by design and
+  keep more colour as it rises (`--look hatch --saturation 3`).
+- `--fill 2` is twice as heavy and bright, 0.5 thinner.
 
+</details>
+
+**Line and dot size.** `--scale-lines` grows `--outline` with the
+picture's width. Hatch lines and comic dots grow with it anyway;
+`--hatch-lines 0.5` makes them twice as fine and `--dots 2.5` larger.
+
+<details><summary>More on line and dot sizes</summary>
+
+- `--scale-lines` takes `--outline` as the width in a picture 800 pixels
+  wide, so a large picture shown small has the lines of a small one.
+- `--dots 2.5` makes the dots two and a half times as large.
+- The comic dots are 8.8 pixels a cell and the hatch lines 4.96 pixels
+  apart at 800 wide, and both follow the picture's width either way, so a
+  large engraving looks coarse at full size. `--hatch-lines` and `--dots`
+  each run from 0.2 to 5; `--width 3200 --hatch-lines 0.25` keeps the
+  5-pixel lines of an 800-pixel picture.
+- The spacing belongs to the picture, not the molecule: `--zoom` and
+  `--scale` leave it alone; to tie it to the molecule, divide
+  `--hatch-lines` by the zoom.
 - Without `--scale-lines` the dots follow the width of the picture as
   written (never finer than 4 pixels) and the hatch lines are never closer
   than 3.5 pixels. The two ways differ only where the picture's width is
@@ -1031,54 +1158,76 @@ molecule, divide `--hatch-lines` by the zoom.
 
 </details>
 
-**Hatch.** The lines lay the shade as an engraver does: none in the light,
-then one direction that appears thin and swells, a second crossing it,
-and a third, between the first two, in the deepest shade, which closes to
-solid ink past a shade of 0.9. `--contrast 0.5` keeps the lines thin
-without the third direction, and `--contrast 0` draws none.
+**Hatch.** The lines lay the shade as an engraver does, one direction,
+then two, then three crossing as the shade deepens.
 
 | Option | Effect |
 |---|---|
-| `--hatch-color '#2f4f8f'` | The lines' colour, and the outlines' too (`--outline-color` still sets those apart). By default the ink, tinted as `--ink-tint` says. |
-| `--hatch-paper '#ffffff'` | The paper the shapes are printed on (their colour tints it a fifth of the way), over a background of another colour such as `'#e8dcc0'` or `none`. |
-| `--hatch-angle 30` | Turns the three sets together: the first at 30 degrees anticlockwise from level, the second crossing at 120, the third 45 degrees below the first. The default, 45, has the third level. |
-| `--hatch-angle 'A=30,B=120'` | An angle per chain, so chains of one colour tell apart where they touch. Chains are named as in `--chain-color`; a chain not named keeps the plain angle, which may be given too. At most 127 chains. |
-| `--hatch-invert` | Lines in the light instead of the shade, as on scraperboard: for light lines on dark paper, such as `--hatch-invert --background '#1d1b1a' --hatch-color '#f2ead8'`. |
+| `--hatch-color '#2f4f8f'` | The lines' colour, and the outlines'. |
+| `--hatch-paper '#ffffff'` | The paper the shapes are printed on. |
+| `--hatch-angle 30` | Turns the three sets of lines together (default 45). |
+| `--hatch-angle 'A=30,B=120'` | An angle per chain, so touching chains tell apart. |
+| `--hatch-invert` | Lines in the light instead of the shade, for light lines on dark paper. |
 
-<details><summary>Details</summary>
+<details><summary>More on hatch</summary>
 
-- A surface is hatched by the chain under each point (at the plain angle
-  for glass of one `--glass` colour), a ligand by the chain it is filed
-  under, and a chemical component at the plain angle.
+- There are no lines in the light. The first direction appears thin and
+  swells, a second crosses it, and a third, between the first two, comes
+  in the deepest shade, which closes to solid ink past a shade of 0.9.
+  `--contrast 0.5` keeps the lines thin without the third direction, and
+  `--contrast 0` draws none.
+- `--hatch-color` defaults to the ink, tinted as `--ink-tint` says;
+  `--outline-color` still sets the outlines apart.
+- `--hatch-paper` is tinted a fifth of the way by the shapes' colour, and
+  can differ from a background such as `'#e8dcc0'` or `none`.
+- `--hatch-angle 30`: the first set at 30 degrees anticlockwise from
+  level, the second crossing at 120, the third 45 degrees below the first.
+  The default, 45, has the third level.
+- By chain, chains are named as in `--chain-color`; a chain not named
+  keeps the plain angle, which may be given too. At most 127 chains. A
+  surface is hatched by the chain under each point (at the plain angle for
+  glass of one `--glass` colour), a ligand by the chain it is filed under,
+  and a chemical component at the plain angle.
 - On a ribbon narrower than a few lines the crossing directions still meet
   as a lattice of diamonds; a coarser `--hatch-lines` or a lower
   `--contrast` thins it there.
-- With `--hatch-invert` the light lines never close up, however high
-  `--contrast` is: they stop at their width at a shade of 0.9. The outline
-  keeps the light ink; a crease within a broad shape (a cartoon, tube,
-  surface, or the spheres of `atoms` and `--ligands spheres`) is cut in
-  the paper's colour, as a dark groove. Balls and sticks keep light ink in
-  their creases.
+- `--hatch-invert` works as on scraperboard, such as `--hatch-invert
+  --background '#1d1b1a' --hatch-color '#f2ead8'`. The light lines never
+  close up, however high `--contrast` is: they stop at their width at a
+  shade of 0.9. The outline keeps the light ink; a crease within a broad
+  shape (a cartoon, tube, surface, or the spheres of `atoms` and
+  `--ligands spheres`) is cut in the paper's colour, as a dark groove.
+  Balls and sticks keep light ink in their creases.
 
 </details>
 
 **Comic.** The shade is a halftone screen of round dots that grow with the
-tone and run together into scalloped edges. `--contrast` sets how dark
-the dots are: 0.4 is near flat colour, about 2.5 makes them black, and
-above 2 they spread as well (4 lays twice the tone of 2).
+tone. `--contrast` sets how dark they are: 0.4 is near flat colour, about
+2.5 black.
 
 | Option | Effect |
 |---|---|
-| `--dots-color '#d0306f'` | Dots in one colour over the flat colours, instead of a darker shade of each; `--contrast` then sets how far they spread (0.3 small dots in the deepest shade, 3 most of the picture). |
-| `--dots-angle 15` | Turns the rows of dots from 45 degrees. |
-| `--dots-pure` | Two tones: each shape exactly its colour as given (no saturation boost) and dots of solid ink (`#121216`, `--outline-color` or `--dots-color`), with no second tone, gloss, depth fade or contact shadow on the colour. With `--dots-color` the outlines take it too; `--outline-color` sets them apart. |
+| `--dots-color '#d0306f'` | Dots in one colour over the flat colours. |
+| `--dots-angle 15` | Turns the rows of dots (default 45 degrees). |
+| `--dots-pure` | Two tones: flat colour and solid dots, nothing else. |
 
-<details><summary>Details</summary>
+<details><summary>More on comic</summary>
 
+- Above a `--contrast` of 2 the dots spread as well (4 lays twice the tone
+  of 2).
+- With `--dots-color` the dots are no longer a darker shade of each
+  colour, and `--contrast` sets how far they spread: 0.3 leaves small dots
+  in the deepest shade, 3 covers most of the picture.
+- `--dots-pure` draws each shape exactly its colour as given (no
+  saturation boost) and dots of solid ink (`#121216`, `--outline-color` or
+  `--dots-color`), with no second tone, gloss, depth fade or contact
+  shadow on the colour. With `--dots-color` the outlines take it too;
+  `--outline-color` sets them apart.
 - The screen is amplitude-modulated: fixed cells, each dot a disc whose
   share of its cell is the tone at the cell's centre. Dots touch at a tone
-  of about 0.79 and stay round as they grow, so the paper between four of
-  them is a pointed hole that closes at full tone.
+  of about 0.79 and stay round as they grow, so they run together into
+  scalloped edges and the paper between four of them is a pointed hole
+  that closes at full tone.
 - The tone is clear where light falls face-on, rises as the surface turns
   away, and is solid where the light grazes; creases and contact shadows
   add to it. It is blurred over about a cell, so a bump smaller than a
@@ -1090,46 +1239,55 @@ above 2 they spread as well (4 lays twice the tone of 2).
 
 ## View
 
-The view is chosen from the structure's shape alone: its longest extent
-across the picture and its thinnest toward the reader. `--width` and
-`--height` set only the scale, so one `--rotate` means the same turn at
-every size and in every format; to fill a tall picture, use `--upright`
-(or `--rotate 0,0,90`).
+The view is chosen from the structure's shape: its longest extent across
+the picture and its thinnest toward the reader. The viewer's Save panel
+writes `--rotate`, `--zoom` and `--pan` for the view on show.
 
 | Option | Effect |
 |---|---|
-| `--rotate x,y,z` | Turns that view by degrees about the picture's x, y and z axes. |
+| `--rotate x,y,z` | Turns the view by degrees about the picture's axes. |
 | `--zoom 2` | Enlarges about the centre. |
-| `--pan 0.1,0` | Moves the picture by parts of its width and height, after the zoom: a tenth of the width at any zoom. |
-| `--center-on ':VIA'` | Puts the centre of a selection's atoms at the middle of the picture at any zoom, so `--zoom 3 --center-on ':VIA'` is a close-up; `--pan` moves from there. A selection of nothing is warned of and changes nothing. PNG (and `--where`), not SVG. |
-| `--mirror` | Flips the finished view left for right: a mirror image, of the wrong handedness (left-handed helices, D amino acids), for pictures that face each other. |
+| `--pan 0.1,0` | Moves the picture by parts of its width and height. |
+| `--center-on ':VIA'` | Puts a selection's centre at the middle of the picture. |
+| `--mirror` | Flips the view left for right: a mirror image. |
 
-The viewer's Save panel writes `--rotate`, `--zoom` and `--pan` for the
-view on show.
+<details><summary>More on the view</summary>
 
-<details><summary>Details of --mirror</summary>
-
-- It applies after `--rotate`, `--upright`, `--along` and the rest of the
-  view, and before `--zoom` and `--pan`, so `--pan 0.1,0` still moves
-  right. A movie spins the other way.
+- The view never depends on `--width` and `--height`, which set only the
+  scale, so one `--rotate` means the same turn at every size and in every
+  format. To fill a tall picture, use `--upright` (or `--rotate 0,0,90`).
+- `--rotate` turns about the picture's x, y and z axes, in that order.
+- `--pan` applies after the zoom: `0.1,0` is a tenth of the picture's
+  width at any zoom.
+- `--center-on` holds at any `--zoom`, so `--zoom 3 --center-on ':VIA'` is
+  a close-up; `--pan` moves from there. A selection of nothing is warned
+  of and changes nothing. It applies to PNG (and `--where`), not to SVG.
+- `--mirror` has the wrong handedness (left-handed helices, D amino
+  acids): it is for pictures that face each other. It applies after
+  `--rotate`, `--upright`, `--along` and the rest of the view, and before
+  `--zoom` and `--pan`, so `--pan 0.1,0` still moves right. A movie spins
+  the other way.
 - Light, shadow, hatch lines and comic dots are not mirrored (the light
   stays at the upper left), so the picture is not the plain one's pixels
-  reversed.
-- `--where` and `-v` give places in the mirrored picture, and `-v` says it
-  is a mirror image. PNG, SVG and movies.
+  reversed. `--where` and `-v` give places in the mirrored picture, and
+  `-v` says it is a mirror image. `--mirror` applies to PNG, SVG and
+  movies.
 
 </details>
 
 **Upright.** `--upright` stands the longest extent up the picture, its
-thinner end up, for a tower or a filament hung on a page; a tall picture
-suits it (`--width 600 --height 900`). `--lengthwise` lays the same extent
-across the picture, the thinner end to the right, for a wide one.
-`--upright-end thick` puts the bulk up or right instead, as for an antibody,
-whose bulk is in its arms. Both `--lengthwise` and `--upright-end` imply
-`--upright`.
+thinner end up; `--lengthwise` lays it across, the thinner end to the
+right. `--upright-end thick` puts the bulk there instead.
 
-<details><summary>Details</summary>
+```sh
+zdepict 4hhb.cif.gz --upright --width 600 --height 900 -o upright.png
+```
 
+<details><summary>More on --upright</summary>
+
+- A tall picture suits `--upright` and a wide one `--lengthwise`.
+  `--upright-end thick` suits a molecule whose bulk is in its arms, such as
+  an antibody. `--lengthwise` and `--upright-end` imply `--upright`.
 - The view still looks along the same line; the picture is turned about
   it so that the smallest box around the backbone and ligands, as drawn,
   stands on its shorter side (or lies on it, for `--lengthwise`). The
@@ -1143,22 +1301,23 @@ whose bulk is in its arms. Both `--lengthwise` and `--upright-end` imply
 
 </details>
 
-**Symmetry axes.** `--along 5` looks straight down a five-fold axis:
-`--assembly 1 --along 5` puts a virus capsid's pentamer at the centre,
-`--along 3` and `--along 2` its other axes. `--upright-axis 7` stands a
-seven-fold axis up the picture instead, as in `3o44 --assembly 1
---upright-axis 7`, a pore seen from the side, and `--upright-end thin` or
-`thick` chooses its end that goes up (`1uun --assembly 1 --upright-axis 8
---upright-end thin` stands the MspA goblet on its cup). A structure with
-no such axis is an error (exit status 1) whose message lists the axes it
-has:
+**Symmetry axes.** `--along 5` looks straight down a five-fold axis, as
+of a virus capsid with `--assembly 1`. `--upright-axis 7` stands a
+seven-fold axis up the picture instead, a pore seen from the side.
 
 ```text
 zdepict: 2dga.cif.gz: no 6-fold axis; found: 3-fold, 2-fold. A ring of 6 made as 2 rings of 3 has no 6-fold axis; if this is one, --along 3 looks down its axis
 ```
 
-<details><summary>Details</summary>
+<details><summary>More on --along and --upright-axis</summary>
 
+- Examples: `--assembly 1 --along 3` and `--along 2` look down a capsid's
+  other axes; `3o44 --assembly 1 --upright-axis 7` stands a heptamer up;
+  `1uun --assembly 1 --upright-axis 8 --upright-end thin` stands the MspA
+  goblet on its cup. `--upright-end thin` or `thick` chooses the end of
+  the axis that goes up, by the third moment of the atoms along it.
+- A structure with no such axis is an error (exit status 1) whose message
+  lists the axes it has, as above.
 - The axis comes from the `--assembly` operators: two copies of the same
   chains that differ by a turn of 360/n degrees, the first such pair in
   the file's order. Failing that, and without `--assembly`, the first
@@ -1173,8 +1332,7 @@ zdepict: 2dga.cif.gz: no 6-fold axis; found: 3-fold, 2-fold. A ring of 6 made as
 - `--upright-axis` turns as little as it can from the automatic view
   (after `--upright`, if given): the end nearer the top goes up. `--rotate
   0,0,180` stands the picture on its other end and `--rotate 0,90,0` turns
-  it about the axis. The thin end is found by the third moment of the
-  atoms along the axis.
+  it about the axis.
 - With `--along`, `--upright-axis` stands another axis square to the first
   up the picture, turning the picture about its centre only. Both of one
   order (`--along 7 --upright-axis 7`) is a usage error (exit status 2).
@@ -1188,26 +1346,37 @@ zdepict: 2dga.cif.gz: no 6-fold axis; found: 3-fold, 2-fold. A ring of 6 made as
 </details>
 
 **Scale and size.** `--scale 6` draws at six pixels per Angstrom instead
-of fitting the picture, so pictures of different structures can be laid
-side by side; what does not fit in `--width` and `--height` is cut off.
-`--trim` makes a PNG only as large as what is drawn and its margin
-(`--trim-margin`, default 20 pixels), with `--width` and `--height` as the
-most it may be: `--scale 6 --trim --width 4000 --height 4000` is a picture
-of whatever size the structure needs.
+of fitting the picture. `--trim` makes a PNG only as large as what is
+drawn, with `--width` and `--height` as the most it may be.
 
+```sh
+zdepict 4hhb.cif.gz --scale 6 --trim --width 4000 --height 4000 -o 4hhb.png
+```
+
+<details><summary>More on --scale and --trim</summary>
+
+- `--scale` lets pictures of different structures be laid side by side at
+  one scale; what does not fit in `--width` and `--height` is cut off.
 - Where `--width` or `--height` is too small for a `--scale` or `--zoom`
   picture, it is cut and a warning gives the size that would hold it all,
   such as `--width 1225 --height 758`. A fitted picture never warns.
 - `--scale` fixes the scale, not the position: each picture is centred on
   what it draws. To register shots of one entry, use `--keep-frame`.
-- `--trim-margin 0` ends the picture about 2 A past the atoms, with room
+- `--trim` leaves a margin of `--trim-margin` pixels (default 20).
+  `--trim-margin 0` ends the picture about 2 A past the atoms, with room
   for the ink and the drop shadow. With `--trim` the scale is fitted with
   `--trim-margin` in place of the usual 20 pixels.
 
+</details>
+
 **Measurements.** `-v` reports the size and scale of the PNG it wrote,
-then lines that measure what is drawn, for captions, scale bars and
-dimension lines. Positions are in the coordinates of `--where` (the top
-left corner is 0,0) in the picture as written, `--trim` included:
+and lines that measure what is drawn, for captions, scale bars and
+dimension lines.
+
+<details><summary>More on what -v measures</summary>
+
+Positions are in the coordinates of `--where` (the top left corner is
+0,0) in the picture as written, `--trim` included.
 
 | Line | Gives |
 |---|---|
@@ -1222,29 +1391,19 @@ left corner is 0,0) in the picture as written, `--trim` included:
 | `1ema: they stand on the point 393.0,543 (the middle of their bottom edge, from the top left corner)` | The base point, to stand the picture on a ground line or hang a label under. |
 | `1qsu: B-factors coloured from 4.00 (blue) to 19.44 (red); the residues' values run from 4.00 to 25.96` | With `--color bfactor` or `putty`: the ends of the scale and the range, for a legend; with `--color plddt`, the bands and the range. |
 
+</details>
+
 ## Where atoms are
 
-`--where <selection>` writes, after the PNG is written with `--output`,
-one line on standard output for each atom of the selection, so labels can
-be placed on the picture: chain (by the id `--chain-ids` chooses), residue
-name, residue number (with an insertion code, as `56A`), atom name, and x
-and y in pixels from the top left corner of the picture as written (the
-middle of the first pixel is 0.5,0.5), separated by tabs. With
-`--assembly` a seventh field gives the copy.
+`--where <selection>` writes, after the PNG, one line per atom with its
+place in the picture, so labels can be placed on it. The fields are
+separated by tabs.
 
 ```text
 $ zdepict 6a2w.cif.gz --where ':CA' -o 6a2w.png
 B	CA	201	CA	494.5	503.1
 C	CA	202	CA	574.3	508.5
-$ zdepict 1a8r.cif.gz --assembly 1 --where ':GTP@PG' -o 1a8r.png
-P	GTP	401	PG	414.0	145.1	1
-P	GTP	401	PG	414.0	454.9	2
 ```
-
-Only atoms the picture shows are written: not those of hidden chains,
-residues or ligands, nor those outside the picture. Unlike other
-selections, `--where` names atoms one by one, so `/A:10@CA,CB` is two
-lines.
 
 | Option | One line for each | Fields |
 |---|---|---|
@@ -1254,11 +1413,30 @@ lines.
 | `--where-b` | polymer residue, as `--where-centroid` | chain, residue name, number, x, y, B-factor, colour, secondary structure |
 | `--where-depth` | (adds to all four) | B-factor and depth |
 
-Every line ends with the copy where there is an `--assembly`. Of
-several, `--where` lines come first, then `--where-centroid`, then
-`--where-b`. They need one PNG: with an SVG, a movie, the viewer or
-`--out-dir` they are a usage error.
+<details><summary>More on --where</summary>
 
+- The picture must be written with `--output`. Lines go to standard
+  output.
+- The chain is by the id `--chain-ids` chooses, the residue number has
+  its insertion code where it has one (`56A`), and x and y are pixels from
+  the top left corner of the picture as written, after `--trim` (the
+  middle of the first pixel is 0.5,0.5).
+- With `--assembly` every line ends with the copy, counted from 1 in the
+  order the assembly's operators make them:
+
+```text
+$ zdepict 1a8r.cif.gz --assembly 1 --where ':GTP@PG' -o 1a8r.png
+P	GTP	401	PG	414.0	145.1	1
+P	GTP	401	PG	414.0	454.9	2
+```
+
+- Only atoms the picture shows are written: not those of hidden chains,
+  residues or ligands, nor those outside the picture. Unlike other
+  selections, `--where` names atoms one by one, so `/A:10@CA,CB` is two
+  lines.
+- Of several, `--where` lines come first, then `--where-centroid`, then
+  `--where-b`. They need one PNG: with an SVG, a movie, the viewer or
+  `--out-dir` they are a usage error.
 - `--where-centroid ':HEM'` gives one place for each haem, to label each
   ligand once.
 - `--where-copies` uses the file's `label_asym_id` chains whichever ids
@@ -1287,16 +1465,18 @@ A	GLN	817	548.4	282.2	24.73	-4.3
 D	VIA	1000	528.1	269.2	36.47	1.0
 ```
 
-A chemical component (a CCD file such as `4DY.cif`, or a small molecule)
-is one residue: chain `-`, number `1`, the component's id as residue name
-(of a small molecule, its name, or `UNL`), and each atom's name from the
-file or else its element and place, such as `C3`. `all`, `ligand`, `:4DY`
-and `@C1,C2` select in it; `--where-b` writes nothing.
+- A chemical component (a CCD file such as `4DY.cif`, or a small
+  molecule) is one residue: chain `-`, number `1`, the component's id as
+  residue name (of a small molecule, its name, or `UNL`), and each atom's
+  name from the file or else its element and place, such as `C3`. `all`,
+  `ligand`, `:4DY` and `@C1,C2` select in it; `--where-b` writes nothing.
 
 ```text
 $ zdepict 4DY.cif --where-centroid all -o 4dy.png
 -	4DY	1	349.5	288.7
 ```
+
+</details>
 
 ## Chemical components
 
@@ -1305,17 +1485,22 @@ zdepict --component ATP -o atp.png components.cif.gz
 ```
 
 A Chemical Component Dictionary block is drawn as balls and sticks from its
-ideal coordinates, with double and triple bonds as two and three sticks.
-`--style atoms` gives a space-filling picture, `--hydrogens` keeps the
-hydrogens, and every look applies. `--component all --out-dir <dir>` draws
-every component of the file.
+ideal coordinates. `--component all --out-dir <dir>` draws every component
+of the file.
 
-`--component-coords model` draws the component as it was seen in one
-entry (`model_Cartn_*`) instead of its ideal coordinates
-(`pdbx_model_Cartn_*_ideal`, the default). Where a block lacks the set
-asked for, in any atom, the other set is drawn with a warning; the two
-are never mixed. A block with neither cannot be drawn. SDF, MOL2 and XYZ
-have one set and ignore the option.
+<details><summary>More on chemical components</summary>
+
+- Double and triple bonds are two and three sticks. `--style atoms` gives
+  a space-filling picture, `--hydrogens` keeps the hydrogens, and every
+  look applies.
+- `--component-coords model` draws the component as it was seen in one
+  entry (`model_Cartn_*`) instead of its ideal coordinates
+  (`pdbx_model_Cartn_*_ideal`, the default). Where a block lacks the set
+  asked for, in any atom, the other set is drawn with a warning; the two
+  are never mixed. A block with neither cannot be drawn. SDF, MOL2 and XYZ
+  have one set and ignore the option.
+
+</details>
 
 ## Many files
 
@@ -1325,66 +1510,85 @@ zdepict --out-dir pictures --width 400 --height 300 entries/*.cif.gz
 
 With `--out-dir` each input becomes `<name>.<format>` in that directory,
 drawn on all processors (`--jobs` to change that). `--inputs <file>` reads
-the list of inputs from a file. An input that fails is reported and the rest
-go on; the exit status is 1 if any failed.
+the list of inputs from a file.
+
+An input that fails is reported and the rest go on; the exit status is 1
+if any failed.
 
 ## Movies
 
 ```bash
 zdepict -o 4hhb.gif 4hhb.cif.gz
-```
-
-```bash
 zdepict -o md.mp4 -t md.xtc md.pdb
 ```
 
-An output named `.gif`, `.apng`, `.mp4` or `.webm` is a movie. Without a
-trajectory the structure (or chemical component) turns once around; `--frames`
-sets how many frames the turn takes. With `--trajectory`, the input gives the
-atoms and the trajectory (`.xtc`, `.trr`, `.dcd`, AMBER NetCDF `.nc`) their
-positions, so both must hold the same atoms in the same order. The input may
-then also be GROMACS `.gro` or AMBER `.prmtop`.
+An output named `.gif`, `.apng`, `.mp4` or `.webm` is a movie: one full
+turn of the structure, or with `--trajectory` the frames of a simulation.
+MP4 and WebM need `ffmpeg` on the `PATH`.
 
+| Option | Effect |
+|---|---|
+| `--frames 72` | Frames of a full turn. |
+| `--first`, `--last`, `--stride` | Which frames of a trajectory. |
+| `--fps 20` | Frames per second. |
+| `--no-align` | Frames as stored, not superposed. |
+| `--smooth-frames 9` | Each frame the average of nine. |
+| `--models` | Plays the input's models, such as an NMR ensemble. |
+
+<details><summary>More on movies</summary>
+
+- The trajectory (`.xtc`, `.trr`, `.dcd`, AMBER NetCDF `.nc`) gives the
+  positions of the input's atoms, so both must hold the same atoms in the
+  same order. The input may then also be GROMACS `.gro` or AMBER
+  `.prmtop`. A chemical component turns too.
 - Frames are superposed on the first one over the CA (or P) atoms, so the
-  molecule holds still while it moves internally; `--no-align` shows them as
-  stored. Molecules broken across periodic boundaries are not made whole: do
-  that first (`gmx trjconv -pbc mol`, `cpptraj autoimage`).
+  molecule holds still while it moves internally. Molecules broken across
+  periodic boundaries are not made whole: do that first (`gmx trjconv
+  -pbc mol`, `cpptraj autoimage`).
 - The view, the scale and the secondary structure are those of the first
-  frame drawn. Water and bath ions (`SOL`, `WAT`, `TIP3`, `NA`, `CL`, ...) are
-  left out.
-- `--first`, `--last` and `--stride` choose frames, `--fps` the speed. Every
-  drawing option applies, looks included.
-- `--smooth-frames 9` draws each frame as the average of nine around it
-  (fewer at the ends), after the superposition, to take out thermal
-  jitter; a group that spins within the window is drawn shrunk. An even
-  number counts as the next odd one, and with `--stride` the neighbours
-  are the frames drawn.
-- `--models` plays the models of the input itself instead of a trajectory:
-  `zdepict --models -o 1l2y.gif 1l2y.cif.gz` is the NMR ensemble, model by
+  frame drawn. Water and bath ions (`SOL`, `WAT`, `TIP3`, `NA`, `CL`, ...)
+  are left out. Every drawing option applies, looks included.
+- `--smooth-frames` averages each frame with those around it (fewer at the
+  ends), after the superposition, to take out thermal jitter; a group that
+  spins within the window is drawn shrunk. An even number counts as the
+  next odd one, and with `--stride` the neighbours are the frames drawn.
+- `zdepict --models -o 1l2y.gif 1l2y.cif.gz` is the NMR ensemble, model by
   model. A model whose atoms are not those of the first is left out.
-- GIF and APNG are written by zdepict; MP4 and WebM need `ffmpeg` on the
-  PATH. APNG keeps the transparent background and full colour and is the
-  largest; the others are laid on `--background` (white by default). A GIF
-  frame has 256 colours of its own.
+- GIF and APNG are written by zdepict. APNG keeps the transparent
+  background and full colour and is the largest; the others are laid on
+  `--background` (white by default). A GIF frame has 256 colours of its
+  own.
 - `--out-dir frames -t md.xtc md.pdb` writes numbered PNG (or SVG) frames
   instead, for your own encoder.
 - `-o md.html -t md.xtc md.pdb` writes a viewer that plays the trajectory
   (below).
 
+</details>
+
 ## PNG or SVG
 
-PNG is the default because it is smaller and looks the same everywhere. For
-`4hhb` at 640x480 the PNG is about 70 kB and the SVG 437 kB. SVG scales
-without loss and can be edited, but its ribbons are flat and it has no
-shading, shadows or looks.
+PNG is the default because it is smaller and looks the same everywhere.
+SVG scales without loss and can be edited, but its ribbons are flat and it
+has no shading, shadows or looks.
+
+<details><summary>More on PNG and SVG</summary>
+
+- For `4hhb` at 640x480 the PNG is about 70 kB and the SVG 437 kB.
+
+</details>
 
 ## The viewer page
 
-`--format html` (or an `-o` ending in `.html`) writes the
-[viewer](viewer.md) with the structure in it, opening with the options
-given: style, look, colours, the view (`--rotate`, `--zoom`, `--pan`) and
-`--background`, which its Background control then shows. `--no-shadow`
-unticks its Drop shadow. `--background none` gives the page no background
-of its own, but a look with its own paper keeps it there. The page also
-reads options from its address, so a link can open it on a structure
-fetched by its ID: see [Links](viewer.md#links).
+`--format html` (or `-o` ending in `.html`) writes the [viewer](viewer.md)
+with the structure in it, opening with the options given. A link can open
+it on a structure fetched by its ID: see [Links](viewer.md#links).
+
+<details><summary>More on the viewer page</summary>
+
+- The page opens with the style, look, colours, the view (`--rotate`,
+  `--zoom`, `--pan`) and `--background`, which its Background control then
+  shows. `--no-shadow` unticks its Drop shadow.
+- `--background none` gives the page no background of its own, but a look
+  with its own paper keeps it there.
+
+</details>
