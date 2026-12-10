@@ -1,0 +1,265 @@
+name: Release
+
+# A tag push builds the binaries and publishes a GitHub Release.
+# workflow_dispatch is a rehearsal unless `publish` is set: it builds and
+# checks the commit it is started from as `release_tag` and publishes nothing.
+#
+#   prepare   check the tag against build.zig.zon
+#     +- build     one binary per target, each drawn with once
+#          +- assets    exactly the expected files, and SHA256SUMS
+#               +- publish   GitHub Release (only step that cannot be undone)
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (must match vX.Y.Z and the version in build.zig.zon)"
+        required: true
+        type: string
+      publish:
+        description: "Publish the GitHub Release (the tag must exist). Off = rehearsal"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Resolve release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      ref: ${{ steps.version.outputs.ref }}
+      publish: ${{ steps.version.outputs.publish }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Resolve and validate release tag
+        id: version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG}"
+            PUBLISH="${INPUT_PUBLISH}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            PUBLISH=true
+          fi
+          if ! printf '%s' "${TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "release_tag must be exactly vX.Y.Z, got '${TAG}'" >&2
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+
+          # A published release is built from the tag; a rehearsal from the
+          # commit the run was started from.
+          if [ "${PUBLISH}" = "true" ]; then
+            REF="refs/tags/${TAG}"
+            git fetch --quiet origin "${REF}:${REF}" || { echo "tag ${TAG} does not exist" >&2; exit 1; }
+            git checkout --quiet "${REF}"
+          else
+            REF="${GITHUB_SHA}"
+          fi
+
+          ZON_VERSION="$(sed -n 's/^ *\.version = "\([^"]*\)",$/\1/p' build.zig.zon)"
+          if [ "${ZON_VERSION}" != "${VERSION}" ]; then
+            echo "build.zig.zon says ${ZON_VERSION}, the tag says ${VERSION}" >&2
+            exit 1
+          fi
+
+          {
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+            echo "ref=${REF}"
+            echo "publish=${PUBLISH}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release ${TAG} (version ${VERSION}), ref ${REF}, publish=${PUBLISH}"
+
+  build:
+    name: CLI (${{ matrix.target }})
+    needs: [prepare]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # zig_args pins what each binary is built for. Without it Zig targets
+        # the runner's own CPU and OS version, so the result would depend on
+        # the machine GitHub happened to assign. x86-64 is built for x86_64_v3
+        # (AVX2, FMA; 2013 and later), arm64 for the baseline, and macOS for
+        # 11.0 and later.
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+            binary: zdepict
+            zig_args: -Dcpu=x86_64_v3
+          - os: ubuntu-24.04-arm
+            target: linux-aarch64
+            binary: zdepict
+            zig_args: -Dcpu=baseline
+          - os: macos-15-intel
+            target: macos-x86_64
+            binary: zdepict
+            zig_args: -Dtarget=x86_64-macos.11.0 -Dcpu=x86_64_v3
+          - os: macos-latest
+            target: macos-aarch64
+            binary: zdepict
+            zig_args: -Dtarget=aarch64-macos.11.0
+          - os: windows-latest
+            target: windows-x86_64
+            binary: zdepict.exe
+            zig_args: -Dcpu=x86_64_v3
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+          cache-key: ${{ hashFiles('build.zig.zon') }}
+
+      - name: Build CLI
+        run: zig build -Doptimize=ReleaseFast ${{ matrix.zig_args }}
+
+      - name: Check the reported version
+        shell: bash
+        env:
+          BINARY: ${{ matrix.binary }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          got="$("./zig-out/bin/${BINARY}" --version | tr -d '\r')"
+          if [ "${got}" != "zdepict ${VERSION}" ]; then
+            echo "binary reports '${got}', expected 'zdepict ${VERSION}'" >&2
+            exit 1
+          fi
+
+      - name: Draw the test structure
+        shell: bash
+        env:
+          BINARY: ${{ matrix.binary }}
+        run: scripts/smoke.sh "zig-out/bin/${BINARY}"
+
+      - name: Package binary
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BINARY: ${{ matrix.binary }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          ASSET_NAME="zdepict-${VERSION}-${TARGET}"
+          mkdir -p dist
+          if [ "${TARGET}" = "windows-x86_64" ]; then
+            cp "zig-out/bin/${BINARY}" "dist/${ASSET_NAME}.exe"
+          else
+            cp "zig-out/bin/${BINARY}" "dist/${ASSET_NAME}"
+            chmod +x "dist/${ASSET_NAME}"
+          fi
+
+      - name: Upload CLI binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist/zdepict-*
+          if-no-files-found: error
+
+  assets:
+    name: Check assets and checksums
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Download CLI artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: cli-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          cd dist
+          ls -la
+
+          # Exactly these five files, none missing or empty and nothing else.
+          ASSETS=(
+            "zdepict-${VERSION}-linux-aarch64"
+            "zdepict-${VERSION}-linux-x86_64"
+            "zdepict-${VERSION}-macos-aarch64"
+            "zdepict-${VERSION}-macos-x86_64"
+            "zdepict-${VERSION}-windows-x86_64.exe"
+          )
+          for asset in "${ASSETS[@]}"; do
+            if [ ! -s "${asset}" ]; then
+              echo "missing or empty release asset: ${asset}" >&2
+              exit 1
+            fi
+          done
+          FILES=(*)
+          if [ "${#FILES[@]}" -ne "${#ASSETS[@]}" ]; then
+            echo "unexpected files next to the release assets:" >&2
+            printf '%s\n' "${FILES[@]}" >&2
+            exit 1
+          fi
+          sha256sum "${ASSETS[@]}" > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Upload release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: GitHub Release
+    needs: [prepare, assets]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release files
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: dist
+
+      - name: Verify checksums
+        run: cd dist && sha256sum -c SHA256SUMS
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh release create "${TAG}" dist/* \
+            --verify-tag \
+            --title "zdepict ${TAG}" \
+            --generate-notes
