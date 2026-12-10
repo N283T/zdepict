@@ -1,0 +1,131 @@
+#!/bin/sh
+# Draw the pictures of the home page (website/static/img/home/).
+#
+#   MMCIF_DIR=/path/to/pdb/data/structures/divided/mmCIF \
+#   CCD_FILE=/path/to/components.cif.gz \
+#   AFDB_DIR=/path/to/alphafold/models \
+#   sh website/scripts/pictures.sh
+#
+# Run it from the repository root, after `zig build -Doptimize=ReleaseFast`.
+#
+# MMCIF_DIR   a copy of the PDB archive's divided mmCIF tree: the entry 1abc is
+#             $MMCIF_DIR/ab/1abc.cif.gz (as on files.wwpdb.org, pub/pdb/data/
+#             structures/divided/mmCIF).
+# CCD_FILE    the Chemical Component Dictionary, components.cif.gz (from
+#             files.wwpdb.org, pub/pdb/data/monomers).
+# AFDB_DIR    a directory holding AlphaFold DB models named as the database
+#             names them, AF-<accession>-F1-model_v6.cif.gz.
+# ZDEPICT     the program (default: zig-out/bin/zdepict).
+# WORK        scratch directory for the PNG, MP4 and timing output
+#             (default: .cache/pictures).
+#
+# Each picture is one zdepict command, written out below as the home page shows
+# it; the page shows the input as <id>.cif.gz. zdepict writes PNG; the page
+# serves the same pictures as WebP (cwebp), and the movie re-encoded with
+# ffmpeg at a lower bit rate. Both tools must be on the PATH.
+
+set -eu
+
+: "${MMCIF_DIR:?set MMCIF_DIR to the divided mmCIF directory}"
+: "${CCD_FILE:?set CCD_FILE to components.cif.gz}"
+: "${AFDB_DIR:?set AFDB_DIR to a directory of AlphaFold DB models}"
+ZDEPICT=${ZDEPICT:-zig-out/bin/zdepict}
+WORK=${WORK:-.cache/pictures}
+OUT=website/static/img/home
+
+for tool in "$ZDEPICT" cwebp ffmpeg; do
+  command -v "$tool" > /dev/null 2>&1 || { echo "pictures.sh: $tool not found" >&2; exit 1; }
+done
+
+rm -rf "$OUT/thumbs"
+mkdir -p "$WORK" "$OUT" "$OUT/thumbs"
+
+# The file of a PDB entry in the mirror.
+entry() {
+  mid=$(printf '%s' "$1" | cut -c2-3)
+  printf '%s/%s/%s.cif.gz' "$MMCIF_DIR" "$mid" "$1"
+}
+
+# webp <png> <out.webp> [cwebp options]: lossy WebP with alpha.
+webp() {
+  src=$1 dst=$2
+  shift 2
+  cwebp -quiet -q 82 -alpha_q 90 -m 6 "$@" "$src" -o "$dst"
+}
+
+z() {
+  # Echo the command as the page shows it: inputs by file name, outputs in WORK
+  # by file name.
+  echo "zdepict $*" | sed "s|$MMCIF_DIR/[^/ ]*/||g; s|$CCD_FILE|components.cif.gz|; s|$AFDB_DIR/||; s|$WORK/||g"
+  "$ZDEPICT" "$@"
+}
+
+# ----- Hero: a virus capsid, assembly 1, down its five-fold axis -----
+
+z -o "$WORK/2ms2.png" --width 1200 --height 1200 --assembly 1 --along 5 "$(entry 2ms2)"
+webp "$WORK/2ms2.png" "$OUT/2ms2.webp"
+webp "$WORK/2ms2.png" "$OUT/2ms2-600.webp" -resize 600 600
+
+# ----- Looks: green fluorescent protein (1ema) in each look -----
+
+for look in toon flat soft sketch comic hatch blueprint chalk neon sticker silhouette pixel; do
+  z -o "$WORK/1ema-$look.png" --width 400 --height 400 --look "$look" "$(entry 1ema)"
+  if [ "$look" = pixel ]; then
+    cwebp -quiet -lossless -z 9 "$WORK/1ema-$look.png" -o "$OUT/1ema-$look.webp"
+  else
+    webp "$WORK/1ema-$look.png" "$OUT/1ema-$look.webp"
+  fi
+done
+
+# ----- Uses -----
+
+# A drug in its pocket: imatinib (STI) in the Abl kinase domain.
+z -o "$WORK/1iep.png" --width 600 --height 600 --assembly 1 --style surface \
+  --see-through 0.4 --within cartoon --ligands-over --ligand-carbon '#f7a41d' \
+  --center-on :STI --zoom 1.6 "$(entry 1iep)"
+webp "$WORK/1iep.png" "$OUT/1iep.webp"
+
+# A membrane pore stood on its seven-fold axis: alpha-hemolysin.
+z -o "$WORK/7ahl.png" --width 600 --height 600 --upright-axis 7 "$(entry 7ahl)"
+webp "$WORK/7ahl.png" "$OUT/7ahl.webp"
+
+# A predicted model coloured by its confidence: AlphaFold DB, human p53.
+z -o "$WORK/AF-P04637.png" --width 600 --height 600 --color plddt \
+  "$AFDB_DIR/AF-P04637-F1-model_v6.cif.gz"
+webp "$WORK/AF-P04637.png" "$OUT/AF-P04637.webp"
+
+# A small molecule from the Chemical Component Dictionary: haem.
+z -o "$WORK/HEM.png" --width 600 --height 600 --component HEM "$CCD_FILE"
+webp "$WORK/HEM.png" "$OUT/HEM.webp"
+
+# SVG: a transfer RNA. Written as zdepict writes it.
+z -o "$OUT/1ehz.svg" --width 600 --height 600 "$(entry 1ehz)"
+
+# A movie: the 116 models of an NMR ensemble of ubiquitin, played.
+z -o "$WORK/2k39.mp4" --models --width 480 --height 480 --background '#f5f5f2' "$(entry 2k39)"
+ffmpeg -v error -y -i "$WORK/2k39.mp4" -c:v libx264 -crf 30 -preset veryslow \
+  -pix_fmt yuv420p -movflags +faststart -an "$OUT/2k39.mp4"
+ffmpeg -v error -y -i "$OUT/2k39.mp4" -frames:v 1 "$WORK/2k39-poster.png"
+webp "$WORK/2k39-poster.png" "$OUT/2k39-poster.webp"
+
+# ----- A whole directory: every entry of the mirror's ab/ directory -----
+#
+# The page shows the first 24 (in file name order) of the pictures this draws,
+# and the time it took. The time printed here is the one to quote.
+
+ls "$MMCIF_DIR"/ab/*.cif.gz > "$WORK/ab.txt"
+mkdir -p "$WORK/thumbs"
+echo "zdepict --inputs ab.txt --out-dir thumbs --width 256 --height 256  ($(wc -l < "$WORK/ab.txt" | tr -d ' ') entries)"
+/usr/bin/time -p "$ZDEPICT" --inputs "$WORK/ab.txt" --out-dir "$WORK/thumbs" --width 256 --height 256
+for png in $(ls "$WORK"/thumbs/*.png | head -24); do
+  name=$(basename "$png" .png)
+  webp "$png" "$OUT/thumbs/$name.webp" -q 70 -alpha_q 80
+done
+
+# ----- Three pieces of docs/artwork, smaller -----
+
+cwebp -quiet -q 75 -m 6 -resize 480 0 docs/artwork/turn-b-nine-inks.jpg -o "$OUT/turn-b-nine-inks.webp"
+cwebp -quiet -q 75 -m 6 -resize 420 0 docs/artwork/turn-e-scratchboard.jpg -o "$OUT/turn-e-scratchboard.webp"
+cwebp -quiet -q 75 -alpha_q 80 -m 6 -resize 480 0 docs/artwork/set-a-plate.png -o "$OUT/set-a-plate.webp"
+
+du -ch "$OUT"/*.webp "$OUT"/*.svg "$OUT"/*.mp4 "$OUT"/thumbs/*.webp | tail -1
