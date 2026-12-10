@@ -261,6 +261,8 @@ const usage =
     \\                          (implies --upright)
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
+    \\      --mirror            Flip the finished view left for right: a
+    \\                          mirror image, of the wrong handedness
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
     \\      --pan <x,y>         Move the picture right and down by these parts
     \\                          of its width and height, such as 0.1,-0.05,
@@ -1217,6 +1219,7 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
 fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     if (summary.scale <= 0) return;
     fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
+    if (summary.mirror) fail(io, "{s}: a mirror image, left for right: its handedness is the wrong one", .{name});
     const width: f32 = @floatFromInt(summary.width);
     const height: f32 = @floatFromInt(summary.height);
     fail(io, "{s}: {d:.1} x {d:.1} Angstrom across the picture", .{ name, width / summary.scale, height / summary.scale });
@@ -1295,6 +1298,8 @@ pub fn main(init: std.process.Init) !u8 {
             args.options.dots_pure = true;
         } else if (eql(u8, arg, "--hatch-invert")) {
             args.options.hatch_invert = true;
+        } else if (eql(u8, arg, "--mirror")) {
+            args.options.mirror = true;
         } else if (eql(u8, arg, "--no-shadow")) {
             args.options.shadow = false;
         } else if (eql(u8, arg, "--no-align")) {
@@ -1639,6 +1644,7 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .background = if (options.background) |rgb| zdepict.style.pack(rgb) else null,
         .dots_pure = options.dots_pure,
         .hatch_invert = options.hatch_invert,
+        .mirror = options.mirror,
         .hatch_angle = options.hatch_angle,
         .hatch_angles = options.draw.hatch_angles,
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,

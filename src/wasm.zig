@@ -87,6 +87,8 @@ const Slot = enum(usize) {
     dots_pure,
     /// 1 to lay the hatch look's lines by the light.
     hatch_invert,
+    /// 1 to flip the picture left for right (`--mirror`).
+    mirror,
     /// f32 from here on.
     outline,
     fog,
@@ -813,6 +815,7 @@ fn options(width: u32, height: u32) zdepict.Options {
             .copy_colors = copy_colors.items,
         },
         .turn = turn,
+        .mirror = int(.mirror) != 0,
         .zoom = float(.zoom, 0),
         .pan = .{ float(.pan_x, 0), float(.pan_y, 0) },
         .steady = true,

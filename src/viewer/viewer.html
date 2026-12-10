@@ -374,6 +374,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field slide" title="Radius of the tube of the backbone style, times this; fine filaments at the left"><span>Tube size</span><input id="backboneScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="How smooth the surface is: fewer, rounder lobes to the right, close to the atoms at the left"><span>Smoothness</span><input id="surfaceSmooth" type="range" min="0.5" max="6" step="0.05" value="1"><output></output></label>
     <div class="acts"><label class="check" title="Turn the picture so that what is drawn is taller than wide, its thinner end up"><input id="upright" type="checkbox"> Upright</label><span style="flex:1"></span>
+      <label class="check" title="Flip the picture left for right: a mirror image, of the wrong handedness (--mirror)"><input id="mirror" type="checkbox"> Mirror</label><span style="flex:1"></span>
       <label class="check" title="Draw the water of a crystal structure as small balls"><input id="waters" type="checkbox"> Waters</label></div>
     <label class="field" title="Keep only the waters this near the polymer, in Angstroms, such as 3.5 for the first shell; empty for all. With Waters"><span>Waters within</span><input id="watersWithin" type="number" min="0" max="100" step="0.5" placeholder="all"></label>
     <label class="field" title="Look down a symmetry axis of this order, such as 5 for a five-fold ring or 3 for a trimer; empty for the usual view"><span>Along axis</span><input id="along" type="number" min="2" max="360" step="1" placeholder="off"></label>
@@ -757,7 +758,7 @@ const handle = async event => {
     postMessage({ kind: "svg", bytes }, [bytes.buffer]);
   } else if (m.kind === "mesh") {
     // The geometry, for the page to draw with the graphics processor.
-    const reply = { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn };
+    const reply = { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn, mirror: !!m.ints.mirror };
     if (m.frame >= 0 && m.frame !== shown) {
       if (!wasm.zs_frame(m.frame)) { postMessage({ ...reply, failed: message() }); return; }
       shown = m.frame;
@@ -822,7 +823,7 @@ onmessage = async event => {
     const m = event.data, failed = String(error && error.message || error);
     const reply = {
       draw: { kind: "drawn", id: m.id }, shot: { kind: "shot", copy: m.copy, as: m.as }, gif: { kind: "gif" },
-      film: { kind: "film" }, svg: { kind: "svg" }, mesh: { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn },
+      film: { kind: "film" }, svg: { kind: "svg" }, mesh: { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn, mirror: !!(m.ints && m.ints.mirror) },
       selected: { kind: "selected", serial: m.serial, count: -1 },
       pick: { kind: "picked", found: null, at: m.at, hover: m.hover, motion: m.motion, lost: true },
       load: { kind: "loaded", ok: false, message: failed },
@@ -1032,7 +1033,11 @@ function orthonormal(m) {
   return [...x, ...ny, x[1] * ny[2] - x[2] * ny[1], x[2] * ny[0] - x[0] * ny[2], x[0] * ny[1] - x[1] * ny[0]];
 }
 
+function mirrored() { return document.getElementById("mirror").checked; }
+// Turns the view by these angles as the reader sees it: in a mirror image
+// the turns about the upright and toward the reader run the other way.
 function rotate(ax, ay, az) {
+  if (mirrored()) { ay = -ay; az = -az; }
   const cx = Math.cos(ax), sx = Math.sin(ax), cy = Math.cos(ay), sy = Math.sin(ay), cz = Math.cos(az), sz = Math.sin(az);
   const rx = [1, 0, 0, 0, cx, -sx, 0, sx, cx];
   const ry = [cy, 0, sy, 0, 1, 0, -sy, 0, cy];
@@ -1135,6 +1140,7 @@ function describe(quality) {
     outline_color: parseInt(document.getElementById("outlineColor").value.slice(1), 16),
     dots_pure: document.getElementById("dotsPure").checked ? 1 : 0,
     hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0,
+    mirror: mirrored() ? 1 : 0,
   };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
   const m = {
@@ -1701,6 +1707,7 @@ function commandLine() {
   const assembly = document.getElementById("assembly").value.trim();
   if (assembly) add("--assembly", assembly);
   if (document.getElementById("upright").checked) add("--upright");
+  if (mirrored()) add("--mirror");
   if (document.getElementById("waters").checked) {
     if (watersWithin() > 0) add("--waters-within", short(watersWithin())); else add("--waters");
   }
@@ -1901,6 +1908,7 @@ watersize <0.2-5> · watersize off · altloc <id> · altloc off
 ringcolors <colour>,<colour>… · ringcolors off: a ring's chains in turn
 copycolors <colour>,<colour>… · copycolors off: an assembly's copies in turn
 dotspure on/off · hatchinvert on/off · hatchangle <-90 to 90>
+mirror on/off: the picture left for right, of the wrong handedness
 hatchangle A=30,B=120 · hatchangle chains off: chains at angles of their own
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
@@ -2121,12 +2129,12 @@ async function run(line) {
     load();
     return say(`${name}: ${wanted}`);
   }
-  if (control === "dotspure" || control === "hatchinvert") {
+  if (control === "dotspure" || control === "hatchinvert" || control === "mirror") {
     const wanted = rest.toLowerCase();
     if (wanted !== "on" && wanted !== "off") return say(`${verb} takes on or off.`, true);
-    document.getElementById(control === "dotspure" ? "dotsPure" : "hatchInvert").checked = wanted === "on";
+    document.getElementById({ dotspure: "dotsPure", hatchinvert: "hatchInvert", mirror: "mirror" }[control]).checked = wanted === "on";
     interact();
-    return say(`${control === "dotspure" ? "pure dots" : "hatch by light"}: ${wanted}`);
+    return say(`${{ dotspure: "pure dots", hatchinvert: "hatch by light", mirror: "mirror image" }[control]}: ${wanted}`);
   }
   if (control === "copycolors" || control === "copycolours") {
     const field = document.getElementById("copyColors");
@@ -3292,6 +3300,8 @@ function gpuDraw(g) {
   const from = mesh.turn, relative = new Float32Array(9);
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
     relative[i * 3 + j] = turn[i * 3] * from[j * 3] + turn[i * 3 + 1] * from[j * 3 + 1] + turn[i * 3 + 2] * from[j * 3 + 2];
+  // A mirrored mesh was made mirrored: the turn since is mirrored about it.
+  if (mesh.mirror) for (const at of [1, 2, 3, 6]) relative[at] = -relative[at];
   const deep = mesh.radius * 1.25 + 8;
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, g.geometry);
@@ -3435,7 +3445,7 @@ function meshBase() {
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
     JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), idList("hideLigands"), JSON.stringify([...ligandColors]),
     document.getElementById("backboneScale").value, document.getElementById("surfaceSmooth").value,
-    waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles)].join();
+    waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles), mirrored()].join();
 }
 
 // What a frame of the moving view costs depends on these. The pace found
@@ -3519,7 +3529,7 @@ function takeMesh(m) {
     hideGl();
     return;
   }
-  mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, radius: m.radius };
+  mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, radius: m.radius, mirror: m.mirror };
   idleSliders();
   if (glUp || spinning() || playing) scheduleGl();
 }
@@ -3923,6 +3933,7 @@ function wire() {
     document.getElementById("ringColors").value = (INITIAL.ring_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("copyColors").value = (INITIAL.copy_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("dotsPure").checked = !!INITIAL.dots_pure;
+    document.getElementById("mirror").checked = !!INITIAL.mirror;
     document.getElementById("hatchInvert").checked = !!INITIAL.hatch_invert;
     document.getElementById("hatchAngle").value = INITIAL.hatch_angle != null ? INITIAL.hatch_angle : 45;
     hatchAngles = (INITIAL.hatch_angles || []).map(given => [given.id, given.angle]);
@@ -4036,6 +4047,7 @@ function wire() {
   document.getElementById("ringColors").addEventListener("change", refresh);
   document.getElementById("copyColors").addEventListener("change", refresh);
   document.getElementById("dotsPure").addEventListener("change", interact);
+  document.getElementById("mirror").addEventListener("change", interact);
   document.getElementById("hatchInvert").addEventListener("change", interact);
   document.getElementById("hatchAngle").addEventListener("input", () => { readouts(); interact(); });
   for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"], ["hatchPaperOn", "hatchPaper"], ["outlineColorOn", "outlineColor"]]) {

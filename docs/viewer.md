@@ -90,7 +90,9 @@ Style has two parts:
   first) is `--altloc`; they read the file again, as a new assembly
   does. A structure without an axis of that order is shown in the usual
   view, and the corner says so. Water size (empty for the ligands' size)
-  is `--water-scale`.
+  is `--water-scale`. Mirror is `--mirror`: the picture flipped left for
+  right, a mirror image of the wrong handedness; a drag still turns it
+  the way the mouse moves.
 - **See-through**: the Surface slider draws the chains whose style is
   surface as glass over the rest, as `--see-through` does; at the right it
   is off. Within, Ligands over, Glass, Over and Solid chains are
@@ -141,7 +143,7 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 red` (`off`), `watersize 0.5`
 (`off`), `altloc B` (`off`), `ringcolors #d04a4a,#c8c8c8` (`off`),
 `copycolors #d04a4a,#4a7cd0` (`off`), `dotspure on` (`off`),
-`hatchinvert on` (`off`), `hatchangle 30`, `hatchangle A=30,B=120`
+`hatchinvert on` (`off`), `mirror on` (`off`), `hatchangle 30`, `hatchangle A=30,B=120`
 (`--hatch-angle` by chain; `hatchangle chains off`), `background black`
 (any CSS colour, or `background auto`), `preset` and `help`; the up arrow recalls what was typed and `/` goes to
 the line. The `?` at its end lists what the mouse and the keys do, and the

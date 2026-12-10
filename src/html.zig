@@ -99,6 +99,8 @@ pub const Initial = struct {
     copy_colors: Colors = .{},
     /// The comic look in two tones.
     dots_pure: bool = false,
+    /// A mirror image (`--mirror`).
+    mirror: bool = false,
     /// The hatch look's lines laid by the light.
     hatch_invert: bool = false,
     /// The angle of the hatch look's first lines, in degrees.
@@ -218,6 +220,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         .background = 0x2a2d34,
         .dots_pure = true,
         .hatch_invert = true,
+        .mirror = true,
         .hatch_angle = 30,
         .hatch_angles = &.{.{ .asym = "B", .angle = 120 }},
     });
@@ -252,6 +255,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"background\":2764084",
         "\"dots_pure\":true",
         "\"hatch_invert\":true",
+        "\"mirror\":true",
         "\"hatch_angle\":30",
         "\"hatch_angles\":[{\"id\":\"B\",\"angle\":120}]",
     }) |wanted| {

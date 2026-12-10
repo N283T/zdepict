@@ -267,6 +267,8 @@ Drawing:
                           (implies --upright)
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
+      --mirror            Flip the finished view left for right: a
+                          mirror image, of the wrong handedness
       --zoom <factor>     Enlarge about the centre (default: 1)
       --pan <x,y>         Move the picture right and down by these parts
                           of its width and height, such as 0.1,-0.05,
@@ -1276,6 +1278,24 @@ is `--zoom 3 --center-on ':VIA'` without working out a pan. `--pan` then
 moves it from there. A selection that selects nothing is warned of and
 leaves the picture as it was. It applies to PNG (and `--where`), not to
 SVG.
+
+`--mirror` flips the finished view left for right, as a looking glass
+would. The picture it makes is not the molecule: a mirror image has the
+wrong handedness, so its helices turn left-handed and its amino acids
+are D, and no turn of the real molecule looks like it. It is for a pair
+of pictures that face each other, or a page laid out the other way
+round, not for showing the structure as it is. It applies after
+`--rotate`, `--upright`, `--along` and the rest of the view, and before
+`--zoom` and `--pan`, so `--pan 0.1,0` still moves the picture to the
+right; a movie is the mirror image of the same movie unflipped, so a
+spin turns the other way. The light, the shadow, the hatch's lines and
+the comic look's dots stay as they are in any picture (lit from the
+upper left), so the picture is not the plain picture's pixels reversed.
+Text is not reversed: `--where` and its kin give the places of atoms in
+the mirrored picture, `-v` says it is a mirror image and gives the
+places of what it reports there too. `--mirror` applies to PNG, SVG and
+the movies; the viewer has it as Mirror under Structure, and there a
+drag turns the picture the way the mouse moves.
 
 The view is chosen from the structure alone, never from the picture's
 size: `--width` and `--height` set only the scale it is fitted at. So
