@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{head}}
+</head>
+<body>
+{{nav}}
+<main class="wrap wall" id="main">
+  <header class="wall__head">
+    <h1>Artwork</h1>
+    <p>{{count}} pieces made with zdepict. Pick one for what it shows and how it was drawn.</p>
+  </header>
+  <ul class="wall__grid">
+{{tiles}}
+  </ul>
+  <details class="wall__about">
+    <summary class="label">About these pieces</summary>
+    <div class="prose">
+{{about}}
+    </div>
+  </details>
+</main>
+<dialog class="piece" id="piece" aria-labelledby="piece-title">
+  <button class="piece__close iconbtn" type="button" data-piece-close aria-label="Close">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+  </button>
+  <div class="piece__in">
+    <a class="piece__pic" data-piece-full target="_blank" rel="noopener"><img data-piece-img alt=""></a>
+    <div class="piece__text">
+      <span class="tag" data-piece-kind></span>
+      <h2 id="piece-title" data-piece-title></h2>
+      <dl>
+        <div data-piece-row="structures"><dt class="label">Structures</dt><dd data-piece-structures></dd></div>
+        <div data-piece-row="options"><dt class="label">Options used</dt><dd><code data-piece-options></code></dd></div>
+        <div><dt class="label">Size</dt><dd data-piece-size></dd></div>
+      </dl>
+      <div class="piece__acts">
+        <a class="cut" data-piece-download download>Download <span class="arrow">↓</span></a>
+        <a class="cut cut--ghost" data-piece-source>Source</a>
+      </div>
+      <p class="piece__note" data-piece-note></p>
+      <div class="piece__nav">
+        <button class="cut cut--ghost" type="button" data-piece-prev>← Previous</button>
+        <button class="cut cut--ghost" type="button" data-piece-next>Next →</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+<script type="application/json" id="art-data">{{data}}</script>
+{{footer}}
+</body>
+</html>

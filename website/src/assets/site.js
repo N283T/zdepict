@@ -63,6 +63,77 @@
     movies.forEach((v) => io.observe(v));
   }
 
+  // Artwork: a tile opens a panel with what the piece shows and its files.
+  const panel = document.getElementById("piece");
+  const store = document.getElementById("art-data");
+  if (panel && store && panel.showModal) {
+    const pieces = JSON.parse(store.textContent);
+    const at = new Map(pieces.map((p, i) => [p.id, i]));
+    const $ = (name) => panel.querySelector(`[data-piece-${name}]`);
+    let shown = -1;
+    const show = (i) => {
+      shown = (i + pieces.length) % pieces.length;
+      const p = pieces[shown];
+      const img = $("img");
+      // The small picture at once, the full one when it has loaded.
+      img.src = p.thumb;
+      img.alt = p.title;
+      const full = new Image();
+      full.onload = () => {
+        if (pieces[shown] === p) img.src = p.full;
+      };
+      full.src = p.full;
+      $("full").href = p.full;
+      $("title").textContent = p.title;
+      $("kind").textContent = p.kind;
+      $("structures").innerHTML = p.structures;
+      $("options").textContent = p.options;
+      panel.querySelector('[data-piece-row="structures"]').hidden = !p.structures;
+      panel.querySelector('[data-piece-row="options"]').hidden = !p.options;
+      $("size").textContent = `${p.width} × ${p.height} px`;
+      const dl = $("download");
+      dl.href = p.full;
+      dl.setAttribute("download", p.full.split("/").pop());
+      const src = $("source");
+      const note = $("note");
+      src.hidden = !p.zip;
+      note.textContent = "";
+      if (p.zip) {
+        src.href = p.zip;
+        note.append("Source: the HTML page, its pictures and the commands that drew them, in ");
+        note.append(Object.assign(document.createElement("code"), { textContent: p.zipname }));
+        if (p.html) {
+          note.append(" at ");
+          note.append(Object.assign(document.createElement("code"), { textContent: p.html }));
+        }
+        note.append(".");
+      }
+      if (!panel.open) panel.showModal();
+      history.replaceState(null, "", `#${p.id}`);
+    };
+    document.querySelector(".wall__grid")?.addEventListener("click", (e) => {
+      const tile = e.target.closest("[data-piece]");
+      if (!tile || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      show(at.get(tile.dataset.piece));
+    });
+    $("prev").addEventListener("click", () => show(shown - 1));
+    $("next").addEventListener("click", () => show(shown + 1));
+    $("close").addEventListener("click", () => panel.close());
+    panel.addEventListener("click", (e) => {
+      if (e.target === panel) panel.close();
+    });
+    panel.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") show(shown - 1);
+      if (e.key === "ArrowRight") show(shown + 1);
+    });
+    panel.addEventListener("close", () => {
+      history.replaceState(null, "", location.pathname + location.search);
+    });
+    const first = at.get(decodeURIComponent(location.hash.slice(1)));
+    if (first !== undefined) show(first);
+  }
+
   // Docs: mobile sidebar.
   const menu = document.querySelector("[data-menu]");
   menu?.addEventListener("click", () => {
