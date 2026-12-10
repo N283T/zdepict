@@ -89,6 +89,8 @@ const Slot = enum(usize) {
     hatch_invert,
     /// 1 to flip the picture left for right (`--mirror`).
     mirror,
+    /// Read when a file is loaded: 1 to keep only the buried waters.
+    waters_buried,
     /// f32 from here on.
     outline,
     fog,
@@ -906,6 +908,7 @@ export fn zs_load(
         .upright = int(.upright) != 0,
         .waters = int(.waters) != 0,
         .waters_within = if (int(.waters) != 0 and within > 0) @min(within, 100) else null,
+        .waters_buried = int(.waters) != 0 and int(.waters_buried) != 0,
         .along = if (int(.along) >= 2) @min(int(.along), 360) else null,
     };
     // A structure with no axis of the order asked for is still shown, in

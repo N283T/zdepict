@@ -229,6 +229,11 @@ const usage =
     \\                          such as 'within 5 of :HEM' or
     \\                          ':2001-2010' (implies --waters; not in the
     \\                          viewer)
+    \\      --waters-buried     Draw only the buried waters, those with no
+    \\                          surface a 1.4 A probe can reach past the
+    \\                          other atoms (implies --waters; with
+    \\                          --waters-within and --waters-where, a water
+    \\                          must pass all)
     \\      --hide-ligands <ids>
     \\                          Do not draw the ligands with these chemical
     \\                          component ids, such as 'OLA,PEG,SO4'
@@ -1273,6 +1278,8 @@ pub fn main(init: std.process.Init) !u8 {
             return Exit.success;
         } else if (eql(u8, arg, "-v") or eql(u8, arg, "--verbose")) {
             args.verbose = true;
+        } else if (eql(u8, arg, "--waters-buried")) {
+            args.options.waters_buried = true;
         } else if (eql(u8, arg, "--waters")) {
             args.options.waters = true;
         } else if (eql(u8, arg, "--upright")) {
@@ -1637,6 +1644,7 @@ fn initialOf(options: *const zdepict.Options, name: []const u8) html.Initial {
         .hatch_color = if (options.hatch_color) |rgb| zdepict.style.pack(rgb) else null,
         .along = options.along orelse 0,
         .waters_within = options.waters_within orelse 0,
+        .waters_buried = options.waters_buried,
         .water_scale = options.draw.water_scale orelse 0,
         .altloc = options.altloc orelse "",
         .ring_colors = .{ .list = options.draw.ring_colors },

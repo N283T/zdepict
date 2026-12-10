@@ -85,7 +85,7 @@ Style has two parts:
   `--backbone-scale`, `--surface-smooth` and `--hide-ligands` (component
   ids, such as `SO4,PEG`). Upright and Waters are `--upright` and
   `--waters`, Waters within (Angstroms, empty for all) is
-  `--waters-within` and Along axis (an order such as 5, empty for the
+  `--waters-within`, Buried waters only is `--waters-buried`, and Along axis (an order such as 5, empty for the
   usual view) is `--along`, and Altloc (an id such as B, empty for the
   first) is `--altloc`; they read the file again, as a new assembly
   does. A structure without an axis of that order is shown in the usual
@@ -138,7 +138,7 @@ control's name and a value (`look sticker`, `pocket 5`, `gloss 1.5`),
 `glassrim 1`, `glassink white` (`glassink off`), `glassrimcolor white`
 (`glassrimcolor off`), `overcolor #ff20c0` (`overcolor off`), `oversize 2`,
 `tubesize 0.4`, `dots 2`, `smoothness 2`, `upright on`, `waters on`
-(`off`), `waterswithin 3.5`, `along 5` (`off`), `dotscolor #d0306f`,
+(`off`), `waterswithin 3.5`, `watersburied on` (`off`), `along 5` (`off`), `dotscolor #d0306f`,
 `hatchcolor navy` (`off`), `hatchpaper white` (`off`), `outlinecolor
 red` (`off`), `watersize 0.5`
 (`off`), `altloc B` (`off`), `ringcolors #d04a4a,#c8c8c8` (`off`),

@@ -87,6 +87,8 @@ pub const Initial = struct {
     /// With `waters`: keep only those this near the polymer, in
     /// Angstroms; 0 keeps them all.
     waters_within: f32 = 0,
+    /// With `waters`: keep only the buried ones.
+    waters_buried: bool = false,
     /// Component ids of the ligands not drawn.
     hidden_ligands: []const []const u8 = &.{},
     /// Multiplies the radius of the waters' balls; 0 for the ligands'.
@@ -209,6 +211,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         .hatch_color = 0x2f4f8f,
         .along = 5,
         .waters_within = 3.5,
+        .waters_buried = true,
         .over_color = 0xff20c0,
         .over_scale = 2,
         .water_scale = 0.5,
@@ -244,6 +247,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"hatch_color\":3100559",
         "\"along\":5",
         "\"waters_within\":3.5",
+        "\"waters_buried\":true",
         "\"over_color\":16720064",
         "\"over_scale\":2",
         "\"water_scale\":0.5",

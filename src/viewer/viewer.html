@@ -377,6 +377,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
       <label class="check" title="Flip the picture left for right: a mirror image, of the wrong handedness (--mirror)"><input id="mirror" type="checkbox"> Mirror</label><span style="flex:1"></span>
       <label class="check" title="Draw the water of a crystal structure as small balls"><input id="waters" type="checkbox"> Waters</label></div>
     <label class="field" title="Keep only the waters this near the polymer, in Angstroms, such as 3.5 for the first shell; empty for all. With Waters"><span>Waters within</span><input id="watersWithin" type="number" min="0" max="100" step="0.5" placeholder="all"></label>
+    <div class="acts"><label class="check" title="Keep only the buried waters: those with no surface a 1.4 A probe can reach past the other atoms (--waters-buried). With Waters"><input id="watersBuried" type="checkbox"> Buried waters only</label><span style="flex:1"></span></div>
     <label class="field" title="Look down a symmetry axis of this order, such as 5 for a five-fold ring or 3 for a trimer; empty for the usual view"><span>Along axis</span><input id="along" type="number" min="2" max="360" step="1" placeholder="off"></label>
     <label class="field" title="Radius of the waters' balls, times this, in place of Ligand size; empty for that"><span>Water size</span><input id="waterScale" type="number" min="0.2" max="5" step="0.05" placeholder="as ligands"></label>
     <label class="field" title="Of a residue with alternate positions, draw this one where it has it, such as B; empty for the first"><span>Altloc</span><input id="altloc" type="text" maxlength="4" spellcheck="false" placeholder="first"></label>
@@ -688,6 +689,7 @@ const handle = async event => {
     const read = new Uint32Array(wasm.memory.buffer, wasm.zs_slots(), wasm.zs_slot_count());
     read[slot.upright] = m.upright ? 1 : 0;
     read[slot.waters] = m.waters ? 1 : 0;
+    read[slot.waters_buried] = m.watersBuried ? 1 : 0;
     read[slot.along] = m.along | 0;
     // The alternate location's characters, from the lowest byte up.
     read[slot.altloc] = [...(m.altloc || "")].slice(0, 4).reduce((packed, c, at) => packed | ((c.charCodeAt(0) & 0x7f) << (8 * at)), 0) >>> 0;
@@ -1709,7 +1711,11 @@ function commandLine() {
   if (document.getElementById("upright").checked) add("--upright");
   if (mirrored()) add("--mirror");
   if (document.getElementById("waters").checked) {
-    if (watersWithin() > 0) add("--waters-within", short(watersWithin())); else add("--waters");
+    // Each of these implies --waters.
+    const buried = document.getElementById("watersBuried").checked;
+    if (watersWithin() > 0) add("--waters-within", short(watersWithin()));
+    if (buried) add("--waters-buried");
+    if (!(watersWithin() > 0) && !buried) add("--waters");
   }
   if (alongAxis()) add("--along", alongAxis());
   if (altloc()) add("--altloc", altloc());
@@ -1909,6 +1915,7 @@ ringcolors <colour>,<colour>… · ringcolors off: a ring's chains in turn
 copycolors <colour>,<colour>… · copycolors off: an assembly's copies in turn
 dotspure on/off · hatchinvert on/off · hatchangle <-90 to 90>
 mirror on/off: the picture left for right, of the wrong handedness
+watersburied on/off: only the waters no solvent can reach
 hatchangle A=30,B=120 · hatchangle chains off: chains at angles of their own
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
@@ -2129,6 +2136,14 @@ async function run(line) {
     load();
     return say(`${name}: ${wanted}`);
   }
+  if (control === "watersburied" || control === "buried") {
+    const wanted = rest.toLowerCase();
+    if (wanted !== "on" && wanted !== "off") return say(`${verb} takes on or off.`, true);
+    document.getElementById("watersBuried").checked = wanted === "on";
+    if (wanted === "on") document.getElementById("waters").checked = true;
+    load();
+    return say(wanted === "on" ? "Only the buried waters." : "The waters, buried or not.");
+  }
   if (control === "dotspure" || control === "hatchinvert" || control === "mirror") {
     const wanted = rest.toLowerCase();
     if (wanted !== "on" && wanted !== "off") return say(`${verb} takes on or off.`, true);
@@ -2318,6 +2333,7 @@ function load() {
     assembly: frameBytes ? "" : document.getElementById("assembly").value.trim(), component,
     upright: document.getElementById("upright").checked, waters: document.getElementById("waters").checked,
     watersWithin: watersWithin(), along: alongAxis(), altloc: altloc(),
+    watersBuried: document.getElementById("watersBuried").checked,
   });
 }
 
@@ -3956,8 +3972,8 @@ function wire() {
     assembly.value = INITIAL.assembly || "";
     // These are read with the file, as the assembly is.
     let read = was.trim() !== assembly.value.trim();
-    for (const id of ["upright", "waters"]) {
-      const box = document.getElementById(id), wanted = !!INITIAL[id] || (id === "waters" && INITIAL.waters_within > 0);
+    for (const [id, key] of [["upright", "upright"], ["waters", "waters"], ["watersBuried", "waters_buried"]]) {
+      const box = document.getElementById(id), wanted = !!INITIAL[key] || (id === "waters" && (INITIAL.waters_within > 0 || !!INITIAL.waters_buried));
       if (box.checked !== wanted) read = true;
       box.checked = wanted;
     }
@@ -4037,6 +4053,10 @@ function wire() {
   document.getElementById("surfaceSmooth").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("upright").addEventListener("change", load);
   document.getElementById("waters").addEventListener("change", load);
+  document.getElementById("watersBuried").addEventListener("change", () => {
+    if (document.getElementById("watersBuried").checked) document.getElementById("waters").checked = true;
+    load();
+  });
   document.getElementById("watersWithin").addEventListener("change", () => {
     if (watersWithin() > 0) document.getElementById("waters").checked = true;
     load();

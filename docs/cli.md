@@ -235,6 +235,11 @@ Drawing:
                           such as 'within 5 of :HEM' or
                           ':2001-2010' (implies --waters; not in the
                           viewer)
+      --waters-buried     Draw only the buried waters, those with no
+                          surface a 1.4 A probe can reach past the
+                          other atoms (implies --waters; with
+                          --waters-within and --waters-where, a water
+                          must pass all)
       --hide-ligands <ids>
                           Do not draw the ligands with these chemical
                           component ids, such as 'OLA,PEG,SO4'
@@ -688,6 +693,43 @@ leaves the other atoms as they are. With `--waters-within` too, a water
 is kept only where both keep it. A selection that selects no water is
 warned of where it selects nothing at all. It applies to the PNG and SVG
 pictures, not yet to the viewer.
+
+`--waters-buried` keeps only the buried waters, and implies `--waters`.
+A water is buried when no solvent molecule can touch its oxygen past the
+other atoms: its solvent-accessible surface is zero. That is found as
+Shrake and Rupley found it. 10,000 points are laid on a sphere round the
+oxygen, on a golden-angle spiral that is the same every time. The
+sphere's radius is the oxygen's (1.52 A) plus a 1.4 A probe. Each other
+atom's sphere is grown by the probe too, and a point inside one is
+covered; the water is buried when every point is covered. The radii are
+Bondi's: carbon 1.70, nitrogen 1.55, oxygen 1.52 and every other element
+1.80 A, metals and sulphur included. Hydrogens are not read, so they do
+not count.
+
+The atoms that cover a water are all the atoms that are not water, as
+the entry is read: polymer and ligand alike, in the first model and at
+the alternate location drawn, and with `--assembly` every copy, so that
+a water between two copies is buried by both. Chains and ligands left
+out of the picture by `--chain-style` or `--hide-ligands` still count,
+since being drawn does not move them. The other waters do not count: a
+water in a cavity full of water is buried when the cavity is closed,
+and a cage of waters alone buries nothing. Neither does the crystal's
+lattice, so a water between symmetry mates is not buried unless
+`--assembly` builds them.
+
+Near zero the count depends on the number of points. A water whose
+open surface is smaller than one point's share (about 0.01 A² at 10,000)
+counts as buried, and a few waters are open by a few hundredths of an A²
+only. With 400 points, 1gqv, 1g6x, 6jgi, 3m5q and 4awt have 1, 2, 13,
+23 and 30 buried waters. With 10,000 they have 0, 1, 10, 22 and 29,
+which are also the counts at more points still. A point found open ends
+the search for that water, so the cost falls on the buried waters and is
+small: a few milliseconds for those entries.
+
+With `--waters-within` and `--waters-where`, a water is kept only when
+each of them keeps it, and `--list` gives the number kept on its
+`waters` line, as it does for those two. In the viewer it is Buried
+waters only under Structure, or the typed command `watersburied on`.
 
 In a selection the waters are `:HOH`, and ions are their own word:
 `ligand` names the hetero groups of several atoms, `ion` those of one, and

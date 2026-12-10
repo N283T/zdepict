@@ -85,6 +85,10 @@ pub const Options = struct {
     /// Of the waters, keep only those a selection selects, such as
     /// `within 5 of :HEM`; "" for every one. Implies `waters`.
     waters_where: []const u8 = "",
+    /// Of the waters, keep only the buried ones, with no surface a solvent
+    /// probe can touch (`structure.Structure.keepWatersBuried`). Implies
+    /// `waters`; with the two above, a water is kept when all keep it.
+    waters_buried: bool = false,
     /// Which chemical component of a dictionary file to draw, or `null` for
     /// the first.
     component: ?[]const u8 = null,
@@ -860,7 +864,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null or options.waters_where.len > 0, .altloc = options.altloc };
+    var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null or options.waters_where.len > 0 or options.waters_buried, .altloc = options.altloc };
     // The view and the kept frame are those of the first alternate
     // location, whichever is drawn; it also says which residues a
     // selection of `altloc_where` names.
@@ -971,6 +975,7 @@ fn readEntry(gpa: std.mem.Allocator, source: []const u8, reading: structure.Opti
         defer arena.deinit();
         try model.keepWaters(gpa, try select.lenientAtoms(arena.allocator(), &model, options.waters_where, options.draw.chain_ids));
     }
+    if (options.waters_buried) try model.keepWatersBuried(gpa, structure.Structure.buried_points);
     return model;
 }
 
@@ -2497,6 +2502,50 @@ test "waters where a selection selects them are kept, the rest left out" {
         try std.testing.expectEqual(one.waters, waters);
         // The rest stay.
         try std.testing.expectEqual(@as(usize, 4 + one.waters), loaded.subject.entry.atoms.len);
+    }
+}
+
+test "a water closed in by other atoms is buried, one closed in by waters alone is not" {
+    const gpa = std.testing.allocator;
+    // The twelve corners of an icosahedron, 3.4 Angstrom from its middle.
+    const g: f64 = (1 + @sqrt(5.0)) / 2.0;
+    const unit = 3.4 / @sqrt(1 + g * g);
+    var corners: [12][3]f64 = undefined;
+    var at: usize = 0;
+    for ([_]f64{ -1, 1 }) |a| {
+        for ([_]f64{ -g, g }) |b| {
+            corners[at] = .{ 0, a * unit, b * unit };
+            corners[at + 1] = .{ a * unit, b * unit, 0 };
+            corners[at + 2] = .{ b * unit, 0, a * unit };
+            at += 3;
+        }
+    }
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    const w = &text.writer;
+    try w.writeAll(tiny);
+    // A cage of carbon round a water at 20,0,0, and a cage of waters round
+    // one at 40,0,0.
+    for (corners, 1..) |c, n| try w.print("C C{d} CGE E . {d:.3} {d:.3} {d:.3}\n", .{ n, 20 + c[0], c[1], c[2] });
+    try w.writeAll("O O HOH F . 20.0 0.0 0.0\nO O HOH G . 40.0 0.0 0.0\n");
+    for (corners, 0..) |c, n| try w.print("O O HOH {c} . {d:.3} {d:.3} {d:.3}\n", .{ @as(u8, 'H') + @as(u8, @intCast(n)), 40 + c[0], c[1], c[2] });
+    for ([_]struct { options: Options, waters: usize }{
+        .{ .options = .{ .waters = true }, .waters = 14 },
+        .{ .options = .{ .waters_buried = true }, .waters = 1 },
+        // Both apply.
+        .{ .options = .{ .waters_buried = true, .waters_where = "/F,G" }, .waters = 1 },
+        .{ .options = .{ .waters_buried = true, .waters_where = "/G" }, .waters = 0 },
+    }) |one| {
+        var loaded = try load(gpa, text.written(), one.options);
+        defer loaded.deinit();
+        var waters: usize = 0;
+        for (loaded.subject.entry.atoms) |atom| {
+            if (structure.isWater(atom)) {
+                waters += 1;
+                if (one.options.waters_buried) try std.testing.expectApproxEqAbs(@as(f32, 20), atom.pos[0], 1e-3);
+            }
+        }
+        try std.testing.expectEqual(one.waters, waters);
     }
 }
 
