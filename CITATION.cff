@@ -13,6 +13,10 @@ date-released: "2026-12-10"
 license: MIT
 repository-code: "https://github.com/N283T/zdepict"
 url: "https://n283t.github.io/zdepict/"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25039286"
+    description: "Zenodo archive of all releases; resolves to the latest one"
 keywords:
   - molecular-graphics
   - structural-biology
