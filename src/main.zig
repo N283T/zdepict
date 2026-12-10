@@ -712,7 +712,9 @@ pub fn main(init: std.process.Init) !u8 {
 
     var args: Args = .{};
     var list: std.ArrayList([]const u8) = .empty;
-    var iterator = std.process.Args.Iterator.init(init.minimal.args);
+    // Windows hands over one command line, which only the allocating
+    // iterator can split; it does the same as the plain one elsewhere.
+    var iterator = try std.process.Args.Iterator.initAllocator(init.minimal.args, arena);
     _ = iterator.next();
     while (iterator.next()) |arg| try list.append(arena, arg);
     switch (try cli.parse(&args, arena, list.items)) {
