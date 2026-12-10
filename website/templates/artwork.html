@@ -8,7 +8,8 @@
 <main class="wrap wall" id="main">
   <header class="wall__head">
     <h1>Artwork</h1>
-    <p>{{count}} pieces made with zdepict. Pick one for what it shows and how it was drawn.</p>
+    <p>{{count}} pieces made with zdepict.</p>
+    <button class="cut cut--ghost wall__random" type="button" data-piece-random>Random <span class="arrow">↻</span></button>
   </header>
   <ul class="wall__grid">
 {{tiles}}
@@ -45,6 +46,7 @@
       <div class="piece__nav">
         <button class="cut cut--ghost" type="button" data-piece-prev>← Previous</button>
         <button class="cut cut--ghost" type="button" data-piece-next>Next →</button>
+        <button class="cut cut--ghost" type="button" data-piece-random>Random ↻</button>
       </div>
     </div>
   </div>
