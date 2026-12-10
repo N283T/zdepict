@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "zdepict"
+abstract: "Pictures of molecular structures from the command line: a PNG or SVG picture, a movie, or a self-contained HTML viewer, from PDB, mmCIF, BinaryCIF, SDF and MOL2 files. Written in Zig."
+authors:
+  - family-names: "Nagae"
+    given-names: "Tsubasa"
+    orcid: "https://orcid.org/0009-0003-2202-8741"
+    affiliation: "Artificial Intelligence Research Center (AIRC), National Institute of Advanced Industrial Science and Technology (AIST); Graduate School of Medical Life Science, Yokohama City University"
+version: "0.1.0"
+license: MIT
+repository-code: "https://github.com/N283T/zdepict"
+url: "https://n283t.github.io/zdepict/"
+keywords:
+  - molecular-graphics
+  - structural-biology
+  - bioinformatics
+  - protein-structure
+  - visualization
+  - mmcif
+  - pdb
+  - zig
+  - webassembly

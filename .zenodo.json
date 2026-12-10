@@ -1,0 +1,25 @@
+{
+  "title": "zdepict",
+  "description": "<p>Pictures of molecular structures from the command line: a PNG or SVG picture, a movie, or a self-contained HTML viewer, from PDB, mmCIF, BinaryCIF, SDF and MOL2 files. Written in Zig.</p><p>Documentation: <a href=\"https://n283t.github.io/zdepict/\">https://n283t.github.io/zdepict/</a></p>",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "MIT",
+  "creators": [
+    {
+      "name": "Nagae, Tsubasa",
+      "affiliation": "Artificial Intelligence Research Center (AIRC), National Institute of Advanced Industrial Science and Technology (AIST); Graduate School of Medical Life Science, Yokohama City University",
+      "orcid": "0009-0003-2202-8741"
+    }
+  ],
+  "keywords": [
+    "molecular-graphics",
+    "structural-biology",
+    "bioinformatics",
+    "protein-structure",
+    "visualization",
+    "mmcif",
+    "pdb",
+    "zig",
+    "webassembly"
+  ]
+}
