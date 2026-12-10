@@ -103,6 +103,9 @@ pub const Options = struct {
     /// Which chemical component of a dictionary file to draw, or `null` for
     /// the first.
     component: ?[]const u8 = null,
+    /// The coordinates of a chemical component drawn where it has them all
+    /// (`--component-coords`); the other set where it has not.
+    component_coords: compound.Coords = .ideal,
     /// Keep the hydrogen atoms of a chemical component.
     hydrogens: bool = false,
     /// Applied after the automatic view: rows are where the picture's x, y
@@ -269,6 +272,11 @@ pub const Summary = struct {
     height: u32 = 0,
     /// Id of the chemical component, when that is what was drawn.
     component: ?[]const u8 = null,
+    /// Of a chemical component read from its definition: the set of
+    /// coordinates drawn, and the one asked for (`Options.component_coords`).
+    coords: ?compound.Coords = null,
+    /// That set is not the one asked for, which the definition lacks.
+    coords_fallback: bool = false,
     /// Of a trimmed PNG that was cut down to the width and height given:
     /// the size that would have held all that is drawn.
     cut: ?[2]u32 = null,
@@ -828,7 +836,7 @@ pub const Loaded = struct {
                 .strands_missing = self.strands_missing,
                 .recorded_ss = model.recorded_ss,
             },
-            .compound => |*c| .{ .atoms = c.atoms.len, .component = c.id },
+            .compound => |*c| .{ .atoms = c.atoms.len, .component = c.id, .coords = c.coords, .coords_fallback = c.fallback },
         };
     }
 };
@@ -869,7 +877,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         var c = if (small_format) |format|
             try small.read(gpa, source, format, .{ .hydrogens = options.hydrogens })
         else
-            try compound.read(gpa, source, .{ .id = options.component, .hydrogens = options.hydrogens });
+            try compound.read(gpa, source, .{ .id = options.component, .hydrogens = options.hydrogens, .coords = options.component_coords });
         errdefer c.deinit();
         try points.ensureTotalCapacity(gpa, c.atoms.len);
         for (c.atoms) |atom| points.appendAssumeCapacity(atom.pos);
