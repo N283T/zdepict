@@ -138,6 +138,10 @@ const slot_count = @backingInt(Slot.turn) + 9;
 
 var slots: [slot_count]u32 = @splat(0);
 var loaded: ?zdepict.Loaded = null;
+/// The surfaces of what is loaded, kept from one picture to the next: the
+/// drafts of a moving view see the same surface from one place after
+/// another.
+var surfaces: zdepict.surface.Cache = .{ .gpa = gpa };
 /// Text of the loaded file, for rebuilding it in another frame.
 var source: []u8 = &.{};
 
@@ -929,6 +933,8 @@ export fn zs_load(
 ) u32 {
     if (loaded) |*old| old.deinit();
     loaded = null;
+    surfaces.clear();
+    zdepict.surface.cache = &surfaces;
     mark = null;
     dropFrames();
     gpa.free(source);
