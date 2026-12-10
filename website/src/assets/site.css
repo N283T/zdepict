@@ -2130,3 +2130,67 @@ code .nw {
   font-size: 12.5px;
   color: var(--ink-3);
 }
+
+/* ----- docs: the fine print of an option, folded away ----- */
+
+.prose details {
+  margin: 0.9em 0 1.3em;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--line-2);
+  background: var(--bg-2);
+}
+
+.prose details > summary {
+  padding: 8px 14px;
+  font: 500 12.5px var(--mono);
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.prose details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.prose details > summary::before {
+  content: "+";
+  display: inline-block;
+  width: 1.2em;
+  color: var(--accent-ink);
+}
+
+.prose details[open] > summary::before {
+  content: "−";
+}
+
+.prose details > summary:hover {
+  color: var(--ink);
+}
+
+.prose details[open] {
+  border-left-color: var(--accent);
+}
+
+.prose details[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+
+.prose details > :not(summary) {
+  margin-left: 14px;
+  margin-right: 14px;
+}
+
+.prose details > ul,
+.prose details > ol {
+  margin-left: 14px;
+  padding-left: 1.2em;
+}
+
+.prose details > :last-child {
+  margin-bottom: 12px;
+}
+
+.prose details > summary + * {
+  margin-top: 12px;
+}
