@@ -802,6 +802,14 @@ const handle = async event => {
     reply.vertexCount = head[1];
     reply.spheres = copy(head[2], head[3]);
     reply.sphereCount = head[3];
+    // How many elements of each layer of glass (mesh.zig's Layer: whole,
+    // under, glass, over), which come in that order: the colour's fourth byte.
+    const layered = (buffer, count) => {
+      const bytes = new Uint8Array(buffer), counts = [0, 0, 0, 0];
+      for (let i = 0; i < count; i++) counts[bytes[i * 24 + 19] & 3]++;
+      return counts;
+    };
+    reply.layers = { vertices: layered(reply.vertices, head[1]), spheres: layered(reply.spheres, head[3]) };
     reply.look = looks[head[4]];
     // Where the picture is centred, in the mesh's space, or null.
     reply.center = head[7] ? [...new Float32Array(wasm.memory.buffer, at + 32, 3)] : null;
@@ -2975,6 +2983,17 @@ void main() {
   }
   oRange = vec4(low, high, 0.0, 1.0);
 }`,
+  // The depth range of two pictures together: the pictures of glass fade
+  // with depth as one picture would.
+  unionFragment: `#version 300 es
+precision highp float;
+uniform sampler2D uA;
+uniform sampler2D uB;
+out vec4 oRange;
+void main() {
+  vec2 a = texelFetch(uA, ivec2(0), 0).rg, b = texelFetch(uB, ivec2(0), 0).rg;
+  oRange = vec4(min(a.r, b.r), max(a.g, b.g), 0.0, 1.0);
+}`,
   // One pass, across or down, of a Gaussian blur on a reduced copy of the
   // picture: of the depth with the background pushed to the far plane
   // (kept as its distance from that plane) and of what is covered, which
@@ -3101,6 +3120,9 @@ uniform vec3 uPaper;
 uniform vec3 uPlainInk;
 uniform float uOwnInk;       // 1 where uPlainInk is an ink given (--outline-color), for every outline
 uniform sampler2D uId;       // object id; alpha is the tag: 128 for balls and sticks, plus the chain's class
+uniform float uTransparent;  // 1 to leave the paper out, as for a picture laid over another
+uniform vec3 uGlass;         // the glass: opacity face-on, rim, and 1 when this is the glass
+uniform vec4 uRimColor;      // the colour the glass turns to at its rim; w is 1 when there is one
 out vec4 oColor;
 
 const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
@@ -3366,7 +3388,7 @@ void main() {
       float cover = texture(uDrop, from).g;
       shade = uLook == STICKER ? 0.30 * smooth_(0.0, 0.10, cover) : 0.26 * cover;
     }
-    if (uHasPaper > 0.5) {
+    if (uHasPaper > 0.5 && uTransparent < 0.5) {
       float lift = 0.0;
       if (uLook == BLUEPRINT) {
         float minor = max(8.0, floor(0.02 * uSize.x / uSamples + 0.5)) * uSamples;
@@ -3383,7 +3405,40 @@ void main() {
       rgb = alpha > 0.0 ? (inkHere * e + border * (1.0 - e)) / alpha : vec3(0.0);
     }
   }
-  if (uLook == NEON && uInk.x > 0.0) rgb = min(rgb + uGlowGain * texture(uGlow, uv).rgb, 1.0);
+  if (uLook == NEON && uInk.x > 0.0) {
+    vec3 shine = uGlowGain * texture(uGlow, uv).rgb;
+    if (alpha < 1.0) {
+      // Nothing behind to brighten: the shine itself is what shows, as
+      // strongly as it is bright.
+      float reach = clamp(max(shine.r, max(shine.g, shine.b)), 0.0, 1.0);
+      float total = alpha + (1.0 - alpha) * reach;
+      vec3 own = reach > 0.0 ? min(shine / reach, 1.0) : vec3(0.0);
+      rgb = total > 0.0 ? (min(rgb + shine, 1.0) * alpha + own * reach * (1.0 - alpha)) / total : vec3(0.0);
+      alpha = total;
+    } else rgb = min(rgb + shine, 1.0);
+  }
+  if (uGlass.z > 0.5) {
+    // As see-through as the glass is; with a rim, clearer face-on and
+    // opaque where it turns away, by how squarely the samples of this
+    // pixel face the viewer, as root.zig's Facing has it.
+    float through = uGlass.x;
+    if (uGlass.y > 0.0) {
+      int n = int(uSamples);
+      ivec2 block = (p / n) * n;
+      float sum = 0.0, count = 0.0;
+      for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) {
+        ivec2 q = block + ivec2(i, j);
+        if (i >= n || j >= n || q.x >= size.x || q.y >= size.y || texelFetch(uEdge, q, 0).a < 0.5) continue;
+        sum += abs(texelFetch(uNormal, q, 0).z);
+        count += 1.0;
+      }
+      float away = clamp((1.0 - (count > 0.0 ? sum / count : 0.0)) / 0.85, 0.0, 1.0);
+      float turned = away * away * away;
+      through = uGlass.x + (1.0 - uGlass.x) * uGlass.y * turned;
+      if (uRimColor.w > 0.5) rgb += (uRimColor.rgb - rgb) * uGlass.y * turned * turned * count / float(n * n);
+    }
+    alpha *= through;
+  }
   oColor = vec4(rgb * alpha, alpha);
 }`,
 };
@@ -3421,6 +3476,7 @@ function gpuStart() {
   g.coarse = compile(GLSL.screenVertex, GLSL.coarseFragment);
   g.paint = compile(GLSL.screenVertex, GLSL.paintFragment);
   g.blur = compile(GLSL.screenVertex, GLSL.blurFragment);
+  g.union = compile(GLSL.screenVertex, GLSL.unionFragment);
   g.blurs = {};
 
   // Both kinds of element are 24 bytes: three or four floats, then bytes.
@@ -3497,6 +3553,8 @@ function gpuResize(g, width, height, samples) {
     const made = texture(gl.RGBA32F, w, h, false);
     g.ranges.push({ texture: made, frame: frame(made), width: w, height: h });
   }
+  // Depth ranges kept while another is found, for the pictures of glass.
+  g.held = [0, 1].map(() => { const made = texture(gl.RGBA32F, 1, 1, false); return { texture: made, frame: frame(made) }; });
   if (samples > 1) g.outFrame = frame(texture(gl.RGBA8, width, height, false));
   g.texture = texture;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -3519,10 +3577,11 @@ function blurSigma(radius) {
 }
 
 // Blurs the depth and the cover of the picture in `g`'s geometry buffers,
-// or the colours of `colour` when given, by `sigma` samples, and returns
+// whose depth `range` holds, or the colours of `colour` when given, by
+// `sigma` samples, and returns
 // the texture: on a copy small enough that the blur is a few of its pixels
 // wide, which the mipmaps already hold.
-function gpuBlur(g, name, sigma, width, height, bind, colour) {
+function gpuBlur(g, name, sigma, width, height, bind, colour, range) {
   const gl = g.gl;
   const top = Math.floor(Math.log2(Math.max(width, height)));
   const level = Math.min(top, Math.max(0, Math.floor(Math.log2(sigma / 1.5))));
@@ -3556,7 +3615,7 @@ function gpuBlur(g, name, sigma, width, height, bind, colour) {
   gl.viewport(0, 0, w, h);
   bind(0, g.albedo, u.uAlbedo);
   bind(1, g.normal, u.uNormal);
-  bind(3, g.ranges[g.ranges.length - 1].texture, u.uRange);
+  bind(3, range, u.uRange);
   gl.uniform1f(u.uLevel, level);
   gl.uniform2f(u.uInverse, 1 / w, 1 / h);
   gl.bindFramebuffer(gl.FRAMEBUFFER, held.frames[0]);
@@ -3615,44 +3674,77 @@ function gpuDraw(g) {
   // A centre to put at the middle (--center-on), where it is now.
   const centre = [0, 1].map(i => mesh.center ? relative[i * 3] * mesh.center[0] + relative[i * 3 + 1] * mesh.center[1] + relative[i * 3 + 2] * mesh.center[2] : 0);
 
-  gl.bindFramebuffer(gl.FRAMEBUFFER, g.geometry);
-  gl.viewport(0, 0, width, height);
-  gl.disable(gl.BLEND);
-  gl.enable(gl.DEPTH_TEST);
-  gl.depthFunc(gl.LESS);
-  for (let i = 0; i < 4; i++) gl.clearBufferfv(gl.COLOR, i, [0, 0, 0, 0]);
-  gl.clearBufferfv(gl.DEPTH, 0, [1]);
-  for (const [program, array, draw] of [
-    [g.triangles, g.vertexArray, () => gl.drawArrays(gl.TRIANGLES, 0, g.vertexCount)],
-    [g.spheres, g.sphereArray, () => gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, g.sphereCount)],
-  ]) {
-    gl.useProgram(program.program);
-    gl.uniformMatrix3fv(program.uniforms.uTurn, true, relative);
-    gl.uniform3f(program.uniforms.uScale, 2 * scale / width, 2 * scale / height, 1 / deep);
-    gl.uniform2f(program.uniforms.uShift, 2 * pan[0] - centre[0] * 2 * scale / width, -2 * pan[1] - centre[1] * 2 * scale / height);
-    gl.bindVertexArray(array);
-    draw();
-  }
-  gl.disable(gl.DEPTH_TEST);
-  gl.bindVertexArray(g.screenArray);
   const bind = (unit, texture, location) => {
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.uniform1i(location, unit);
   };
-  for (const texture of [g.albedo, g.normal]) { gl.bindTexture(gl.TEXTURE_2D, texture); gl.generateMipmap(gl.TEXTURE_2D); }
-
-  gl.useProgram(g.range.program);
-  let source = g.depthTexture;
-  g.ranges.forEach((level, index) => {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, level.frame);
-    gl.viewport(0, 0, level.width, level.height);
-    bind(0, source, g.range.uniforms.uSource);
-    bind(1, g.albedo, g.range.uniforms.uAlbedo);
-    gl.uniform1i(g.range.uniforms.uFirst, index === 0 ? 1 : 0);
+  // The elements of one layer of the mesh (mesh.zig's Layer), or all of it.
+  const span = (counts, layer) => {
+    if (layer === null) return [0, counts.reduce((a, b) => a + b, 0)];
+    let first = 0;
+    for (let i = 0; i < layer; i++) first += counts[i];
+    return [first, counts[layer]];
+  };
+  // Draws the geometry of a layer into the geometry buffers.
+  const geometry = layer => {
+    const [vFirst, vCount] = span(mesh.layers ? mesh.layers.vertices : [g.vertexCount], layer);
+    const [sFirst, sCount] = span(mesh.layers ? mesh.layers.spheres : [g.sphereCount], layer);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, g.geometry);
+    gl.viewport(0, 0, width, height);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
+    for (let i = 0; i < 4; i++) gl.clearBufferfv(gl.COLOR, i, [0, 0, 0, 0]);
+    gl.clearBufferfv(gl.DEPTH, 0, [1]);
+    for (const [program, array, draw] of [
+      [g.triangles, g.vertexArray, () => { if (vCount > 0) gl.drawArrays(gl.TRIANGLES, vFirst, vCount); }],
+      [g.spheres, g.sphereArray, () => {
+        if (sCount === 0) return;
+        // An instanced draw starts at the first instance by where the
+        // attributes start.
+        gl.bindBuffer(gl.ARRAY_BUFFER, g.sphereBuffer);
+        const layout = [[0, 4, gl.FLOAT, false, 0], [2, 4, gl.UNSIGNED_BYTE, true, 16], [3, 4, gl.UNSIGNED_BYTE, true, 20]];
+        for (const [index, count, type, normalized, offset] of layout) gl.vertexAttribPointer(index, count, type, normalized, 24, offset + 24 * sFirst);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sCount);
+      }],
+    ]) {
+      gl.useProgram(program.program);
+      gl.uniformMatrix3fv(program.uniforms.uTurn, true, relative);
+      gl.uniform3f(program.uniforms.uScale, 2 * scale / width, 2 * scale / height, 1 / deep);
+      gl.uniform2f(program.uniforms.uShift, 2 * pan[0] - centre[0] * 2 * scale / width, -2 * pan[1] - centre[1] * 2 * scale / height);
+      gl.bindVertexArray(array);
+      draw();
+    }
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(g.screenArray);
+    for (const texture of [g.albedo, g.normal]) { gl.bindTexture(gl.TEXTURE_2D, texture); gl.generateMipmap(gl.TEXTURE_2D); }
+  };
+  // The nearest and farthest depth of what the geometry buffers hold.
+  const depthRange = () => {
+    gl.useProgram(g.range.program);
+    let source = g.depthTexture;
+    g.ranges.forEach((level, index) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, level.frame);
+      gl.viewport(0, 0, level.width, level.height);
+      bind(0, source, g.range.uniforms.uSource);
+      bind(1, g.albedo, g.range.uniforms.uAlbedo);
+      gl.uniform1i(g.range.uniforms.uFirst, index === 0 ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      source = level.texture;
+    });
+    return source;
+  };
+  // The range of two pictures together, into one of the two held for it.
+  const union = (a, b, into) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, g.held[into].frame);
+    gl.viewport(0, 0, 1, 1);
+    gl.useProgram(g.union.program);
+    bind(0, a, g.union.uniforms.uA);
+    bind(1, b, g.union.uniforms.uB);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    source = level.texture;
-  });
+    return g.held[into].texture;
+  };
 
   // An outline is never wider than 0.6 A of structure, and a depth step
   // only counts as an edge if it is large for the pixels it is seen through.
@@ -3662,22 +3754,6 @@ function gpuDraw(g) {
   const detail = slider("detail");
   const inkFrom = Math.max(tune.from / detail, footprint);
   const inkFull = Math.max(tune.full / detail, inkFrom + 2 * footprint + 0.3);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, g.edgeFrame);
-  gl.viewport(0, 0, width, height);
-  gl.useProgram(g.edge.program);
-  bind(0, g.albedo, g.edge.uniforms.uAlbedo);
-  bind(1, g.id, g.edge.uniforms.uId);
-  bind(2, g.depthTexture, g.edge.uniforms.uDepth);
-  gl.uniform1f(g.edge.uniforms.uFrom, inkFrom);
-  gl.uniform1f(g.edge.uniforms.uGlow, look === "neon" ? 1 : 0);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-  if (look === "neon") { gl.bindTexture(gl.TEXTURE_2D, g.glow); gl.generateMipmap(gl.TEXTURE_2D); }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, g.coarseFrame);
-  gl.viewport(0, 0, Math.ceil(width / 4), Math.ceil(height / 4));
-  gl.useProgram(g.coarse.program);
-  bind(0, g.edgeTexture, g.coarse.uniforms.uEdge);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-
   const paper = paperOf(look);
   // The ink of the outline: the one given for every look; else, of pure
   // dots, the dots' colour; else the look's own.
@@ -3685,62 +3761,127 @@ function gpuDraw(g) {
   const ownInk = document.getElementById("outlineColorOn").checked;
   const pureInk = look === "comic" && document.getElementById("dotsPure").checked && document.getElementById("dotsColorOn").checked;
   const plain = ownInk ? hexRgb("outlineColor") : pureInk ? hexRgb("dotsColor") : PLAIN_INK[look] || [0x22, 0x22, 0x28];
-  // The blurs `finish` in paint.zig makes: of the depth, near and wide, for
-  // the contact shadows, and of the cover for the drop shadow.
   const dark = look === "blueprint" || look === "chalk" || look === "neon";
-  const smallBlur = gpuBlur(g, "small", blurSigma(Math.max(1.6 * scale, 0.004 * width) / 2), width, height, bind);
-  const largeBlur = gpuBlur(g, "large", blurSigma(Math.max(6 * scale, 0.022 * width) / 2), width, height, bind);
-  const dropBlur = (shadow || look === "sticker") && !dark && look !== "hatch"
-    ? gpuBlur(g, "drop", blurSigma(0.012 * width), width, height, bind)
-    : largeBlur;
-  // The glow of the neon look: the edges' light, blurred as the renderer
-  // blurs its ink's, and a little wider for the width the ink has there.
-  const glowSigma = Math.hypot(blurSigma(Math.max(2, 0.006 * width)), 0.5 * inkWidth);
-  const glowBlur = look === "neon" ? gpuBlur(g, "glow", glowSigma, width, height, bind, g.glow) : g.albedo;
-  const u = g.paint.uniforms;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, samples > 1 ? g.outFrame : null);
-  gl.viewport(0, 0, width, height);
-  gl.useProgram(g.paint.program);
-  bind(0, g.albedo, u.uAlbedo);
-  bind(1, g.normal, u.uNormal);
-  bind(2, g.edgeTexture, u.uEdge);
-  bind(3, g.ranges[g.ranges.length - 1].texture, u.uRange);
-  bind(4, glowBlur, u.uGlow);
-  bind(5, smallBlur, u.uSmall);
-  bind(6, largeBlur, u.uLarge);
-  bind(7, dropBlur, u.uDrop);
-  bind(8, g.coarseTexture, u.uCoarse);
-  bind(9, g.id, u.uId);
-  gl.uniform1f(u.uGlowGain, 1.1 * Math.max(inkWidth, 1) * tune.strength);
-  gl.uniform2f(u.uSize, width, height);
-  gl.uniform1f(u.uScale, scale);
-  gl.uniform1f(u.uSamples, samples);
-  gl.uniform1i(u.uLook, LOOKS.indexOf(look));
-  const shade = slider("shade");
-  gl.uniform3f(u.uOcclusion, shade * tune.ao[0], shade * tune.ao[1], shade * tune.ao[2]);
-  gl.uniform4f(u.uInk, inkWidth, inkFrom, inkFull, tune.idInk);
-  gl.uniform1f(u.uInkStrength, tune.strength);
-  gl.uniform1f(u.uInkTint, slider("tint"));
-  gl.uniform1f(u.uContrast, slider("contrast"));
-  gl.uniform1f(u.uGloss, slider("gloss"));
-  gl.uniform1f(u.uDots, Number(document.getElementById("dots").value));
   const inkOf = (check, field) => [...[1, 3, 5].map(at => parseInt(document.getElementById(field).value.slice(at, at + 2), 16) / 255), document.getElementById(check).checked ? 1 : 0];
-  gl.uniform4f(u.uDotsInk, ...inkOf("dotsColorOn", "dotsColor"));
-  gl.uniform1f(u.uDotsPure, document.getElementById("dotsPure").checked ? 1 : 0);
-  gl.uniform1f(u.uHatchInvert, document.getElementById("hatchInvert").checked ? 1 : 0);
-  gl.uniform1f(u.uHatchAngle, Number(document.getElementById("hatchAngle").value));
   const classes = new Float32Array(128);
   hatchAngles.forEach(([, angle], at) => { classes[at + 1] = angle; });
-  gl.uniform4fv(u["uHatchAngles[0]"], classes);
-  gl.uniform4f(u.uHatchInk, ...inkOf("hatchColorOn", "hatchColor"));
-  gl.uniform4f(u.uHatchPaper, ...inkOf("hatchPaperOn", "hatchPaper"));
-  gl.uniform1f(u.uFog, Number(document.getElementById("fog").value));
-  gl.uniform1f(u.uShadow, shadow ? 1 : 0);
-  gl.uniform1f(u.uHasPaper, paper ? 1 : 0);
-  gl.uniform3f(u.uPaper, ...(paper || [255, 255, 255]).map(v => v / 255));
-  gl.uniform3f(u.uPlainInk, ...plain.map(v => v / 255));
-  gl.uniform1f(u.uOwnInk, ownInk ? 1 : 0);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // Paints what the geometry buffers hold into `frame`, as `finish` in
+  // paint.zig paints a picture: its edges, blurs and shading. `layer` says
+  // how the picture differs from a whole one: one under the glass casts
+  // no shadow, the glass is shaded less and is see-through, and what is
+  // over it leaves the paper out as the glass does and casts no shadow.
+  const paint = (frame, range, layer) => {
+    const shade = (layer.shade === undefined ? 1 : layer.shade);
+    const shadowed = shadow && !layer.shadowless;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, g.edgeFrame);
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(g.edge.program);
+    bind(0, g.albedo, g.edge.uniforms.uAlbedo);
+    bind(1, g.id, g.edge.uniforms.uId);
+    bind(2, g.depthTexture, g.edge.uniforms.uDepth);
+    gl.uniform1f(g.edge.uniforms.uFrom, inkFrom);
+    gl.uniform1f(g.edge.uniforms.uGlow, look === "neon" ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (look === "neon") { gl.bindTexture(gl.TEXTURE_2D, g.glow); gl.generateMipmap(gl.TEXTURE_2D); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, g.coarseFrame);
+    gl.viewport(0, 0, Math.ceil(width / 4), Math.ceil(height / 4));
+    gl.useProgram(g.coarse.program);
+    bind(0, g.edgeTexture, g.coarse.uniforms.uEdge);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // The blurs `finish` in paint.zig makes: of the depth, near and wide, for
+    // the contact shadows, and of the cover for the drop shadow.
+    const smallBlur = gpuBlur(g, "small", blurSigma(Math.max(1.6 * scale, 0.004 * width) / 2), width, height, bind, null, range);
+    const largeBlur = gpuBlur(g, "large", blurSigma(Math.max(6 * scale, 0.022 * width) / 2), width, height, bind, null, range);
+    const dropBlur = (shadowed || look === "sticker") && !dark && look !== "hatch"
+      ? gpuBlur(g, "drop", blurSigma(0.012 * width), width, height, bind, null, range)
+      : largeBlur;
+    // The glow of the neon look: the edges' light, blurred as the renderer
+    // blurs its ink's, and a little wider for the width the ink has there.
+    const glowSigma = Math.hypot(blurSigma(Math.max(2, 0.006 * width)), 0.5 * inkWidth);
+    const glowBlur = look === "neon" ? gpuBlur(g, "glow", glowSigma, width, height, bind, g.glow, range) : g.albedo;
+    const u = g.paint.uniforms;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(g.paint.program);
+    bind(0, g.albedo, u.uAlbedo);
+    bind(1, g.normal, u.uNormal);
+    bind(2, g.edgeTexture, u.uEdge);
+    bind(3, range, u.uRange);
+    bind(4, glowBlur, u.uGlow);
+    bind(5, smallBlur, u.uSmall);
+    bind(6, largeBlur, u.uLarge);
+    bind(7, dropBlur, u.uDrop);
+    bind(8, g.coarseTexture, u.uCoarse);
+    bind(9, g.id, u.uId);
+    gl.uniform1f(u.uGlowGain, 1.1 * Math.max(inkWidth, 1) * tune.strength);
+    gl.uniform2f(u.uSize, width, height);
+    gl.uniform1f(u.uScale, scale);
+    gl.uniform1f(u.uSamples, samples);
+    gl.uniform1i(u.uLook, LOOKS.indexOf(look));
+    const occlusion = slider("shade") * shade;
+    gl.uniform3f(u.uOcclusion, occlusion * tune.ao[0], occlusion * tune.ao[1], occlusion * tune.ao[2]);
+    gl.uniform4f(u.uInk, inkWidth, inkFrom, inkFull, tune.idInk);
+    gl.uniform1f(u.uInkStrength, tune.strength);
+    gl.uniform1f(u.uInkTint, slider("tint"));
+    gl.uniform1f(u.uContrast, slider("contrast") * shade);
+    gl.uniform1f(u.uGloss, slider("gloss") * shade);
+    gl.uniform1f(u.uDots, Number(document.getElementById("dots").value));
+    gl.uniform4f(u.uDotsInk, ...inkOf("dotsColorOn", "dotsColor"));
+    gl.uniform1f(u.uDotsPure, document.getElementById("dotsPure").checked ? 1 : 0);
+    gl.uniform1f(u.uHatchInvert, document.getElementById("hatchInvert").checked ? 1 : 0);
+    gl.uniform1f(u.uHatchAngle, Number(document.getElementById("hatchAngle").value));
+    gl.uniform4fv(u["uHatchAngles[0]"], classes);
+    gl.uniform4f(u.uHatchInk, ...inkOf("hatchColorOn", "hatchColor"));
+    gl.uniform4f(u.uHatchPaper, ...inkOf("hatchPaperOn", "hatchPaper"));
+    gl.uniform1f(u.uFog, Number(document.getElementById("fog").value) * shade);
+    gl.uniform1f(u.uShadow, shadowed ? 1 : 0);
+    gl.uniform1f(u.uHasPaper, paper ? 1 : 0);
+    gl.uniform3f(u.uPaper, ...(paper || [255, 255, 255]).map(v => v / 255));
+    const ink = layer.ink || plain;
+    gl.uniform3f(u.uPlainInk, ...ink.map(v => v / 255));
+    gl.uniform1f(u.uOwnInk, ownInk || layer.ink ? 1 : 0);
+    gl.uniform1f(u.uTransparent, layer.transparent ? 1 : 0);
+    gl.uniform3f(u.uGlass, ...(layer.glass || [1, 0, 0]));
+    gl.uniform4f(u.uRimColor, ...(layer.rimColor || [0, 0, 0, 0]));
+    // A picture laid over another goes over it, premultiplied as it is.
+    if (layer.over) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); } else gl.disable(gl.BLEND);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
+  };
+
+  const out = samples > 1 ? g.outFrame : null;
+  if (!mesh.layers) {
+    geometry(null);
+    paint(out, depthRange(), {});
+  } else {
+    // Glass, as `rasterize` in root.zig lays it: what is under it, the
+    // glass over that as see-through as it is, and what is over it on top.
+    // All three fade with depth over the range of the first two.
+    const layers = mesh.layers, has = layer => layers.vertices[layer] + layers.spheres[layer] > 0;
+    geometry(2);
+    const glassRange = depthRange();
+    const held = union(glassRange, glassRange, 0);
+    geometry(1);
+    const range = union(depthRange(), held, 1);
+    paint(out, range, { shadowless: true });
+    geometry(2);
+    const opacity = Math.min(1, Math.max(0, seeThrough()));
+    const rim = slider("glassRim");
+    // How much of the face-on opacity a full rim clears, as glassFaceOn has it.
+    const faceOn = opacity * (1 - 0.85 * Math.min(1, (1 - opacity) / 0.75) * rim);
+    paint(out, range, {
+      over: true, transparent: true, shade: Math.min(1, Math.max(0, slider("glassShade"))),
+      ink: document.getElementById("glassInkOn").checked ? hexRgb("glassInk") : null,
+      glass: [rim > 0 ? faceOn : opacity, rim, 1],
+      rimColor: rim > 0 && document.getElementById("glassRimColorOn").checked ? inkOf("glassRimColorOn", "glassRimColor") : null,
+    });
+    if (has(3)) {
+      geometry(3);
+      paint(out, range, { over: true, transparent: true, shadowless: true });
+    }
+  }
   if (samples > 1) {
     // Averages the samples of each pixel.
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, g.outFrame);
@@ -3756,7 +3897,13 @@ function meshBase() {
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
     JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), idList("hideLigands"), JSON.stringify([...ligandColors]),
     document.getElementById("backboneScale").value, document.getElementById("surfaceSmooth").value,
-    waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles), mirrored(), centerOn()].join();
+    waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles), mirrored(), centerOn(),
+    // What the layers of glass are made of; how see-through it is and how
+    // it is shaded are the painting's.
+    ...(hasThrough() ? ["glass", document.getElementById("within").value, document.getElementById("over").checked,
+      document.getElementById("glassOn").checked && document.getElementById("glass").value, idList("solid"),
+      document.getElementById("overSel").value.trim(), document.getElementById("overColorOn").checked && document.getElementById("overColor").value,
+      document.getElementById("overScale").value] : [])].join();
 }
 
 // What a frame of the moving view costs depends on these. The pace found
@@ -3810,9 +3957,9 @@ function paceShow() {
 function gpuReady() {
   gpuRepace();
   if (gpuOff || !hasModel) return false;
-  // Glass is several pictures laid over one another, and the fill of the
-  // chalk and neon looks is the renderer's own: both move as drafts.
-  if (hasThrough() || slider("fill") !== 1) return false;
+  // The fill of the chalk and neon looks is the renderer's own: it moves
+  // as drafts.
+  if (slider("fill") !== 1) return false;
   const base = meshBase(), wanted = frameCount > 0 ? frame : -1;
   if ((!mesh || mesh.base !== base || mesh.frame !== wanted) && !meshBusy) {
     meshBusy = true;
@@ -3821,7 +3968,10 @@ function gpuReady() {
     m.base = base;
     worker.postMessage(m);
   }
-  return mesh !== null && mesh.base === base && mesh.look !== "pixel";
+  // Glass is laid over what is under it as the renderer lays it, but for
+  // the sticker's, whose border is cut out of what is under it: that one
+  // moves as drafts.
+  return mesh !== null && mesh.base === base && mesh.look !== "pixel" && !(mesh.layers && mesh.look === "sticker");
 }
 
 function takeMesh(m) {
@@ -3840,7 +3990,9 @@ function takeMesh(m) {
     hideGl();
     return;
   }
-  mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, radius: m.radius, mirror: m.mirror, center: m.center };
+  // A mesh of glass is in layers; one without is all one picture.
+  const glass = m.layers && m.layers.vertices[0] + m.layers.spheres[0] === 0 && m.layers.vertices[2] + m.layers.spheres[2] > 0;
+  mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, radius: m.radius, mirror: m.mirror, center: m.center, layers: glass ? m.layers : null };
   idleSliders();
   if (glUp || spinning() || playing) scheduleGl();
 }
@@ -4421,13 +4573,12 @@ function wire() {
     document.getElementById(id).addEventListener(live ? "input" : "change", () => {
       throughShow();
       readouts();
-      // The moving view gives way to pictures of the glass at once.
-      if (hasThrough()) hideGl();
       if (id === "glass") document.getElementById("glassOn").checked = true;
       if (id === "overColor") document.getElementById("overColorOn").checked = true;
       if (id === "glassInk") document.getElementById("glassInkOn").checked = true;
       if (id === "glassRimColor") document.getElementById("glassRimColorOn").checked = true;
-      refresh();
+      // A slider moves the moving view with it, as the others do.
+      if (live) interact(); else refresh();
     });
   }
   const back = document.getElementById("back"), backColor = document.getElementById("backColor");

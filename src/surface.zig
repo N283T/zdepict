@@ -62,6 +62,77 @@ pub const Mesh = struct {
 
 const none = std.math.maxInt(u32);
 
+/// Surfaces made before, kept for a caller that draws the same atoms over
+/// and over, as the viewer does while its view moves: a surface does not
+/// depend on where it is seen from. `cached` looks here when `cache` is
+/// set. A few are kept, the oldest given up first.
+pub const Cache = struct {
+    gpa: Allocator,
+    entries: [3]?Entry = @splat(null),
+    /// Where the next surface made goes.
+    next: usize = 0,
+
+    const Entry = struct { key: u64, arena: std.heap.ArenaAllocator, mesh: Mesh };
+
+    pub fn init(gpa: Allocator) Cache {
+        return .{ .gpa = gpa };
+    }
+
+    /// Gives up every surface kept.
+    pub fn clear(self: *Cache) void {
+        for (&self.entries) |*entry| {
+            if (entry.*) |*kept| kept.arena.deinit();
+            entry.* = null;
+        }
+        self.next = 0;
+    }
+
+    pub fn deinit(self: *Cache) void {
+        self.clear();
+    }
+};
+
+/// The surfaces kept for `cached`; `null`, as it is unless a caller sets
+/// it, makes every surface anew. Not for callers on several threads.
+pub var cache: ?*Cache = null;
+
+/// What a surface of `build` is made from: whatever else is the same, the
+/// same key is the same surface.
+fn keyOf(atoms: []const structure.Atom, skip: []const bool, finest: f32, budget: f32, smooth: f32) u64 {
+    var hash = std.hash.Wyhash.init(0x5ea5_1de5);
+    for ([_]f32{ finest, budget, smooth }) |value| hash.update(std.mem.asBytes(&value));
+    hash.update(std.mem.asBytes(&atoms.len));
+    for (atoms, skip) |atom, skipped| {
+        hash.update(&.{@intFromBool(skipped)});
+        if (skipped) continue;
+        hash.update(std.mem.asBytes(&atom.pos));
+        hash.update(&atom.element);
+        hash.update(std.mem.asBytes(&atom.chain));
+    }
+    return hash.final();
+}
+
+/// `build`, or the same surface from `cache` where it was made before. A
+/// surface from the cache stays until the cache gives it up: the caller
+/// reads it and keeps nothing of it.
+pub fn cached(arena: Allocator, atoms: []const structure.Atom, skip: []const bool, finest: f32, budget: f32, smooth: f32) Allocator.Error!Mesh {
+    const store = cache orelse return build(arena, atoms, skip, finest, budget, smooth);
+    const key = keyOf(atoms, skip, finest, budget, smooth);
+    for (store.entries) |entry| {
+        if (entry) |kept| {
+            if (kept.key == key) return kept.mesh;
+        }
+    }
+    var made_arena: std.heap.ArenaAllocator = .init(store.gpa);
+    errdefer made_arena.deinit();
+    const made = try build(made_arena.allocator(), atoms, skip, finest, budget, smooth);
+    const slot = &store.entries[store.next];
+    if (slot.*) |*old| old.arena.deinit();
+    slot.* = .{ .key = key, .arena = made_arena, .mesh = made };
+    store.next = (store.next + 1) % store.entries.len;
+    return made;
+}
+
 /// The grid `build` samples the density on, for atoms whose centres span
 /// `lo` to `hi`: its spacing, the padding around the atoms and the points
 /// along each axis.
@@ -518,6 +589,46 @@ test "the surface of one atom is a closed sphere of its radius" {
         for (quad) |corner| uses[corner] += 1;
     }
     for (uses) |used| try std.testing.expect(used >= 3);
+}
+
+test "a surface kept in the cache is the one built, and other atoms make another" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var atoms = [_]structure.Atom{
+        .{ .pos = .{ 0, 0, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 },
+        .{ .pos = .{ 1.5, 0, 0 }, .element = "O ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 },
+    };
+    const skip = [_]bool{ false, false };
+    var store: Cache = .init(std.testing.allocator);
+    defer store.deinit();
+    cache = &store;
+    defer cache = null;
+    const first = try cached(arena, &atoms, &skip, fine, max_points, 1);
+    const again = try cached(arena, &atoms, &skip, fine, max_points, 1);
+    // The same surface, not one made anew, and the same as one built.
+    try std.testing.expectEqual(first.positions.ptr, again.positions.ptr);
+    const built = try build(arena, &atoms, &skip, fine, max_points, 1);
+    try std.testing.expectEqualSlices(Vec3, built.positions, first.positions);
+    try std.testing.expectEqualSlices([4]u32, built.quads, first.quads);
+    // Moved atoms, other atoms left out or another smoothness: another.
+    atoms[1].pos[0] = 1.6;
+    const moved = try cached(arena, &atoms, &skip, fine, max_points, 1);
+    try std.testing.expect(moved.positions.ptr != first.positions.ptr);
+    const alone = try cached(arena, &atoms, &.{ false, true }, fine, max_points, 1);
+    try std.testing.expect(alone.positions.len < moved.positions.len);
+    const smoother = try cached(arena, &atoms, &skip, fine, max_points, 2);
+    try std.testing.expect(smoother.positions.ptr != moved.positions.ptr);
+    // Past the few it keeps, the oldest is given up and made again.
+    _ = try cached(arena, &atoms, &skip, fine, max_points, 3);
+    _ = try cached(arena, &atoms, &skip, fine, max_points, 4);
+    atoms[1].pos[0] = 1.5;
+    const remade = try cached(arena, &atoms, &skip, fine, max_points, 1);
+    try std.testing.expectEqualSlices(Vec3, built.positions, remade.positions);
+    // Without a cache every surface is made anew.
+    cache = null;
+    const fresh = try cached(arena, &atoms, &skip, fine, max_points, 1);
+    try std.testing.expect(fresh.positions.ptr != remade.positions.ptr);
 }
 
 test "a smoother surface keeps a lone atom's sphere and fills the neck between two" {

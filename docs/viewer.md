@@ -111,9 +111,11 @@ Style has two parts:
   `--within`, `--ligands-over`, `--glass`, `--over` and `--solid`, and are
   greyed while it is off. Glass shade, Glass rim, Glass ink, Rim colour,
   Over colour and Over size are `--glass-shade`, `--glass-rim`,
-  `--glass-ink`, `--glass-rim-color`, `--over-color` and `--over-scale`. Glass is several
-  pictures laid over one another, so while it is on the moving view is a
-  draft.
+  `--glass-ink`, `--glass-rim-color`, `--over-color` and `--over-scale`. The
+  moving view draws the glass too: what is under it, the glass and what is
+  over it, each painted on its own and laid together as the renderer does,
+  so that the glass drags as smoothly as an opaque surface. Glass in the
+  sticker look is the exception and moves as a draft.
 - **Look**: the looks as small pictures, each of the same small protein
   (crambin) in that look, and the sliders (Outline, Detail, Ink tint, Light,
   Gloss, Fill, Shade, Fog, and Dots, `--dots`) with the drop shadow. Dots
@@ -199,7 +201,8 @@ and the line away so that the picture has the page, and brings them back.
   same look; when it comes to rest the renderer's own picture replaces it.
   The two agree but for the glow of the neon look, which is close. The
   Drop shadow box turns off the drop shadow and the contact shadows alike. The
-  pixel look, and a browser without WebGL 2, get a small stretched draft
+  pixel look, glass in the sticker look, the chalk and neon looks with Fill
+  below full, and a browser without WebGL 2, get a small stretched draft
   from the renderer instead.
 - A click on a residue or a ligand names it (`LYS 139 · chain C`) and
   highlights it; a click on nothing clears that. It is what is seen at

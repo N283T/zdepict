@@ -641,7 +641,7 @@ pub fn draw(
                 const pixels: f32 = @floatFromInt(target.width * target.height);
                 const roomy = @import("builtin").cpu.arch != .wasm32 and target.record == null;
                 const budget = if (roomy) surface.max_points * std.math.clamp(pixels / (2400.0 * 1800.0), 1, 5) else surface.max_points;
-                const made = try surface.build(scratch, s.atoms, left_out, surface.fine, budget, options.surface_smooth);
+                const made = try surface.cached(scratch, s.atoms, left_out, surface.fine, budget, options.surface_smooth);
                 // Each pixel of the surface takes its own chain's tag.
                 target.ids_are_chains = !options.one_surface;
                 target.tag = 0;

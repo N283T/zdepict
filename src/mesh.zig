@@ -10,9 +10,13 @@
 //!
 //! Layout, little-endian, both 24 bytes an element:
 //! - a triangle vertex: position (three f32), normal (three i8 of 127 to
-//!   the unit, one unused), colour (three u8, one unused), object id (u32);
-//! - a sphere: centre (three f32), radius (f32), colour (three u8, one
-//!   unused), object id (u32).
+//!   the unit, one unused), colour (three u8, then the `Layer`), object id
+//!   (u32);
+//! - a sphere: centre (three f32), radius (f32), colour (three u8, then
+//!   the `Layer`), object id (u32).
+//!
+//! The top byte of an object id is the tag of what is drawn there (see
+//! `raster.Target.tagged`).
 
 const std = @import("std");
 const vec = @import("vec.zig");
@@ -22,12 +26,28 @@ const Vec3 = vec.Vec3;
 
 pub const element_size = 24;
 
+/// Which of the pictures `--see-through` lays over one another an element
+/// belongs to; a picture without glass is all `whole`. The elements of a
+/// mesh come in this order, each layer after the one before.
+pub const Layer = enum(u8) {
+    whole = 0,
+    /// Under the glass: what `--within` draws of the surface's chains, the
+    /// chains kept solid and every other chain.
+    under = 1,
+    /// The glass: the surface of the chains not kept solid.
+    glass = 2,
+    /// Over the glass: `--ligands-over` and `--over`.
+    over = 3,
+};
+
 pub const Mesh = struct {
     gpa: Allocator,
     vertices: std.ArrayList(u8) = .empty,
     spheres: std.ArrayList(u8) = .empty,
     /// Set when memory ran out: the mesh is then incomplete.
     failed: bool = false,
+    /// The layer of what is recorded next.
+    layer: Layer = .whole,
 
     pub fn init(gpa: Allocator) Mesh {
         return .{ .gpa = gpa };
@@ -57,7 +77,7 @@ pub const Mesh = struct {
         };
         for (0..3) |k| putFloat(out[k * 4 ..], center[k]);
         putFloat(out[12..], radius);
-        out[16..20].* = .{ rgb[0], rgb[1], rgb[2], 255 };
+        out[16..20].* = .{ rgb[0], rgb[1], rgb[2], @backingInt(self.layer) };
         std.mem.writeInt(u32, out[20..24], id, .little);
     }
 
@@ -80,9 +100,19 @@ pub const Mesh = struct {
             }
             v[15] = 0;
             const rgb = colors[corner];
-            v[16..20].* = .{ rgb[0], rgb[1], rgb[2], 255 };
+            v[16..20].* = .{ rgb[0], rgb[1], rgb[2], @backingInt(self.layer) };
             std.mem.writeInt(u32, v[20..24], id, .little);
         }
+    }
+
+    /// The layer of sphere `index`.
+    pub fn sphereLayer(self: *const Mesh, index: usize) Layer {
+        return @fromBackingInt(@intCast(self.spheres.items[index * element_size + 19]));
+    }
+
+    /// The layer of triangle vertex `index`.
+    pub fn vertexLayer(self: *const Mesh, index: usize) Layer {
+        return @fromBackingInt(@intCast(self.vertices.items[index * element_size + 19]));
     }
 
     fn getFloat(bytes: []const u8) f32 {
@@ -158,5 +188,12 @@ test "a mesh keeps spheres and triangles as 24-byte elements" {
     try std.testing.expectEqual(@as(f32, 1), @as(f32, @bitCast(std.mem.readInt(u32, second[0..4], .little))));
     // The normal is stored at unit length.
     try std.testing.expectEqualSlices(u8, &.{ 0, 0, 127, 0 }, second[12..16]);
+    // The colour, then the layer.
+    try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3, 0 }, second[16..20]);
+    mesh.layer = .glass;
+    mesh.sphere(.{ 1, 2, 3 }, 0.5, .{ 10, 20, 30 }, 8);
+    try std.testing.expectEqual(Layer.whole, mesh.sphereLayer(0));
+    try std.testing.expectEqual(Layer.glass, mesh.sphereLayer(1));
+    try std.testing.expectEqual(Layer.whole, mesh.vertexLayer(2));
     try std.testing.expectEqualSlices(u8, &.{ 4, 3, 2, 1 }, second[20..24]);
 }
