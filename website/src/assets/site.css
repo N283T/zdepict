@@ -509,7 +509,9 @@ body:has(> .wrap.doc) .wrap {
   display: none !important;
 }
 
-.hero__open {
+/* A readout lets clicks through to the picture; this one is a link. The
+   figure in the selector puts it ahead of the .readout rule further down. */
+.hero__fig .hero__open {
   pointer-events: auto;
   text-decoration: none;
 }
@@ -525,6 +527,21 @@ body:has(> .wrap.doc) .wrap {
 .hero .code {
   max-width: 40rem;
   margin: 0;
+}
+
+/* Room for two lines whichever structure is picked, so the page does not
+   change height between a short command and a long one. */
+.hero .code pre {
+  box-sizing: border-box;
+  /* two lines of 1.65em, and the 30px + 16px of padding it has here */
+  min-height: calc(2 * 1.65em + 46px);
+}
+
+/* On a narrow screen the longest command takes three lines. */
+@media (max-width: 600px) {
+  .hero .code pre {
+    min-height: calc(3 * 1.65em + 46px);
+  }
 }
 
 .readout {
