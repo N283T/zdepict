@@ -103,7 +103,10 @@ The [artwork](docs/artwork.md) is licensed separately, under
 
 ## Citing
 
-See [CITATION.cff](CITATION.cff), or "Cite this repository" on GitHub.
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25039286.svg)](https://doi.org/10.5281/zenodo.25039286)
+
+See [CITATION.cff](CITATION.cff), or "Cite this repository" on GitHub. The
+DOI above stands for every release and resolves to the latest.
 
 zdepict puts no conditions of its own on the pictures and movies it makes.
 What you draw keeps its own: the rights in a structure and any agreement it
