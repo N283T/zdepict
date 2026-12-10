@@ -10,6 +10,11 @@ options always give the same bytes.
 An option's value is the next argument or all that follows the first
 `=`: `--rotate 10,20,30` is `--rotate=10,20,30`.
 
+Each option is explained in the sections below; `zdepict --help` prints
+them all.
+
+<details><summary>The full text of --help</summary>
+
 ```text
 Usage: zdepict [options] <input>...
        zdepict view [options] [<input>]
@@ -442,6 +447,8 @@ PNG only:
 Exit status: 0 on success, 1 if any input cannot be read or drawn,
 2 on a usage error.
 ```
+
+</details>
 
 ## Input
 
