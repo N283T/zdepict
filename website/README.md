@@ -68,3 +68,13 @@ To make that archive again after adding artwork, unpack the release's
     uv run website/scripts/artwork_web.py <finals> website/artwork-web
     (cd website/artwork-web && zip -r -0 ../../zdepict-artwork-web.zip full thumb)
     gh release upload artwork-2026-12 zdepict-artwork-web.zip --clobber
+
+## Larger gallery pictures
+
+`docs/gallery/` holds pictures 480 pixels wide. When `website/gallery-web/`
+exists (not in git), a gallery picture opened on the site shows the one drawn
+there, 1440 pixels wide. After `scripts/gallery.sh` changes the gallery:
+
+    GALLERY_LARGE=website/gallery-web scripts/gallery.sh
+    (cd website/gallery-web && zip -r -0 ../../zdepict-gallery-web.zip .)
+    gh release upload artwork-2026-12 zdepict-gallery-web.zip --clobber
