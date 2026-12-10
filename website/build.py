@@ -493,6 +493,8 @@ class Site:
             )
 
         intro = text.split("\n## ", 1)[0].split("\n", 1)[1]
+        # The note on who made the pieces is shown above the wall instead.
+        intro = re.sub(r"(?m)^> .*\n?", "", intro)
         about = self.rewrite_urls(self.md.render(intro), page)
         values = {
             "root": page.root,

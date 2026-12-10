@@ -2055,3 +2055,11 @@ code .nw {
 .zoom figcaption:empty {
   display: none;
 }
+
+.wall__note {
+  margin: -12px 0 24px;
+  max-width: 60rem;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
