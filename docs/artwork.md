@@ -5,6 +5,11 @@ The molecules are zdepict pictures, shot with a transparent background. The layo
 Structures are from the [Protein Data Bank](https://www.wwpdb.org/) and small molecules from its Chemical Component Dictionary; each caption gives the ids. Talk titles, issue numbers and the like on slide covers and posters are sample text.
 The first pictures, with how they were made, are in [art.md](art.md); plain examples of every option are in the [gallery](gallery.md).
 
+> [!NOTE]
+> These pieces were made by Claude, an AI model, with zdepict. The numbers and
+> captions in them were checked, but scientific errors may remain. They are
+> meant to be enjoyed as art; please do not use them as a reference.
+
 ## Placed by the numbers
 
 Two tones and nothing else (`--dots-pure`), white line on dark paper that shades the right way (`--hatch-invert`, `--hatch-angle`), pores stood on their symmetry axes (`--upright-axis`), atoms painted by B-factor or by name (`b>=70`, `--paint` per atom), alternate positions shot in register and cut along a seam (`--altloc`), and labels set where zdepict says each copy is (`--where-copies`). Counts, distances and shares in the pieces were computed from the coordinates and from a local copy of the Protein Data Bank.

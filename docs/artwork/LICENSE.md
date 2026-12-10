@@ -22,3 +22,6 @@ Not covered:
   credit.
 - zdepict itself and the plain example pictures of the gallery, which are
   under the [MIT License](../../LICENSE).
+
+The pieces were made by Claude, an AI model, with zdepict. They were checked,
+but scientific errors may remain: they are meant as art, not as a reference.
