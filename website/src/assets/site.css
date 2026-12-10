@@ -2057,9 +2057,23 @@ code .nw {
 }
 
 .wall__note {
-  margin: -12px 0 24px;
-  max-width: 60rem;
-  font-size: 13px;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: -8px 0 28px;
+  padding: 11px 16px;
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--accent);
+  background: var(--bg-2);
+  font-size: 14.5px;
   line-height: 1.5;
-  color: var(--ink-3);
+  color: var(--ink);
+}
+
+.wall__note b {
+  flex: none;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
 }
