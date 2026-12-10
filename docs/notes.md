@@ -53,8 +53,9 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
   and not the text, so it plays no further models and takes no trajectory.
   As BinaryCIF (67 MB) the same entry reads in 1.8 GB and five seconds.
 - The first model is drawn, with the first alternate location of each
-  residue. Water is left out, and so is hydrogen except in chemical
-  components.
+  residue unless `--altloc` says otherwise. Water is left out unless
+  `--waters` is given, and hydrogen unless `--hydrogens` keeps that of a
+  chemical component or small molecule.
 - Secondary structure assigned from geometry uses CA distances only. It is
   good enough to draw and should not be quoted.
 - Ligands inside an entry are bonded from the entry's `chem_comp_bond`,
