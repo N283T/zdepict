@@ -82,6 +82,9 @@ way. The viewer is one HTML file that needs no server;
 
 ## Documentation
 
+The website, <https://n283t.github.io/zdepict/>, has these pages and the
+viewer.
+
 - [Command line](docs/cli.md): every option, the styles, selections,
   colours and looks, many files at once, and movies.
 - [Viewer](docs/viewer.md): the menu, the panels, the commands and

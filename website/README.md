@@ -1,0 +1,54 @@
+# zdepict website
+
+The site at <https://n283t.github.io/zdepict/> is built from this directory by a small Python script, as the zsasa site is. There is no Node toolchain.
+
+| Path | Contents |
+| --- | --- |
+| `../docs/*.md` | The documentation pages: the repository's own docs, rendered as they are |
+| `docs/` | Pages only the site has (Getting started, `docs/index.md`) |
+| `src/index.html`, `src/404.html` | Hand-written landing and error pages |
+| `src/assets/` | Stylesheet and script (`site.css`, `site.js`) |
+| `templates/` | Shared page chrome and the docs page template |
+| `static/` | Files copied to the site root as they are; `static/img/home/` holds the home page's pictures |
+| `scripts/pictures.sh` | The commands that draw the home page's pictures |
+| `scripts/check_site.py` | Checks the built site for broken links and missing pictures |
+| `build.py` | The builder |
+
+The builder also copies, unchanged, the logo files it uses from `../logos/`, the pictures the docs show from `../docs/`, and the viewer page `../docs/viewer.html` to `viewer/`.
+
+## Build and preview
+
+```bash
+uv run website/build.py
+uv run website/scripts/check_site.py
+```
+
+The site lives under `/zdepict/` on GitHub Pages, and every link in it is relative, so it can be previewed from any directory; to preview it under the same path:
+
+```bash
+mkdir -p .cache/serve && ln -sfn ../../website/dist .cache/serve/zdepict
+python3 -m http.server 4321 --directory .cache/serve
+# http://localhost:4321/zdepict/
+```
+
+The build fails on broken links, missing pictures and missing heading anchors in the docs. The sidebar order is the `NAV` list at the top of `build.py`; a new page must be added there.
+
+## Docs pages
+
+The docs are written for GitHub and read the same on the site. Their relative links are resolved from `docs/`: a link to another `.md` page becomes the site's page, a picture under `docs/` is copied to the site, `viewer.html` becomes the hosted viewer, and a link to anything else in the repository (`../scripts/gallery.sh`, `../logos`) goes to GitHub.
+
+## Home page
+
+`{{view ID|options}}` in `src/index.html` writes a link that opens the hosted viewer on an entry with options, in the viewer's link format (`docs/viewer.md`, Links), so every picture on the page opens on the same view.
+
+The pictures are drawn by `scripts/pictures.sh` from local copies of the PDB archive, the Chemical Component Dictionary and AlphaFold DB models, then converted to WebP (`cwebp`) and, for the movie, re-encoded (`ffmpeg`). Every command the home page shows is in the script, and the time quoted for the thumbnails is the one it prints. To draw them again, from the repository root:
+
+```bash
+zig build -Doptimize=ReleaseFast
+MMCIF_DIR=/path/to/mmCIF CCD_FILE=/path/to/components.cif.gz AFDB_DIR=/path/to/afdb \
+  sh website/scripts/pictures.sh
+```
+
+## Deploying
+
+`.github/workflows/docs.yml` builds and checks the site on pull requests that touch it, and on pushes to `main` also deploys it to GitHub Pages. Pages must be enabled with GitHub Actions as its source (Settings, Pages, Build and deployment, Source: GitHub Actions).
