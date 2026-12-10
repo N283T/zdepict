@@ -294,6 +294,19 @@ body:has(> .wrap.doc) .wrap {
   color: var(--accent-ink);
 }
 
+/* The viewer is the one thing in the menu to try, not to read: it stands out. */
+.nav__links a.nav__viewer {
+  padding: 5px 12px;
+  border: 1px solid var(--accent);
+  color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.nav__links a.nav__viewer:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 .nav__links a[aria-current="page"] {
   color: var(--ink);
   box-shadow: inset 0 -2px 0 var(--accent);
@@ -489,6 +502,11 @@ body:has(> .wrap.doc) .wrap {
   max-width: 600px;
   height: auto;
   margin: 0 auto;
+}
+
+/* Only the picked structure shows; the classes above set display. */
+.hero [data-hero][hidden] {
+  display: none !important;
 }
 
 .hero__open {

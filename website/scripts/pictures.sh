@@ -60,11 +60,26 @@ z() {
   "$ZDEPICT" "$@"
 }
 
-# ----- Hero: a virus capsid, assembly 1, down its five-fold axis -----
+# ----- Hero: ten structures; the page shows one, picked at random -----
 
-z -o "$WORK/2ms2.png" --width 1200 --height 1200 --assembly 1 --along 5 "$(entry 2ms2)"
-webp "$WORK/2ms2.png" "$OUT/2ms2.webp"
-webp "$WORK/2ms2.png" "$OUT/2ms2-600.webp" -resize 600 600
+hero() {
+  id=$1
+  shift
+  z -o "$WORK/$id.png" --width 1200 --height 1200 "$@" "$(entry "$id")"
+  webp "$WORK/$id.png" "$OUT/$id.webp"
+  webp "$WORK/$id.png" "$OUT/$id-600.webp" -resize 600 600
+}
+
+hero 2ms2 --assembly 1 --along 5        # a virus capsid down its five-fold axis
+hero 1aon --upright                     # the chaperonin GroEL with GroES
+hero 1jb0 --assembly 1 --along 3        # photosystem I, a trimer
+hero 1uun --assembly 1 --along 8        # the porin MspA down its pore
+hero 5ec5 --assembly 1 --upright-axis 9 # the lysenin pore, stood on its axis
+hero 6n2y --upright                     # an ATP synthase
+hero 6vxx --upright-axis 3              # the SARS-CoV-2 spike
+hero 7k00                               # a bacterial ribosome
+hero 1aoi --along 2                     # a nucleosome
+hero 1bl8 --assembly 1 --along 4        # the potassium channel KcsA
 
 # ----- Looks: green fluorescent protein (1ema) in each look -----
 

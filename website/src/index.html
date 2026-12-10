@@ -21,17 +21,129 @@
           <a class="cut" href="#install">Install <span class="arrow">→</span></a>
           <a class="cut cut--ghost" href="{{root}}viewer/">Open the viewer</a>
         </div>
-        <span class="sub label hero__cmdlabel">The picture beside, from PDB entry 2MS2</span>
+<!-- One of these structures is shown, picked at random as the page opens
+             (the script after this section); without scripts, the first. -->
+        <div class="hero__cmd" data-hero="2ms2">
+          <span class="sub label hero__cmdlabel">The picture beside, from PDB entry 2MS2</span>
 <!--code:bash-->
 zdepict -o 2ms2.png --width 1200 --height 1200 --assembly 1 --along 5 2ms2.cif.gz
 <!--/code-->
+        </div>
+        <div class="hero__cmd" data-hero="1aon" hidden>
+          <span class="sub label hero__cmdlabel">The picture beside, from PDB entry 1AON</span>
+<!--code:bash-->
+zdepict -o 1aon.png --width 1200 --height 1200 --upright 1aon.cif.gz
+<!--/code-->
+        </div>
+        <div class="hero__cmd" data-hero="1jb0" hidden>
+          <span class="sub label hero__cmdlabel">The picture beside, from PDB entry 1JB0</span>
+<!--code:bash-->
+zdepict -o 1jb0.png --width 1200 --height 1200 --assembly 1 --along 3 1jb0.cif.gz
+<!--/code-->
+        </div>
+        <div class="hero__cmd" data-hero="1uun" hidden>
+          <span class="sub label hero__cmdlabel">The picture beside, from PDB entry 1UUN</span>
+<!--code:bash-->
+zdepict -o 1uun.png --width 1200 --height 1200 --assembly 1 --along 8 1uun.cif.gz
+<!--/code-->
+        </div>
+        <div class="hero__cmd" data-hero="5ec5" hidden>
+          <span class="sub label hero__cmdlabel">The picture beside, from PDB entry 5EC5</span>
+<!--code:bash-->
+zdepict -o 5ec5.png --width 1200 --height 1200 --assembly 1 --upright-axis 9 5ec5.cif.gz
+<!--/code-->
+        </div>
+        <div class="hero__cmd" data-hero="6n2y" hidden>
+          <span class="sub label hero__cmdlabel">The picture beside, from PDB entry 6N2Y</span>
+<!--code:bash-->
+zdepict -o 6n2y.png --width 1200 --height 1200 --upright 6n2y.cif.gz
+<!--/code-->
+        </div>
+        <div class="hero__cmd" data-hero="6vxx" hidden>
+          <span class="sub label hero__cmdlabel">The picture beside, from PDB entry 6VXX</span>
+<!--code:bash-->
+zdepict -o 6vxx.png --width 1200 --height 1200 --upright-axis 3 6vxx.cif.gz
+<!--/code-->
+        </div>
+        <div class="hero__cmd" data-hero="7k00" hidden>
+          <span class="sub label hero__cmdlabel">The picture beside, from PDB entry 7K00</span>
+<!--code:bash-->
+zdepict -o 7k00.png --width 1200 --height 1200 7k00.cif.gz
+<!--/code-->
+        </div>
+        <div class="hero__cmd" data-hero="1aoi" hidden>
+          <span class="sub label hero__cmdlabel">The picture beside, from PDB entry 1AOI</span>
+<!--code:bash-->
+zdepict -o 1aoi.png --width 1200 --height 1200 --along 2 1aoi.cif.gz
+<!--/code-->
+        </div>
+        <div class="hero__cmd" data-hero="1bl8" hidden>
+          <span class="sub label hero__cmdlabel">The picture beside, from PDB entry 1BL8</span>
+<!--code:bash-->
+zdepict -o 1bl8.png --width 1200 --height 1200 --assembly 1 --along 4 1bl8.cif.gz
+<!--/code-->
+        </div>
       </div>
 
-      <figure class="hero__fig">
-        <img srcset="{{root}}img/home/2ms2-600.webp 600w, {{root}}img/home/2ms2.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/2ms2-600.webp" width="1200" height="1200" alt="The capsid of bacteriophage MS2, 180 protein chains, seen down a five-fold axis, each chain in its own colour.">
+      <figure class="hero__fig" data-hero="2ms2">
+        <img loading="lazy" srcset="{{root}}img/home/2ms2-600.webp 600w, {{root}}img/home/2ms2.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/2ms2-600.webp" width="1200" height="1200" alt="The capsid of bacteriophage MS2, 180 protein chains, seen down a five-fold axis, each chain in its own colour.">
         <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
         <figcaption class="readout readout--tl label">Entry <b>2MS2</b><br>Assembly <b>1</b><br>Chains <b>180</b><br>Atoms <b>173,700</b></figcaption>
         <a class="readout readout--br label hero__open" href="{{view 2ms2|--assembly 1 --along 5}}">Open in the viewer <b>→</b></a>
+      </figure>
+      <figure class="hero__fig" data-hero="1aon" hidden>
+        <img loading="lazy" srcset="{{root}}img/home/1aon-600.webp 600w, {{root}}img/home/1aon.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/1aon-600.webp" width="1200" height="1200" alt="The chaperonin GroEL with its cap GroES, stood upright: two stacked rings of seven chains and a ring of seven on top, each chain in its own colour.">
+        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
+        <figcaption class="readout readout--tl label">Entry <b>1AON</b><br>Chains <b>21</b><br>Atoms <b>58,870</b></figcaption>
+        <a class="readout readout--br label hero__open" href="{{view 1aon|--upright}}">Open in the viewer <b>→</b></a>
+      </figure>
+      <figure class="hero__fig" data-hero="1jb0" hidden>
+        <img loading="lazy" srcset="{{root}}img/home/1jb0-600.webp 600w, {{root}}img/home/1jb0.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/1jb0-600.webp" width="1200" height="1200" alt="Photosystem I of a cyanobacterium, a trimer of 36 chains seen down its three-fold axis, each chain in its own colour.">
+        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
+        <figcaption class="readout readout--tl label">Entry <b>1JB0</b><br>Assembly <b>1</b><br>Chains <b>36</b><br>Atoms <b>71,991</b></figcaption>
+        <a class="readout readout--br label hero__open" href="{{view 1jb0|--assembly 1 --along 3}}">Open in the viewer <b>→</b></a>
+      </figure>
+      <figure class="hero__fig" data-hero="1uun" hidden>
+        <img loading="lazy" srcset="{{root}}img/home/1uun-600.webp 600w, {{root}}img/home/1uun.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/1uun-600.webp" width="1200" height="1200" alt="The porin MspA of Mycobacterium smegmatis, eight chains seen down the eight-fold axis of the pore, each in its own colour.">
+        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
+        <figcaption class="readout readout--tl label">Entry <b>1UUN</b><br>Assembly <b>1</b><br>Chains <b>8</b><br>Atoms <b>11,032</b></figcaption>
+        <a class="readout readout--br label hero__open" href="{{view 1uun|--assembly 1 --along 8}}">Open in the viewer <b>→</b></a>
+      </figure>
+      <figure class="hero__fig" data-hero="5ec5" hidden>
+        <img loading="lazy" srcset="{{root}}img/home/5ec5-600.webp 600w, {{root}}img/home/5ec5.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/5ec5-600.webp" width="1200" height="1200" alt="The lysenin pore, nine chains stood on the nine-fold axis: a wide cap over a long beta-barrel stem, each chain in its own colour.">
+        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
+        <figcaption class="readout readout--tl label">Entry <b>5EC5</b><br>Assembly <b>1</b><br>Chains <b>9</b><br>Atoms <b>20,525</b></figcaption>
+        <a class="readout readout--br label hero__open" href="{{view 5ec5|--assembly 1 --upright-axis 9}}">Open in the viewer <b>→</b></a>
+      </figure>
+      <figure class="hero__fig" data-hero="6n2y" hidden>
+        <img loading="lazy" srcset="{{root}}img/home/6n2y-600.webp 600w, {{root}}img/home/6n2y.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/6n2y-600.webp" width="1200" height="1200" alt="The ATP synthase of Bacillus PS3, 22 chains stood upright: the membrane ring below, the catalytic head above, each chain in its own colour.">
+        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
+        <figcaption class="readout readout--tl label">Entry <b>6N2Y</b><br>Chains <b>22</b><br>Atoms <b>35,043</b></figcaption>
+        <a class="readout readout--br label hero__open" href="{{view 6n2y|--upright}}">Open in the viewer <b>→</b></a>
+      </figure>
+      <figure class="hero__fig" data-hero="6vxx" hidden>
+        <img loading="lazy" srcset="{{root}}img/home/6vxx-600.webp 600w, {{root}}img/home/6vxx.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/6vxx-600.webp" width="1200" height="1200" alt="The spike glycoprotein of SARS-CoV-2 in its closed state, three chains stood on the three-fold axis, each in its own colour.">
+        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
+        <figcaption class="readout readout--tl label">Entry <b>6VXX</b><br>Chains <b>3</b><br>Atoms <b>23,694</b></figcaption>
+        <a class="readout readout--br label hero__open" href="{{view 6vxx|--upright-axis 3}}">Open in the viewer <b>→</b></a>
+      </figure>
+      <figure class="hero__fig" data-hero="7k00" hidden>
+        <img loading="lazy" srcset="{{root}}img/home/7k00-600.webp 600w, {{root}}img/home/7k00.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/7k00-600.webp" width="1200" height="1200" alt="A bacterial ribosome, 56 chains of RNA and protein, each in its own colour.">
+        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
+        <figcaption class="readout readout--tl label">Entry <b>7K00</b><br>Chains <b>56</b><br>Atoms <b>142,090</b></figcaption>
+        <a class="readout readout--br label hero__open" href="{{view 7k00|}}">Open in the viewer <b>→</b></a>
+      </figure>
+      <figure class="hero__fig" data-hero="1aoi" hidden>
+        <img loading="lazy" srcset="{{root}}img/home/1aoi-600.webp 600w, {{root}}img/home/1aoi.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/1aoi-600.webp" width="1200" height="1200" alt="A nucleosome core particle seen down its two-fold axis: 146 base pairs of DNA wound round eight histone chains.">
+        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
+        <figcaption class="readout readout--tl label">Entry <b>1AOI</b><br>Chains <b>10</b><br>Atoms <b>12,372</b></figcaption>
+        <a class="readout readout--br label hero__open" href="{{view 1aoi|--along 2}}">Open in the viewer <b>→</b></a>
+      </figure>
+      <figure class="hero__fig" data-hero="1bl8" hidden>
+        <img loading="lazy" srcset="{{root}}img/home/1bl8-600.webp 600w, {{root}}img/home/1bl8.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/1bl8-600.webp" width="1200" height="1200" alt="The potassium channel KcsA, four chains seen down the four-fold axis of the pore, each in its own colour.">
+        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
+        <figcaption class="readout readout--tl label">Entry <b>1BL8</b><br>Assembly <b>1</b><br>Chains <b>4</b><br>Atoms <b>2,823</b></figcaption>
+        <a class="readout readout--br label hero__open" href="{{view 1bl8|--assembly 1 --along 4}}">Open in the viewer <b>→</b></a>
       </figure>
     </div>
     <div class="strip label">
@@ -41,6 +153,15 @@ zdepict -o 2ms2.png --width 1200 --height 1200 --assembly 1 --along 5 2ms2.cif.g
       </div>
     </div>
   </section>
+  <script>
+    // Show one of the hero structures, picked at random, before the first paint.
+    (() => {
+      const parts = [...document.querySelectorAll(".hero [data-hero]")];
+      const ids = [...new Set(parts.map((e) => e.dataset.hero))];
+      const pick = ids[Math.floor(Math.random() * ids.length)];
+      for (const e of parts) e.hidden = e.dataset.hero !== pick;
+    })();
+  </script>
 
   <section class="sec">
     <div class="wrap sec__grid">
