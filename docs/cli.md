@@ -57,6 +57,11 @@ What to draw:
       --component <id>    Draw this chemical component of a dictionary
                           file, or 'all' for every one (default: the
                           first)
+      --component-coords <set>
+                          ideal or model: which coordinates of a
+                          chemical component's definition to draw;
+                          where any atom lacks them, the other set,
+                          with a warning (default: ideal)
       --hydrogens         Keep the hydrogens of a small molecule
       --altloc <id>       Of a residue or ligand with alternate
                           positions, draw this one where it has it
@@ -1695,6 +1700,18 @@ ideal coordinates, with double and triple bonds as two and three sticks.
 hydrogens, and every look applies. `--component all --out-dir <dir>` draws
 every component of the file.
 
+`--component-coords` chooses which of a block's two sets of coordinates is
+drawn: `ideal` (`pdbx_model_Cartn_*_ideal`, the default and what was always
+drawn) or `model` (`model_Cartn_*`, the component as it was seen in one
+entry). Where the block lacks the set asked for, the other is drawn and a
+warning says so (`ATP: warning: the component has no ideal coordinates for
+every atom: drawn from its model ones`); where it lacks both, it cannot be
+drawn. A set that some atoms have and some lack (`?`) counts as missing as
+a whole: the two sets are never mixed, and no atom is left out. It applies
+to the PNG and SVG pictures and to the viewer, where it is Component under
+Structure (or the typed command `componentcoords model`). A component
+written as SDF, MOL2 or XYZ has one set and ignores it.
+
 ## Many files
 
 ```bash
@@ -1764,3 +1781,8 @@ colours, the view, and `--background`, which the page's Background control
 then shows (one of its list, or a colour of its own). `--background none`
 gives the page no background of its own; the viewer has no transparent
 background in every look, so a look with its own paper keeps it there.
+The view is `--rotate`, `--zoom` and `--pan`, which the page opens in, and
+`--no-shadow` unticks its Drop shadow. The page also reads options from
+its address, so that a link can open it on a structure fetched by its ID
+and a view: see [Links](viewer.md#links). They are read by the parser
+this program uses, built into the page.
