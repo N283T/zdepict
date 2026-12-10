@@ -44,6 +44,9 @@ DIST = WEB / "dist"
 # Optional: the artwork pictures made from the originals by
 # scripts/artwork_web.py (not in git; the Docs workflow fetches them).
 ARTWORK_WEB = WEB / "artwork-web"
+ARTWORK_ORIGINALS = (
+    "https://github.com/N283T/zdepict/releases/download/artwork-originals"
+)
 ARTWORK_RELEASE = "https://github.com/N283T/zdepict/releases/download/artwork-2026-12"
 
 SITE_URL = "https://n283t.github.io/zdepict/"
@@ -472,6 +475,8 @@ class Site:
                 "width": info["width"],
                 "height": info["height"],
             }
+            # The original PNG is too large for the site: it is a release asset.
+            piece["png"] = f"{ARTWORK_ORIGINALS}/{name}.png"
             if rnd := info.get("round"):
                 piece["zip"] = f"{ARTWORK_RELEASE}/zdepict-artwork-sources-{rnd}.zip"
                 piece["zipname"] = f"zdepict-artwork-sources-{rnd}.zip"
