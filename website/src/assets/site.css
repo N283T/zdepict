@@ -351,6 +351,11 @@ body:has(> .wrap.doc) .wrap {
   display: none !important;
 }
 
+/* The phone menu of a page with no sidebar of its own: nothing on a desktop. */
+.side--menu {
+  display: none;
+}
+
 .ext::after {
   content: "↗";
   font-size: 0.85em;
@@ -1418,7 +1423,7 @@ code .nw {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .menu-btn:not([hidden]) {
+  .menu-btn {
     display: grid !important;
   }
 

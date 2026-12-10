@@ -358,7 +358,10 @@ class Site:
             page.title = m.group(1)
         page.label = LABELS.get(page.doc_id) or page.title
 
-    def sidebar(self, current: Page) -> str:
+    def sidebar(self, current: Page | None, root: str | None = None) -> str:
+        """The list of documentation pages; `root` is for a page that is not one."""
+        if root is None:
+            root = current.root
         out = []
         for group, items in NAV:
             out.append(
@@ -368,10 +371,17 @@ class Site:
                 page = self.pages[doc_id]
                 cur = ' aria-current="page"' if page is current else ""
                 out.append(
-                    f'<li><a href="{current.root}{page.path}"{cur}>{html.escape(page.label)}</a></li>'
+                    f'<li><a href="{root}{page.path}"{cur}>{html.escape(page.label)}</a></li>'
                 )
             out.append("</ul></div>")
         return "\n".join(out)
+
+    def menu_panel(self, root: str, current: Page | None = None) -> str:
+        """The phone menu of a page that has no documentation sidebar."""
+        return (
+            '<aside class="side side--menu" aria-label="Documentation">\n'
+            f"{self.sidebar(current, root)}\n</aside>"
+        )
 
     def fill(self, template: str, values: dict[str, str], root: str) -> str:
         def sub(m: re.Match) -> str:
@@ -425,7 +435,7 @@ class Site:
             "desc": html.escape(
                 page.description or f"{page.title}: zdepict documentation."
             ),
-            "menu_hidden": "",
+            "menu_panel": "",
         } | self.nav_values(current)
         values |= self.chrome(values, page.root)
         values |= {
@@ -517,7 +527,7 @@ class Site:
             "version": self.version,
             "title": "Artwork · zdepict",
             "desc": f"{len(pieces)} posters, covers, stickers and other pieces made with zdepict.",
-            "menu_hidden": " hidden",
+            "menu_panel": self.menu_panel(page.root, page),
         } | self.nav_values("artwork")
         values |= self.chrome(values, page.root)
         values |= {
@@ -541,7 +551,7 @@ class Site:
             "title": "zdepict: pictures of molecular structures from the command line",
             "desc": "zdepict draws biomolecular structures and small molecules as PNG, "
             "SVG, movies and a self-contained HTML viewer. Written in Zig.",
-            "menu_hidden": " hidden",
+            "menu_panel": self.menu_panel(root),
         } | self.nav_values("")
         values |= self.chrome(values, root)
         page = (SRC / "index.html").read_text()
@@ -572,7 +582,7 @@ class Site:
             "version": self.version,
             "title": "Page not found · zdepict",
             "desc": "Page not found.",
-            "menu_hidden": " hidden",
+            "menu_panel": self.menu_panel(BASE_PATH),
         } | self.nav_values("")
         values |= self.chrome(values, BASE_PATH)
         page = self.fill((SRC / "404.html").read_text(), values, BASE_PATH)
