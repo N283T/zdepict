@@ -1930,6 +1930,9 @@ fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std
     const ss = std.math.clamp(options.supersample, 1, 4);
     var target = try raster.Target.init(gpa, width * ss, height * ss);
     errdefer target.deinit(gpa);
+    // The hatch look tells chains of their own angles apart, and inverted
+    // the balls and sticks of atoms from broad shapes, by the tags.
+    if (look == .hatch and (options.hatch_invert or options.draw.hatch_angles.len > 0)) try target.keepTags(gpa);
     _ = try drawSolid(gpa, loaded, &target, options, view, look, ss);
     return .{ .target = target, .chosen = chosen, .look = look, .cell = cell };
 }
@@ -1975,6 +1978,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         .hatch_paper = options.hatch_paper,
         .hatch_invert = options.hatch_invert,
         .hatch_angle = options.hatch_angle,
+        .hatch_angles = options.draw.hatch_angles,
         .ink = options.ink,
     });
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * @as(f32, @floatFromInt(cell));

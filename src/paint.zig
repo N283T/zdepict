@@ -98,6 +98,10 @@ pub const Options = struct {
     /// anticlockwise from the picture's x axis; the second crosses it at
     /// a right angle and the third runs 45 degrees below it.
     hatch_angle: f32 = 45,
+    /// Angles of the first set of lines of `hatch` on chains of their own:
+    /// entry k is for the pixels whose tag (`Target.tags`) has class k + 1;
+    /// the rest take `hatch_angle`.
+    hatch_angles: []const style.HatchAngle = &.{},
     /// A farthest and a nearest depth the depth cue spans besides what is
     /// drawn: pictures laid over one another then fade alike.
     depth: ?[2]f32 = null,
@@ -650,11 +654,19 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     // The normals of the three sets of lines of `hatch`, in the picture's
     // rows from the top: the lines run at `hatch_angle`, a right angle
     // from it and 45 degrees below it.
-    var hatch_normals: [3][2]f32 = undefined;
-    for (&hatch_normals, [3]f32{ 0, 90, -45 }) |*normal, offset| {
-        const across = std.math.degreesToRadians(90 - (options.hatch_angle + offset));
-        normal.* = .{ @cos(across), @sin(across) };
+    // One such three for each class of chain (`hatch_angles`), the first
+    // for the rest.
+    const classes = @min(options.hatch_angles.len, style.max_hatch_angles) + 1;
+    const hatch_normals = try gpa.alloc([3][2]f32, classes);
+    defer gpa.free(hatch_normals);
+    for (hatch_normals, 0..) |*three, class| {
+        const angle = if (class == 0) options.hatch_angle else options.hatch_angles[class - 1].angle;
+        for (three, [3]f32{ 0, 90, -45 }) |*normal, offset| {
+            const across = std.math.degreesToRadians(90 - (angle + offset));
+            normal.* = .{ @cos(across), @sin(across) };
+        }
     }
+    const tags = target.tags;
     const dot_ink: ?[3]f32 = if (options.dot_color) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else null;
     const use_shadow = options.shadow and !dark and look != .hatch;
 
@@ -886,7 +898,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 else
                                     std.math.clamp((1 - tone) * options.contrast, 0, 1);
                                 for (0..3) |k| base[k] = hatch_paper[k] + (base[k] - hatch_paper[k]) * @min(0.20 * strength, 1);
-                                for (hatch_normals, 0..) |across, layer| {
+                                const class = if (tags.len > 0) tags[i] & ~raster.fine_tag else 0;
+                                for (hatch_normals[if (class < classes) class else 0], 0..) |across, layer| {
                                     if (hatchLine(xf * across[0] + yf * across[1], hatch_gap, hatchWidth(shade, @intCast(layer)))) {
                                         lines = hatchInk(shade);
                                         break;
@@ -924,10 +937,14 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             InkColor.of(look, plain_ink, albedo, options.ink_tint, tinted)
                         else
                             plain_ink;
-                        // Inverted, a crease within a shape is cut in the
-                        // paper's shade, as a scraperboard's lines are
-                        // grooves: the light ink outlines the shapes alone.
-                        const crease = if (look == .hatch and options.hatch_invert and options.ink == null) hatch_paper else ink_here;
+                        // Inverted, a crease within a broad shape (a
+                        // cartoon, a surface) is cut in the paper's shade,
+                        // as a scraperboard's lines are grooves: the light
+                        // ink outlines the shapes alone. Between the balls
+                        // and sticks of atoms, which are thin, grooves would
+                        // leave little of them, and the light ink stays.
+                        const fine = tags.len > 0 and e > 0 and ((tags[i] | tags[ink_source[i]]) & raster.fine_tag) != 0;
+                        const crease = if (look == .hatch and options.hatch_invert and options.ink == null and !fine) hatch_paper else ink_here;
                         for (0..3) |k| {
                             c[k] = base[k] * lit * shaded;
                             c[k] += (255 - c[k]) * highlight;
@@ -1211,6 +1228,78 @@ test "inverted hatch keeps its light lines apart however high the contrast" {
         }
     }
     try std.testing.expect(lit > 100 and lit < 360);
+}
+
+/// The sum of the red of the output pixels of a 200 by 200 picture whose
+/// centres lie between `inner` and `outer` pixels from its middle.
+fn ringRed(pixels: []const u8, inner: f32, outer: f32) f32 {
+    var sum: f32 = 0;
+    for (0..200) |y| {
+        for (0..200) |x| {
+            const d = std.math.hypot(@as(f32, @floatFromInt(x)) + 0.5 - 100, @as(f32, @floatFromInt(y)) + 0.5 - 100);
+            if (d >= inner and d < outer) sum += @floatFromInt(pixels[(y * 200 + x) * 4]);
+        }
+    }
+    return sum;
+}
+
+test "inverted hatch cuts creases in the paper on broad shapes and keeps them light between atoms" {
+    const gpa = std.testing.allocator;
+    var red: [2]f32 = undefined;
+    for ([2]u8{ 0, raster.fine_tag }, &red) |tag, *sum| {
+        var target = try Target.init(gpa, 600, 600);
+        defer target.deinit(gpa);
+        try target.keepTags(gpa);
+        target.fit(.{ -1, -1 }, .{ 1, 1 }, 150);
+        target.tag = tag;
+        // A small ball in front of a large one: a crease within the shape
+        // all round the small one.
+        target.sphere(.{ 0, 0, 0 }, 1, .{ 120, 120, 120 }, 1);
+        target.sphere(.{ 0, 0, 3 }, 0.4, .{ 120, 120, 120 }, 1);
+        const black: Rgb = .{ 0, 0, 0 };
+        const pixels = try finish(gpa, &target, .{
+            .look = .hatch,
+            .hatch_invert = true,
+            .hatch_color = .{ 255, 255, 255 },
+            .hatch_paper = black,
+            .background = black,
+            .occlusion = 0,
+            .shadow = false,
+        });
+        defer gpa.free(pixels);
+        // Just outside the small ball, 20 pixels in radius: the ink lands
+        // on the farther side of the step.
+        sum.* = ringRed(pixels, 20, 21);
+    }
+    // Cut in the black paper on a broad shape, light ink between atoms.
+    try std.testing.expect(red[1] > 4 * red[0] + 1000);
+}
+
+test "a chain of its own hatch angle is hatched as a picture at that angle" {
+    const gpa = std.testing.allocator;
+    var pictures: [2][]u8 = undefined;
+    const angles = [_]style.HatchAngle{.{ .asym = "A", .angle = 120 }};
+    for (&pictures, 0..) |*pixels, k| {
+        var target = try Target.init(gpa, 600, 600);
+        defer target.deinit(gpa);
+        target.fit(.{ -1, -1 }, .{ 1, 1 }, 150);
+        // The first is of class 1, which `angles` gives 120 degrees; the
+        // second is untagged at 120 degrees.
+        if (k == 0) {
+            try target.keepTags(gpa);
+            target.tag = 1;
+        }
+        target.sphere(.{ 0, 0, 0 }, 1, .{ 120, 120, 120 }, 1);
+        pixels.* = try finish(gpa, &target, .{
+            .look = .hatch,
+            .hatch_angle = if (k == 0) 45 else 120,
+            .hatch_angles = if (k == 0) &angles else &.{},
+            .occlusion = 0,
+            .shadow = false,
+        });
+    }
+    defer for (pictures) |pixels| gpa.free(pixels);
+    try std.testing.expectEqualSlices(u8, pictures[1], pictures[0]);
 }
 
 test "the comic look's dots cover as much of their cells as the tone says" {

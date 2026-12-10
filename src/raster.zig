@@ -17,6 +17,12 @@ pub const Rgb = [3]u8;
 /// Id of a pixel nothing was drawn on.
 pub const background: u32 = 0;
 
+/// The bit of a tag (`Target.tags`) that marks fine geometry: the balls
+/// and sticks of atoms drawn one by one, as opposed to cartoons, tubes,
+/// surfaces and space-filling spheres. The rest of the tag is a class of
+/// the chain drawn there (`Target.chain_tags`), 0 for none.
+pub const fine_tag: u8 = 0x80;
+
 pub const Target = struct {
     width: usize,
     height: usize,
@@ -33,6 +39,19 @@ pub const Target = struct {
     /// When set, nothing is drawn: what the target is handed goes to the
     /// mesh instead.
     record: ?*Mesh = null,
+    /// A tag for each pixel, where they are kept (`keepTags`): `tag` as it
+    /// was when the pixel was drawn. Empty otherwise. A mesh keeps the tag
+    /// in the top byte of each object id.
+    tags: []u8 = &.{},
+    /// The tag of what is drawn next: a chain's class and `fine_tag`.
+    tag: u8 = 0,
+    /// The class of each chain by its ordinal, for `setChain`; a chain
+    /// past its end is of class 0.
+    chain_tags: []const u8 = &.{},
+    /// Whether the ids of the triangles drawn now are chain ordinals plus
+    /// one, as those of a surface are: each pixel then takes the class of
+    /// its own id's chain, where a triangle spans two chains.
+    ids_are_chains: bool = false,
 
     pub fn init(gpa: Allocator, width: usize, height: usize) Allocator.Error!Target {
         const n = std.math.mul(usize, width, height) catch return error.OutOfMemory;
@@ -79,6 +98,35 @@ pub const Target = struct {
         gpa.free(self.normal);
         gpa.free(self.albedo);
         gpa.free(self.id);
+        gpa.free(self.tags);
+    }
+
+    /// Keeps a tag for each pixel from now on (see `tags`).
+    pub fn keepTags(self: *Target, gpa: Allocator) Allocator.Error!void {
+        if (self.tags.len > 0 or self.record != null) return;
+        self.tags = try gpa.alloc(u8, self.id.len);
+        @memset(self.tags, 0);
+    }
+
+    /// The class of the chain with this ordinal (`chain_tags`).
+    pub fn chainTag(self: *const Target, ordinal: usize) u8 {
+        return if (ordinal < self.chain_tags.len) self.chain_tags[ordinal] else 0;
+    }
+
+    /// Tags what is drawn next with the class of the chain with this
+    /// ordinal, and as fine geometry or not.
+    pub fn setChain(self: *Target, ordinal: usize, fine: bool) void {
+        self.tag = self.chainTag(ordinal) | (if (fine) fine_tag else 0);
+    }
+
+    /// The tag of a pixel drawn with object id `id`.
+    fn tagOf(self: *const Target, id: u32) u8 {
+        return if (self.ids_are_chains and id > 0) self.chainTag(id - 1) else self.tag;
+    }
+
+    /// `id` with the tag of what is drawn in its top byte, for a mesh.
+    fn tagged(self: *const Target, id: u32) u32 {
+        return (id & 0xffffff) | (@as(u32, self.tagOf(id)) << 24);
     }
 
     /// Takes from `other`, a target of the same size and camera, what it
@@ -93,6 +141,7 @@ pub const Target = struct {
             self.normal[i] = other.normal[i];
             self.albedo[i] = other.albedo[i];
             self.id[i] = id;
+            if (self.tags.len > 0) self.tags[i] = if (other.tags.len > 0) other.tags[i] else 0;
         }
     }
 
@@ -117,7 +166,7 @@ pub const Target = struct {
     }
 
     pub fn sphere(self: *Target, center: Vec3, radius: f32, rgb: Rgb, id: u32) void {
-        if (self.record) |mesh| return mesh.sphere(center, radius, rgb, id);
+        if (self.record) |mesh| return mesh.sphere(center, radius, rgb, self.tagged(id));
         const cx = self.origin_x + center[0] * self.scale;
         const cy = self.origin_y - center[1] * self.scale;
         const r = radius * self.scale;
@@ -143,6 +192,7 @@ pub const Target = struct {
                 self.normal[i] = .{ dx * inv_r, -dy * inv_r, dz * inv_r };
                 self.albedo[i] = rgb;
                 self.id[i] = id;
+                if (self.tags.len > 0) self.tags[i] = self.tag;
             }
         }
     }
@@ -179,7 +229,8 @@ pub const Target = struct {
                 for (0..3) |k| signed[k] = if (ids[k] == id) leads[k] else -leads[k];
             }
         }
-        if (self.record) |mesh| return mesh.blended(p, n, colors, id);
+        if (self.record) |mesh| return mesh.blended(p, n, colors, self.tagged(id));
+        const tagging = self.tags.len > 0;
         const plain = std.mem.eql(u8, &colors[0], &colors[1]) and std.mem.eql(u8, &colors[0], &colors[2]);
         var px: [3]f32 = undefined;
         var py: [3]f32 = undefined;
@@ -220,8 +271,10 @@ pub const Target = struct {
                     else if (w0 >= w1 and w0 >= w2) 0 else if (w1 >= w2) 1 else 2;
                     self.albedo[i] = colors[nearest];
                     self.id[i] = ids[nearest];
+                    if (tagging) self.tags[i] = self.tagOf(ids[nearest]);
                     continue;
                 }
+                if (tagging) self.tags[i] = self.tagOf(id);
                 if (plain) {
                     self.albedo[i] = colors[0];
                 } else {

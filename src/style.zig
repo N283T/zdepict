@@ -221,6 +221,30 @@ pub const Painted = struct {
     }
 };
 
+/// The angle of the first set of lines of the `hatch` look on the chains
+/// with this id (see `Options.chain_ids`), or `*` for every chain that has
+/// no entry of its own; `A#2` names one copy of an assembly, as in
+/// `ChainStyle`.
+pub const HatchAngle = struct {
+    asym: []const u8,
+    /// Degrees anticlockwise from the picture's x axis.
+    angle: f32,
+
+    /// As the HTML viewer takes it: the id and the angle.
+    pub fn jsonStringify(self: HatchAngle, json: anytype) !void {
+        try json.beginObject();
+        try json.objectField("id");
+        try json.write(self.asym);
+        try json.objectField("angle");
+        try json.write(self.angle);
+        try json.endObject();
+    }
+};
+
+/// The most entries `Options.hatch_angles` may have: a class of the
+/// raster's tags is seven bits (`raster.fine_tag`).
+pub const max_hatch_angles = 127;
+
 /// How the chains with this id (see `Options.chain_ids`) are drawn, where that is not
 /// as the rest: in a style of their own, or (`null`) not at all.
 pub const ChainStyle = struct {
@@ -409,6 +433,26 @@ pub const Options = struct {
     /// Leave the waters out of what the picture is fitted to, as a kept
     /// frame does, whichever of them are read.
     unframed_waters: bool = false,
+    /// Angles of the `hatch` look's lines on chains of their own, at most
+    /// `max_hatch_angles`; the rest keep the picture's own.
+    hatch_angles: []const HatchAngle = &.{},
+
+    /// The entry of `hatch_angles` for the chains with this id in copy
+    /// `copy`, counted from 1, chosen as `chainEntry` chooses; 0 for none.
+    pub fn hatchClass(self: Options, id: []const u8, copy: u32) u8 {
+        var best: u8 = 0;
+        var closest: u2 = 0;
+        var star: u8 = 0;
+        for (self.hatch_angles[0..@min(self.hatch_angles.len, max_hatch_angles)], 1..) |one, k| {
+            const how = chainMatch(one.asym, id, copy);
+            if (how > closest) {
+                best = @intCast(k);
+                closest = how;
+            }
+            if (star == 0 and std.mem.eql(u8, one.asym, "*")) star = @intCast(k);
+        }
+        return if (best > 0) best else star;
+    }
 
     /// What multiplies the radius of the ball of hetero atom `atom`:
     /// `water_scale` for a water where it is given, else `ligand_scale`.

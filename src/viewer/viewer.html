@@ -2744,6 +2744,7 @@ uniform float uHasPaper;
 uniform vec3 uPaper;
 uniform vec3 uPlainInk;
 uniform float uOwnInk;       // 1 where uPlainInk is an ink given (--outline-color), for every outline
+uniform sampler2D uId;       // object id; alpha is the tag: 128 for balls and sticks, plus the chain's class
 out vec4 oColor;
 
 const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
@@ -2760,6 +2761,7 @@ float grain(uint x, uint y) {
   return float(h & 0xffffu) / 65535.0;
 }
 float phase(float x, float period) { return fract(x / period); }
+uint tagAt(ivec2 q) { return uint(floor(texelFetch(uId, q, 0).a * 255.0 + 0.5)); }
 // The comic look's tone: clear where the light falls face-on, rising
 // evenly to solid where it grazes past the far side, and with the contact
 // shade.
@@ -2986,10 +2988,12 @@ void main() {
     c += (far - c) * fog;
     // The lines of hatch take the colour of what they lie on.
     if (lines > 0.0) c += ((uHatchInk.w > 0.5 ? uHatchInk.rgb : inkColour(texelFetch(uAlbedo, p, 0).rgb, tinted)) - c) * lines;
-    // Inverted, a crease within a shape is cut in the paper's shade, as a
-    // scraperboard's lines are grooves: the light ink outlines the shapes
-    // alone.
-    vec3 crease = uLook == HATCH && uHatchInvert > 0.5 && uOwnInk < 0.5 ? (uHatchPaper.w > 0.5 ? uHatchPaper.rgb : paper) : inkHere;
+    // Inverted, a crease within a broad shape (a cartoon, a surface) is cut
+    // in the paper's shade, as a scraperboard's lines are grooves: the light
+    // ink outlines the shapes alone. Between the balls and sticks of atoms
+    // the light ink stays.
+    bool fine = e > 0.0 && ((tagAt(p) | tagAt(source)) & 128u) != 0u;
+    vec3 crease = uLook == HATCH && uHatchInvert > 0.5 && uOwnInk < 0.5 && !fine ? (uHatchPaper.w > 0.5 ? uHatchPaper.rgb : paper) : inkHere;
     vec3 faded = crease + (far - crease) * fog * 0.8;
     rgb = c + (faded - c) * e;
     alpha = 1.0;
@@ -3344,6 +3348,7 @@ function gpuDraw(g) {
   bind(6, largeBlur, u.uLarge);
   bind(7, dropBlur, u.uDrop);
   bind(8, g.coarseTexture, u.uCoarse);
+  bind(9, g.id, u.uId);
   gl.uniform1f(u.uGlowGain, 1.1 * Math.max(inkWidth, 1) * tune.strength);
   gl.uniform2f(u.uSize, width, height);
   gl.uniform1f(u.uScale, scale);

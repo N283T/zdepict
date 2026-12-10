@@ -1179,10 +1179,15 @@ paper, such as `--hatch-invert --background '#1d1b1a' --hatch-color
 however high it is, they stop at the width they have at a shade of 0.9,
 three crossing sets with the paper showing between them, so that the most
 brightly lit faces are a fine lattice and not solid blobs of light. The
-outline around the shapes keeps the light ink; a crease within a shape,
-where one fold of the surface lies over another, is cut in the paper's
-colour instead, as a groove in the board, so that it shows as a dark line
-across the light lines rather than a thin light crack.
+outline around the shapes keeps the light ink; a crease within a broad
+shape, a cartoon, a tube or a surface (and the spheres of `--style atoms`
+or `--ligands spheres`), where one fold lies over another, is cut in the
+paper's colour instead, as a groove in the board, so that it shows as a
+dark line across the light lines rather than a thin light crack. Balls
+and sticks are too thin for grooves: cut between every ball and its
+sticks they would leave a ligand or a side chain a dark smudge, so their
+creases keep the light ink, and so does the outline of a ball or stick
+where it lies in front of a broad shape.
 
 `chalk` and `neon` leave much of their dark ground showing through the
 shapes. `--fill 2` lays the chalk on twice as heavily and makes the neon's
