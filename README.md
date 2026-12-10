@@ -98,6 +98,13 @@ from other projects, and their licences, are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); a viewer page carries the
 same notices in a comment at its top, so a page can be passed on as it is.
 
+The [artwork](docs/artwork.md) is licensed separately, under
+[CC BY 4.0](docs/artwork/LICENSE.md).
+
+## Citing
+
+See [CITATION.cff](CITATION.cff), or "Cite this repository" on GitHub.
+
 zdepict puts no conditions of its own on the pictures and movies it makes.
 What you draw keeps its own: the rights in a structure and any agreement it
 came under stay as they were. A viewer page written from a structure holds
