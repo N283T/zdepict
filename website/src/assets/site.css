@@ -347,7 +347,7 @@ body:has(> .wrap.doc) .wrap {
 }
 
 .menu-btn,
-.nav__m {
+.nav__short {
   display: none !important;
 }
 
@@ -1366,14 +1366,52 @@ code .nw {
     grid-column: 1 / -1;
   }
 
-  .nav__links,
-  .nav__aux > .ext,
-  .nav__aux > .cut {
+  /* The links move to a row of their own under the logo, on every page. */
+  :root {
+    --nav-h: 102px;
+  }
+
+  .nav__in {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 38px;
+    gap: 0 16px;
+  }
+
+  .nav__aux {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+
+  .nav__links {
+    grid-area: 2 / 1 / 3 / -1;
+    align-items: center;
+    align-self: stretch;
+    margin-inline: calc(-1 * var(--gutter));
+    padding-inline: var(--gutter);
+    border-top: 1px solid var(--line);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nav__links::-webkit-scrollbar {
     display: none;
   }
 
-  .nav__aux > .nav__m {
-    display: block !important;
+  .nav__links a {
+    font-size: 11.5px;
+  }
+
+  .nav__links a.nav__viewer {
+    padding: 3px 9px;
+  }
+
+  .nav__long {
+    display: none;
+  }
+
+  .nav__short {
+    display: inline !important;
   }
 
   .doc {
