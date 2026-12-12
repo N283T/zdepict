@@ -72,6 +72,66 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## zchem
+
+- **Used for**: molecules written as SMILES: reading them and giving them
+  2D or 3D coordinates
+- **Source**: https://github.com/N283T/zchem
+- **License**: MIT, as ztraj above (Copyright (c) 2026 N283T)
+
+## RDKit and others (through zchem)
+
+What zdepict uses of zchem holds code and tables from RDKit
+(https://github.com/rdkit/rdkit): the torsion preferences of ETKDGv3
+(Copyright (C) 2017-2026 Sereina Riniker and other RDKit contributors), the
+MMFF94 force field (Copyright (C) 2013-2021 Paolo Tosco and other RDKit
+contributors; its parameter tables Copyright (c) Merck and Co., Inc., 1994,
+1995, 1996, All Rights Reserved, as RDKit distributes them), the Universal
+Force Field, the BFGS optimizer, the element data, and procedures written
+after RDKit's. RDKit's licence:
+
+```
+BSD 3-Clause License
+
+Copyright (c) 2006-2015, Rational Discovery LLC, Greg Landrum, and Julie Penzotti and others
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+zchem's mathematical functions are ports, through Zig, of musl's (MIT
+License, Copyright (c) 2005-2020 Rich Felker, et al.), of Arm's
+optimized-routines (MIT License, Copyright (c) 2018, Arm Limited), of Go's
+math.Pow (BSD 3-Clause License as above, Copyright (c) 2009 The Go Authors;
+the name not to be used is that of Google Inc.) and of FreeBSD's msun:
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved. Developed
+at SunPro, a Sun Microsystems, Inc. business. Permission to use, copy,
+modify, and distribute this software is freely granted, provided that this
+notice is preserved.
+
 ## TM-align
 
 - **Used for**: `src/secondary.zig` assigns helices and strands from CA

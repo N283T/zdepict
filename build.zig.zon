@@ -8,6 +8,10 @@
             .url = "git+https://github.com/N283T/ztraj#a85b009d9e2c8934ba63aaafadaabe216764d4bf",
             .hash = "ztraj-0.10.0-gW3cDAz_DwDsEXAg5SBv4cba9-36EtIpwyjAhN8wayjC",
         },
+        .zchem = .{
+            .url = "git+https://github.com/N283T/zchem#570c9ceeb80938d2a703f2d831080af2ce1cb532",
+            .hash = "zchem-0.2.0-QmKyItWxyADeukKgX-9fhrv9w_0nHPKSlnRicLuqin4x",
+        },
     },
     .paths = .{
         "build.zig",

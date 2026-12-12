@@ -30,7 +30,7 @@ The page opens in the browser the first time the assistant needs it.
 
 | Tool | Does |
 |---|---|
-| `open_structure` | Opens a file of this computer, with a trajectory if there is one, or an entry by its ID, as the viewer's `fetch` does. |
+| `open_structure` | Opens a file of this computer, with a trajectory if there is one, or an entry by its ID or a molecule by its SMILES, as the viewer's `fetch` does. |
 | `run_commands` | Runs the [viewer's commands](viewer.md), as if typed on its line, and reads what each one says. |
 | `get_state` | Reads what is on show: the file, its chains, ligands and assemblies, the residue you picked, the view, the `zdepict` command that draws the same picture, and a link to it. |
 | `get_picture` | Looks at the picture as you see it. |

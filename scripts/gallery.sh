@@ -96,6 +96,16 @@ small() {
     cell "$file" "$id.cif${*:+ $*}"
 }
 
+# molecule <file> <smiles> [options...]: a molecule written as SMILES.
+molecule() {
+    file="$1"
+    smiles="$2"
+    shift 2
+    "$bin" --width 480 --height 360 "$@" -o "$out/$file" "$smiles"
+    large "$file" "$smiles" "$@"
+    cell "$file" "'$smiles'${*:+ $*}"
+}
+
 # large <file> <input> [options...]: the picture again at three times the
 # size, when GALLERY_LARGE asks for it. An SVG is sharp at any size already,
 # and the picture that shows --scale-lines off would no longer show it.
@@ -272,7 +282,7 @@ shot large-6n2y.png 6n2y
 shot large-4v9d.png 4v9d --palette pastel
 shot large-3j3q.png 3j3q --palette earth
 
-section "Small molecules" "A chemical component, an SDF or molfile, MOL2 or XYZ. Hydrogens are left out unless asked for."
+section "Small molecules" "A chemical component, an SDF or molfile, MOL2, XYZ or SMILES. Hydrogens are left out unless asked for."
 small small-atp.png ATP
 small small-hem.png HEM
 small small-caffeine-atoms.png CFF --style atoms
@@ -281,6 +291,10 @@ small small-b12-hatch.png B12 --look hatch
 small small-nad-neon.png NAD --look neon
 small small-atp-hydrogens.png ATP --hydrogens
 small small-taxol.svg TA1
+molecule small-smiles.png 'smiles:CC(=O)Oc1ccccc1C(=O)O'
+molecule small-smiles-flat.png 'smiles2d:CC(=O)Oc1ccccc1C(=O)O' --look blueprint
+molecule small-smiles-hydrogens.png 'smiles:CN1C=NC2=C1C(=O)N(C)C(=O)N2C' --hydrogens --look soft
+molecule small-smiles-atoms.png 'smiles:CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O' --style atoms --look hatch
 
 section "Line and light" "The sliders of the viewer, as options. Each look starts from values of its own."
 shot line-outline-0.png 1ubq --outline 0

@@ -9,8 +9,8 @@
 
 Pictures of biomolecular structures and small molecules. zdepict reads
 a structure (PDBx/mmCIF, BinaryCIF, PDB format or GROMACS `.gro`) or a small
-molecule (a Chemical Component Dictionary block, SDF or molfile, MOL2 or
-XYZ) and writes a 2D picture of it as PNG or SVG, a movie of it
+molecule (a Chemical Component Dictionary block, SDF or molfile, MOL2, XYZ
+or SMILES) and writes a 2D picture of it as PNG or SVG, a movie of it
 turning or of a trajectory playing (GIF, APNG, MP4, WebM), or a
 self-contained HTML viewer that turns it with the mouse. The pictures are for
 looking at, not for measuring: shapes are simplified where that makes them
@@ -18,7 +18,8 @@ read better.
 
 zdepict is part of ZBioKit and is written in Zig. The library has no
 dependencies; the command-line program uses
-[ztraj](https://github.com/N283T/ztraj) to read trajectories.
+[ztraj](https://github.com/N283T/ztraj) to read trajectories and
+[zchem](https://github.com/N283T/zchem) to give SMILES a shape.
 
 | | | |
 |---|---|---|

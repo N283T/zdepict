@@ -33,6 +33,10 @@ pub fn build(b: *std.Build) void {
         .strip = true,
     });
     const wasm_ztraj = b.dependency("ztraj", .{ .target = wasm_target, .io_only = true }).module("ztraj-io");
+    // Makes molecules of SMILES. It runs once for each, so it is built
+    // small: every page carries it.
+    const wasm_zchem = b.dependency("zchem", .{ .target = wasm_target, .optimize = .ReleaseSmall }).module("zchem");
+    wasm_zchem.strip = true;
     const wasm = b.addExecutable(.{
         .name = "zdepict",
         .root_module = b.createModule(.{
@@ -45,6 +49,7 @@ pub fn build(b: *std.Build) void {
                 // with the same readers as the program.
                 .{ .name = "ztraj-io", .module = wasm_ztraj },
                 .{ .name = "zdepict", .module = wasm_lib },
+                .{ .name = "zchem", .module = wasm_zchem },
             },
         }),
     });
@@ -54,6 +59,8 @@ pub fn build(b: *std.Build) void {
     // Trajectory readers, for the program's movies and for the viewer.
     // The library itself has no dependencies.
     const ztraj = b.dependency("ztraj", .{ .target = target, .io_only = true });
+
+    const zchem = b.dependency("zchem", .{ .target = target, .optimize = optimize });
 
     const exe = b.addExecutable(.{
         .name = "zdepict",
@@ -65,10 +72,22 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "zdepict", .module = mod },
                 .{ .name = "build_options", .module = options.createModule() },
                 .{ .name = "ztraj-io", .module = ztraj.module("ztraj-io") },
+                .{ .name = "zchem", .module = zchem.module("zchem") },
             },
         }),
     });
-    exe.root_module.addAnonymousImport("viewer.wasm", .{ .root_source_file = wasm.getEmittedBin() });
+    // Gzipped, as every page carries it; the page unpacks it.
+    const gzip = b.addRunArtifact(b.addExecutable(.{
+        .name = "gzip",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/gzip.zig"),
+            .target = b.graph.host,
+            .optimize = .ReleaseFast,
+        }),
+    }));
+    gzip.addFileArg(wasm.getEmittedBin());
+    const zipped = gzip.addOutputFileArg("viewer.wasm.gz");
+    exe.root_module.addAnonymousImport("viewer.wasm.gz", .{ .root_source_file = zipped });
     b.installArtifact(exe);
 
     const run_cmd = b.addRunArtifact(exe);

@@ -19,6 +19,7 @@
 const std = @import("std");
 const zdepict = @import("zdepict");
 const cli = @import("cli.zig");
+const molecule = @import("molecule.zig");
 const ztraj = @import("ztraj-io");
 
 const gpa = @import("pages.zig").allocator;
@@ -1411,6 +1412,34 @@ fn hasNucleic(subject: *const zdepict.Loaded) bool {
 
 export fn zs_info_len() usize {
     return info_len;
+}
+
+/// What `zs_molecule` made or, where it made nothing, why; kept until the
+/// next call.
+var molecule_text: std.Io.Writer.Allocating = .init(gpa);
+
+/// Makes a file of a molecule written as `smiles:CCO`, as the program
+/// does with such an input. 1 where it did; the molfile, or the reason
+/// there is none, is at `zs_molecule_text`.
+export fn zs_molecule(ptr: [*]const u8, len: usize) u32 {
+    molecule_text.clearRetainingCapacity();
+    const one = molecule.written(ptr[0..len]) orelse return 0;
+    var trouble: molecule.Trouble = .{};
+    const made = molecule.molfile(gpa, one, &trouble) catch |err| {
+        trouble.write(&molecule_text.writer, err) catch {};
+        return 0;
+    };
+    defer gpa.free(made);
+    molecule_text.writer.writeAll(made) catch return 0;
+    return 1;
+}
+
+export fn zs_molecule_text() [*]const u8 {
+    return molecule_text.written().ptr;
+}
+
+export fn zs_molecule_text_len() usize {
+    return molecule_text.written().len;
 }
 
 /// What `zs_args` wrote, kept until the next call.

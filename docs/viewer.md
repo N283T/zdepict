@@ -301,9 +301,13 @@ Open's ID field, the field on the empty page, and the typed command
 
 - a PDB ID: `4hhb`, `pdb_00004hhb` or `pdb:4hhb`;
 - a chemical component: `ATP`, `HEM`, `A1BJI` or `ccd:ATP`;
-- a UniProt accession, for its AlphaFold model: `P69905` or `afdb:P69905`.
+- a UniProt accession, for its AlphaFold model: `P69905` or `afdb:P69905`;
+- a molecule written as SMILES: `smiles:CCO`, or `smiles2d:CCO` to draw it
+  flat, with a name after a space if you like (`smiles:CCO ethanol`).
 
-The browser fetches the file itself, from these hosts and no other:
+A molecule is made in the page and nothing is sent anywhere, as
+[`zdepict` makes it](cli.md#input). Everything else the browser fetches
+itself, from these hosts and no other:
 
 | What | Host | File |
 | --- | --- | --- |
@@ -321,6 +325,8 @@ The browser fetches the file itself, from these hosts and no other:
   (or `pdb_0000` and four) is a PDB entry; one to three, or five, letters
   or digits a component; six or ten a UniProt accession. Anything else,
   such as `HEMX`, is refused before any request.
+- SMILES needs no prefix where it has a bracket, `=`, `#` or `@`, as
+  `CC(=O)O` has. `CCO` without one is the component of that ID.
 - A model whose address is not on `alphafold.ebi.ac.uk` is refused. Each
   host allows a page from any address to read its files
   (`Access-Control-Allow-Origin: *`, checked on 2026-12-10).

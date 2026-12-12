@@ -7,6 +7,9 @@ const style = @import("zdepict").style;
 pub const Initial = struct {
     /// Name shown for the embedded file.
     name: []const u8 = "",
+    /// What the viewer asks for to have the embedded file again, where it
+    /// has a way: `smiles:CCO`.
+    id: []const u8 = "",
     style: []const u8 = "",
     look: []const u8 = "",
     color: []const u8 = "",

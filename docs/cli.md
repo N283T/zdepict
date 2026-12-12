@@ -25,6 +25,9 @@ Input is PDBx/mmCIF, BinaryCIF, PDB format or GROMACS .gro for a
 structure, and a Chemical Component Dictionary file, SDF or molfile,
 MOL2 or XYZ for a small molecule; any of them may be compressed with
 gzip or Zstandard. The format is told from the content.
+In place of a file, smiles:CCO is a molecule written as SMILES, given a
+3D shape, and smiles2d:CCO the same drawn flat. A name may follow the
+SMILES after a space: 'smiles:CCO ethanol'.
 
 zdepict view opens the input in the viewer, in the browser: turn it,
 choose how it is drawn, and save pictures or the command that makes
@@ -473,7 +476,13 @@ Exit status: 0 on success, 1 if any input cannot be read or drawn,
 
 zdepict reads PDBx/mmCIF, BinaryCIF, PDB and `.gro` structures, chemical
 components, and SDF, MOL2 and XYZ small molecules, plain or compressed
-with gzip or Zstandard. The format is told from the content.
+with gzip or Zstandard. The format is told from the content. A small
+molecule may also be written in place of a file, as SMILES:
+
+```sh
+zdepict -o aspirin.png 'smiles:CC(=O)Oc1ccccc1C(=O)O aspirin'
+zdepict -o aspirin-flat.png 'smiles2d:CC(=O)Oc1ccccc1C(=O)O aspirin'
+```
 
 <details><summary>More on input formats</summary>
 
@@ -492,6 +501,25 @@ with gzip or Zstandard. The format is told from the content.
   `P` or `C4'` is traced, anything else is a hetero group, everything is
   chain `A`, and water and the bath's ions are left out by name. With a
   trajectory, a `.gro` input is read by ztraj, to the same picture.
+- `smiles:` gives the molecule a 3D shape: one conformer by distance
+  geometry with the torsions of ETKDGv3, optimized with MMFF94, or with UFF
+  where MMFF94 has no types for it. It is a plausible shape with the stereo
+  that is written, not the one the molecule has in a crystal or a pocket, and
+  the same SMILES gives the same one each time. Stereo that is not written is
+  chosen for you.
+- `smiles2d:` lays it out flat, as on paper, and has no hydrogens to show.
+- What follows the SMILES after a space is its name, and names its picture
+  under `--out-dir`; without one the SMILES does, with `_` for what is not a
+  letter, a digit or `-`. Quote the argument: the shell has uses of its own
+  for brackets. `--inputs` takes such lines among its paths.
+- A 3D shape is looked for up to 200 atoms, hydrogens not counted, which takes
+  some seconds; a drug takes a tenth of one. For some molecules, most of them
+  metal complexes, none is found, and that is an error: `smiles2d:` draws
+  them. Of 991 components of the PDB's dictionary 980 were given a shape.
+- `-t`, `--models` and `--component` go with a file, not with SMILES. A movie
+  of it turning is made as of any input.
+- A molfile with 2D coordinates is seen the way it was drawn, never from
+  behind.
 - XYZ has no bonds: atoms closer than 1.9 A are bonded, 1.3 A when either
   is hydrogen, 2.45 A when either is heavier than fluorine. An aromatic
   bond in a molfile, SDF or MOL2 file is drawn single.
