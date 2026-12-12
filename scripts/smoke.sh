@@ -23,4 +23,8 @@ done
 grep -q '<svg' "$out/a.svg" || { echo "a.svg has no <svg" >&2; exit 1; }
 grep -qi '<html' "$out/a.html" || { echo "a.html has no <html" >&2; exit 1; }
 "$bin" "$in" --list | grep -q 'chain' || { echo "--list names no chain" >&2; exit 1; }
+# The assistant's server, as far as it goes without a browser.
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}}' \
+    '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | "$bin" mcp > "$out/mcp.txt"
+grep -q '"name":"get_picture"' "$out/mcp.txt" || { echo "mcp lists no tools" >&2; exit 1; }
 echo "smoke test passed"

@@ -18,6 +18,7 @@ them all.
 ```text
 Usage: zdepict [options] <input>...
        zdepict view [options] [<input>]
+       zdepict mcp
 
 Draws biomolecular structures and small molecules as 2D images.
 Input is PDBx/mmCIF, BinaryCIF, PDB format or GROMACS .gro for a
@@ -29,6 +30,11 @@ zdepict view opens the input in the viewer, in the browser: turn it,
 choose how it is drawn, and save pictures or the command that makes
 them. Without an input the viewer waits for a file to be dropped on
 it. The options that say how to draw are where it starts from.
+
+zdepict mcp is the same viewer shared with an AI assistant: a Model
+Context Protocol server for the assistant's program to start, which
+opens structures, runs the viewer's commands and looks at the picture
+in the page the user has open.
 
 An option's value follows it as the next argument or after '=':
 --rotate 10,20,30 and --rotate=10,20,30 are the same.

@@ -132,6 +132,9 @@ pub const Initial = struct {
     /// 0xRRGGBB: the colour behind the molecule; the look's own, or none,
     /// when `null`.
     background: ?u32 = null,
+    /// Where `zdepict mcp` takes what the page has to say, as the path of a
+    /// server on this computer; empty in every other page.
+    assistant: []const u8 = "",
 };
 
 /// A list of colours, written for the viewer as 0xRRGGBB numbers.

@@ -99,3 +99,7 @@ jobs:
         env:
           BINARY: ${{ matrix.binary }}
         run: scripts/smoke.sh "zig-out/bin/${BINARY}"
+
+      - name: Drive the viewer as an assistant does
+        if: runner.os == 'Linux'
+        run: python3 scripts/check_mcp.py zig-out/bin/zdepict

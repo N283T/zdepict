@@ -80,6 +80,14 @@ for the picture on show, to make it again or of other files in the same
 way. The viewer is one HTML file that needs no server;
 [docs/viewer.html](docs/viewer.html) is an empty one to drop files on.
 
+An AI assistant can use the viewer with you, in the same page:
+
+```bash
+claude mcp add zdepict -- zdepict mcp
+```
+
+adds it to Claude Code; [docs/mcp.md](docs/mcp.md) has the rest.
+
 ## Documentation
 
 The website, <https://n283t.github.io/zdepict/>, has these pages and the
@@ -89,6 +97,8 @@ viewer.
   colours and looks, many files at once, and movies.
 - [Viewer](docs/viewer.md): the menu, the panels, the commands and
   Settings.
+- [With an AI assistant](docs/mcp.md): the viewer shared with one, over the
+  Model Context Protocol.
 - [Notes](docs/notes.md): speed, how it draws, and the limits.
 
 ## License

@@ -78,6 +78,7 @@ file on it or type a PDB ID.
 
 - [Command line](cli.md): every option, with the styles, selections,
   colours and looks.
+- [With an AI assistant](mcp.md): the viewer shared with one, over MCP.
 - [Viewer](viewer.md): the panels, the typed commands, and links that open
   a view.
 - [Gallery](gallery.md): what each option does, in pictures.

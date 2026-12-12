@@ -2,6 +2,7 @@ const std = @import("std");
 const zdepict = @import("zdepict");
 const build_options = @import("build_options");
 const html = @import("html.zig");
+const mcp = @import("mcp.zig");
 const movie = @import("movie.zig");
 const cli = @import("cli.zig");
 const Args = cli.Args;
@@ -17,6 +18,7 @@ const color_lists = cli.color_lists;
 const usage =
     \\Usage: zdepict [options] <input>...
     \\       zdepict view [options] [<input>]
+    \\       zdepict mcp
     \\
     \\Draws biomolecular structures and small molecules as 2D images.
     \\Input is PDBx/mmCIF, BinaryCIF, PDB format or GROMACS .gro for a
@@ -28,6 +30,11 @@ const usage =
     \\choose how it is drawn, and save pictures or the command that makes
     \\them. Without an input the viewer waits for a file to be dropped on
     \\it. The options that say how to draw are where it starts from.
+    \\
+    \\zdepict mcp is the same viewer shared with an AI assistant: a Model
+    \\Context Protocol server for the assistant's program to start, which
+    \\opens structures, runs the viewer's commands and looks at the picture
+    \\in the page the user has open.
     \\
     \\An option's value follows it as the next argument or after '=':
     \\--rotate 10,20,30 and --rotate=10,20,30 are the same.
@@ -732,6 +739,7 @@ pub fn main(init: std.process.Init) !u8 {
             return Exit.usage_error;
         },
     }
+    if (args.mcp) return mcp.serve(io, gpa, init.environ_map);
     // `view` writes the viewer to a page of its own and opens it.
     if (args.view) {
         if (args.output != null or args.out_dir != null or args.format != null) {
@@ -753,16 +761,11 @@ pub fn main(init: std.process.Init) !u8 {
     const code = try run(io, gpa, arena, &args);
     if (!args.view or code != Exit.success) return code;
     const page = args.output.?;
-    const opener: []const []const u8 = switch (@import("builtin").os.tag) {
-        .macos => &.{ "open", page },
-        .windows => &.{ "cmd", "/c", "start", "", page },
-        else => &.{ "xdg-open", page },
-    };
-    var child = std.process.spawn(io, .{ .argv = opener }) catch |err| {
+    var opener = mcp.openInBrowser(io, init.environ_map, page) catch |err| {
         fail(io, "the viewer is at {s}, but it could not be opened: {s}", .{ page, @errorName(err) });
         return Exit.failure;
     };
-    _ = child.wait(io) catch {};
+    _ = opener.wait(io) catch {};
     if (args.verbose) fail(io, "viewer: {s}", .{page});
     return Exit.success;
 }
@@ -1285,4 +1288,5 @@ test "a missing axis is told with the orders there are and what to ask for" {
 test {
     _ = movie;
     _ = html;
+    _ = mcp;
 }

@@ -748,6 +748,16 @@ const handle = async event => {
     const count = ptr ? wasm.zs_selected(ptr, len) : -1;
     if (ptr) wasm.zs_free(ptr, len);
     postMessage({ kind: "selected", serial: m.serial, count });
+  } else if (m.kind === "list") {
+    const size = wasm.zs_list();
+    postMessage({ kind: "list", serial: m.serial, text: text(wasm.zs_report(), size) });
+  } else if (m.kind === "residues") {
+    // The residues a selection names, and how far it reaches.
+    setSlots(m);
+    const [ptr, len] = pass(new TextEncoder().encode(m.text));
+    const size = wasm.zs_residues(ptr || 1, len);
+    if (ptr) wasm.zs_free(ptr, len);
+    postMessage({ kind: "residues", serial: m.serial, found: JSON.parse(text(wasm.zs_report(), size)) });
   } else if (m.kind === "chains") {
     // The chains and the colours they have when none is chosen for them.
     setSlots(m);
@@ -865,6 +875,8 @@ onmessage = async event => {
       draw: { kind: "drawn", id: m.id }, shot: { kind: "shot", copy: m.copy, as: m.as }, gif: { kind: "gif" },
       film: { kind: "film" }, svg: { kind: "svg" }, mesh: { kind: "mesh", base: m.base, frame: m.frame, turn: m.turn, mirror: !!(m.ints && m.ints.mirror) },
       selected: { kind: "selected", serial: m.serial, count: -1 },
+      list: { kind: "list", serial: m.serial, text: "" },
+      residues: { kind: "residues", serial: m.serial, found: { ok: false } },
       pick: { kind: "picked", found: null, at: m.at, hover: m.hover, motion: m.motion, lost: true },
       load: { kind: "loaded", ok: false, message: failed },
     }[m.kind];
@@ -1005,7 +1017,10 @@ function startRenderer() {
 const worker = startRenderer();
 let names = null;
 let fileBytes = null, fileName = INITIAL.name || "", component = INITIAL.component || "";
-let hasModel = false, info = null, picked = null;
+let hasModel = false, loading = false, info = null, picked = null;
+// Who waits for a file to be read, or a picture to be made.
+const idlers = [];
+function idle() { return loading || making ? new Promise(resolve => idlers.push(resolve)) : Promise.resolve(); }
 // An embedded trajectory: its bytes, and which frame is on show.
 let frameName = "", notice = "", making = false;
 let setBare = () => {};
@@ -1355,6 +1370,7 @@ function showAbout() {
   if (picked) row("Picked", label(picked));
   if (frameCount > 0) row("Trajectory", `${frameName ? frameName + ", " : ""}${frameCount} frames`);
   if (drawnMs) row("Drawn in", `${drawnMs.toFixed(0)} ms`);
+  if (assisted) row("Assistant", "connected: it sees this page and can change it");
   if (rendererOnPage) row("Note", "no worker here: the page waits while a picture is drawn");
   if (gpuOff) row("Note", "no WebGL here: the moving view is a draft");
 }
@@ -1527,8 +1543,17 @@ function savePng(copy) {
 // on the background set under Settings.
 function snapshot() {
   if (!hasModel || making) return;
-  const [w, h] = viewSize(), chosen = document.getElementById("snapSize").value;
-  const scale = chosen === "screen" ? devicePixelRatio : Number(chosen);
+  const chosen = document.getElementById("snapSize").value, back = document.getElementById("snapBack").value;
+  const m = pictureOf(chosen === "screen" ? devicePixelRatio : Number(chosen), document.getElementById("snapFormat").value,
+    back === "shown" ? pageColour() : back === "white" ? 0xffffff : null);
+  making = true;
+  setStatus(`making a ${pictureNames[m.as]} of ${m.width} × ${m.height}…`);
+  worker.postMessage(m);
+}
+// The picture as it is on the page, at so many pixels to a point, on a
+// colour, or a clear background for null.
+function pictureOf(scale, as, colour) {
+  const [w, h] = viewSize();
   const m = describe("settled");
   m.kind = "shot";
   m.width = Math.max(16, Math.round(w * scale));
@@ -1540,17 +1565,13 @@ function snapshot() {
   fitArea(m, { x: 0, y: 0, w, h });
   m.trim = false;
   m.copy = false;
-  m.as = document.getElementById("snapFormat").value;
-  const back = document.getElementById("snapBack").value;
-  const colour = back === "shown" ? pageColour() : back === "white" ? 0xffffff : null;
+  m.as = as;
   // A JPEG has no clear background: the page's colour is under it then.
   if (!m.ints.has_background && !ownPaper() && (colour != null || m.as === "jpeg")) {
     m.ints.has_background = 1;
     m.ints.background = colour ?? pageColour();
   }
-  making = true;
-  setStatus(`making a ${pictureNames[m.as]} of ${m.width} × ${m.height}…`);
-  worker.postMessage(m);
+  return m;
 }
 const pictureNames = { png: "PNG", jpeg: "JPEG", webp: "WebP", svg: "SVG" };
 // The picture of a "shot" as a PNG, a JPEG or a WebP, trimmed to what is
@@ -1744,6 +1765,11 @@ function mp4File(made) {
 // come of it.
 // What is on show as a command for the program that made this page: the
 // choices that are not the usual ones, the view, and what was done by hand.
+// The turn as degrees about x, then y, then z, which is how it is asked for.
+function turnedBy() {
+  return [Math.atan2(turn[7], turn[8]), Math.asin(Math.max(-1, Math.min(1, -turn[6]))), Math.atan2(turn[3], turn[0])]
+    .map(angle => Math.round(angle * 18000 / Math.PI) / 100);
+}
 function commandLine() {
   const quote = text => /^[A-Za-z0-9_.,:=\/@+-]+$/.test(text) ? text : "'" + text.replace(/'/g, "'\\''") + "'";
   const short = value => String(Math.round(value * 1000) / 1000);
@@ -1824,9 +1850,7 @@ function commandLine() {
   if (sticks) add("--sticks", sticks);
   for (const [selection, colour] of paints) add("--paint", selection + "=#" + hex6(colour));
   for (const [selection, name] of styleWheres) add("--style-where", selection + "=" + name);
-  // The turn as degrees about x, then y, then z, which is how it is asked for.
-  const degrees = [Math.atan2(turn[7], turn[8]), Math.asin(Math.max(-1, Math.min(1, -turn[6]))), Math.atan2(turn[3], turn[0])]
-    .map(angle => Math.round(angle * 18000 / Math.PI) / 100);
+  const degrees = turnedBy();
   if (degrees.some(angle => Math.abs(angle) >= 0.01)) add("--rotate", degrees.join(","));
   const zoomed = Math.max(0.1, Math.min(20, m.floats.zoom));
   if (Math.abs(zoomed - 1) > 0.002) add("--zoom", short(zoomed));
@@ -1945,17 +1969,32 @@ function askChains() {
 const HELP = `fetch <id>                   an entry of the PDB: fetch 4hhb, fetch pdb_00004hhb
                              or an AlphaFold model: fetch P69905, fetch afdb:P69905
                              or a chemical component: fetch ATP, fetch ccd:A1BJI
+list                         what the file holds: chains, ligands, assemblies
+residues <selection>         the residues it names: residues within 4 of :HEM
+focus <selection>            its middle and size fill the page: focus :HEM
+focus off · reset            the whole again · the view it opened with
+turn <x>,<y>,<z>             turn it further by these degrees as it is seen:
+                             about the line across, the upright, the line of sight
+rotate <x>,<y>,<z>           turn it to these degrees from the usual view
+zoom <0.2-20> · pan <x>,<y>  by fractions of the page: pan 0.1,0
+spin on/off · play on/off · frame <n>: of a trajectory, from 1
 link                         a link to this view: the ID, the options and the turn
 paint <selection> <colour>   colour residues: paint /A:10-20 orange
 sticks <selection>           side chains: sticks within 4 of ligand
 stylewhere <selection> <style> residues in a style: stylewhere b>=70 surface
                              or not at all: stylewhere :1-20 hidden
 paint off · sticks off · stylewhere off · clear
+chaincolor <chain> <colour>  chaincolor A orange · chaincolor A off · chaincolor off
+chainstyle <chain> <style>   chainstyle B surface, or hidden · chainstyle B off
+assembly <id> · assembly off · chain_ids label/auth
+defaults                     every setting as the page opened
 style, look, color, palette, helix, nucleic, ligands, links, pocket
   and a value set that control: look sticker · pocket 5
 outline, fog, detail, tint, shade, light, gloss, fill and a number; preset
+shadow on/off · ligandcarbon <colour> · ligandcarbon off
 through <0-1> the surface as glass; through off
 over <selection> · solid <chains>: over / kept under the glass
+within <style> · within off: what is in the glass · ligandsover on/off
 glass <colour> · glass off: the glass in one colour
 glassshade <0-1> · glassrim <0-1> · glassink <colour> · glassink off
 glassrimcolor <colour> · glassrimcolor off: the glass at its edge
@@ -1990,7 +2029,10 @@ let askSerial = 0;
 const PLAY_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>';
 const PAUSE_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>';
 
+// What the line last said, for an assistant that typed it.
+let answer = { text: "", bad: false };
 function say(text, bad) {
+  answer = { text, bad: !!bad };
   const said = document.getElementById("said");
   said.textContent = text;
   said.classList.toggle("bad", !!bad);
@@ -2017,6 +2059,193 @@ function colourOf(word) {
   return /^#[0-9a-f]{6}$/.test(got) ? parseInt(got.slice(1), 16) : null;
 }
 
+// Three or two numbers parted by commas or spaces; null for anything else.
+function numbersOf(text, count) {
+  const parts = text.split(/[\s,]+/).filter(Boolean), values = parts.map(Number);
+  return parts.length === count && values.every(Number.isFinite) ? values : null;
+}
+// "on" or "off" as true or false; null, and said so, for anything else.
+function onOff(text, verb) {
+  const wanted = text.toLowerCase();
+  if (wanted === "on" || wanted === "off") return wanted === "on";
+  say(`${verb} takes on or off.`, true);
+  return null;
+}
+function askRenderer(kind, text) {
+  return new Promise(resolve => {
+    const m = describe("settled");
+    m.kind = kind;
+    m.text = text;
+    m.serial = ++askSerial;
+    asked.set(m.serial, resolve);
+    worker.postMessage(m);
+  });
+}
+// The residues a selection names; null, and said why, where it names none.
+async function residuesOf(selection, verb) {
+  if (!selection) { say(`${verb} takes a selection: ${verb} :HEM`, true); return null; }
+  if (!hasModel) { say("There is no structure yet.", true); return null; }
+  const found = await askRenderer("residues", selection);
+  if (!found.ok) { say(`Not a selection: ${selection}\nhelp shows how one is written.`, true); return null; }
+  if (!found.residues) { say(info.component ? "A component on its own has no residues to select." : `Nothing matches ${selection}.`, true); return null; }
+  return found;
+}
+function sayView(what) {
+  interact();
+  say(`${what}. The view: rotate ${turnedBy().join(",")} · zoom ${Math.round(zoom * 1000) / 1000} · pan ${pan.map(value => Math.round(value * 1000) / 1000).join(",")}`);
+}
+// The commands of the view, of single chains, and those that tell.
+const VIEW_COMMANDS = {
+  async list() {
+    if (!hasModel) return say("There is no structure yet.", true);
+    const lines = (await askRenderer("list", "")).trimEnd().split("\n");
+    // A virus capsid has thousands of chains.
+    const most = 200;
+    say(lines.slice(0, most).join("\n") + (lines.length > most ? `\n… and ${lines.length - most} lines more` : ""));
+  },
+  async residues(rest, verb) {
+    const found = await residuesOf(rest, verb);
+    if (!found) return;
+    const names = found.list.map(one => `${one.name} ${one.number}${one.insertion}${one.chain ? "/" + one.chain : ""}`);
+    say(`${found.residues} ${found.residues === 1 ? "residue" : "residues"}, ${found.atoms} atoms: ${names.join(", ")}` + (found.residues > names.length ? ` … and ${found.residues - names.length} more` : ""));
+  },
+  async focus(rest, verb) {
+    if (rest.toLowerCase() === "off") {
+      document.getElementById("centerOn").value = "";
+      zoom = 1; pan = [0, 0];
+      return sayView("The whole structure");
+    }
+    const found = await residuesOf(rest, verb);
+    if (!found) return;
+    document.getElementById("centerOn").value = rest;
+    // The whole fills the page at a zoom of 1; some room is left around.
+    zoom = Math.min(20, Math.max(1, found.whole / (found.radius + 4)));
+    pan = [0, 0];
+    sayView(`On ${rest}, ${found.residues} ${found.residues === 1 ? "residue" : "residues"}`);
+  },
+  reset() { turn = identity.slice(); zoom = 1; pan = [0, 0]; sayView("The view as it opened"); },
+  turn(rest, verb) {
+    const by = numbersOf(rest, 3);
+    if (!by) return say(`${verb} takes three angles in degrees: turn 0,90,0`, true);
+    rotate(...by.map(angle => angle * Math.PI / 180));
+    sayView("Turned");
+  },
+  rotate(rest, verb) {
+    const to = numbersOf(rest, 3);
+    if (!to) return say(`${verb} takes three angles in degrees: rotate 30,-20,0`, true);
+    // As --rotate has them, whether or not the picture is mirrored.
+    const [x, y, z] = to.map(angle => angle * Math.PI / 180), flip = mirrored() ? -1 : 1;
+    turn = identity.slice();
+    rotate(x, flip * y, flip * z);
+    sayView("Turned");
+  },
+  zoom(rest, verb) {
+    const value = Number(rest);
+    if (rest === "" || !(value >= 0.2 && value <= 20)) return say(`${verb} takes a number from 0.2 to 20.`, true);
+    // What is at the middle of the page stays there.
+    pan = pan.map(at => at * value / zoom);
+    zoom = value;
+    sayView("Zoomed");
+  },
+  pan(rest, verb) {
+    const to = numbersOf(rest, 2);
+    if (!to) return say(`${verb} takes two fractions of the page, to the right and down: pan 0.1,0`, true);
+    pan = to;
+    sayView("Moved");
+  },
+  spin(rest, verb) {
+    const on = onOff(rest, verb), box = document.getElementById("spin");
+    if (on == null) return;
+    if (box.checked !== on) box.click();
+    say(`spin: ${rest.toLowerCase()}`);
+  },
+  play(rest, verb) {
+    const on = onOff(rest, verb);
+    if (on == null) return;
+    if (frameCount < 2) return say("There is no trajectory, and no second model, to play.", true);
+    setPlaying(on);
+    say(`play: ${rest.toLowerCase()}`);
+  },
+  frame(rest, verb) {
+    const value = Number(rest);
+    if (frameCount < 2) return say("There is one frame only.", true);
+    if (rest === "" || !Number.isInteger(value) || value < 1 || value > frameCount) return say(`${verb} takes a whole number from 1 to ${frameCount}.`, true);
+    if (playing) setPlaying(false);
+    frame = value - 1;
+    showFrame();
+    interact();
+    say(`frame: ${value} of ${frameCount}`);
+  },
+  assembly(rest, verb) {
+    if (!rest) return say(`${verb} takes an assembly's id, or off: assembly 1`, true);
+    const off = rest.toLowerCase() === "off";
+    document.getElementById("assembly").value = off ? "" : rest;
+    load();
+    say(off ? "The coordinates as deposited." : `assembly: ${rest}`);
+  },
+  async chaincolor(rest, verb) {
+    const words = rest.split(/\s+/).filter(Boolean);
+    if (words.length === 1 && words[0].toLowerCase() === "off") tints.clear();
+    else {
+      if (words.length < 2) return say(`${verb} takes a chain and a colour: chaincolor A orange · chaincolor A off · chaincolor off`, true);
+      const id = words[0], wanted = words.slice(1).join(" "), off = wanted.toLowerCase() === "off";
+      const rgb = off ? null : colourOf(wanted);
+      if (!off && rgb == null) return say(`Not a colour: ${wanted}`, true);
+      if (!off && id !== "*" && !(await residuesOf("/" + id, verb))) return;
+      if (off) tints.delete(id); else tints.set(id, rgb);
+    }
+    showChains();
+    refresh();
+    say(tints.size ? `chain colours: ${[...tints].map(([id, rgb]) => id + "=#" + hex6(rgb)).join(", ")}` : "The chains in the palette's colours.");
+  },
+  async chainstyle(rest, verb) {
+    const words = rest.split(/\s+/).filter(Boolean);
+    if (words.length === 1 && words[0].toLowerCase() === "off") shows.clear();
+    else {
+      const id = words[0], wanted = (words[1] || "").toLowerCase();
+      const styles = [...names.style.filter(one => one !== "auto"), "ligands-only", "hidden"];
+      if (words.length !== 2 || (wanted !== "off" && !styles.includes(wanted))) return say(`${verb} takes a chain and a style (${styles.join(", ")}), or off: chainstyle B surface`, true);
+      if (wanted !== "off" && !(await residuesOf("/" + id, verb))) return;
+      if (wanted === "off") shows.delete(id); else shows.set(id, wanted);
+    }
+    showChains();
+    refresh();
+    say(shows.size ? `chain styles: ${[...shows].map(([id, name]) => id + "=" + name).join(", ")}` : "Every chain in the style of the rest.");
+  },
+  ligandcarbon(rest, verb) {
+    const off = rest.toLowerCase() === "off", rgb = off ? null : colourOf(rest);
+    if (!off && rgb == null) return say(rest ? `Not a colour: ${rest}` : `${verb} takes a colour, or off.`, true);
+    ligandCarbon = off ? "" : hex6(rgb);
+    if (!off) document.getElementById("ligandCarbon").value = "#" + ligandCarbon;
+    refresh();
+    say(off ? "The ligands' carbon in its usual grey." : `ligand carbon: #${ligandCarbon}`);
+  },
+  shadow(rest, verb) {
+    const on = onOff(rest, verb);
+    if (on == null) return;
+    document.getElementById("shadow").checked = on;
+    refresh();
+    say(`shadow: ${rest.toLowerCase()}`);
+  },
+  ligandsover(rest, verb) {
+    const on = onOff(rest, verb);
+    if (on == null) return;
+    document.getElementById("over").checked = on;
+    refresh();
+    say(`ligands over: ${rest.toLowerCase()}` + (hasThrough() ? "" : " (once the surface is see-through: through 0.4)"));
+  },
+  within(rest, verb) {
+    const box = document.getElementById("within"), wanted = rest.toLowerCase();
+    const styles = [...box.options].map(option => option.value).filter(Boolean);
+    if (wanted !== "off" && !styles.includes(wanted)) return say(`${verb} takes a style (${styles.join(", ")}), or off.`, true);
+    box.value = wanted === "off" ? "" : wanted;
+    refresh();
+    say((wanted === "off" ? "Nothing more in the glass." : `within: ${wanted}`) + (hasThrough() ? "" : " (once the surface is see-through: through 0.4)"));
+  },
+  defaults() { document.getElementById("defaults").click(); say("Every setting as the page opened."); },
+};
+VIEW_COMMANDS.chaincolour = VIEW_COMMANDS.chaincolor;
+
 async function run(line) {
   const text = line.trim();
   if (!text) return say("");
@@ -2027,8 +2256,7 @@ async function run(line) {
   if (verb === "fetch" || verb === "open") {
     if (!rest) return say("Which entry? fetch 4hhb", true);
     say("");
-    await fetchEntry(rest);
-    return;
+    return fetchEntry(rest);
   }
   if (verb === "link") {
     if (rest) return say("link takes nothing: it copies a link to what is on show.", true);
@@ -2082,6 +2310,7 @@ async function run(line) {
     refresh();
     return say(`${verb === "paint" ? "Painted" : "Side chains of"} ${selection}: ${count} atoms.`);
   }
+  if (verb in VIEW_COMMANDS) return VIEW_COMMANDS[verb](rest, verb);
   const control = verb === "colour" ? "color" : verb === "bases" ? "nucleic" : verb === "light" ? "contrast" : verb;
   if (SLIDERS.includes(control)) {
     const range = document.getElementById(control), value = Number(rest);
@@ -2439,6 +2668,7 @@ function showChains() {
 function load() {
   if (!fileBytes) return;
   hasModel = false;
+  loading = true;
   setStatus(`reading ${fileName}…`);
   worker.postMessage({
     kind: "load", bytes: fileBytes, frames: frameBytes,
@@ -2766,7 +2996,9 @@ function linkText() {
   const parts = [];
   if (sourceId) parts.push("id=" + encodeURIComponent(sourceId));
   if (options) parts.push("args=" + encodeURIComponent(options));
-  const link = location.href.split("#")[0] + (parts.length ? "#" + parts.join("&") : "");
+  // An assistant's page is on this computer for as long as it is open: the
+  // link is to the viewer on the website then.
+  const link = (INITIAL.assistant ? "https://n283t.github.io/zdepict/viewer/" : location.href.split("#")[0]) + (parts.length ? "#" + parts.join("&") : "");
   const notes = [];
   if (!sourceId) notes.push(fromPage
     ? `${fileName} is inside this page: the link shows it only where this same page is opened`
@@ -2788,7 +3020,8 @@ function copyLink() {
   if (!made.link) return say(made.note, true);
   const done = () => say(`The link is on the clipboard: ${made.link}` + (made.note ? ` ${made.note}` : ""));
   const byHand = () => say(`Copy the link: ${made.link}` + (made.note ? ` ${made.note}` : ""));
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(made.link).then(done, byHand); else byHand();
+  if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(made.link).then(done, byHand);
+  byHand();
 }
 async function openFiles(files) {
   const list = [...files];
@@ -2814,6 +3047,111 @@ async function openFiles(files) {
   load();
 }
 
+
+// ---------------------------------------------------------------------
+// An AI assistant at the same page. `zdepict mcp` writes the page with the
+// path of its server on this computer (`src/mcp.zig`): the page asks it for
+// the next thing to do, does it as if it were typed or dropped here, and
+// sends back what came of it. No other page has that path, and asks nobody.
+// ---------------------------------------------------------------------
+let assisted = false;
+async function assist() {
+  const at = INITIAL.assistant;
+  assisted = true;
+  showAbout();
+  addEventListener("pagehide", () => navigator.sendBeacon(at.replace("/page/", "/bye/")));
+  // From the browser's store of pages it comes back as a new one.
+  addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+  let why = "", missed = 0;
+  while (!why) {
+    let job = null;
+    try {
+      const told = await fetch(at.replace("/page/", "/next/"));
+      missed = 0;
+      if (told.status === 204) continue;
+      if (told.status === 410) { why = "the assistant has gone on in a newer page"; break; }
+      if (!told.ok) { why = "the assistant's connection has ended"; break; }
+      job = await told.json();
+      // One given up on meanwhile is not done.
+      if (!(await fetch(at.replace("/page/", "/took/") + "/" + job.job, { method: "POST" })).ok) continue;
+    } catch {
+      if (++missed < 3) { await new Promise(resolve => setTimeout(resolve, 500)); continue; }
+      why = "the assistant's connection has ended: the page goes on by itself";
+      break;
+    }
+    let body;
+    try { body = await serve(job); } catch (error) { body = { error: String(error && error.message || error) }; }
+    if (!(body instanceof Blob)) body = new Blob([JSON.stringify(body)], { type: "application/json" });
+    try { await fetch(at.replace("/page/", "/done/") + "/" + job.job, { method: "POST", body }); } catch { /* the next question says so */ }
+  }
+  assisted = false;
+  notice = why;
+  setStatus(null);
+}
+async function serve(job) {
+  await idle();
+  if (job.kind === "open") {
+    notice = "";
+    if (job.id) {
+      say("");
+      if (!(await fetchEntry(job.id))) return { error: notice || "another entry is being fetched" };
+    } else {
+      const files = [];
+      for (const [index, name] of job.files.entries()) {
+        if (!name) continue;
+        const got = await fetch(INITIAL.assistant.replace("/page/", "/file/") + "/" + index);
+        if (!got.ok) return { error: `the page could not read ${name}` };
+        files.push(new File([await got.blob()], name));
+      }
+      await openFiles(files);
+    }
+    await idle();
+    if (!hasModel) return { error: statusLine.textContent || "it could not be read" };
+    return stateNow();
+  }
+  if (job.kind === "run") {
+    const said = [];
+    for (const line of job.commands) {
+      notice = "";
+      answer = { text: "", bad: false };
+      const went = await run(line);
+      await idle();
+      // What went wrong with a file is in the corner, not under the line.
+      const failed = !hasModel && !!fileBytes;
+      const text = [answer.text, failed ? statusLine.textContent : notice].filter(Boolean).join("\n");
+      said.push({ command: line, said: text, bad: answer.bad || failed || went === false });
+    }
+    return { said };
+  }
+  if (job.kind === "picture") {
+    if (!hasModel) return { error: "there is no structure to draw: open one first" };
+    const picture = new Promise((resolve, reject) => { copying = { resolve, reject }; });
+    const m = pictureOf(job.size / Math.max(...viewSize()), "png", pageColour());
+    m.copy = true;
+    // To be looked at, and soon: a saved picture has more.
+    m.ints.supersample = Math.min(m.ints.supersample, 2);
+    making = true;
+    worker.postMessage(m);
+    return picture;
+  }
+  return stateNow();
+}
+// What is on show, for an assistant that did not set it all itself.
+async function stateNow() {
+  if (!hasModel) return { open: false, note: statusLine.textContent || "no structure is open" };
+  const made = commandLine(), link = linkText(), list = (await askRenderer("list", "")).trimEnd().split("\n");
+  const state = {
+    open: true, file: fileName, id: sourceId || undefined, atoms: info.atoms,
+    holds: list.slice(0, 60), more: list.length > 60 ? `${list.length - 60} lines more: the command list` : undefined,
+    chain_ids: document.getElementById("chain_ids").value,
+    picked: picked ? { residue: `${picked.component} ${picked.number}`, chain: picked.chain } : null,
+    view: { rotate: turnedBy(), zoom: Math.round(zoom * 1000) / 1000, pan: pan.map(value => Math.round(value * 1000) / 1000), page: viewSize() },
+    note: notice || undefined, command: made.text, link: link.link, link_note: link.note || undefined,
+  };
+  if (frameCount > 1) state.frames = { on: frame + 1, of: frameCount, playing };
+  if (spinning()) state.spinning = true;
+  return state;
+}
 
 // ---------------------------------------------------------------------
 // A picture from the graphics processor while the view moves.
@@ -4101,7 +4439,10 @@ glCanvas.addEventListener("webglcontextlost", event => {
 });
 
 worker.onmessage = event => {
-  const m = event.data;
+  answered(event.data);
+  if (idlers.length && !loading && !making) for (const done of idlers.splice(0)) done();
+};
+function answered(m) {
   if (m.kind === "mesh") takeMesh(m);
   else if (m.kind === "args") {
     const waiting = asked.get(m.serial);
@@ -4111,6 +4452,10 @@ worker.onmessage = event => {
     const waiting = asked.get(m.serial);
     asked.delete(m.serial);
     if (waiting) waiting(m.count);
+  } else if (m.kind === "list" || m.kind === "residues") {
+    const waiting = asked.get(m.serial);
+    asked.delete(m.serial);
+    if (waiting) waiting(m.kind === "list" ? m.text : m.found);
   } else if (m.kind === "chains") {
     if (m.serial === chainsFor) { chains = m.chains; showChains(); }
   } else if (m.kind === "started") {
@@ -4125,8 +4470,10 @@ worker.onmessage = event => {
     if (location.hash.length > 1) openLink(location.hash);
     else if (fileBytes) load();
     else { document.getElementById("empty").style.display = "flex"; setStatus(""); }
+    if (INITIAL.assistant) assist();
   } else if (m.kind === "loaded") {
     hasModel = m.ok;
+    loading = false;
     loadSerial++;
     hideGl();
     document.getElementById("empty").style.display = hasModel ? "none" : "flex";
@@ -4264,7 +4611,7 @@ worker.onmessage = event => {
       }
     }
   }
-};
+}
 
 function wire() {
   const within = document.getElementById("within");
@@ -4918,7 +5265,8 @@ function wire() {
 }
 
 worker.onerror = event => {
-  making = false; busy = false; hoverBusy = false; film = null;
+  making = false; busy = false; hoverBusy = false; film = null; loading = false;
+  for (const done of idlers.splice(0)) done();
   if (copying) { copying.reject(new Error("the renderer stopped")); copying = null; }
   statusLine.textContent = "viewer error: " + (event.message || "the renderer stopped");
 };

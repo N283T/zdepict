@@ -759,6 +759,110 @@ export fn zs_selected(ptr: [*]const u8, len: usize) i32 {
     return count;
 }
 
+/// What `zs_list` or `zs_residues` wrote, kept until the next call.
+var report: std.Io.Writer.Allocating = .init(gpa);
+
+export fn zs_report() [*]const u8 {
+    return report.written().ptr;
+}
+
+/// What is loaded, as `zdepict --list` writes it. Returns the length of
+/// the text at `zs_report`.
+export fn zs_list() usize {
+    report.clearRetainingCapacity();
+    const subject = &(loaded orelse return 0);
+    zdepict.list(subject, &report.writer) catch report.clearRetainingCapacity();
+    return report.written().len;
+}
+
+/// At most this many residues are named by `zs_residues`.
+const most_residues = 400;
+
+/// JSON: the residues a selection names, by the ids in the slots, whole as
+/// `zs_selected` counts them: `ok` (false when the text is no selection),
+/// how many `residues` and `atoms` there are, the `list` of the first of
+/// them, and how far the selection (`radius`) and all that is loaded
+/// (`whole`) reach from their own middles, in Angstroms. Returns its
+/// length; the text is at `zs_report`.
+export fn zs_residues(ptr: [*]const u8, len: usize) usize {
+    report.clearRetainingCapacity();
+    writeResidues(ptr[0..len]) catch {
+        report.clearRetainingCapacity();
+        report.writer.writeAll("{\"ok\":false}") catch {};
+    };
+    return report.written().len;
+}
+
+fn writeResidues(text: []const u8) !void {
+    var arena_state = std.heap.ArenaAllocator.init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const Named = struct { chain: []const u8, name: []const u8, number: i32, insertion: []const u8, atoms: usize };
+    var list: std.ArrayList(Named) = .empty;
+    var residues: usize = 0;
+    var atoms: usize = 0;
+    var radius: f32 = 0;
+    var whole: f32 = 0;
+    const ok = zdepict.select.valid(gpa, text);
+    if (ok) if (loaded) |*subject| switch (subject.subject) {
+        .compound => {},
+        .entry => |*model| {
+            const ids = enumOf(zdepict.structure.ChainIds, .chain_ids);
+            const mask = try zdepict.select.residues(arena, model, text, ids);
+            var group: ?u32 = null;
+            for (model.atoms, mask) |*atom, chosen| {
+                if (!chosen) continue;
+                atoms += 1;
+                if (group != atom.group) {
+                    group = atom.group;
+                    residues += 1;
+                    if (list.items.len < most_residues) try list.append(arena, .{
+                        .chain = model.chainId(atom.chain, ids),
+                        .name = model.componentId(atom.comp_key),
+                        .number = atom.number,
+                        .insertion = if (atom.insertion == ' ') "" else (&atom.insertion)[0..1],
+                        .atoms = 0,
+                    });
+                }
+                if (residues <= most_residues) list.items[list.items.len - 1].atoms += 1;
+            }
+            radius = reachOf(model.atoms, mask);
+            whole = reachOf(model.atoms, null);
+        },
+    };
+    try std.json.Stringify.value(.{
+        .ok = ok,
+        .residues = residues,
+        .atoms = atoms,
+        .radius = radius,
+        .whole = whole,
+        .list = list.items,
+    }, .{}, &report.writer);
+}
+
+/// How far the atoms `mask` names, or all of them, lie from their middle.
+fn reachOf(atoms: []const zdepict.structure.Atom, mask: ?[]const bool) f32 {
+    var sum: zdepict.vec.Vec3 = .{ 0, 0, 0 };
+    var count: f32 = 0;
+    for (atoms, 0..) |*atom, i| {
+        if (mask) |chosen| if (!chosen[i]) continue;
+        for (0..3) |k| sum[k] += atom.pos[k];
+        count += 1;
+    }
+    if (count == 0) return 0;
+    var most: f32 = 0;
+    for (atoms, 0..) |*atom, i| {
+        if (mask) |chosen| if (!chosen[i]) continue;
+        var square: f32 = 0;
+        for (0..3) |k| {
+            const d = atom.pos[k] - sum[k] / count;
+            square += d * d;
+        }
+        most = @max(most, square);
+    }
+    return @sqrt(most);
+}
+
 var chains_text: std.ArrayList(u8) = .empty;
 
 /// JSON: the polymer chains of what is loaded, one entry for each
