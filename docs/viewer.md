@@ -157,7 +157,8 @@ every setting back to how the page opened and leaves the view.
 </details>
 
 **Commands.** The line at the bottom takes typed commands, such as `look
-sticker`, `paint /A:10-20 red` or `waters on`; `help` lists them.
+sticker`, `paint /A:10-20 red` or `focus :HEM`; `help` lists them. An AI
+assistant can run them too: see [With an AI assistant](mcp.md).
 
 <details><summary>More on typed commands</summary>
 
@@ -181,7 +182,21 @@ control's name and a value set it (`look sticker`, `pocket 5`, `gloss
 | `dotscolor #d0306f`, `dotspure on` (`off`), `hatchcolor navy` (`off`), `hatchpaper white` (`off`), `outlinecolor red` (`off`), `hatchinvert on` (`off`) | `--dots-color`, `--dots-pure`, `--hatch-color`, `--hatch-paper`, `--outline-color`, `--hatch-invert` |
 | `hatchangle 30`, `hatchangle A=30,B=120`, `hatchangle chains off` | `--hatch-angle` |
 | `background black` (any CSS colour, or `background auto`) | `--background` |
-| `clear`, `preset`, `link`, `help` | |
+| `chaincolor A orange` (`off`), `chainstyle B surface` (`hidden`, `off`), `ligandcarbon green` (`off`) | `--chain-color`, `--chain-style`, `--ligand-carbon` |
+| `assembly 1` (`off`), `within cartoon` (`off`), `ligandsover on` (`off`), `shadow on` (`off`) | `--assembly`, `--within`, `--ligands-over`, `--no-shadow` |
+| `rotate 30,-20,0`, `zoom 2`, `pan 0.1,0` | `--rotate`, `--zoom`, `--pan` |
+| `clear`, `defaults`, `preset`, `link`, `help` | |
+
+These move the view, or tell something:
+
+| Command | Does |
+|---|---|
+| `focus <selection>` | Puts its middle at the middle and enlarges it to fill the page; `focus off` goes back to the whole. |
+| `turn 0,90,0` | Turns the view further, by degrees about the line across, the upright and the line of sight. |
+| `reset` | Puts the view back. |
+| `spin on`, `play on` (`off`), `frame 10` | Spins the view, plays a trajectory, goes to one frame of it. |
+| `list` | Names the chains, ligands and assemblies. |
+| `residues within 4 of :HEM` | Names the residues of a selection. |
 
 The `?` at the end of the line lists what the mouse and the keys do, and
 the `i` beside it says what is open: the file, its chains, residues and

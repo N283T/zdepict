@@ -19,6 +19,8 @@ pub const Args = struct {
     html: bool = false,
     /// `zdepict view`: the viewer, opened in the browser.
     view: bool = false,
+    /// `zdepict mcp`: the viewer, driven by an AI assistant as well.
+    mcp: bool = false,
     verbose: bool = false,
     /// Write what the entry holds instead of a picture.
     list: bool = false,
@@ -810,10 +812,13 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             return .{ .usage = try std.fmt.allocPrint(arena, "unknown option: {s}", .{arg}) };
         } else if (!args.view and args.inputs.items.len == 0 and eql(u8, arg, "view")) {
             args.view = true;
+        } else if (at == 0 and eql(u8, arg, "mcp")) {
+            args.mcp = true;
         } else {
             try args.inputs.append(arena, arg);
         }
     }
+    if (args.mcp and list.len > 1) return .{ .usage = "mcp takes no options and no input: the assistant opens the structures" };
     if (!settle(args)) return .{ .usage = "too many --chain-style entries" };
     if (args.options.along != null and args.options.along == args.options.upright_axis) {
         return .{ .usage = try std.fmt.allocPrint(arena, "--along {d} and --upright-axis {d} name one axis, which cannot both point at the viewer and stand up the picture: give one of them", .{ args.options.along.?, args.options.along.? }) };
