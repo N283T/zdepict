@@ -188,6 +188,17 @@ The view is chosen so that the structure shows its broad side; turn, enlarge and
 <tr><td><code>1gfl --outline 3 --scale-lines</code></td><td></td><td></td><td></td></tr>
 </table>
 
+## Several views
+
+`--views` draws a structure from several sides at once, at one scale, on one sheet or as a file each.
+
+<table>
+<tr><td width="100%"><img src="gallery/views-six.png" alt="4hhb --views six"></td></tr>
+<tr><td><code>4hhb --views six</code></td></tr>
+<tr><td width="100%"><img src="gallery/views-round.png" alt="1ubq --views 8 --style surface --look hatch"></td></tr>
+<tr><td><code>1ubq --views 8 --style surface --look hatch</code></td></tr>
+</table>
+
 ## SVG
 
 Flat shapes that stay sharp at any size. The looks `sticker` and `silhouette` apply.

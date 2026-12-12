@@ -2160,6 +2160,21 @@ fn bodyUnion(a: ?[4]u32, b: ?[4]u32) ?[4]u32 {
     return .{ @min(x[0], y[0]), @min(x[1], y[1]), @max(x[2], y[2]), @max(x[3], y[3]) };
 }
 
+/// Writes `image` as a PNG of `colors` colours, or of all it has for 0.
+pub fn writePng(gpa: std.mem.Allocator, w: *std.Io.Writer, image: *const Image, colors: u32) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+    if (colors == 0) return png.write(gpa, w, image.width, image.height, image.rgba);
+    var reduced = try quantize.reduce(gpa, image.rgba, std.math.clamp(colors, 2, 256));
+    defer reduced.deinit(gpa);
+    try png.writeIndexed(gpa, w, image.width, image.height, reduced.indices, reduced.palette);
+}
+
+/// What is behind a picture drawn in `look`, once it is drawn: the
+/// background asked for, else the look's own paper, else nothing.
+pub fn paperOf(options: Options, look: style.Look) ?style.Rgb {
+    if (options.transparent) return null;
+    return options.background orelse paint.defaultBackground(look);
+}
+
 /// Writes `loaded` as an image in `options.format`.
 pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, given: Options) (std.mem.Allocator.Error || std.Io.Writer.Error)!Summary {
     const options = try centered(gpa, loaded, given);
@@ -2190,6 +2205,10 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                 .compound => |*c| try scene.buildCompound(gpa, c, view, options.draw),
             };
             defer drawn.deinit(gpa);
+            if (options.box) |box| {
+                drawn.min = box.min;
+                drawn.max = box.max;
+            }
             var svg_options: svg.Options = .{
                 .width = options.width,
                 .height = options.height,
@@ -2262,13 +2281,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             summary.mirror = options.mirror;
             summary.width = image.width;
             summary.height = image.height;
-            if (options.colors == 0) {
-                try png.write(gpa, w, image.width, image.height, image.rgba);
-            } else {
-                var reduced = try quantize.reduce(gpa, image.rgba, std.math.clamp(options.colors, 2, 256));
-                defer reduced.deinit(gpa);
-                try png.writeIndexed(gpa, w, image.width, image.height, reduced.indices, reduced.palette);
-            }
+            try writePng(gpa, w, &image, options.colors);
             summary.style = image.style;
             summary.look = image.look;
         },

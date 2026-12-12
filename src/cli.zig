@@ -5,6 +5,7 @@
 const std = @import("std");
 const zdepict = @import("zdepict");
 const movie = @import("movie.zig");
+const views = @import("views.zig");
 const Initial = @import("initial.zig").Initial;
 
 pub const max_chain_colors = 4096;
@@ -67,6 +68,9 @@ pub const Args = struct {
     solid_count: usize = 0,
     movie: ?movie.Kind = null,
     trajectory: ?[]const u8 = null,
+    /// The list of `--views`, as given (`views.parse`).
+    views: ?[]const u8 = null,
+    columns: ?usize = null,
     models: bool = false,
     fps: f32 = 20,
     first: usize = 1,
@@ -101,7 +105,7 @@ pub const valued = [_][]const u8{
     "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",       "--backbone-scale", "--surface-smooth", "--dots",
     "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",     "--altloc",
     "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",    "--outline-color",
-    "--center-on",    "--waters-where",    "--ss",             "--component-coords",
+    "--center-on",    "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",
 };
 
 /// The options whose value is one colour.
@@ -484,6 +488,13 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         }
         if (parts.next() != null) return false;
         o.turn = zdepict.turnFromDegrees(degrees);
+    } else if (eql(u8, name, "--views")) {
+        if (!views.valid(value)) return false;
+        args.views = value;
+    } else if (eql(u8, name, "--columns")) {
+        const n = std.fmt.parseInt(usize, value, 10) catch return false;
+        if (n < 1 or n > views.max_views) return false;
+        args.columns = n;
     } else if (eql(u8, name, "--pan")) {
         var parts = std.mem.splitScalar(u8, value, ',');
         for (&o.pan) |*p| {
@@ -840,7 +851,7 @@ pub const not_in_viewer = [_][]const u8{
     "--width",       "--height",   "--hydrogens",     "--element-color", "--smooth",     "--lengthwise",  "--scale",
     "--keep-frame",  "--trim",     "--trim-margin",   "--models",        "--fps",        "--first",       "--last",
     "--stride",      "--no-align", "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
-    "--hatch-lines", "--glow",     "--supersample",   "--colors",
+    "--hatch-lines", "--glow",     "--supersample",   "--colors",        "--views",      "--columns",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {

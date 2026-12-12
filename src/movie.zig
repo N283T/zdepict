@@ -510,14 +510,6 @@ const Studio = struct {
 };
 
 /// Lays straight-alpha pixels on a background colour.
-fn product(a: vec.Mat3, b: vec.Mat3) vec.Mat3 {
-    var out: vec.Mat3 = undefined;
-    for (0..3) |i| {
-        for (0..3) |j| out[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
-    }
-    return out;
-}
-
 /// Where finished frames go.
 const Sink = struct {
     io: std.Io,
@@ -651,7 +643,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
         var sweep = zdepict.extent(&loaded, options);
         for (1..36) |step| {
             var turned_options = options;
-            turned_options.turn = product(zdepict.turnFromDegrees(.{ 0, 10 * @as(f32, @floatFromInt(step)), 0 }), request.options.turn);
+            turned_options.turn = vec.product(zdepict.turnFromDegrees(.{ 0, 10 * @as(f32, @floatFromInt(step)), 0 }), request.options.turn);
             const box = zdepict.extent(&loaded, turned_options);
             for (0..2) |k| {
                 sweep.min[k] = @min(sweep.min[k], box.min[k]);
@@ -667,7 +659,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
             const n = @min(batch, count - done);
             for (0..n) |k| {
                 const angle = 360.0 * @as(f32, @floatFromInt(done + k)) / @as(f32, @floatFromInt(count));
-                try shots.append(gpa, .{ .still = true, .turn = product(zdepict.turnFromDegrees(.{ 0, angle, 0 }), request.options.turn) });
+                try shots.append(gpa, .{ .still = true, .turn = vec.product(zdepict.turnFromDegrees(.{ 0, angle, 0 }), request.options.turn) });
             }
             studio.develop(shots.items, workers, threads);
             for (shots.items) |*shot| {
