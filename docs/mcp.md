@@ -8,7 +8,8 @@ claude mcp add zdepict -- zdepict mcp
 and it share one page in your browser: ask for "the haem of chain A with the
 residues around it", and it opens, colours and turns the structure there;
 turn it yourself, or click a residue and ask "what is this one?", and it
-sees that too.
+sees that too. Ask "where do I change the fog?", and it opens the panel and
+highlights the control for you.
 
 It is a server of the [Model Context
 Protocol](https://modelcontextprotocol.io), which the assistant's program
@@ -38,6 +39,9 @@ The page opens in the browser the first time the assistant needs it.
 
 - What the assistant runs shows under the command line of the page, and the
   `i` beside it says whether an assistant is connected.
+- What the assistant points at is framed, with its name beside it, until
+  you use it or press Escape. It is the viewer's command `where`, which you
+  can type as well.
 - Everything in the page works as ever, the menus and the mouse included.
   The assistant reads the state afresh, so neither of you undoes the other's
   work unknowingly.

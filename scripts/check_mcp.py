@@ -116,6 +116,14 @@ def check(server: subprocess.Popen, profile: str, save: Path | None) -> None:
     state = json.loads(call("get_state")[0])
     assert state["view"]["zoom"] == 1 and "--style" not in state["command"], state
 
+    # A control is pointed at by its name, with a choice of it or without.
+    assert "Look › Shading › Fog" in run("where fog")
+    assert "Look: hatch" in run("where look hatch")
+    assert "the hatch look" in run("where hatch angle")
+    assert "Chain A" in run("where chain A") and "Look › Outline: Outline" in run("where")
+    assert "Nothing here is called" in run("where nonsense", fails=True)
+    run("where off")
+
     # Each wrong command says why, and the others are done.
     said = run("look nonsense", "zoom 2", "residues :HEM", "focus ((", "chaincolor Z red", "bogus", fails=True)
     assert said.count("ERROR") == 5 and "look is one of" in said and "Nothing matches :HEM" in said, said
