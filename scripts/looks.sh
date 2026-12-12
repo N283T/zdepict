@@ -1,6 +1,6 @@
 #!/bin/sh
-# Regenerates the small pictures of the looks that the viewer shows in its
-# Style panel, and writes them into src/viewer/viewer.html.
+# Regenerates the small pictures of the styles and the looks that the viewer
+# shows in its Style and Look panels, and writes them into src/viewer/viewer.html.
 #
 #   scripts/looks.sh path/to/1crn.cif.gz
 #
@@ -13,6 +13,16 @@ page="src/viewer/viewer.html"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+styles="auto cartoon backbone putty sticks balls atoms residues surface"
+{
+    printf 'const STYLE_PICTURES = {\n'
+    for style in $styles; do
+        "$bin" --width 160 --height 120 --style "$style" --no-shadow --zoom 1.15 --colors 32 -o "$work/$style.png" "$input"
+        printf '  %s: "%s",\n' "$style" "$(base64 < "$work/$style.png" | tr -d '\n')"
+    done
+    printf '};\n'
+} > "$work/styles.js"
+
 looks="auto toon flat soft sketch pixel comic hatch blueprint chalk neon sticker silhouette"
 {
     printf 'const LOOK_PICTURES = {\n'
@@ -23,7 +33,9 @@ looks="auto toon flat soft sketch pixel comic hatch blueprint chalk neon sticker
     printf '};\n'
 } > "$work/looks.js"
 
-awk -v file="$work/looks.js" '
+awk -v file="$work/looks.js" -v styles="$work/styles.js" '
+    /^\/\/ STYLES: / { print; while ((getline line < styles) > 0) print line; skip = 1; next }
+    /^\/\/ END STYLES/ { skip = 0 }
     /^\/\/ LOOKS: / { print; while ((getline line < file) > 0) print line; skip = 1; next }
     /^\/\/ END LOOKS/ { skip = 0 }
     !skip { print }
