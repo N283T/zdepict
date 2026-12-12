@@ -136,6 +136,8 @@ command was given: the entry and the options, as in
 zdepict -o 4hhb.png 4hhb.cif.gz --style surface
 ```
 
+On a small screen the pictures stand alone: tap one for its options.
+
 Entries are named by their PDB ID. Every picture here is drawn by
 [scripts/gallery.sh](../scripts/gallery.sh), which also writes this page.
 
