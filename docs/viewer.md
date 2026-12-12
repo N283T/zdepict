@@ -176,7 +176,9 @@ does so for every setting and leaves the view.
 
 **Commands.** The line at the bottom takes typed commands, such as `look
 sticker`, `paint /A:10-20 red` or `focus :HEM`; `help` lists them, and
-`where fog` shows where a control is. An AI
+`where fog` shows where a control is. Or press `?` and say what you are
+after, such as `transparent` or `save movie`: choose one of what it finds,
+and the viewer opens its panel and frames it. An AI
 assistant can run them too: see [With an AI assistant](mcp.md).
 
 <details><summary>More on typed commands</summary>
@@ -215,11 +217,15 @@ These move the view, or tell something:
 | `reset` | Puts the view back. |
 | `spin on`, `play on` (`off`), `frame 10` | Spins the view, plays a trajectory, goes to one frame of it. |
 | `where <control>` | Opens the panel a control is in and frames it, until it is used or Escape is pressed: `where fog`, `where look hatch`, `where save format`, `where chain A`. `where` lists every control, `where off` takes the frame away. |
+| `help transparent` | Says which controls and commands there are for it. `help` lists the commands. |
 | `list` | Names the chains, ligands and assemblies. |
 | `residues within 4 of :HEM` | Names the residues of a selection. |
 
-The `?` at the end of the line lists what the mouse and the keys do, and
-the `i` beside it says what is open: the file, its chains, residues and
+The `?` at the end of the line, or the key, opens a search over the controls
+and the commands, with what the mouse and the keys do under it. The arrows
+and Enter choose: a control is framed in its panel, and a command is put on
+the line to be finished. The words are English.
+The `i` beside it says what is open: the file, its chains, residues and
 atoms, the residue picked and the trajectory. The corner of the picture
 says what is going on: a file being read, a picture being made.
 

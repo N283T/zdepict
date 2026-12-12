@@ -362,6 +362,24 @@ Copyright (c) Zig contributors, under the MIT License as above.
     color: var(--dim); }
   #hints.open, #about.open { display: grid; }
   #hints b, #about span { color: var(--text); font-weight: 600; }
+  /* The search at the head of the card. What it finds takes the place of
+     the list of keys, and the card keeps its size. */
+  #hints { max-width: calc(100% - var(--side) - 20px); max-height: calc(100% - var(--below) - 122px); box-sizing: border-box; overflow: auto; }
+  #finder { grid-column: 1 / -1; display: flex; flex-direction: column; min-height: 0; margin-bottom: 5px; }
+  #find { width: 100%; box-sizing: border-box; flex: none; padding: 6px 8px; }
+  #find:focus { outline: none; border-color: var(--accent); }
+  #found { display: none; }
+  #hints.open.finding { display: block; overflow: hidden; }
+  #hints.finding > :not(#finder) { display: none; }
+  #hints.finding #finder { height: 100%; margin: 0; }
+  #hints.finding #found { display: block; flex: 1; min-height: 0; overflow: auto; margin-top: 6px; }
+  #found button { display: block; width: 100%; padding: 5px 8px; text-align: left; background: transparent; color: var(--dim); }
+  #found button b { display: block; overflow-wrap: anywhere; }
+  #found button span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #found button:hover { background: var(--fill); }
+  #found button[aria-selected=true] { background: var(--tint); }
+  #found button[aria-selected=true] b { color: var(--accent); }
+  #found p { margin: 6px 8px; }
   #about b { color: var(--dim); font-weight: 400; }
   /* Put away: the picture has the page, and one small button brings the
      rest back. */
@@ -715,10 +733,12 @@ Copyright (c) Zig contributors, under the MIT License as above.
   </div>
   <button class="round" data-menu="settings" aria-pressed="false" title="Settings" aria-label="Settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5l1.6 2.6 3-.7.9 2.9 2.9.9-.7 3L22 12l-2.3 1.6.7 3-2.9.9-.9 2.9-3-.7L12 21.5l-1.6-2.6-3 .7-.9-2.9-2.9-.9.7-3L2 12l2.3-1.6-.7-3 2.9-.9.9-2.9 3 .7z"/></svg></button>
   <button id="info" class="round" title="What is open" aria-label="What is open" aria-expanded="false" hidden>i</button>
-  <button id="help" class="round" title="Mouse and keys" aria-label="Mouse and keys" aria-expanded="false">?</button>
+  <button id="help" class="round" title="Help: find a control; mouse and keys (?)" aria-label="Help" aria-expanded="false">?</button>
 </div>
 <div id="about"></div>
 <div id="hints">
+  <div id="finder"><input id="find" type="text" role="combobox" aria-expanded="false" aria-controls="found" aria-autocomplete="list" aria-label="Find a control" placeholder="Find: fog, transparent, save movie" spellcheck="false" autocomplete="off" autocapitalize="off">
+    <div id="found" role="listbox" aria-label="Found"></div></div>
   <b>Drag</b><span>turn</span>
   <b>Shift-drag</b><span>roll</span>
   <b id="hintMove">Right-drag</b><span id="hintMoveWhat">move (or Ctrl-drag, two fingers)</span>
@@ -729,6 +749,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <b>H</b><span>hide or show the menu</span>
   <b>Space, ← →</b><span>play, step</span>
   <b>/</b><span>command line (<b>help</b>)</span>
+  <b>?</b><span>find a control, and this list</span>
   <b></b><span><a href="https://github.com/N283T/zdepict/blob/main/docs/viewer.md" target="_blank" rel="noopener">Docs ↗</a></span>
 </div>
 <script>
@@ -1470,6 +1491,8 @@ function pictures(select, box, drawn) {
 let opened = {};
 // What the command where points at; see below.
 let here = null;
+// Opens the card with the search and the keys.
+let openHelp = () => {};
 const PARTS = [...document.querySelectorAll("#side details[data-part]")].map(box => ({
   box, fields: [...box.querySelectorAll("input[id], select[id]")],
 }));
@@ -2290,6 +2313,7 @@ spin on/off · play on/off · frame <n>: of a trajectory, from 1
 where <control>              opens its panel and points at it: where fog,
                              where look hatch, where chain A, where snapshot
 where · where off            every control's name · points no more
+help <words>                 what there is about them: help transparent
 link                         a link to this view: the ID, the options and the turn
 paint <selection> <colour>   colour residues: paint /A:10-20 orange
 sticks <selection>           side chains: sticks within 4 of ligand
@@ -2563,10 +2587,10 @@ VIEW_COMMANDS.chaincolour = VIEW_COMMANDS.chaincolor;
 const plainly = text => text.toLowerCase().replace(/colour/g, "color").replace(/[^a-z0-9]+/g, "");
 // Other words for the controls, by what is looked for.
 const ALSO = {
-  through: "transparency transparent opacity translucent", color: "colorby coloring", back: "backgroundcolor", contrast: "lighting",
-  shade: "contactshadow ambientocclusion", fog: "depthfade depthcue", outline: "outlinewidth linewidth", snap: "screenshot", mode: "darkmode lightmode",
-  pdbId: "fetch pdbid", help: "help shortcuts keys", centerOn: "center", ss: "secondarystructure", chain_ids: "chainids", hideLigands: "hide", overScale: "overscale",
-  backboneScale: "backbonescale", mirror: "flip handedness", saveGo: "savepicture savepng", filmGo: "savemovie savegif savemp4", info: "info",
+  through: "seethrough transparency transparent opacity translucent", color: "colorby coloring", back: "backgroundcolor backdrop", waters: "solvent h2o", spin: "rotate turntable", palette: "colorblind", assembly: "biologicalunit symmetry oligomer", contrast: "lighting",
+  shade: "contactshadow ambientocclusion", fog: "depthfade depthcue", outline: "outlinewidth linewidth thickness", snap: "screenshot", mode: "darkmode lightmode",
+  pdbId: "fetch pdbid", help: "help shortcuts keys", centerOn: "center", ss: "secondarystructure", chain_ids: "chainids", hideLigands: "hide remove", overScale: "overscale",
+  backboneScale: "backbonescale", mirror: "flip handedness", saveGo: "savepicture savepng image export download", filmGo: "savemovie savegif savemp4 video animation export download", info: "info",
 };
 // Why a control may have nothing to act on.
 function needs(id) {
@@ -2721,6 +2745,88 @@ new ResizeObserver(placeHere).observe(document.getElementById("side"));
   addEventListener("click", used, true);
   addEventListener("change", used, true);
 }
+// Points at a place wherever it is now, and what there is to say of that.
+function showPlace(place) {
+  // An entry taken off the bar is under Settings.
+  if (place.tool && place.row.hidden) {
+    const item = [...document.getElementById("barList").children].find(one => one.dataset.id === place.row.dataset.tool);
+    if (!item) return { text: `${place.name} is not on show now.`, bad: true };
+    pointAt({ ...place, row: item, menu: "settings", part: "Menu bar", tool: false, about: "It is off the menu bar: tick it to have it back" });
+    return { text: `${place.name} is off the menu bar; pointing at its tick under ${pathOf(here)}.` };
+  }
+  place.needs = lacks(place);
+  pointAt(place);
+  if (!place.mark.getBoundingClientRect().width && !place.row.closest("#moreMenu")) {
+    pointAt(null);
+    return { text: `${pathOf(place)} is not on show with what is chosen there now.`, bad: true };
+  }
+  return { text: sentences(`Pointing at ${pathOf(place)}`, place.about, place.needs && `It acts with ${place.needs}`) };
+}
+// What a place waits for, where it has nothing to act on now.
+function lacks(place) {
+  const wanted = wantedNow();
+  return place.ids.length && place.ids.every(id => wanted[id] === false) ? needs(place.ids[0]) : "";
+}
+// What is typed and not set in a panel, for the search: how it starts, what
+// follows, what it does, and other words for it.
+const TYPED = [
+  ["paint", "<selection> <colour>", "Colours residues: paint /A:10-20 orange", "highlight color mark residues"],
+  ["sticks", "<selection>", "Draws side chains: sticks within 4 of ligand", "sidechains show residues atoms"],
+  ["stylewhere", "<selection> <style>", "Residues in a style of their own, or hidden: stylewhere b>=70 surface", "hide part region representation"],
+  ["residues", "<selection>", "Names the residues of a selection: residues within 4 of :HEM", "contacts neighbours neighbors near binding site pocket list"],
+  ["list", "", "What the file holds: chains, ligands, assemblies", "contents"],
+  ["focus", "<selection>", "Zooms to a selection: focus :HEM", "center closeup"],
+  ["turn", "<x>,<y>,<z>", "Turns the view further by degrees: turn 0,90,0", "rotate angle"],
+  ["rotate", "<x>,<y>,<z>", "Turns the view to an angle: rotate 30,-20,0", "orientation"],
+  ["zoom", "<0.2-20>", "Zooms by a number: zoom 2", "bigger smaller closer magnify"],
+  ["pan", "<x>,<y>", "Moves the picture by fractions of the page: pan 0.1,0", "shift translate"],
+  ["frame", "<n>", "Goes to a frame of a trajectory: frame 10", "movie time step"],
+  ["link", "", "Copies a link to this view", "share url address"],
+  ["hide", "<ids>", "Leaves ligands out: hide SO4,PEG", "remove ions"],
+  ["ligandcolor", "<id> <colour>", "One ligand in a colour: ligandcolor HEM red", "heme"],
+];
+// Words that ask and name nothing.
+const ASKING = new Set("a an the i we my it its is are be do does can could how what where which to of in on for with and or me make set change get want find show please".split(" "));
+const wordsOf = text => text.toLowerCase().replace(/colour/g, "color").split(/[^a-z0-9]+/).filter(Boolean);
+// The places and the commands any words bring up, the best first. Every
+// word has to be in it; where nothing has them all, unless `strict`, what
+// has the most of them.
+function search(text, all, strict) {
+  const said = wordsOf(text), telling = said.filter(word => !ASKING.has(word)), words = telling.length ? telling : said;
+  if (!words.length) return [];
+  const whole = words.join("");
+  // 0 where the word is in none of it.
+  const worth = (word, calls, path, about) =>
+    calls[0] === word ? 7 : calls[0].startsWith(word) ? 5 : calls.includes(word) ? 5 : calls.some(call => call.startsWith(word)) ? 4
+      : path.some(one => one.startsWith(word)) ? 3 : word.length > 2 && path.join("").includes(word) ? 2 : word.length > 2 && about.some(one => one.startsWith(word)) ? 1 : 0;
+  const found = [];
+  const weigh = (entry, calls, path, about, option) => {
+    const chosen = option ? [plainly(option.value), plainly(option.text)] : [];
+    const each = words.map(word => Math.max(worth(word, calls, path, about), chosen.includes(word) ? 8 : chosen.some(one => one.startsWith(word)) ? 4 : 0));
+    const held = each.filter(Boolean).length;
+    if (!held) return;
+    const full = [...calls, ...chosen].includes(whole) ? 10 : [...calls, ...chosen].some(call => call.startsWith(whole)) ? 3 : 0;
+    found.push({ entry, held, score: each.reduce((sum, one) => sum + one, 0) / words.length + full - (entry.whole ? 2 : 0) - (entry.menu === "settings" ? 3 : 0) });
+  };
+  for (const place of all) {
+    const calls = [place.name, ...place.ids, ...place.ids.flatMap(id => (ALSO[id] || "").split(" "))].map(plainly).filter(Boolean);
+    const path = wordsOf([place.menu, place.part, place.name].join(" ")), about = wordsOf(place.about);
+    weigh(place, calls, path, about);
+    // A choice comes up by its own name alone.
+    for (const option of place.select ? place.select.options : []) {
+      const names = [plainly(option.value), plainly(option.text)];
+      if (option.value && names.some(name => name.startsWith(whole) || words.some(word => name.startsWith(word)))) weigh({ ...place, option }, calls, path, [], option);
+    }
+  }
+  if (!strict) for (const [verb, rest, about, also] of TYPED) weigh({ verb, rest, about }, [verb, ...also.split(" ")], [verb], wordsOf(about));
+  const most = Math.max(0, ...found.map(one => one.held));
+  if (most < words.length && (strict || most * 2 < words.length)) return [];
+  const seen = new Set();
+  return found.filter(one => one.held === most).sort((a, b) => b.score - a.score).map(one => one.entry).filter(entry => {
+    const name = entry.verb ? "› " + entry.verb : pathOf(entry);
+    return !seen.has(name) && seen.add(name);
+  });
+}
 VIEW_COMMANDS.where = async function (rest, verb) {
   if (rest.toLowerCase() === "off") { pointAt(null); return say(""); }
   const all = places();
@@ -2750,26 +2856,15 @@ VIEW_COMMANDS.where = async function (rest, verb) {
     const at = chains.findIndex(one => one.id === chain[1]), row = document.getElementById("chainRows").children[at];
     if (!row) return say(`There is no chain ${chain[1]} in the list of chains.`, true);
     found = [{ name: `Chain ${chain[1]}`, ids: [], row, menu: "colour", part: "Chains", select: null, about: "Its colour, and the style it is drawn in" }];
-  } else found = placesFor(rest, all);
+  } else {
+    found = placesFor(rest, all);
+    if (!found.length) found = search(rest, all, true);
+  }
   if (!found.length) return say(`Nothing here is called ${rest}. ${verb} by itself lists what there is.`, true);
-  const place = found[0];
-  // An entry taken off the bar is under Settings.
-  if (place.tool && place.row.hidden) {
-    const item = [...document.getElementById("barList").children].find(one => one.dataset.id === place.row.dataset.tool);
-    if (!item) return say(`${place.name} is not on show now.`, true);
-    pointAt({ ...place, row: item, menu: "settings", part: "Menu bar", tool: false, about: "It is off the menu bar: tick it to have it back" });
-    return say(`${place.name} is off the menu bar; pointing at its tick under ${pathOf(here)}.`);
-  }
-  const wanted = wantedNow();
-  if (place.ids.length && place.ids.every(id => wanted[id] === false)) place.needs = needs(place.ids[0]);
-  pointAt(place);
-  if (!place.mark.getBoundingClientRect().width && !place.row.closest("#moreMenu")) {
-    const path = pathOf(place);
-    pointAt(null);
-    return say(`${path} is not on show with what is chosen there now.`, true);
-  }
+  const place = found[0], done = showPlace(place);
+  if (done.bad) return say(done.text, true);
   const others = [...new Set(found.map(pathOf))].filter(path => path !== pathOf(place)).slice(0, 5);
-  say(sentences(`Pointing at ${pathOf(place)}`, place.about, place.needs && `It acts with ${place.needs}`) + (others.length ? `\nAlso: ${others.join("; ")}` : ""));
+  say(done.text + (others.length ? `\nAlso: ${others.join("; ")}` : ""));
 };
 VIEW_COMMANDS.point = VIEW_COMMANDS.where;
 
@@ -2779,7 +2874,13 @@ async function run(line) {
   const space = text.search(/\s/);
   const verb = (space < 0 ? text : text.slice(0, space)).toLowerCase();
   const rest = space < 0 ? "" : text.slice(space).trim();
-  if (verb === "help" || verb === "?") return say(HELP);
+  if (verb === "help" || verb === "?") {
+    if (!rest) return say(HELP);
+    const found = search(rest, places()).slice(0, 8);
+    if (!found.length) return say(`Nothing here is about ${rest}. help by itself lists the commands, where the controls.`, true);
+    return say(found.map(one => one.verb ? `${one.verb} ${one.rest}`.trim() + ` (a command): ${one.about}` : `${pathOf(one)}: ` + sentences(one.about || "A part of the panel", lacks(one) && `Acts with ${lacks(one)}`)).join("\n")
+      + "\nwhere and the name of a control points at it.");
+  }
   if (verb === "fetch" || verb === "open") {
     if (!rest) return say("Which entry? fetch 4hhb", true);
     say("");
@@ -5396,6 +5497,7 @@ function wire() {
     else if (event.key === "Escape" && picking) setPicking(false);
     else if ((event.key === "h" || event.key === "H") && !event.ctrlKey && !event.metaKey && !event.altKey) setBare(!document.body.classList.contains("bare"));
     else if (event.key === "/") { event.preventDefault(); setBare(false); document.getElementById("command").focus(); }
+    else if (event.key === "?") { event.preventDefault(); openHelp(); }
   });
   document.getElementById("openFile").addEventListener("click", () => document.getElementById("file").click());
   document.getElementById("fetchFrom").addEventListener("change", showArchive);
@@ -5715,7 +5817,75 @@ function wire() {
       other.classList.toggle("open", on);
       button.setAttribute("aria-expanded", String(on));
     }
+    if (open && card.id === "hints") openFinder();
   };
+  // The search in the first: what it finds is pointed at, and a command
+  // put on the line to be finished.
+  const hints = document.getElementById("hints"), find = document.getElementById("find"), foundList = document.getElementById("found");
+  let matches = [], at = 0;
+  const mark = to => {
+    at = to;
+    [...foundList.children].forEach((item, index) => item.setAttribute("aria-selected", String(index === at)));
+    const item = matches.length ? foundList.children[at] : null;
+    if (item) { item.scrollIntoView({ block: "nearest" }); find.setAttribute("aria-activedescendant", item.id); } else find.removeAttribute("aria-activedescendant");
+  };
+  const lookUp = () => {
+    const text = find.value.trim();
+    if (text && !hints.classList.contains("finding")) Object.assign(hints.style, { width: hints.offsetWidth + "px", height: hints.offsetHeight + "px" });
+    if (!text) hints.style.width = hints.style.height = "";
+    hints.classList.toggle("finding", !!text);
+    find.setAttribute("aria-expanded", String(!!text));
+    matches = text ? search(text, places()).slice(0, 12) : [];
+    foundList.textContent = "";
+    matches.forEach((entry, index) => {
+      const item = document.createElement("button"), name = document.createElement("b"), about = document.createElement("span"), lacking = entry.verb ? "" : lacks(entry);
+      item.id = "found" + index;
+      item.tabIndex = -1;
+      item.setAttribute("role", "option");
+      name.textContent = entry.verb ? `› ${entry.verb} ${entry.rest}` : pathOf(entry);
+      // What it waits for first: the rest may be cut off.
+      about.textContent = sentences(lacking && `Acts with ${lacking}`, entry.option ? "" : entry.about.replace(/ \(--[a-z-]+\)/g, ""));
+      item.append(name, about);
+      item.addEventListener("click", () => take(entry));
+      foundList.append(item);
+    });
+    if (text && !matches.length) {
+      const none = document.createElement("p");
+      none.textContent = "Nothing here is called that.";
+      foundList.append(none);
+    }
+    mark(0);
+    foundList.scrollTop = 0;
+  };
+  const take = entry => {
+    showCard(null, false);
+    if (entry.verb) {
+      command.value = entry.verb + (entry.rest ? " " : "");
+      command.focus();
+      return say(entry.about + ".");
+    }
+    find.blur();
+    const done = showPlace(entry);
+    say(done.bad ? done.text : "", done.bad);
+  };
+  const openFinder = () => {
+    // The controls may have changed since.
+    lookUp();
+    // A finger gets no keyboard before it asks.
+    if (matchMedia("(hover: hover)").matches) { find.focus(); find.select(); }
+  };
+  find.addEventListener("input", lookUp);
+  find.addEventListener("keydown", event => {
+    if (event.isComposing) return;
+    if (event.key === "Enter") { if (matches.length) take(matches[at]); }
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (matches.length) mark((at + (event.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+    } else if (event.key === "Escape") {
+      if (find.value) { find.value = ""; lookUp(); } else { showCard(null, false); find.blur(); }
+    }
+  });
+  openHelp = () => { setBare(false); showCard(hints, true); };
   for (const [button, card] of cards) {
     button.addEventListener("click", event => { event.stopPropagation(); showCard(card, !card.classList.contains("open")); });
   }
