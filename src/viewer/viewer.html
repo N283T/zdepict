@@ -383,7 +383,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   #side .row button .icon { width: 14px; height: 14px; display: block; }
   #side .row.own span { color: var(--text); font-weight: 600; }
   #side .all { padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-  #chainRows { display: flex; flex-direction: column; gap: 4px; }
+  #chainRows, #modelRows { display: flex; flex-direction: column; gap: 4px; }
 
   /* Under the picture: the command line, what is open (i) and the help (?).
      The corner above says only what is going on: a file being read, a
@@ -661,12 +661,17 @@ Copyright (c) Zig contributors, under the MIT License as above.
   </div></details>
   </div>
   <div class="menu" data-menu="open"><div class="body">
-    <div class="acts"><button id="openFile" class="go">Choose files…</button></div>
-    <p class="note">Or drop files on the page.</p>
+    <div class="acts"><button id="addFile" title="Draw structure files together with what is open">Add files…</button><button id="openFile" class="go">Choose files…</button></div>
+    <p class="note">Or drop files on the page. Several structures at once are drawn together.</p>
     <label class="field" title="4 characters, the first a digit: an entry of the Protein Data Bank (4hhb, pdb_00004hhb); 1 to 3 or 5: a chemical component of its dictionary (ATP, HEM, A1BJI); 6 or 10: a UniProt accession, for its AlphaFold model (P69905). pdb:, ccd: and afdb: say which. Or a molecule as SMILES: smiles:CCO, or smiles2d:CCO to draw it flat"><span>ID</span><input id="pdbId" type="text" placeholder="4hhb, ATP, P69905 or SMILES" maxlength="4000" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
-    <div class="acts"><button id="pdbGo" class="go">Fetch</button></div>
+    <div class="acts"><button id="pdbAdd" title="Draw it together with what is open, as another structure">Add</button><button id="pdbGo" class="go">Fetch</button></div>
     <p id="pdbNote" class="note"></p>
-  </div></div>
+  </div>
+  <details open id="modelsBox" hidden><summary><svg class="icon"><use href="#i-copies"/></svg>Structures together</summary><div class="body">
+    <div id="modelRows"></div>
+    <label class="check" title="Lay over the first: each of the others is moved onto the first structure, by the chains whose sequences and helices and strands are most alike. Otherwise they are where their files have them"><input id="superpose" type="checkbox"> Lay over the first</label>
+    <p id="modelsNote" class="note"></p>
+  </div></details></div>
   <div class="menu" data-menu="save"><div class="body">
     <label class="field" title="What the file is called, without its ending; empty for the name of what is open"><span>Name</span><input id="saveName" type="text" spellcheck="false" autocomplete="off"></label>
     <div class="field" title="The picture's shape: the page's, a ratio, or your own size. The frame shows what is taken."><span>Shape</span><span class="pair"><select id="saveShape" aria-label="Shape">
@@ -910,6 +915,7 @@ const handle = async event => {
     read[slot.upright_end] = m.uprightEnd === "thick" ? 2 : m.uprightEnd === "thin" ? 1 : 0;
     read[slot.ss] = Math.max(0, ["auto", "file", "compute"].indexOf(m.ss));
     read[slot.component_coords] = m.componentCoords === "model" ? 1 : 0;
+    read[slot.chain_ids] = m.chainIds | 0;
     const where = pass(new TextEncoder().encode(m.watersWhere || ""));
     wasm.zs_waters_where(where[0] || 1, where[1]);
     if (where[0]) wasm.zs_free(where[0], where[1]);
@@ -917,9 +923,21 @@ const handle = async event => {
     // The alternate location's characters, from the lowest byte up.
     read[slot.altloc] = [...(m.altloc || "")].slice(0, 4).reduce((packed, c, at) => packed | ((c.charCodeAt(0) & 0x7f) << (8 * at)), 0) >>> 0;
     new Float32Array(wasm.memory.buffer, wasm.zs_slots(), wasm.zs_slot_count())[slot.waters_within] = m.watersWithin || 0;
+    read[slot.superpose] = m.superpose ? 1 : 0;
+    wasm.zs_with_clear();
+    for (const [index, bytes] of (m.more || []).entries()) {
+      const one = pass(bytes), added = one[0] ? wasm.zs_with_add(one[0], one[1]) : 0;
+      if (one[0]) wasm.zs_free(one[0], one[1]);
+      if (!added) {
+        for (const [ptr, len] of [data, assembly, component]) if (ptr) wasm.zs_free(ptr, len);
+        postMessage({ kind: "loaded", ok: false, message: one[0] ? message() : "OutOfMemory", at: index + 1 });
+        return;
+      }
+    }
     const ok = wasm.zs_load(data[0], data[1], assembly[0], assembly[1], component[0], component[1]);
     for (const [ptr, len] of [data, assembly, component]) if (ptr) wasm.zs_free(ptr, len);
-    if (!ok) { postMessage({ kind: "loaded", ok: false, message: message() }); return; }
+    wasm.zs_with_clear();
+    if (!ok) { postMessage({ kind: "loaded", ok: false, message: message(), at: wasm.zs_failed_at() }); return; }
     // The structure is up, in the usual view, when it has no such axis.
     const axis = message().includes("NoSymmetryAxis") ? m.along : 0;
     const uprightMissing = message().includes("NoUprightAxis") ? m.uprightAxis : 0;
@@ -937,7 +955,8 @@ const handle = async event => {
       frames = wasm.zs_models();
       if (frames) shown = 0;
     }
-    postMessage({ kind: "loaded", ok: true, frames, note, axis, uprightMissing, coordsFallback, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())) });
+    postMessage({ kind: "loaded", ok: true, frames, note, axis, uprightMissing, coordsFallback, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())),
+      models: (size => JSON.parse(text(wasm.zs_report(), size)))(wasm.zs_models_json()) });
   } else if (m.kind === "args") {
     // A link's options, read by the command line's own parser.
     const [ptr, len] = pass(new TextEncoder().encode(m.text));
@@ -1234,7 +1253,7 @@ let hasModel = false, loading = false, info = null, picked = null;
 const idlers = [];
 function idle() { return loading || making ? new Promise(resolve => idlers.push(resolve)) : Promise.resolve(); }
 // An embedded trajectory: its bytes, and which frame is on show.
-let frameName = "", notice = "", making = false;
+let frameName = "", notice = "", refusal = "", making = false;
 let setBare = () => {}, openMenu = () => {};
 // The menu bar on one row: with the names where they fit, without where not.
 // What is on it and in which order is set under Settings; a line parts
@@ -1508,12 +1527,12 @@ function segment(select) {
 // The colourings and the palettes, each over a strip of its colours: a
 // scale runs on, and kinds stand apart.
 const COLOURINGS = {
-  auto: "By chain where there are several, a rainbow along a single one",
+  auto: "By chain where there are several, a rainbow along a single one, by structure where several are drawn together",
   chain: "A colour for each chain", entity: "One colour for all the chains of one molecule",
   ss: "Secondary structure: helices, strands and the rest", rainbow: "Along each chain, from its first residue to its last",
   plddt: "AlphaFold's confidence: orange is very low, blue very high", element: "Carbon as its chain, every other element its own",
   bfactor: "B-factors, from the lowest of the entry to the highest", hydrophobicity: "From hydrophilic, blue, to hydrophobic, orange",
-  residue: "A colour for each kind of residue",
+  residue: "A colour for each kind of residue", model: "A colour for each of the structures drawn together, or for each copy of an assembly",
 };
 const SCALES = ["rainbow", "bfactor", "hydrophobicity"];
 function strips(select, box) {
@@ -1722,6 +1741,8 @@ function explain(reason) {
     BadTrajectory: "the file is damaged or of an unknown variant",
     FixedAtomsNotSupported: "DCD files with fixed atoms are not read",
     OutOfMemory: "it is too large for the browser",
+    SmallMolecule: "it is a small molecule: structures are drawn together",
+    AssemblyNotFound: "it has no assembly of that id",
   }[reason] || reason;
 }
 
@@ -1746,7 +1767,8 @@ function showAbout() {
     body.textContent = value;
     about.append(head, body);
   };
-  row("File", fileName);
+  if (more.length) modelNames().forEach((name, index) => row("#" + (index + 1), name));
+  else row("File", fileName);
   if (info.component) row("Component", info.component);
   else { row("Chains", info.chains); row("Residues", info.residues); }
   row("Atoms", info.atoms);
@@ -1759,7 +1781,7 @@ function showAbout() {
 }
 
 function label(found) {
-  return `${found.component} ${found.number}` + (found.chain ? ` · chain ${found.chain}` : "");
+  return `${found.component} ${found.number}` + (found.chain ? ` · chain ${found.chain}` : "") + (found.model ? ` · #${found.model} ${modelNames()[found.model - 1]}` : "");
 }
 
 // What is under a point of the page is picked out: named, and highlighted
@@ -2166,6 +2188,7 @@ function commandLine() {
   add("--height", m.height);
   const assembly = document.getElementById("assembly").value.trim();
   if (assembly) add("--assembly", assembly);
+  if (more.length && document.getElementById("superpose").checked) add("--align");
   if (document.getElementById("upright").checked) add("--upright");
   if (mirrored()) add("--mirror");
   if (document.getElementById("waters").checked) {
@@ -2241,7 +2264,7 @@ function commandLine() {
   if (frameCount > 1) left.push("the trajectory or the models (add -t, or --models, for a movie)");
   if (picked) left.push("the mark on what is picked");
   const name = fileName || "input.cif", stem = saveBase || name.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "picture";
-  return { text: ["zdepict -o " + quote(stem + ".png"), ...out, quote(MOLECULE.test(sourceId) ? sourceId : name)].join(" \\\n  "), left, options: out };
+  return { text: ["zdepict -o " + quote(stem + ".png"), ...out, ...more.map(one => "--with " + quote(one.name)), quote(MOLECULE.test(sourceId) ? sourceId : name)].join(" \\\n  "), left, options: out };
 }
 function showCommand() {
   const box = document.getElementById("saveCommand");
@@ -2345,7 +2368,7 @@ function standIn() {
 // The list of chains under Colours, kept up with the file, the palette
 // and the colouring: each chain shows the colour it has.
 function askChains() {
-  if (!hasModel || menu !== "colour" || !document.getElementById("chainsBox").open) return;
+  if (!hasModel || !(menu === "colour" && document.getElementById("chainsBox").open || menu === "open" && models.length)) return;
   const key = [loadSerial, document.getElementById("palette").value, document.getElementById("color").value,
     document.getElementById("chain_ids").value, document.getElementById("ringColors").value, document.getElementById("copyColors").value].join();
   if (key === chainsFor) return;
@@ -2361,6 +2384,10 @@ const HELP = `fetch <id>                   an entry of the PDB: fetch 4hhb, fetc
                              or an AlphaFold model: fetch P69905, fetch afdb:P69905
                              or a chemical component: fetch ATP, fetch ccd:A1BJI
                              or a molecule as SMILES: fetch smiles:CCO (smiles2d:CCO, flat)
+add <id> · remove <n>        another structure together with it: add 1hho · out again
+align · align off            each laid over the first, by its most similar chain
+hide #<n> · show #<n>        one of them; #2/A selects chain A of the second,
+                             chaincolor *#2 red · chainstyle A#2 surface
 list                         what the file holds: chains, ligands, assemblies
 residues <selection>         the residues it names: residues within 4 of :HEM
 focus <selection>            its middle and size fill the page: focus :HEM
@@ -2416,7 +2443,7 @@ componentcoords ideal/model: a chemical component's coordinates
 hatchangle A=30,B=120 · hatchangle chains off: chains at angles of their own
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
-A selection is /chain, :number, :from-to or :NAME, @atom, joined as in
+A selection is #structure, /chain, :number, :from-to or :NAME, @atom, joined as in
 /A:10-20@CA; all, protein, nucleic, polymer, ligand, ion or hetero;
 within <A> of <selection>; and ~ & | with parentheses.`;
 const asked = new Map();
@@ -2491,7 +2518,46 @@ function sayView(what) {
   say(`${what}. The view: rotate ${turnedBy().join(",")} · zoom ${Math.round(zoom * 1000) / 1000} · pan ${pan.map(value => Math.round(value * 1000) / 1000).join(",")}`);
 }
 // The commands of the view, of single chains, and those that tell.
+// How a selection names the chains that a chain's setting does: A, A#2 or
+// *#2.
+function chainSelection(id) {
+  const at = id.indexOf("#"), name = at < 0 ? id : id.slice(0, at);
+  return (at < 0 ? "" : id.slice(at)) + (name === "*" ? "" : "/" + name);
+}
+// The number of one of the structures drawn together, or null, said why.
+function modelOf(text, verb, form) {
+  const number = Number(text.replace(/^#/, ""));
+  if (!models.length) { say("One structure is open. add and an ID draws another together with it: add 1hho", true); return null; }
+  if (!text || !Number.isInteger(number) || number < 1 || number > models.length) { say(`${verb} takes the number of a structure, 1 to ${models.length}: ${form}`, true); return null; }
+  return number;
+}
 const VIEW_COMMANDS = {
+  async add(rest, verb) {
+    if (!rest) return say(`${verb} takes an ID: ${verb} 1hho draws that entry together with what is open`, true);
+    say("");
+    return fetchEntry(rest, { add: true });
+  },
+  async align(rest, verb) {
+    const on = onOff(rest || "on", verb);
+    if (on == null) return;
+    if (!models.length) return say("One structure is open. add and an ID draws another together with it: add 1hho", true);
+    const box = document.getElementById("superpose");
+    if (box.checked !== on) { box.checked = on; load(); await idle(); }
+    say(on ? models.slice(1).map((one, index) => `#${index + 2} on #1, ${fitText(one)}`).join("\n") : "Each structure where its file has it.");
+  },
+  remove(rest, verb) {
+    const number = modelOf(rest, verb, `${verb} 2`);
+    if (number == null) return;
+    const name = modelNames()[number - 1];
+    removeModel(number);
+    say(`Taken out: ${name}`);
+  },
+  show(rest, verb) {
+    const number = modelOf(rest, verb, `${verb} 2`);
+    if (number == null) return;
+    showModel(number, true);
+    say(`Shown: #${number} ${modelNames()[number - 1]}`);
+  },
   async list() {
     if (!hasModel) return say("There is no structure yet.", true);
     const lines = (await askRenderer("list", "")).trimEnd().split("\n");
@@ -2502,7 +2568,7 @@ const VIEW_COMMANDS = {
   async residues(rest, verb) {
     const found = await residuesOf(rest, verb);
     if (!found) return;
-    const names = found.list.map(one => `${one.name} ${one.number}${one.insertion}${one.chain ? "/" + one.chain : ""}`);
+    const names = found.list.map(one => `${one.name} ${one.number}${one.insertion}${one.chain ? "/" + one.chain : ""}${one.model ? " #" + one.model : ""}`);
     say(`${found.residues} ${found.residues === 1 ? "residue" : "residues"}, ${found.atoms} atoms: ${names.join(", ")}` + (found.residues > names.length ? ` … and ${found.residues - names.length} more` : ""));
   },
   async focus(rest, verb) {
@@ -2587,7 +2653,7 @@ const VIEW_COMMANDS = {
       const id = words[0], wanted = words.slice(1).join(" "), off = wanted.toLowerCase() === "off";
       const rgb = off ? null : colourOf(wanted);
       if (!off && rgb == null) return say(`Not a colour: ${wanted}`, true);
-      if (!off && id !== "*" && !(await residuesOf("/" + id, verb))) return;
+      if (!off && id !== "*" && !(await residuesOf(chainSelection(id), verb))) return;
       if (off) tints.delete(id); else tints.set(id, rgb);
     }
     showChains();
@@ -2601,7 +2667,7 @@ const VIEW_COMMANDS = {
       const id = words[0], wanted = (words[1] || "").toLowerCase();
       const styles = [...names.style.filter(one => one !== "auto"), "ligands-only", "hidden"];
       if (words.length !== 2 || (wanted !== "off" && !styles.includes(wanted))) return say(`${verb} takes a chain and a style (${styles.join(", ")}), or off: chainstyle B surface`, true);
-      if (wanted !== "off" && !(await residuesOf("/" + id, verb))) return;
+      if (wanted !== "off" && !(await residuesOf(chainSelection(id), verb))) return;
       if (wanted === "off") shows.delete(id); else shows.set(id, wanted);
     }
     showChains();
@@ -2649,7 +2715,7 @@ const plainly = text => text.toLowerCase().replace(/colour/g, "color").replace(/
 const ALSO = {
   through: "seethrough transparency transparent opacity translucent", color: "colorby coloring", back: "backgroundcolor backdrop", waters: "solvent h2o", spin: "rotate turntable", palette: "colorblind", assembly: "biologicalunit symmetry oligomer", contrast: "lighting",
   shade: "contactshadow ambientocclusion", fog: "depthfade depthcue", outline: "outlinewidth linewidth thickness", snap: "screenshot", mode: "darkmode lightmode",
-  pdbId: "fetch pdbid smiles molecule", help: "help shortcuts keys", centerOn: "center", ss: "secondarystructure", chain_ids: "chainids", hideLigands: "hide remove", overScale: "overscale",
+  pdbId: "fetch pdbid smiles molecule", pdbAdd: "model overlay", superpose: "align superpose superimpose matchmaker overlay", help: "help shortcuts keys", centerOn: "center", ss: "secondarystructure", chain_ids: "chainids", hideLigands: "hide remove", overScale: "overscale",
   backboneScale: "backbonescale", mirror: "flip handedness", saveGo: "savepicture savepng image export download", filmGo: "savemovie savegif savemp4 video animation export download", info: "info",
 };
 // Why a control may have nothing to act on.
@@ -2841,6 +2907,10 @@ const TYPED = [
   ["zoom", "<0.2-20>", "Zooms by a number: zoom 2", "bigger smaller closer magnify"],
   ["pan", "<x>,<y>", "Moves the picture by fractions of the page: pan 0.1,0", "shift translate"],
   ["frame", "<n>", "Goes to a frame of a trajectory: frame 10", "movie time step"],
+  ["add", "<id>", "Draws another structure together with what is open: add 1hho", "several models compare overlay"],
+  ["align", "", "Lays the structures drawn together over the first: align", "superpose superimpose matchmaker mm fit overlay rmsd"],
+  ["remove", "<n>", "Takes one of the structures drawn together out: remove 2", "close model delete"],
+  ["hide", "#<n>", "Hides one of the structures drawn together: hide #2, show #2", "model toggle"],
   ["link", "", "Copies a link to this view", "share url address"],
   ["hide", "<ids>", "Leaves ligands out: hide SO4,PEG", "remove ions"],
   ["ligandcolor", "<id> <colour>", "One ligand in a colour: ligandcolor HEM red", "heme"],
@@ -3244,6 +3314,12 @@ help shows how one is written.`, true);
     refresh();
     return say(`ligand size: ${range.value}`);
   }
+  if (control === "hide" && /^#/.test(rest)) {
+    const number = modelOf(rest, verb, `${verb} #2`);
+    if (number == null) return;
+    showModel(number, false);
+    return say(`Hidden: #${number} ${modelNames()[number - 1]} (show ${number} has it back)`);
+  }
   if (control === "hide" || control === "solid") {
     const field = document.getElementById(control === "hide" ? "hideLigands" : "solid");
     field.value = rest.toLowerCase() === "off" ? "" : rest;
@@ -3312,11 +3388,11 @@ function showChains() {
   const rows = document.getElementById("chainRows");
   rows.textContent = "";
   // A colour for "*" is that of every chain without one of its own.
-  const every = tints.get("*");
-  if (every != null) document.getElementById("allChains").value = "#" + hex6(every);
+  const all = tints.get("*");
+  if (all != null) document.getElementById("allChains").value = "#" + hex6(all);
   for (const chain of chains) {
     const row = document.createElement("div");
-    const own = tints.has(chain.id);
+    const own = tints.has(chain.id), every = tints.get("*#" + chain.model) ?? all;
     row.className = own ? "row own" : "row";
     const input = document.createElement("input");
     input.type = "color";
@@ -3364,7 +3440,8 @@ function load() {
   loading = true;
   setStatus(`reading ${fileName}…`);
   worker.postMessage({
-    kind: "load", bytes: fileBytes, frames: frameBytes,
+    kind: "load", bytes: fileBytes, more: more.map(one => one.bytes), superpose: document.getElementById("superpose").checked, frames: frameBytes,
+    chainIds: document.getElementById("chain_ids").selectedIndex,
     // A trajectory moves the deposited atoms, not an assembly's copies.
     assembly: frameBytes ? "" : document.getElementById("assembly").value.trim(), component,
     upright: document.getElementById("upright").checked, waters: document.getElementById("waters").checked,
@@ -3466,7 +3543,7 @@ let fetching = false;
 // characters.
 const ACCESSION = /^(?:af-)?([opq][0-9][a-z0-9]{3}[0-9]|[a-nr-z][0-9](?:[a-z][a-z0-9]{2}[0-9]){1,2})(?:-f[0-9]+)?(?:-model_v[0-9]+)?$/;
 const AFDB = "alphafold.ebi.ac.uk";
-async function fetchModel(accession, prepare) {
+async function fetchModel(accession, how = {}) {
   if (fetching) return false;
   fetching = true;
   notice = "";
@@ -3487,22 +3564,13 @@ async function fetchModel(accession, prepare) {
   } catch { why = unanswered(accession, AFDB); }
   fetching = false;
   if (!bytes) { notice = why; setStatus(null); return false; }
-  fileBytes = bytes;
-  fileName = `AF-${accession}-F1.cif`;
-  sourceId = "afdb:" + accession;
-  fromPage = false;
-  component = "";
-  tints.clear();
-  shows.clear();
-  frameBytes = null;
-  frameName = "";
-  document.getElementById("assembly").value = "";
-  if (prepare) prepare();
-  // A model is coloured by its confidence, unless a colouring was chosen.
-  const color = document.getElementById("color");
-  if (color.value === "auto") color.value = "plddt";
-  load();
-  return true;
+  return take({ bytes, name: `AF-${accession}-F1.cif`, id: "afdb:" + accession }, { ...how, prepare() {
+    if (how.prepare) how.prepare();
+    if (how.add || how.several) return;
+    // A model is coloured by its confidence, unless a colouring was chosen.
+    const color = document.getElementById("color");
+    if (color.value === "auto") { color.value = "plddt"; colouredByFetch = true; }
+  } });
 }
 // A chemical component of the PDB's dictionary (CCD) by its ID: one to
 // three, or five, letters or digits. No PDB ID (four) and no UniProt
@@ -3511,7 +3579,7 @@ const COMPONENT = /^(?:[a-z0-9]{1,3}|[a-z0-9]{5})$/;
 const ID_RULE = "An ID of four characters, the first a digit (4hhb), or pdb_00004hhb, is a PDB entry; of one to three, or five (ATP, HEM, A1BJI), a chemical component; of six or ten (P69905), a UniProt accession, for its AlphaFold model. pdb:, ccd: and afdb: say which. smiles:CCO is a molecule written as SMILES, and smiles2d:CCO the same drawn flat.";
 // A component's definition, from RCSB whatever Fetch from says: drawn as
 // the command line draws a component file, from its ideal coordinates.
-async function fetchComponent(code, prepare) {
+async function fetchComponent(code, how = {}) {
   if (fetching) return false;
   fetching = true;
   notice = "";
@@ -3525,19 +3593,7 @@ async function fetchComponent(code, prepare) {
   } catch { why = unanswered(code, "files.rcsb.org"); }
   fetching = false;
   if (!bytes) { notice = why; setStatus(null); return false; }
-  fileBytes = bytes;
-  fileName = code + ".cif";
-  sourceId = "ccd:" + code;
-  fromPage = false;
-  component = "";
-  tints.clear();
-  shows.clear();
-  frameBytes = null;
-  frameName = "";
-  document.getElementById("assembly").value = "";
-  if (prepare) prepare();
-  load();
-  return true;
+  return take({ bytes, name: code + ".cif", id: "ccd:" + code }, how);
 }
 // Why nothing came back: no network, or the browser stopped the request.
 function unanswered(id, host) {
@@ -3569,12 +3625,146 @@ async function received(answer, doing) {
 // What was fetched, by the ID it was fetched by: what a link names. Empty
 // for a file opened here or written into the page.
 let sourceId = "", fromPage = false;
+// The structures drawn together with that one: the bytes, the name and the
+// ID of each. The first is #1 to a selection, these #2 and on.
+let more = [], models = [];
+// Adding one is tried: where it cannot be read it is taken out again.
+let trial = 0;
+// The colouring was set by what was fetched, not by hand.
+let colouredByFetch = false;
+// What was opened or fetched takes the place of what is open or, with
+// `how.add`, goes together with it. `how.prepare` sets the page up for it,
+// and `how.hold` leaves the reading to whoever has more to come.
+function take(one, how = {}) {
+  if (how.add) {
+    const alone = !more.length;
+    more.push(one);
+    if (!how.hold) trial = 1;
+    if (alone) renameChains(id => id.includes("#") ? null : id + "#1");
+    frameBytes = null;
+    frameName = "";
+    picked = null;
+    const color = document.getElementById("color");
+    if (colouredByFetch && color.value === "plddt") color.value = "auto";
+  } else {
+    fileBytes = one.bytes;
+    fileName = one.name;
+    sourceId = one.id || "";
+    fromPage = false;
+    component = "";
+    more = [];
+    trial = 0;
+    colouredByFetch = false;
+    // Another file has other chains.
+    tints.clear();
+    shows.clear();
+    frameBytes = null;
+    frameName = "";
+    if (!how.keepAssembly) document.getElementById("assembly").value = "";
+  }
+  if (how.prepare) how.prepare();
+  if (!how.hold) load();
+  return true;
+}
+// Why nothing can be added to what is open, or "".
+function cannotAdd() {
+  if (!fileBytes) return "open a structure first: there is nothing to add to";
+  if (info && info.component) return "what is open is a small molecule: structures are drawn together";
+  if (frameBytes) return "a trajectory is open: it plays alone";
+  if (more.length >= 63) return "64 structures are drawn together at most";
+  return "";
+}
+// What was chosen chain by chain, under new ids; `null` drops it.
+function renameChains(to) {
+  for (const map of [tints, shows]) {
+    const kept = [...map].map(([id, value]) => [to(id), value]).filter(([id]) => id != null);
+    map.clear();
+    for (const [id, value] of kept) map.set(id, value);
+  }
+  hatchAngles = hatchAngles.map(([id, angle]) => [to(id), angle]).filter(([id]) => id != null);
+}
+// Takes the `number`-th structure, from 1, out of the picture.
+function removeModel(number) {
+  if (number === 1) {
+    const next = more.shift();
+    fileBytes = next.bytes; fileName = next.name; sourceId = next.id || "";
+    fromPage = !!next.fromPage;
+  } else more.splice(number - 2, 1);
+  renameChains(id => {
+    const at = id.indexOf("#");
+    if (at < 0) return id;
+    const of = Number(id.slice(at + 1));
+    if (of === number) return null;
+    const now = of > number ? of - 1 : of, name = id.slice(0, at);
+    return more.length ? `${name}#${now}` : name;
+  });
+  load();
+}
+function modelNames() { return [fileName, ...more.map(one => one.name)]; }
+// How one was laid over the first, in words.
+function fitText(one) {
+  if (!one || !("fit" in one)) return "";
+  if (!one.fit) return "nothing in it is like the first: it is where its file has it";
+  const { chain, on, pairs, kept, rmsd, all } = one.fit;
+  return `chain ${chain} on ${on}: ${kept} of ${pairs} residue pairs within 2 Å, RMSD ${rmsd.toFixed(2)} Å (${all.toFixed(2)} Å over all)`;
+}
+// The structures drawn together, under Open: the colour and the eye of
+// each, and taking it out.
+function showModels() {
+  const box = document.getElementById("modelsBox"), rows = document.getElementById("modelRows");
+  box.hidden = !models.length;
+  rows.textContent = "";
+  const names = modelNames();
+  for (const [index, one] of models.entries()) {
+    const number = index + 1, id = "*#" + number, name = names[index] || one.id;
+    const row = document.createElement("div");
+    row.className = tints.has(id) ? "row own" : "row";
+    const input = document.createElement("input");
+    input.type = "color";
+    input.setAttribute("aria-label", `Colour of #${number}`);
+    const first = chains.find(chain => chain.model === number);
+    input.value = "#" + (tints.has(id) ? hex6(tints.get(id)) : first ? first.color : "999999");
+    input.addEventListener("input", () => {
+      tints.set(id, parseInt(input.value.slice(1), 16));
+      for (const own of [...tints.keys()]) if (own !== id && own.endsWith("#" + number)) tints.delete(own);
+      row.className = "row own";
+      showChains();
+      interact();
+    });
+    const label = document.createElement("span");
+    label.textContent = `#${number} ${name}`;
+    label.title = [name, `${one.chains} chain${one.chains === 1 ? "" : "s"}`, fitText(one)].filter(Boolean).join(" · ");
+    const seen = document.createElement("input");
+    seen.type = "checkbox";
+    seen.checked = shows.get(id) !== "hidden";
+    seen.title = `Show #${number}`;
+    seen.setAttribute("aria-label", `Show #${number}`);
+    seen.addEventListener("change", () => showModel(number, seen.checked));
+    const out = document.createElement("button");
+    out.textContent = "×";
+    out.title = `Take #${number} out`;
+    out.setAttribute("aria-label", `Take #${number} out`);
+    out.addEventListener("click", () => removeModel(number));
+    row.append(input, label, seen, out);
+    rows.append(row);
+  }
+  const fits = models.map((one, index) => "fit" in one ? `#${index + 1}: ${fitText(one)}.` : "").filter(Boolean);
+  document.getElementById("modelsNote").textContent = fits.join(" ");
+}
+function showModel(number, on) {
+  // What its chains had of their own would be over it.
+  for (const own of [...shows.keys()]) if (own.endsWith("#" + number)) shows.delete(own);
+  if (!on) shows.set("*#" + number, "hidden");
+  showChains();
+  showModels();
+  refresh();
+}
 // A molecule written as SMILES, with a name after a space: `smiles:CCO
 // ethanol`. Nothing is fetched: the renderer gives it coordinates, as the
 // program does. Without the prefix a text is one by a character that no
 // ID has and SMILES does.
 const MOLECULE = /^smiles(2d)?:/i, LIKE_SMILES = /^[A-Za-z0-9@+\-\[\]()=#$%./\\*]*[()=#[\]@][^\s]*(\s|$)/;
-async function makeMolecule(written, prepare) {
+async function makeMolecule(written, how = {}) {
   if (fetching) return false;
   fetching = true;
   notice = "";
@@ -3589,25 +3779,19 @@ async function makeMolecule(written, prepare) {
   } finally { fetching = false; }
   if (!made.bytes) { notice = `not a molecule: ${made.why}`; setStatus(null); return false; }
   const [smiles, ...name] = written.replace(MOLECULE, "").trim().split(/\s+/);
-  fileBytes = made.bytes;
   // As the program names the picture (`fileName` in `src/molecule.zig`).
-  fileName = (name.join(" ") || smiles).slice(0, 64).replace(/[^A-Za-z0-9-]/g, "_") + ".mol";
-  sourceId = written;
-  fromPage = false;
-  component = "";
-  tints.clear();
-  shows.clear();
-  frameBytes = null;
-  frameName = "";
-  document.getElementById("assembly").value = "";
-  if (prepare) prepare();
-  load();
-  return true;
+  const called = (name.join(" ") || smiles).slice(0, 64).replace(/[^A-Za-z0-9-]/g, "_") + ".mol";
+  return take({ bytes: made.bytes, name: called, id: written }, how);
 }
-async function fetchEntry(given, prepare) {
+async function fetchEntry(given, how = {}) {
   const typed = String(given || "").trim();
-  if (MOLECULE.test(typed)) return makeMolecule(typed, prepare);
-  if (LIKE_SMILES.test(typed)) return makeMolecule("smiles:" + typed, prepare);
+  const refuse = why => { notice = why; setStatus(null); return false; };
+  const alone = `${typed} is a small molecule: structures are drawn together`;
+  if (how.add && !how.several && cannotAdd()) return refuse(cannotAdd());
+  if (MOLECULE.test(typed) || LIKE_SMILES.test(typed)) {
+    if (how.add) return refuse(alone);
+    return makeMolecule(MOLECULE.test(typed) ? typed : "smiles:" + typed, how);
+  }
   let id = typed.toLowerCase();
   // An archive's prefix says which it is.
   const prefix = /^(pdb|afdb|af|uniprot|ccd):/.exec(id);
@@ -3616,10 +3800,11 @@ async function fetchEntry(given, prepare) {
   // Without a prefix the length says which: see ID_RULE.
   if (prefix ? prefix[1] === "ccd" : COMPONENT.test(id)) {
     if (!COMPONENT.test(id)) { notice = `not a component ID: ${given}; one has one to three, or five, letters or digits, such as ccd:ATP`; setStatus(null); return false; }
-    return fetchComponent(id.toUpperCase(), prepare);
+    if (how.add) return refuse(alone);
+    return fetchComponent(id.toUpperCase(), how);
   }
   const model = prefix && prefix[1] === "pdb" ? null : ACCESSION.exec(id);
-  if (model) return fetchModel(model[1].toUpperCase(), prepare);
+  if (model) return fetchModel(model[1].toUpperCase(), how);
   if (prefix && prefix[1] !== "pdb") { notice = `not a UniProt accession: ${given}, such as afdb:P69905`; setStatus(null); return false; }
   if (!/^[0-9][a-z0-9]{3}$/.test(id)) { notice = `not an ID: ${given}. ${ID_RULE}`; setStatus(null); return false; }
   if (fetching) return false;
@@ -3643,19 +3828,7 @@ async function fetchEntry(given, prepare) {
   }
   fetching = false;
   if (!bytes) { notice = why; setStatus(null); return false; }
-  fileBytes = bytes;
-  fileName = id + ending;
-  sourceId = id;
-  fromPage = false;
-  component = "";
-  tints.clear();
-  shows.clear();
-  frameBytes = null;
-  frameName = "";
-  document.getElementById("assembly").value = "";
-  if (prepare) prepare();
-  load();
-  return true;
+  return take({ bytes, name: id + ending, id }, how);
 }
 
 // Links. The part of the address after # names the structure and the
@@ -3704,7 +3877,18 @@ async function openLink(hash) {
   if (read.ignored.length) notes.push(`not in the viewer: ${read.ignored.join(" ")}`);
   if ("id" in fields) {
     say("");
-    if (!(await fetchEntry(fields.id, prepare))) return fail(notice.replace(/^link not followed: /, "") || `cannot fetch ${fields.id}`);
+    // Several IDs are drawn together, and read once all are here.
+    const ids = MOLECULE.test(fields.id) ? [fields.id] : fields.id.split(",").map(id => id.trim()).filter(Boolean);
+    const several = ids.length > 1;
+    for (const [index, id] of ids.entries()) {
+      const how = index ? { add: true, hold: true, several } : { prepare, hold: several, several };
+      if (!(await fetchEntry(id, how))) {
+        const why = notice.replace(/^link not followed: /, "") || `cannot fetch ${id}`;
+        if (index) { more = []; load(); }
+        return fail(why);
+      }
+    }
+    if (several) load();
   } else {
     prepare();
     if (fileBytes) load();
@@ -3724,14 +3908,15 @@ function linkText() {
   const made = commandLine();
   // The size is the window's, not the view's.
   const options = made.options.filter(option => !/^--(width|height) /.test(option)).join(" ");
-  const parts = [];
-  if (sourceId) parts.push("id=" + encodeURIComponent(sourceId));
+  const parts = [], all = [sourceId, ...more.map(one => one.id || "")], known = all.every(Boolean);
+  if (known) parts.push("id=" + all.map(encodeURIComponent).join(","));
   if (options) parts.push("args=" + encodeURIComponent(options));
   // An assistant's page is on this computer for as long as it is open: the
   // link is to the viewer on the website then.
   const link = (INITIAL.assistant ? "https://n283t.github.io/zdepict/viewer/" : location.href.split("#")[0]) + (parts.length ? "#" + parts.join("&") : "");
   const notes = [];
-  if (!sourceId) notes.push(fromPage
+  if (!known && more.length) notes.push(`${modelNames().filter((name, index) => !all[index]).join(", ")} cannot go in a link: this link has the options and the view only`);
+  else if (!known) notes.push(fromPage
     ? `${fileName} is inside this page: the link shows it only where this same page is opened`
     : `${fileName} was opened from this computer, and a link cannot carry it: this link has the options and the view only, for a structure opened after it`);
   if (made.left.length) notes.push("not in the link: " + made.left.join("; "));
@@ -3754,22 +3939,20 @@ function copyLink() {
   if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(made.link).then(done, byHand);
   byHand();
 }
-async function openFiles(files) {
+async function openFiles(files, add) {
   const list = [...files];
-  const structure = list.find(file => !trajectoryName.test(file.name));
+  const structures = list.filter(file => !trajectoryName.test(file.name)), structure = structures[0];
   const trajectory = list.find(file => trajectoryName.test(file.name));
+  const refuse = why => { notice = why; setStatus(null); };
+  if (add && cannotAdd()) return refuse(cannotAdd());
+  if (trajectory && (structures.length > 1 || (add && structure) || (!structure && more.length))) return refuse("a trajectory goes with one structure alone");
+  if (structures.length + (add ? more.length + 1 : 0) > 64) return refuse("64 structures are drawn together at most");
   if (!structure && !fileBytes) { setStatus(`open the structure before its trajectory ${trajectory.name}`); return; }
   if (structure) {
-    fileBytes = new Uint8Array(await structure.arrayBuffer());
-    fileName = structure.name;
-    sourceId = "";
-    fromPage = false;
-    component = "";
-    // Another file has other chains.
-    tints.clear();
-    shows.clear();
-    frameBytes = null;
-    frameName = "";
+    const read = [];
+    for (const file of structures) read.push({ bytes: new Uint8Array(await file.arrayBuffer()), name: file.name, id: "" });
+    for (const [index, one] of read.entries()) take(one, { add: add || index > 0, hold: true, keepAssembly: true });
+    if (add) trial = read.length;
   }
   if (trajectory) {
     frameBytes = new Uint8Array(await trajectory.arrayBuffer());
@@ -3825,7 +4008,7 @@ async function serve(job) {
     notice = "";
     if (job.id) {
       say("");
-      if (!(await fetchEntry(job.id))) return { error: notice || "another entry is being fetched" };
+      if (!(await fetchEntry(job.id, { add: !!job.add }))) return { error: notice || "another entry is being fetched" };
     } else {
       const files = [];
       for (const [index, name] of job.files.entries()) {
@@ -3834,9 +4017,12 @@ async function serve(job) {
         if (!got.ok) return { error: `the page could not read ${name}` };
         files.push(new File([await got.blob()], name));
       }
-      await openFiles(files);
+      notice = "";
+      await openFiles(files, !!job.add);
+      if (notice) return { error: notice };
     }
     await idle();
+    if (job.add && /^cannot add /.test(notice)) return { error: notice };
     if (!hasModel) return { error: statusLine.textContent || "it could not be read" };
     return stateNow();
   }
@@ -3872,10 +4058,11 @@ async function stateNow() {
   if (!hasModel) return { open: false, note: statusLine.textContent || "no structure is open" };
   const made = commandLine(), link = linkText(), list = (await askRenderer("list", "")).trimEnd().split("\n");
   const state = {
-    open: true, file: fileName, id: sourceId || undefined, atoms: info.atoms,
+    open: true, file: fileName, id: sourceId || undefined,
+    together: models.length ? models.map((one, index) => ({ model: "#" + (index + 1), file: modelNames()[index], laid_over_the_first: "fit" in one ? fitText(one) : undefined })) : undefined, atoms: info.atoms,
     holds: list.slice(0, 60), more: list.length > 60 ? `${list.length - 60} lines more: the command list` : undefined,
     chain_ids: document.getElementById("chain_ids").value,
-    picked: picked ? { residue: `${picked.component} ${picked.number}`, chain: picked.chain } : null,
+    picked: picked ? { residue: `${picked.component} ${picked.number}`, chain: picked.chain, model: picked.model || undefined } : null,
     view: { rotate: turnedBy(), zoom: Math.round(zoom * 1000) / 1000, pan: pan.map(value => Math.round(value * 1000) / 1000), page: viewSize() },
     note: notice || undefined, command: made.text, link: link.link, link_note: link.note || undefined,
   };
@@ -5202,12 +5389,14 @@ function answered(m) {
     asked.delete(m.serial);
     if (waiting) waiting(m.kind === "list" ? m.text : m.found);
   } else if (m.kind === "chains") {
-    if (m.serial === chainsFor) { chains = m.chains; showChains(); }
+    if (m.serial === chainsFor) { chains = m.chains; showChains(); showModels(); }
   } else if (m.kind === "started") {
     names = m.names;
     wire();
     if (DATA_BASE64.length > 0) {
-      fileBytes = fromBase64(DATA_BASE64);
+      const [first, ...rest] = DATA_BASE64.split(",");
+      fileBytes = fromBase64(first);
+      more = rest.map((data, index) => ({ bytes: fromBase64(data), name: (INITIAL.with || [])[index] || `#${index + 2}`, id: "", fromPage: true }));
       fromPage = true;
       // A molecule the page was written with can be made again anywhere.
       sourceId = INITIAL.id || "";
@@ -5249,12 +5438,27 @@ function answered(m) {
       } else fps.value = [...fps.options].some(option => option.value === fpsWas) ? fpsWas : "24";
     }
     if (menu === "save") showSave();
+    if (!m.ok && trial) {
+      // What was added goes again, and the rest is as it was.
+      const name = modelNames()[m.at] || "it";
+      more.length -= Math.min(trial, more.length);
+      trial = 0;
+      if (!more.length) renameChains(id => id.replace(/#1$/, ""));
+      refusal = `cannot add ${name}: ${explain(m.message)}`;
+      load();
+      return;
+    }
+    trial = 0;
+    models = m.ok ? m.models : [];
+    chains = [];
+    chainsFor = "";
+    showModels();
     if (!m.ok) {
       info = null;
       context.clearRect(0, 0, canvas.width, canvas.height);
       // A browser gives the renderer four gigabytes at most, and an entry of
       // millions of atoms needs more than that to read.
-      setStatus(m.message === "OutOfMemory" ? `${fileName} is too large for the browser: draw it with the zdepict command` : `cannot read ${fileName}: ${m.message}`);
+      setStatus(m.message === "OutOfMemory" ? `${fileName} is too large for the browser: draw it with the zdepict command` : `cannot read ${modelNames()[m.at || 0]}: ${explain(m.message)}`);
       return;
     }
     if (m.note) {
@@ -5267,11 +5471,15 @@ function answered(m) {
     } else if (m.uprightMissing) {
       notice = m.uprightMissing === alongAxis() ? `the ${m.uprightMissing}-fold axis is looked down: it cannot stand up as well`
         : `${fileName} has no ${m.uprightMissing}-fold axis to stand up`;
-    } else notice = "";
+    } else {
+      const apart = models.map((one, index) => "fit" in one && !one.fit ? modelNames()[index] : "").filter(Boolean);
+      notice = refusal || (apart.length ? `${apart.join(", ")}: no chain is like one of ${fileName}, so it is where its file has it` : "");
+    }
+    refusal = "";
     info = m.info;
     picked = null;
     hideTag();
-    document.title = fileName + " · zdepict";
+    document.title = modelNames().slice(0, 3).join(" + ") + (more.length > 2 ? " …" : "") + " · zdepict";
     // The view a page or a link was written with, the first time; else
     // the usual one.
     if (pendingView) {
@@ -5455,7 +5663,7 @@ function wire() {
   });
   document.getElementById("pocket").addEventListener("change", refresh);
   // The other ids name other chains: what was chosen by id goes.
-  document.getElementById("chain_ids").addEventListener("change", () => { tints.clear(); shows.clear(); askChains(); });
+  document.getElementById("chain_ids").addEventListener("change", () => { renameChains(id => id.startsWith("*") ? id : null); askChains(); });
   // The settings the page opens with, and goes back to.
   const defaults = () => {
     for (const name of controls) {
@@ -5540,7 +5748,7 @@ function wire() {
     assembly.value = startWith.assembly || "";
     // These are read with the file, as the assembly is.
     let read = was.trim() !== assembly.value.trim();
-    for (const [id, key] of [["upright", "upright"], ["waters", "waters"], ["watersBuried", "waters_buried"]]) {
+    for (const [id, key] of [["superpose", "superpose"], ["upright", "upright"], ["waters", "waters"], ["watersBuried", "waters_buried"]]) {
       const box = document.getElementById(id), wanted = !!startWith[key] || (id === "waters" && (startWith.waters_within > 0 || !!startWith.waters_buried || !!startWith.waters_where));
       if (box.checked !== wanted) read = true;
       box.checked = wanted;
@@ -5599,13 +5807,17 @@ function wire() {
     else if (event.key === "/") { event.preventDefault(); setBare(false); document.getElementById("command").focus(); }
     else if (event.key === "?") { event.preventDefault(); openHelp(); }
   });
-  document.getElementById("openFile").addEventListener("click", () => document.getElementById("file").click());
+  let adding = false;
+  document.getElementById("openFile").addEventListener("click", () => { adding = false; document.getElementById("file").click(); });
+  document.getElementById("addFile").addEventListener("click", () => { adding = !!fileBytes; document.getElementById("file").click(); });
+  document.getElementById("pdbAdd").addEventListener("click", () => fetchEntry(document.getElementById("pdbId").value, { add: !!fileBytes }));
+  document.getElementById("superpose").addEventListener("change", load);
   document.getElementById("fetchFrom").addEventListener("change", showArchive);
   document.getElementById("emptyGo").addEventListener("click", () => fetchEntry(document.getElementById("emptyId").value));
   document.getElementById("emptyId").addEventListener("keydown", event => { if (event.key === "Enter") fetchEntry(event.target.value); });
   document.getElementById("pdbGo").addEventListener("click", () => fetchEntry(document.getElementById("pdbId").value));
   document.getElementById("pdbId").addEventListener("keydown", event => { if (event.key === "Enter") fetchEntry(event.target.value); });
-  document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files); event.target.value = ""; });
+  document.getElementById("file").addEventListener("change", event => { if (event.target.files.length) openFiles(event.target.files, adding); event.target.value = ""; });
   document.getElementById("snap").addEventListener("click", () => {
     saveBase = "";
     snapshot();

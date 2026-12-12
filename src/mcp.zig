@@ -272,7 +272,7 @@ fn respond(bridge: *Bridge, request: *std.http.Server.Request) !void {
             var path: [64]u8 = undefined;
             var out: Io.Writer.Allocating = .init(gpa);
             defer out.deinit();
-            try html.write(&out.writer, "", "", .{ .assistant = try std.fmt.bufPrint(&path, "/{s}/page/{d}", .{ &bridge.token, page }) });
+            try html.write(&out.writer, "", &.{}, "", .{ .assistant = try std.fmt.bufPrint(&path, "/{s}/page/{d}", .{ &bridge.token, page }) });
             try send(request, .ok, "text/html; charset=utf-8", out.written());
         },
         .next => |page| {
@@ -384,6 +384,7 @@ const tools = .{
                 .path = .{ .type = "string", .description = "A file on this computer: PDBx/mmCIF, BinaryCIF, PDB, GROMACS .gro, SDF/molfile, MOL2 or XYZ, plain or compressed with gzip or Zstandard. An absolute path is safest." },
                 .id = .{ .type = "string", .description = "An entry for the browser to fetch from its public archive: a PDB ID (4hhb), a UniProt accession for its AlphaFold model (P69905), or a chemical component (ATP, ccd:A1BJI). Or a molecule written as SMILES, which is given a 3D shape and not fetched: smiles:CCO, with a name after a space where it has one; smiles2d:CCO draws it flat." },
                 .trajectory = .{ .type = "string", .description = "An .xtc, .trr or .dcd file of the structure at path, or of the one that is open when path and id are left out." },
+                .add = .{ .type = "boolean", .description = "Draw it together with what is open, as structure #2, #3 and on, instead of in its place. The command align then lays them over the first. Default false." },
                 .picture = .{ .type = "boolean", .description = "Also return a picture of it. Default false." },
             },
             .additionalProperties = false,
@@ -398,6 +399,7 @@ const tools = .{
         \\  style cartoon | surface | backbone | atoms, look toon | soft | hatch | sticker, color chain | element | plddt (a wrong value is answered with the list of right ones)
         \\  paint /A:10-20 orange, sticks within 4 of :HEM, stylewhere /B surface, chaincolor A #4a7cd0, chainstyle B hidden, through 0.4 (see-through surface), background white
         \\  focus :HEM (centre and enlarge; of several copies name one by its chain, /E), focus off, turn 0,90,0 (degrees, as seen), zoom 2, reset, defaults, clear
+        \\  add 1hho (another structure together with what is open), align (each laid over the first, with the RMSD), hide #2, show #2, remove 2, chaincolor *#2 red; in a selection #2/A is chain A of the second
         \\  residues within 4 of :HEM (names them), list (chains, ligands, assemblies), assembly 1, frame 10, spin on
         \\  where fog, where look hatch, where chain A, where snapshot (opens the panel with that control and highlights it for the user; where alone lists every control, where off ends it)
         \\  help (every command, and how selections are written), help transparent (the controls and commands for something, by any words)
@@ -692,7 +694,7 @@ fn call(bridge: *Bridge, arena: Allocator, tool: Tool, given: ?Value) !Result {
 
 fn act(bridge: *Bridge, arena: Allocator, tool: Tool, given: ?Value) !Result {
     const allowed: []const []const u8 = switch (tool) {
-        .open_structure => &.{ "path", "id", "trajectory", "picture" },
+        .open_structure => &.{ "path", "id", "trajectory", "add", "picture" },
         .run_commands => &.{ "commands", "picture" },
         .get_state => &.{},
         .get_picture => &.{"size"},
@@ -742,10 +744,16 @@ fn open(bridge: *Bridge, arena: Allocator, given: ?Value) !Result {
         text.* = if (string(value)) |found| if (found.len > 0) found else null else null;
     }
     const path, const id, const trajectory = texts;
+    const add = if (field(given, "add")) |value| switch (value) {
+        .bool => |on| on,
+        .null => false,
+        else => return .wrong(arena, "add is true or false", .{}),
+    } else false;
+    if (add and trajectory != null) return .wrong(arena, "a trajectory goes with one structure alone: leave out add", .{});
     if (path != null and id != null) return .wrong(arena, "give path or id, not both", .{});
     if (id) |wanted| {
         if (trajectory != null) return .wrong(arena, "a trajectory goes with a path: open the entry first, then its trajectory alone", .{});
-        return told(bridge, arena, try bridge.ask(arena, "\"kind\":\"open\",\"id\":{f}", .{std.json.fmt(wanted, .{})}));
+        return told(bridge, arena, try bridge.ask(arena, "\"kind\":\"open\",\"add\":{},\"id\":{f}", .{ add, std.json.fmt(wanted, .{}) }));
     }
     if (path == null and trajectory == null) return .wrong(arena, "give a path or an id", .{});
     var names: [2][]const u8 = .{ "", "" };
@@ -760,7 +768,7 @@ fn open(bridge: *Bridge, arena: Allocator, given: ?Value) !Result {
         name.* = std.fs.path.basename(from);
         try bridge.keep(index, name.*, bytes);
     }
-    return told(bridge, arena, try bridge.ask(arena, "\"kind\":\"open\",\"files\":{f}", .{std.json.fmt(names, .{})}));
+    return told(bridge, arena, try bridge.ask(arena, "\"kind\":\"open\",\"add\":{},\"files\":{f}", .{ add, std.json.fmt(names, .{}) }));
 }
 
 /// The page's answer as it is, or the error it tells of.

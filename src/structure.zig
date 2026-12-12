@@ -278,6 +278,14 @@ pub const Alternate = struct {
     }
 };
 
+/// One of several structures made into one.
+pub const Model = struct {
+    /// The ordinal of its first chain.
+    start: u32,
+    id: []const u8,
+    title: []const u8,
+};
+
 pub const Structure = struct {
     arena: std.heap.ArenaAllocator,
     /// The residues of the file with alternate locations.
@@ -313,6 +321,9 @@ pub const Structure = struct {
     /// mmCIF and BinaryCIF only.
     id: []const u8 = "",
     title: []const u8 = "",
+    /// Of several structures made into one (`models.merge`): what each was.
+    /// `asym_names` then has a name for every ordinal.
+    models: []Model = &.{},
     /// Every assembly of the file, in its order, whichever was read.
     assemblies: []Assembly = &.{},
     /// By chain ordinal: the place of the polymer chain round the axis the
@@ -400,8 +411,16 @@ pub const Structure = struct {
 
     /// The copy of an assembly the chain with this ordinal is in, counted
     /// from 1 in the order the assembly's operators make the copies; 1 for
-    /// the deposited coordinates.
+    /// the deposited coordinates. Of several structures drawn together it
+    /// is which of them.
     pub fn copyOf(self: *const Structure, ordinal: u32) u32 {
+        if (self.models.len > 0) {
+            var model: u32 = 0;
+            for (self.models) |one| {
+                if (one.start <= ordinal) model += 1;
+            }
+            return @max(model, 1);
+        }
         if (self.asym_names.len == 0) return 1;
         return @intCast(ordinal / self.asym_names.len + 1);
     }
@@ -409,6 +428,7 @@ pub const Structure = struct {
     /// How many copies of its chains the structure holds: those of an
     /// assembly, or 1.
     pub fn copyCount(self: *const Structure) u32 {
+        if (self.models.len > 0) return @intCast(self.models.len);
         var most: u32 = 0;
         for (self.chains) |chain| most = @max(most, chain.ordinal);
         if (self.atoms.len > 0) most = @max(most, self.atoms[self.atoms.len - 1].chain);

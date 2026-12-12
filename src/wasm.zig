@@ -105,6 +105,9 @@ const Slot = enum(usize) {
     /// Read when a file is loaded: a chemical component's coordinates
     /// (`--component-coords`), 0 ideal and 1 model.
     component_coords,
+    /// Read when files are loaded: lay the others over the first
+    /// (`--align`).
+    superpose,
     /// f32 from here on.
     outline,
     fog,
@@ -145,6 +148,11 @@ var loaded: ?zdepict.Loaded = null;
 var surfaces: zdepict.surface.Cache = .{ .gpa = gpa };
 /// Text of the loaded file, for rebuilding it in another frame.
 var source: []u8 = &.{};
+/// The text of the structures to be drawn together with the next file that
+/// is loaded (`zs_with_add`).
+var others: std.ArrayList([]u8) = .empty;
+/// Which of the files `zs_load` was given could not be read.
+var failed_at: usize = 0;
 
 const Frames = struct {
     count: usize,
@@ -452,6 +460,7 @@ export fn zs_frames(ptr: [*]const u8, len: usize) u32 {
 /// ensemble), its trajectory. Returns their number, or 0.
 export fn zs_models() u32 {
     if (loaded == null or source.len == 0) return 0;
+    if (loaded.?.subject == .entry and loaded.?.subject.entry.models.len > 0) return 0;
     readModels() catch return 0;
     return @intCast(frames.?.count);
 }
@@ -794,11 +803,17 @@ export fn zs_residues(ptr: [*]const u8, len: usize) usize {
     return report.written().len;
 }
 
+/// Of several structures drawn together, which one the chain `ordinal` is
+/// of, from 1; else 0.
+fn modelOf(model: *const zdepict.structure.Structure, ordinal: u32) u32 {
+    return if (model.models.len > 0) model.copyOf(ordinal) else 0;
+}
+
 fn writeResidues(text: []const u8) !void {
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const Named = struct { chain: []const u8, name: []const u8, number: i32, insertion: []const u8, atoms: usize };
+    const Named = struct { chain: []const u8, name: []const u8, number: i32, insertion: []const u8, atoms: usize, model: u32 };
     var list: std.ArrayList(Named) = .empty;
     var residues: usize = 0;
     var atoms: usize = 0;
@@ -823,6 +838,7 @@ fn writeResidues(text: []const u8) !void {
                         .number = atom.number,
                         .insertion = if (atom.insertion == ' ') "" else (&atom.insertion)[0..1],
                         .atoms = 0,
+                        .model = modelOf(model, atom.chain),
                     });
                 }
                 if (residues <= most_residues) list.items[list.items.len - 1].atoms += 1;
@@ -869,7 +885,9 @@ var chains_text: std.ArrayList(u8) = .empty;
 /// JSON: the polymer chains of what is loaded, one entry for each
 /// `label_asym_id` in order, with the number of residues under that id and
 /// the colour (`rrggbb`) the palette and colouring in the slots give the
-/// chain when none is chosen for it. Its length is `zs_chains_len`.
+/// chain when none is chosen for it. Of several structures drawn together
+/// each has its own chains: their ids end in its number, `A#2`, which is
+/// the entry's `model`. Its length is `zs_chains_len`.
 export fn zs_chains() [*]const u8 {
     chains_text.clearRetainingCapacity();
     writeChains() catch {
@@ -894,14 +912,23 @@ fn writeChains() !void {
     draw.chain_colors = &.{};
     draw.mark = null;
     const scheme = zdepict.style.Scheme.init(draw, model, .cartoon);
-    var seen: std.StringHashMapUnmanaged(usize) = .empty;
+    const Key = struct { u32, []const u8 };
+    const Same = struct {
+        pub fn hash(_: @This(), key: Key) u64 {
+            return std.hash.Wyhash.hash(key[0], key[1]);
+        }
+        pub fn eql(_: @This(), a: Key, b: Key) bool {
+            return a[0] == b[0] and std.mem.eql(u8, a[1], b[1]);
+        }
+    };
+    var seen: std.HashMapUnmanaged(Key, usize, Same, std.hash_map.default_max_load_percentage) = .empty;
     defer seen.deinit(gpa);
     var counts: std.ArrayList(usize) = .empty;
     defer counts.deinit(gpa);
     var first: std.ArrayList(usize) = .empty;
     defer first.deinit(gpa);
     for (model.chains, 0..) |chain, index| {
-        const entry = try seen.getOrPut(gpa, chain.id(draw.chain_ids));
+        const entry = try seen.getOrPut(gpa, .{ modelOf(model, chain.ordinal), chain.id(draw.chain_ids) });
         if (!entry.found_existing) {
             entry.value_ptr.* = counts.items.len;
             try counts.append(gpa, 0);
@@ -916,8 +943,11 @@ fn writeChains() !void {
         const id = chain.id(draw.chain_ids);
         if (id.len > 64 or std.mem.indexOfAny(u8, id, "\"\\") != null) continue;
         const rgb = scheme.chain(chain, index);
-        const text = try std.fmt.bufPrint(&buffer, "{s}{{\"id\":\"{s}\",\"residues\":{d},\"color\":\"{x:0>2}{x:0>2}{x:0>2}\"}}", .{
-            if (i > 0 and chains_text.items.len > 1) "," else "", id, count, rgb[0], rgb[1], rgb[2],
+        const in = modelOf(model, chain.ordinal);
+        var tail_buffer: [12]u8 = undefined;
+        const tail = if (in > 0) try std.fmt.bufPrint(&tail_buffer, "#{d}", .{in}) else "";
+        const text = try std.fmt.bufPrint(&buffer, "{s}{{\"id\":\"{s}{s}\",\"model\":{d},\"residues\":{d},\"color\":\"{x:0>2}{x:0>2}{x:0>2}\"}}", .{
+            if (i > 0 and chains_text.items.len > 1) "," else "", id, tail, in, count, rgb[0], rgb[1], rgb[2],
         });
         try chains_text.appendSlice(gpa, text);
     }
@@ -1026,7 +1056,43 @@ export fn zs_slot_count() usize {
     return slot_count;
 }
 
-/// Reads a file. `assembly` and `component` may be empty. Returns 1 on
+/// Forgets the files of `zs_with_add`.
+export fn zs_with_clear() void {
+    for (others.items) |text| gpa.free(text);
+    others.clearRetainingCapacity();
+}
+
+/// Adds a file to be drawn together with the one `zs_load` reads next.
+/// Returns 1 on success; on failure `zs_message` says why.
+export fn zs_with_add(ptr: [*]const u8, len: usize) u32 {
+    const text = zdepict.input.decode(gpa, ptr[0..len]) catch |err| {
+        message = @errorName(err);
+        return 0;
+    };
+    others.append(gpa, text) catch {
+        gpa.free(text);
+        message = "OutOfMemory";
+        return 0;
+    };
+    return 1;
+}
+
+/// After a `zs_load` that failed: which file it was, 0 for the one given
+/// to it and from 1 those added.
+export fn zs_failed_at() usize {
+    return failed_at;
+}
+
+/// What the page is given again and again, read with the files added.
+fn loadAll(text: []const u8, reading: zdepict.Options) zdepict.LoadError!zdepict.Loaded {
+    const sources = try gpa.alloc([]const u8, 1 + others.items.len);
+    defer gpa.free(sources);
+    sources[0] = text;
+    for (sources[1..], others.items) |*to, other| to.* = other;
+    return zdepict.loadSeveral(gpa, sources, reading, &failed_at);
+}
+
+/// Reads a file, and those of `zs_with_add` with it. `assembly` and `component` may be empty. Returns 1 on
 /// success; on failure `zs_message` says why.
 export fn zs_load(
     ptr: [*]const u8,
@@ -1044,6 +1110,7 @@ export fn zs_load(
     dropFrames();
     gpa.free(source);
     source = &.{};
+    failed_at = 0;
     const text = zdepict.input.decode(gpa, ptr[0..len]) catch |err| {
         message = @errorName(err);
         return 0;
@@ -1058,6 +1125,7 @@ export fn zs_load(
         .assembly = if (assembly_len > 0) assembly_ptr[0..assembly_len] else null,
         .component = if (component_len > 0) component_ptr[0..component_len] else null,
         .hydrogens = int(.hydrogens) != 0,
+        .superpose = int(.superpose) != 0,
         .upright = int(.upright) != 0,
         .waters = int(.waters) != 0,
         .waters_within = if (int(.waters) != 0 and within > 0) @min(within, 100) else null,
@@ -1085,7 +1153,7 @@ export fn zs_load(
     // A structure with no axis of the order asked for is still shown, in
     // the usual view; `zs_message` says that there was none.
     var axis_missing = false;
-    loaded = zdepict.load(gpa, text, reading) catch |err| retry: {
+    loaded = loadAll(text, reading) catch |err| retry: {
         if (err != error.NoSymmetryAxis) {
             message = @errorName(err);
             return 0;
@@ -1095,7 +1163,7 @@ export fn zs_load(
             upright_missing = true;
             reading.upright_axis = null;
             reading.axis_end = null;
-            if (zdepict.load(gpa, text, reading)) |found| break :retry found else |again| {
+            if (loadAll(text, reading)) |found| break :retry found else |again| {
                 if (again != error.NoSymmetryAxis) {
                     message = @errorName(again);
                     return 0;
@@ -1104,7 +1172,7 @@ export fn zs_load(
         }
         axis_missing = true;
         reading.along = null;
-        break :retry zdepict.load(gpa, text, reading) catch |again| {
+        break :retry loadAll(text, reading) catch |again| {
             message = @errorName(again);
             return 0;
         };
@@ -1242,8 +1310,8 @@ export fn zs_pick(x: f32, y: f32, width: u32, height: u32, fresh: u32, hover: u3
     if (hover == 0) mark = found.atom;
     var pick_name: [48]u8 = undefined;
     var pick_chain: [48]u8 = undefined;
-    const text = std.fmt.bufPrint(&pick_buffer, "{{\"component\":\"{s}\",\"number\":{d},\"chain\":\"{s}\",\"hetero\":{},\"at\":[{d:.1},{d:.1}],\"reach\":{d:.1}}}", .{
-        jsonText(&pick_name, found.component), found.number, jsonText(&pick_chain, found.chain), found.hetero, found.at[0], found.at[1], found.reach,
+    const text = std.fmt.bufPrint(&pick_buffer, "{{\"component\":\"{s}\",\"number\":{d},\"chain\":\"{s}\",\"model\":{d},\"hetero\":{},\"at\":[{d:.1},{d:.1}],\"reach\":{d:.1}}}", .{
+        jsonText(&pick_name, found.component), found.number, jsonText(&pick_chain, found.chain), modelOf(&subject.subject.entry, subject.subject.entry.atoms[found.atom].chain), found.hetero, found.at[0], found.at[1], found.reach,
     }) catch return 0;
     pick_len = text.len;
     return pick_len;
@@ -1412,6 +1480,61 @@ fn hasNucleic(subject: *const zdepict.Loaded) bool {
 
 export fn zs_info_len() usize {
     return info_len;
+}
+
+/// JSON: of several structures drawn together, one entry for each in
+/// order, with its `id`, the number of its `chains` and, where it was to be
+/// laid over the first, `fit`: the chains superposed, how many `pairs` of
+/// residues were aligned and how many `kept`, and the `rmsd` of these and
+/// of `all`; `null` where nothing in it is like the first. Empty for one
+/// structure. Returns the length; it is at `zs_report`.
+export fn zs_models_json() usize {
+    report.clearRetainingCapacity();
+    writeModels() catch {
+        report.clearRetainingCapacity();
+        report.writer.writeAll("[]") catch {};
+    };
+    return report.written().len;
+}
+
+fn writeModels() !void {
+    const w = &report.writer;
+    const subject = &(loaded orelse return w.writeAll("[]"));
+    const entry = switch (subject.subject) {
+        .entry => |*entry| entry,
+        .compound => return w.writeAll("[]"),
+    };
+    const ids = enumOf(zdepict.structure.ChainIds, .chain_ids);
+    var json: std.json.Stringify = .{ .writer = w };
+    try json.beginArray();
+    for (entry.models, 1..) |one, number| {
+        var chains: usize = 0;
+        var first: usize = entry.chains.len;
+        for (entry.chains, 0..) |chain, i| {
+            if (entry.copyOf(chain.ordinal) != number) continue;
+            first = @min(first, i);
+            chains += 1;
+        }
+        try json.beginObject();
+        try json.objectField("id");
+        try json.write(one.id);
+        try json.objectField("chains");
+        try json.write(chains);
+        if (number > 1 and subject.fits.len >= number - 1) {
+            try json.objectField("fit");
+            if (subject.fits[number - 2]) |fit| try json.write(.{
+                .chain = entry.chains[first + fit.moving].id(ids),
+                .on = entry.chains[fit.fixed].id(ids),
+                .pairs = fit.aligned,
+                .kept = fit.kept,
+                .rmsd = fit.rmsd,
+                .all = fit.rmsd_all,
+                .identity = fit.identity,
+            }) else try json.write(null);
+        }
+        try json.endObject();
+    }
+    try json.endArray();
 }
 
 /// What `zs_molecule` made or, where it made nothing, why; kept until the

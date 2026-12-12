@@ -97,11 +97,14 @@ pub const ColorBy = enum {
     hydrophobicity,
     /// A colour for each kind of amino acid and nucleotide.
     residue,
+    /// A colour for each of several structures drawn together, and for each
+    /// copy of an assembly.
+    model,
 
     /// Whether residues of one chain differ in colour.
     pub fn perResidue(self: ColorBy) bool {
         return switch (self) {
-            .auto, .chain, .entity, .element => false,
+            .auto, .chain, .entity, .element, .model => false,
             .ss, .rainbow, .plddt, .bfactor, .hydrophobicity, .residue => true,
         };
     }
@@ -525,15 +528,19 @@ pub const Options = struct {
 
 /// How closely `name`, a chain as an option names it, names the chain
 /// with id `id` in copy `copy` of an assembly: `A#2` names the second copy
-/// of chain A alone (2), `A` every copy of it (1), any other name none
-/// (0). A chain id holds no `#`, so the two cannot be confused.
+/// of chain A alone (3), `A` every copy of it (2), any other name none
+/// (0). A chain id holds no `#`, so the two cannot be confused. `*#2` names
+/// every chain of the second copy, less closely than any of those that
+/// name the chain. Copies are also what several structures drawn together
+/// are to each other (`Structure.copyOf`).
 pub fn chainMatch(name: []const u8, id: []const u8, copy: u32) u2 {
     if (std.mem.indexOfScalar(u8, name, '#')) |at| {
-        if (!std.mem.eql(u8, name[0..at], id)) return 0;
+        const all = std.mem.eql(u8, name[0..at], "*");
+        if (!all and !std.mem.eql(u8, name[0..at], id)) return 0;
         const asked = std.fmt.parseInt(u32, name[at + 1 ..], 10) catch return 0;
-        return if (asked == copy) 2 else 0;
+        return if (asked != copy) 0 else if (all) 1 else 3;
     }
-    return if (std.mem.eql(u8, name, id)) 1 else 0;
+    return if (std.mem.eql(u8, name, id)) 2 else 0;
 }
 
 test "a water is scaled by its own scale where one is given, else as a ligand" {
@@ -550,10 +557,12 @@ test "a water is scaled by its own scale where one is given, else as a ligand" {
 }
 
 test "a chain is named for every copy or for one" {
-    try std.testing.expectEqual(@as(u2, 1), chainMatch("A", "A", 3));
-    try std.testing.expectEqual(@as(u2, 2), chainMatch("A#3", "A", 3));
+    try std.testing.expectEqual(@as(u2, 2), chainMatch("A", "A", 3));
+    try std.testing.expectEqual(@as(u2, 3), chainMatch("A#3", "A", 3));
     try std.testing.expectEqual(@as(u2, 0), chainMatch("A#2", "A", 3));
     try std.testing.expectEqual(@as(u2, 0), chainMatch("B#3", "A", 3));
+    try std.testing.expectEqual(@as(u2, 1), chainMatch("*#3", "A", 3));
+    try std.testing.expectEqual(@as(u2, 0), chainMatch("*#2", "A", 3));
     const styles = [_]ChainStyle{ .{ .asym = "*", .style = null }, .{ .asym = "A", .style = .cartoon }, .{ .asym = "A#2", .style = .surface } };
     const options: Options = .{ .chain_styles = &styles };
     try std.testing.expectEqual(@as(?Style, .cartoon), options.chainStyle("A", 1, .atoms));
@@ -623,6 +632,7 @@ const color_samples = blk: {
         const colors: []const Rgb = switch (by) {
             .auto => &.{},
             .chain => palettes.default[0..5],
+            .model => &.{ palettes.default[0], palettes.default[1], palettes.default[2] },
             .entity => &.{ palettes.default[0], palettes.default[0], palettes.default[1], palettes.default[1], palettes.default[2] },
             .ss => &.{ ssColor(.helix, .protein), ssColor(.strand, .protein), ssColor(.coil, .protein) },
             .rainbow => &.{ rainbow(0), rainbow(0.25), rainbow(0.5), rainbow(0.75), rainbow(1) },
@@ -873,6 +883,8 @@ pub fn bLevel(range: [2]f32, b_factor: f32) f32 {
 /// Colour choices resolved against one structure.
 pub const Scheme = struct {
     by: ColorBy,
+    /// Chains take the colour of the structure, or the copy, they are in.
+    by_model: bool = false,
     palette: Palette,
     /// The atom whose residue or group is highlighted.
     mark: ?structure.Atom = null,
@@ -973,11 +985,12 @@ pub const Scheme = struct {
         var resolved: ColorBy = options.color;
         if (resolved == .auto) {
             // A silhouette is one flat colour a body.
-            resolved = if (options.look == .silhouette) .chain else if (by_atom) .element else if (chosen == .putty) .bfactor else if (s.chains.len > 1) .chain else .rainbow;
+            resolved = if (options.look == .silhouette) .chain else if (by_atom) .element else if (chosen == .putty) .bfactor else if (s.models.len > 1) .model else if (s.chains.len > 1) .chain else .rainbow;
         }
         if (resolved == .element and !chosen.atomic()) resolved = .chain;
         var scheme: Scheme = .{
             .by = resolved,
+            .by_model = resolved == .model or (s.models.len > 1 and (options.color == .auto or options.color == .element)),
             .palette = options.palette,
             .chain_colors = options.chain_colors,
             .ring_colors = options.ring_colors,
@@ -1032,6 +1045,9 @@ pub const Scheme = struct {
 
     pub fn chain(self: Scheme, c: structure.Chain, chain_index: usize) Rgb {
         if (self.given(c)) |rgb| return rgb;
+        if (self.by_model) {
+            if (self.model) |model| return paletteColor(self.palette, model.copyOf(c.ordinal) - 1);
+        }
         return paletteColor(self.palette, if (self.by == .entity) c.entity else chain_index);
     }
 
@@ -1058,7 +1074,7 @@ pub const Scheme = struct {
         // A colour chosen for the chain is over every colouring.
         if (self.given(c)) |rgb| return rgb;
         return switch (self.by) {
-            .auto, .chain, .entity, .element => self.chain(c, chain_index),
+            .auto, .chain, .entity, .element, .model => self.chain(c, chain_index),
             .ss => ssColor(r.ss, r.kind),
             .rainbow => rainbow(if (c.residues.len > 1)
                 @as(f32, @floatFromInt(index)) / @as(f32, @floatFromInt(c.residues.len - 1))

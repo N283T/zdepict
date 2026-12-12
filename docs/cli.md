@@ -69,6 +69,18 @@ Output:
 What to draw:
       --assembly <id>     Draw this biological assembly instead of the
                           deposited coordinates
+      --with <file>       Draw this structure together with the input;
+                          may be repeated. Each is coloured apart
+                          (--color model) and drawn where its file
+                          has it. The input is #1, the first of these
+                          #2: '#2/A' selects chain A of it, and 'A#2'
+                          or '*#2' names its chain A or all its
+                          chains in --chain-color and --chain-style
+      --align             Lay each structure of --with over the input,
+                          by the chains whose sequences and secondary
+                          structure are most alike. -v says how well
+                          they fit. For one that is to be measured,
+                          align the files beforehand
       --component <id>    Draw this chemical component of a dictionary
                           file, or 'all' for every one (default: the
                           first)
@@ -113,10 +125,12 @@ Drawing:
                           nucleic acid are drawn (default: rods; rings
                           fills the sugar and the rings of each base)
       --color <name>      auto, chain, entity, ss, rainbow, plddt,
-                          element, bfactor, hydrophobicity or residue
+                          element, bfactor, hydrophobicity, residue
+                          or model
                           (default: auto; chain for several chains,
                           rainbow for one, element for sticks and
-                          balls, bfactor for putty)
+                          balls, bfactor for putty, model with
+                          --with)
       --palette <name>    default, pastel, vivid, earth or colorblind
       --chain-color <id>=<hex>
                           Give a chain a colour of its own, such as
@@ -551,6 +565,58 @@ it, and `--altloc '/B:165-176=B,:2PG=A'` chooses the letter part by part.
   an earlier one, and a plain `--altloc B` given as well is the letter for
   the rest. Pairs are split at the comma after each letter, so a selection
   may hold commas (`/A:10,15=B`).
+
+</details>
+
+## Several structures
+
+```bash
+zdepict -o two.png 4hhb.cif.gz --with 1hho.cif.gz --assembly 1 --align
+```
+
+`--with` draws another structure together with the input, and may be given
+again for more. Each is in a colour of its own, where its file has it:
+structures aligned beforehand are drawn as they are. `--align` lays each
+over the input.
+
+The input is `#1`, the first `--with` `#2`, and so on:
+
+| | |
+|---|---|
+| `--paint '#2/A:87=#d04a4a'` | a [selection](#selections): residue 87 of chain A of the second |
+| `--chain-color '*#2=#c8c8c8'` | every chain of the second in grey |
+| `--chain-style 'A#2=surface,*#1=hidden'` | its chain A as a surface, and the first not drawn |
+| `--color chain` | a colour for each chain instead of each structure |
+
+<details><summary>More on several structures</summary>
+
+- `--align` works as ChimeraX's matchmaker does in its usual settings: of
+  all pairs of a chain of the one and a chain of the other, the pair whose
+  alignment by sequence (BLOSUM62) and secondary structure scores highest is
+  superposed by its `CA` (or `P`) atoms, and pairs more than 2 A apart are
+  left out step by step. The whole structure moves with that chain. On
+  4hhb and 1hho, and on 1ema and 1gfl, it comes to the same chains, pairs
+  and RMSD as ChimeraX 1.11.
+- `-v` says how well each fits: `4hhb: 1hho.cif.gz laid over it, chain B on
+  chain B: 145 of 146 residue pairs within 2 A superposed, RMSD 0.77 A
+  (0.83 A over all of them), 100 % identical`. Two structures that have
+  little in common are superposed all the same, with few of the pairs left,
+  so look at these numbers. One with no chain of the same kind stays where
+  it is, with a warning.
+- It is for a picture. To superpose on a chosen domain, by structure alone,
+  or to measure from, align the files in a program for that and leave
+  `--align` out.
+- `--assembly`, `--altloc` and the other options of reading apply to every
+  structure. One that lacks the assembly is an error.
+- `--list` names each structure, and its chains as `A#1` and `A#2`, as the
+  options take them; alternate locations are not listed. With `--where` the
+  last field is the number of the structure.
+- Up to 64 structures, all in PDBx/mmCIF, BinaryCIF or PDB format. Small
+  molecules, `.gro` files and trajectories are drawn alone; a movie of
+  several structures turning works.
+- With several inputs and `--out-dir`, each is drawn together with the
+  structures of `--with`. `zdepict view a.cif b.cif` shows all its inputs
+  together.
 
 </details>
 
@@ -995,13 +1061,14 @@ A selection is written much as in ChimeraX:
 
 | | |
 |---|---|
+| `#2`, `#1,3` | of [several structures](#several-structures), those with these numbers; of an assembly, the copies |
 | `/A`, `/A,B` | chains, by the ids `--chain-ids` chooses |
 | `:10`, `:10-20`, `:10,15,20-30` | residues by the authors' number |
 | `:HEM`, `:ALA,GLY` | residues by component id |
 | `@CA`, `@N,CA,C` | atoms by name |
 | `@O*`, `:?A?` | names with wildcards: `*` any letters, `?` one |
 | `element O`, `elem FE,ZN` | atoms by element |
-| `/A:10-20@CA` | the three together, each narrowing the one before |
+| `#2/A:10-20@CA` | any of these together, in this order, each narrowing the one before |
 | `all`, `protein`, `nucleic`, `polymer` | |
 | `ligand`, `ion`, `hetero` | a hetero group of several atoms, of one atom, either |
 | `within 4 of <selection>` | every residue with an atom 4 A or nearer to it |
@@ -1084,6 +1151,7 @@ zdepict 4hhb.cif --chain-ids auth \
 | `bfactor` | B-factor, blue (low) through white to red (high) |
 | `hydrophobicity` | Kyte and Doolittle's hydropathy, blue through white to orange |
 | `residue` | a colour for each kind of amino acid and nucleotide |
+| `model` | one palette colour per structure drawn together, or per copy of an assembly |
 
 | Option | Effect |
 |---|---|

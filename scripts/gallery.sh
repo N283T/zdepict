@@ -86,6 +86,17 @@ shot() {
     cell "$file" "$id${*:+ $*}"
 }
 
+# together <file> <entry> <other entry> [options...]: two entries in one.
+together() {
+    file="$1"
+    id="$2"
+    other="$3"
+    shift 3
+    "$bin" --width 480 --height 360 "$@" --with "$(entry "$other")" -o "$out/$file" "$(entry "$id")"
+    large "$file" "$(entry "$id")" "$@" --with "$(entry "$other")"
+    cell "$file" "$id --with $other${*:+ $*}"
+}
+
 # small <file> <component> [options...]: a chemical component.
 small() {
     file="$1"
@@ -281,6 +292,12 @@ shot large-1aon.png 1aon --palette earth
 shot large-6n2y.png 6n2y
 shot large-4v9d.png 4v9d --palette pastel
 shot large-3j3q.png 3j3q --palette earth
+
+section "Several structures" "Drawn together with \`--with\`, and with \`--align\` laid over the first."
+together together-haemoglobins.png 4hhb 1hho --assembly 1 --align
+together together-globins.png 1mbn 4hhb --align --chain-style '*#2=hidden,A#2=cartoon' --sticks '#1:93,64'
+together together-gfp.png 1ema 1gfl --align --style backbone --palette vivid
+together together-surface.png 4hhb 1mbn --align --style cartoon --chain-style '*#1=surface' --see-through 0.35
 
 section "Small molecules" "A chemical component, an SDF or molfile, MOL2, XYZ or SMILES. Hydrogens are left out unless asked for."
 small small-atp.png ATP

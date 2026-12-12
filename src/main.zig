@@ -72,6 +72,18 @@ const usage =
     \\What to draw:
     \\      --assembly <id>     Draw this biological assembly instead of the
     \\                          deposited coordinates
+    \\      --with <file>       Draw this structure together with the input;
+    \\                          may be repeated. Each is coloured apart
+    \\                          (--color model) and drawn where its file
+    \\                          has it. The input is #1, the first of these
+    \\                          #2: '#2/A' selects chain A of it, and 'A#2'
+    \\                          or '*#2' names its chain A or all its
+    \\                          chains in --chain-color and --chain-style
+    \\      --align             Lay each structure of --with over the input,
+    \\                          by the chains whose sequences and secondary
+    \\                          structure are most alike. -v says how well
+    \\                          they fit. For one that is to be measured,
+    \\                          align the files beforehand
     \\      --component <id>    Draw this chemical component of a dictionary
     \\                          file, or 'all' for every one (default: the
     \\                          first)
@@ -116,10 +128,12 @@ const usage =
     \\                          nucleic acid are drawn (default: rods; rings
     \\                          fills the sugar and the rings of each base)
     \\      --color <name>      auto, chain, entity, ss, rainbow, plddt,
-    \\                          element, bfactor, hydrophobicity or residue
+    \\                          element, bfactor, hydrophobicity, residue
+    \\                          or model
     \\                          (default: auto; chain for several chains,
     \\                          rainbow for one, element for sticks and
-    \\                          balls, bfactor for putty)
+    \\                          balls, bfactor for putty, model with
+    \\                          --with)
     \\      --palette <name>    default, pastel, vivid, earth or colorblind
     \\      --chain-color <id>=<hex>
     \\                          Give a chain a colour of its own, such as
@@ -530,6 +544,69 @@ const Job = struct {
     name: []const u8,
 };
 
+/// The files of `--with`, drawn together with each input.
+const Others = struct {
+    /// As they were given, and as a page calls them.
+    names: []const []const u8 = &.{},
+    shown: []const []const u8 = &.{},
+    /// What is in them: as on disk for a page, else decompressed.
+    bytes: []const []const u8 = &.{},
+
+    /// Reads them into `arena`, or says why one cannot be and returns
+    /// `null`.
+    fn read(io: std.Io, arena: std.mem.Allocator, args: *const Args) !?Others {
+        const names = args.with[0..args.with_count];
+        const shown = try arena.alloc([]const u8, names.len);
+        const bytes = try arena.alloc([]const u8, names.len);
+        for (names, shown, bytes) |name, *one, *text| {
+            one.* = std.fs.path.basename(name);
+            text.* = (if (args.html) input_source.raw(arena, io, name) else input_source.text(arena, io, name)) catch |err| {
+                cannotRead(io, name, err);
+                return null;
+            };
+        }
+        return .{ .names = names, .shown = shown, .bytes = bytes };
+    }
+
+    /// `text`, the input's, read with them; or says why it cannot be and
+    /// returns `null`.
+    fn load(self: Others, io: std.Io, gpa: std.mem.Allocator, name: []const u8, text: []const u8, options: zdepict.Options) !?zdepict.Loaded {
+        const sources = try std.mem.concat(gpa, []const u8, &.{ &.{text}, self.bytes });
+        defer gpa.free(sources);
+        var at: usize = 0;
+        return zdepict.loadSeveral(gpa, sources, options, &at) catch |err| {
+            if (err == error.NoSymmetryAxis) noAxis(io, gpa, name, sources, options) else fail(io, "cannot draw {s}: {s}", .{ if (at == 0) name else self.names[at - 1], reason(err) });
+            return null;
+        };
+    }
+
+    fn leftApart(io: std.Io, name: []const u8, other: []const u8) void {
+        fail(io, "{s}: warning: {s} is left where it was: no chain of it is like one of {s}", .{ name, other, name });
+    }
+
+    /// How `--align` laid them over the input `name`.
+    fn report(self: Others, io: std.Io, name: []const u8, loaded: *const zdepict.Loaded, ids: zdepict.structure.ChainIds, verbose: bool) void {
+        for (loaded.fits, self.shown, 1..) |fit, other, model| {
+            const one = fit orelse {
+                leftApart(io, name, other);
+                continue;
+            };
+            if (!verbose) continue;
+            const s = &loaded.subject.entry;
+            // The chains are by their places in their own files.
+            var first: usize = 0;
+            while (first < s.chains.len and s.copyOf(s.chains[first].ordinal) <= model) first += 1;
+            fail(io, "{s}: {s} laid over it, chain {s} on chain {s}: {d} of {d} residue pairs within {d} A superposed, RMSD {d:.2} A ({d:.2} A over all of them), {d:.0} % identical", .{
+                name,                                 other,
+                s.chains[first + one.moving].id(ids), s.chains[one.fixed].id(ids),
+                one.kept,                             one.aligned,
+                zdepict.alignment.cutoff,             one.rmsd,
+                one.rmsd_all,                         one.identity * 100,
+            });
+        }
+    }
+};
+
 const Batch = struct {
     io: std.Io,
     gpa: std.mem.Allocator,
@@ -538,6 +615,8 @@ const Batch = struct {
     out_dir: std.Io.Dir,
     verbose: bool,
     html: bool = false,
+    /// What is drawn together with each input.
+    others: Others = .{},
     /// Each input is drawn once for each of these, where there are any.
     views: []const views.View = &.{},
     /// Views of one input drawn at a time.
@@ -563,15 +642,12 @@ const Batch = struct {
             defer page.deinit();
             const raw: ?[]u8 = if (job.source == null) try input_source.raw(gpa, self.io, job.path) else null;
             defer if (raw) |bytes| gpa.free(bytes);
-            readable(gpa, job.source orelse raw.?, self.options) catch |err| {
-                if (err != error.NoSymmetryAxis) return err;
-                cannotDraw(self.io, gpa, job.name, job.source orelse raw.?, self.options, err);
-                return error.Reported;
-            };
+            if (!try readable(self.io, gpa, job.name, job.source orelse raw.?, self.others, self.options)) return error.Reported;
             var initial = initialOf(&self.options, job.name);
+            initial.with = self.others.shown;
             var shown: [80]u8 = undefined;
             nameMolecule(&initial, &shown, job.path);
-            try html.write(&page.writer, job.source orelse raw.?, "", initial);
+            try html.write(&page.writer, job.source orelse raw.?, self.others.bytes, "", initial);
             var html_name: [512]u8 = undefined;
             try self.out_dir.writeFile(self.io, .{ .sub_path = try std.fmt.bufPrint(&html_name, "{s}.html", .{job.name}), .data = page.written() });
             return;
@@ -582,12 +658,9 @@ const Batch = struct {
 
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        var loaded = zdepict.load(gpa, source, self.options) catch |err| {
-            if (err != error.NoSymmetryAxis) return err;
-            noAxis(self.io, gpa, job.name, source, self.options);
-            return error.Reported;
-        };
+        var loaded = try self.others.load(self.io, gpa, job.name, source, self.options) orelse return error.Reported;
         defer loaded.deinit();
+        self.others.report(self.io, job.name, &loaded, self.options.draw.chain_ids, self.verbose);
         var name_buffer: [512]u8 = undefined;
         if (self.views.len > 0) {
             var arena_state: std.heap.ArenaAllocator = .init(gpa);
@@ -724,6 +797,7 @@ fn viewsRefused(args: *const Args) ?[]const u8 {
 /// name does not say it.
 fn reason(err: anyerror) []const u8 {
     return switch (err) {
+        error.SmallMolecule => "it is a small molecule: several files drawn together are structures",
         error.NoSymmetryAxis => "no symmetry axis of the order --along or --upright-axis asks for: no two operators of the assembly, nor two chains of one entity, differ by that turn",
         else => @errorName(err),
     };
@@ -732,8 +806,8 @@ fn reason(err: anyerror) []const u8 {
 /// Says that there is no axis of the order `--along` asks for, and which
 /// orders there are, so that a ring of six made as two rings of three
 /// (which has a three-fold axis and no six-fold one) says what to ask for.
-fn noAxis(io: std.Io, gpa: std.mem.Allocator, name: []const u8, source: []const u8, options: zdepict.Options) void {
-    const found = zdepict.symmetryFolds(gpa, source, options) catch {
+fn noAxis(io: std.Io, gpa: std.mem.Allocator, name: []const u8, sources: []const []const u8, options: zdepict.Options) void {
+    const found = zdepict.symmetryFolds(gpa, sources, options) catch {
         fail(io, "{s}: {s}", .{ name, reason(error.NoSymmetryAxis) });
         return;
     };
@@ -904,9 +978,17 @@ pub fn main(init: std.process.Init) !u8 {
             fail(io, "view opens a viewer: it takes no --output, --out-dir or --format", .{});
             return Exit.usage_error;
         }
+        // Several inputs are shown together.
         if (args.inputs.items.len > 1) {
-            fail(io, "view takes one input", .{});
-            return Exit.usage_error;
+            const rest = args.inputs.items[1..];
+            if (rest.len + args.with_count > args.with.len) {
+                fail(io, "view shows {d} structures together at most", .{args.with.len + 1});
+                return Exit.usage_error;
+            }
+            std.mem.copyBackwards([]const u8, args.with[rest.len..][0..args.with_count], args.with[0..args.with_count]);
+            @memcpy(args.with[0..rest.len], rest);
+            args.with_count += rest.len;
+            args.inputs.shrinkRetainingCapacity(1);
         }
         var salt: [4]u8 = undefined;
         io.random(&salt);
@@ -972,9 +1054,31 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
         fail(io, "{s} goes with a file, not with a molecule written as SMILES", .{why});
         return Exit.usage_error;
     }
-    if (args.movie != null or args.trajectory != null or (args.models and !args.html)) return film(io, gpa, args);
+    if (args.options.superpose and args.with_count == 0) {
+        fail(io, "--align lays the structures of --with over the input: give at least one", .{});
+        return Exit.usage_error;
+    }
+    if (args.with_count > 0) {
+        const why: ?[]const u8 = if (args.options.component != null or args.all_components)
+            "--with cannot be combined with --component"
+        else if (inputs.len == 0)
+            "--with needs an input to draw its structures with"
+        else
+            null;
+        if (why) |text| {
+            fail(io, "{s}", .{text});
+            return Exit.usage_error;
+        }
+        for ([_][]const []const u8{ inputs, args.with[0..args.with_count] }) |paths| for (paths) |path| {
+            if (molecule.written(path) == null and !movie.isForeign(path)) continue;
+            fail(io, "{s} cannot be drawn together with others: --with takes structures in PDBx/mmCIF, BinaryCIF or PDB", .{path});
+            return Exit.usage_error;
+        };
+    }
+    const others = try Others.read(io, arena, args) orelse return Exit.failure;
+    if (args.movie != null or args.trajectory != null or (args.models and !args.html)) return film(io, gpa, args, others);
     if (inputs.len == 0) {
-        if (args.html and args.out_dir == null) return viewer(io, gpa, args, null);
+        if (args.html and args.out_dir == null) return viewer(io, gpa, args, null, others);
         fail(io, "no input file (see --help)", .{});
         return Exit.usage_error;
     }
@@ -997,8 +1101,8 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
     };
 
     const dir_path = args.out_dir orelse {
-        if (args.html) return viewer(io, gpa, args, inputs[0]);
-        return single(io, gpa, args);
+        if (args.html) return viewer(io, gpa, args, inputs[0], others);
+        return single(io, gpa, args, others);
     };
 
     std.Io.Dir.cwd().createDirPath(io, dir_path) catch |err| {
@@ -1050,6 +1154,7 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
         .out_dir = out_dir,
         .verbose = args.verbose,
         .html = args.html,
+        .others = others,
         .views = if (args.views) |text| (try views.parse(arena, text)).? else &.{},
     };
     const cpus = std.Thread.getCpuCount() catch 1;
@@ -1073,10 +1178,14 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
 }
 
 /// A movie, or the numbered frames of one.
-fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
+fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !u8 {
     const inputs = args.inputs.items;
     if (inputs.len != 1) {
         fail(io, "a movie takes one input", .{});
+        return Exit.usage_error;
+    }
+    if (args.with_count > 0 and (args.trajectory != null or args.models)) {
+        fail(io, "--with goes with a still structure or a turning one, not with --trajectory or --models", .{});
         return Exit.usage_error;
     }
     if (args.all_components) {
@@ -1086,6 +1195,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     var name_buffer: [64]u8 = undefined;
     var request: movie.Request = .{
         .input = inputs[0],
+        .others = others.bytes,
         .trajectory = args.trajectory,
         .models = args.models,
         .output = args.output,
@@ -1115,7 +1225,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         initial.fps = args.fps;
         var page: std.Io.Writer.Allocating = .init(gpa);
         defer page.deinit();
-        try html.write(&page.writer, packed_.data, packed_.frames, initial);
+        try html.write(&page.writer, packed_.data, &.{}, packed_.frames, initial);
         if (args.verbose) fail(io, "{s}: {d} frames, {d} bytes", .{ stem(inputs[0]), packed_.count, page.written().len });
         return emit(io, args, page.written());
     }
@@ -1154,23 +1264,41 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
             error.Reported => {},
             error.NoSymmetryAxis => if (input_source.text(gpa, io, inputs[0])) |text| {
                 defer gpa.free(text);
-                noAxis(io, gpa, inputs[0], text, args.options);
+                noAxis(io, gpa, inputs[0], &.{text}, args.options);
             } else |_| fail(io, "{s}: {s}", .{ inputs[0], reason(err) }),
             else => fail(io, "cannot make the movie from {s}: {s}", .{ inputs[0], @errorName(err) }),
         }
         return Exit.failure;
     };
+    for (others.shown, 0..) |other, i| {
+        if (report_.apart.isSet(i)) Others.leftApart(io, stem(inputs[0]), other);
+    }
     if (args.verbose) fail(io, "{s}: {d} frames, {d} bytes", .{ stem(inputs[0]), report_.frames, report_.bytes });
     return Exit.success;
 }
 
-/// Fails as a picture of `source` would: a viewer of a file that cannot be
-/// read shows nothing, and says so only once it is opened.
-fn readable(gpa: std.mem.Allocator, source: []const u8, options: zdepict.Options) !void {
-    const text = try zdepict.input.decode(gpa, source);
-    defer gpa.free(text);
-    var loaded = try zdepict.load(gpa, text, options);
-    loaded.deinit();
+/// Whether a picture of `source` and `others`, as they are on disk, could
+/// be drawn; says why where not. A viewer of a file that cannot be read
+/// shows nothing, and says so only once it is opened.
+fn readable(io: std.Io, gpa: std.mem.Allocator, name: []const u8, source: []const u8, others: Others, options: zdepict.Options) !bool {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text = zdepict.input.decode(arena, source) catch |err| {
+        fail(io, "cannot read {s}: {s}", .{ name, @errorName(err) });
+        return false;
+    };
+    var plain = others;
+    const bytes = try arena.alloc([]const u8, others.bytes.len);
+    for (others.bytes, others.names, bytes) |one, other, *to| to.* = zdepict.input.decode(arena, one) catch |err| {
+        fail(io, "cannot read {s}: {s}", .{ other, @errorName(err) });
+        return false;
+    };
+    plain.bytes = bytes;
+    var loaded = try plain.load(io, gpa, name, text, options) orelse return false;
+    defer loaded.deinit();
+    plain.report(io, stem(name), &loaded, options.draw.chain_ids, false);
+    return true;
 }
 
 /// What a page calls a molecule that was written as SMILES, and what it
@@ -1183,7 +1311,7 @@ fn nameMolecule(initial: *html.Initial, buffer: *[80]u8, path: []const u8) void 
 }
 
 /// The HTML viewer, holding `path`'s file when there is one.
-fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const u8) !u8 {
+fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const u8, others: Others) !u8 {
     // The file goes in as it is on disk; the viewer decompresses it.
     const data: []u8 = if (path) |p|
         input_source.raw(gpa, io, p) catch |err| {
@@ -1218,33 +1346,21 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
         initial.component = "";
         var one = args.options;
         one.component = null;
-        readable(gpa, found.text, one) catch |err| {
-            cannotDraw(io, gpa, path.?, found.text, one, err);
-            return Exit.failure;
-        };
+        if (!try readable(io, gpa, path.?, found.text, .{}, one)) return Exit.failure;
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        try html.write(&out.writer, found.text, "", initial);
+        try html.write(&out.writer, found.text, &.{}, "", initial);
         return emit(io, args, out.written());
     }
-    if (path) |p| readable(gpa, data, args.options) catch |err| {
-        cannotDraw(io, gpa, p, data, args.options, err);
-        return Exit.failure;
-    };
+    if (path) |p| {
+        if (!try readable(io, gpa, p, data, others, args.options)) return Exit.failure;
+    }
+    initial.with = others.shown;
 
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
-    try html.write(&out.writer, data, "", initial);
+    try html.write(&out.writer, data, others.bytes, "", initial);
     return emit(io, args, out.written());
-}
-
-/// Says why `raw`, a file as it is on disk, could not be drawn: for a
-/// missing `--along` axis, with the orders there are.
-fn cannotDraw(io: std.Io, gpa: std.mem.Allocator, name: []const u8, raw: []const u8, options: zdepict.Options, err: anyerror) void {
-    if (err != error.NoSymmetryAxis) return fail(io, "cannot draw {s}: {s}", .{ name, @errorName(err) });
-    const text = zdepict.input.decode(gpa, raw) catch return fail(io, "{s}: {s}", .{ name, reason(err) });
-    defer gpa.free(text);
-    noAxis(io, gpa, name, text, options);
 }
 
 fn emit(io: std.Io, args: *const Args, bytes: []const u8) !u8 {
@@ -1274,7 +1390,7 @@ fn wheresOf(args: *const Args) [4]struct { []const u8, ?[]const u8 } {
 }
 
 /// One input to one output file or to standard output.
-fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
+fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !u8 {
     const path = args.inputs.items[0];
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
@@ -1291,10 +1407,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         // The waters are read to be counted.
         var listed = args.options;
         listed.waters = true;
-        var loaded = zdepict.load(gpa, source, listed) catch |err| {
-            fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
-            return Exit.failure;
-        };
+        var loaded = try others.load(io, gpa, path, source, listed) orelse return Exit.failure;
         defer loaded.deinit();
         try zdepict.list(&loaded, &out.writer);
         return emit(io, args, out.written());
@@ -1315,11 +1428,9 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
             return Exit.failure;
         };
         defer gpa.free(source);
-        var loaded = zdepict.load(gpa, source, args.options) catch |err| {
-            if (err == error.NoSymmetryAxis) noAxis(io, gpa, path, source, args.options) else fail(io, "cannot draw {s}: {s}", .{ path, reason(err) });
-            return Exit.failure;
-        };
+        var loaded = try others.load(io, gpa, path, source, args.options) orelse return Exit.failure;
         defer loaded.deinit();
+        others.report(io, stem(path), &loaded, args.options.draw.chain_ids, args.verbose);
         summary = try drawPicture(io, gpa, &loaded, args, &out.writer);
         summary.component = null;
         try writePlaces(gpa, &loaded, args, &places.writer);

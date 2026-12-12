@@ -10,6 +10,10 @@ pub const Initial = struct {
     /// What the viewer asks for to have the embedded file again, where it
     /// has a way: `smiles:CCO`.
     id: []const u8 = "",
+    /// Names of the files embedded after the first, drawn together with it
+    /// (`--with`), and whether they are laid over it (`--align`).
+    with: []const []const u8 = &.{},
+    superpose: bool = false,
     style: []const u8 = "",
     look: []const u8 = "",
     color: []const u8 = "",

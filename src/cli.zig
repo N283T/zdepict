@@ -68,6 +68,9 @@ pub const Args = struct {
     solid_count: usize = 0,
     movie: ?movie.Kind = null,
     trajectory: ?[]const u8 = null,
+    /// What is drawn together with the input (`--with`).
+    with: [zdepict.models.max_models - 1][]const u8 = undefined,
+    with_count: usize = 0,
     /// The list of `--views`, as given (`views.parse`).
     views: ?[]const u8 = null,
     columns: ?usize = null,
@@ -105,7 +108,7 @@ pub const valued = [_][]const u8{
     "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",       "--backbone-scale", "--surface-smooth", "--dots",
     "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",     "--altloc",
     "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",    "--outline-color",
-    "--center-on",    "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",
+    "--center-on",    "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",        "--with",
 };
 
 /// The options whose value is one colour.
@@ -217,6 +220,10 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         args.jobs = n;
     } else if (eql(u8, name, "-t") or eql(u8, name, "--trajectory")) {
         args.trajectory = value;
+    } else if (eql(u8, name, "--with")) {
+        if (value.len == 0 or args.with_count == args.with.len) return false;
+        args.with[args.with_count] = value;
+        args.with_count += 1;
     } else if (eql(u8, name, "--fps")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.1 and v <= 120)) return false;
@@ -632,6 +639,7 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .look = @tagName(options.draw.look),
         .color = @tagName(options.draw.color),
         .palette = @tagName(options.draw.palette),
+        .superpose = options.superpose,
         .ligands = @tagName(options.draw.ligands),
         .links = @tagName(options.draw.links),
         .helix = @tagName(options.draw.helix),
@@ -797,6 +805,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             args.options.mirror = true;
         } else if (eql(u8, arg, "--no-shadow")) {
             args.options.shadow = false;
+        } else if (eql(u8, arg, "--align")) {
+            args.options.superpose = true;
         } else if (eql(u8, arg, "--no-align")) {
             args.superpose = false;
         } else if (eql(u8, arg, "--models")) {
@@ -840,9 +850,29 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
 /// What a link to the viewer page may not set: files, output, and what is
 /// written in place of a picture. A link leaves them out and says so.
 pub const about_files = [_][]const u8{
-    "-o", "--output", "--out-dir", "--inputs",  "--format",         "-t",             "--trajectory", "--component",
-    "-j", "--jobs",   "--list",    "--where",   "--where-centroid", "--where-copies", "--where-b",    "--where-depth",
-    "-h", "--help",   "-V",        "--version", "-v",               "--verbose",
+    "--with",
+    "-o",
+    "--output",
+    "--out-dir",
+    "--inputs",
+    "--format",
+    "-t",
+    "--trajectory",
+    "--component",
+    "-j",
+    "--jobs",
+    "--list",
+    "--where",
+    "--where-centroid",
+    "--where-copies",
+    "--where-b",
+    "--where-depth",
+    "-h",
+    "--help",
+    "-V",
+    "--version",
+    "-v",
+    "--verbose",
 };
 
 /// Options the viewer page does not take: a link leaves them out and says
