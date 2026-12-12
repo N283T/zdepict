@@ -5,7 +5,7 @@ const std = @import("std");
 const style = @import("zdepict").style;
 
 const template = @embedFile("viewer/viewer.html");
-const wasm = @embedFile("viewer.wasm");
+const wasm = @embedFile("viewer.wasm.gz");
 
 pub const Initial = @import("initial.zig").Initial;
 pub const Colors = @import("initial.zig").Colors;
@@ -64,6 +64,9 @@ test "a viewer page carries the notices of what it contains" {
         "Y Zhang, J Skolnick. Nucl Acids Res 33, 2302-9 (2005)",
         "notices on the head, the reference information, and this copyright",
         "Copyright (c) Zig contributors",
+        "Copyright (c) 2006-2015, Rational Discovery LLC, Greg Landrum, and Julie Penzotti and others",
+        "Merck and Co., Inc., 1994,",
+        "Copyright (c) 2018, Arm Limited",
     }) |line| {
         try std.testing.expect(std.mem.indexOf(u8, head, line) != null);
     }

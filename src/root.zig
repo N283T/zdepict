@@ -864,6 +864,14 @@ fn alternatesByResidue(gpa: std.mem.Allocator, model: *const structure.Structure
     return by;
 }
 
+/// Whether a small molecule's atoms are laid out flat in x and y, as the
+/// 2D coordinates of a molfile are.
+fn isDrawing(points: []const vec.Vec3) bool {
+    if (points.len < 3) return false;
+    for (points) |p| if (p[2] != points[0][2]) return false;
+    return true;
+}
+
 /// Reads an entry (mmCIF or PDB format) or a chemical component.
 pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadError!Loaded {
     var points: std.ArrayList(vec.Vec3) = .empty;
@@ -882,6 +890,9 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         try points.ensureTotalCapacity(gpa, c.atoms.len);
         for (c.atoms) |atom| points.appendAssumeCapacity(atom.pos);
         var view = orient.principalView(points.items);
+        // A drawing is seen as it was drawn: from behind it would be the
+        // mirror image.
+        if (isDrawing(points.items)) view.rotation = vec.identity;
         if (options.upright) view = orient.stand(gpa, view, points.items, options.stand);
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
@@ -4279,4 +4290,25 @@ test "residues a selection names take its style over their chain's, a later one 
         _ = try render(gpa, eight, &out.writer, .{ .width = 160, .height = 120, .format = format, .see_through = 0.4, .draw = .{ .style = .backbone, .style_where = &given } });
         try std.testing.expect(out.written().len > 0);
     }
+}
+
+test "a molecule drawn flat is not seen from behind" {
+    // Laid out anticlockwise, and its first atom where the usual view
+    // would turn it over.
+    const drawn =
+        \\three
+        \\
+        \\
+        \\  3  2  0  0  0  0  0  0  0  0999 V2000
+        \\    3.0000   -0.5000    0.0000 N   0  0
+        \\    0.0000    1.0000    0.0000 C   0  0
+        \\   -3.0000   -0.5000    0.0000 O   0  0
+        \\  1  2  1  0
+        \\  2  3  1  0
+        \\M  END
+        \\
+    ;
+    var loaded = try load(std.testing.allocator, drawn, .{});
+    defer loaded.deinit();
+    try std.testing.expectEqual(vec.identity, loaded.view.rotation);
 }

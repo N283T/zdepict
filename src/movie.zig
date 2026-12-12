@@ -635,7 +635,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
 
     if (request.trajectory == null and !request.models) {
         // A turntable.
-        const source = try zdepict.input.readFile(gpa, io, request.input);
+        const source = try @import("source.zig").text(gpa, io, request.input);
         defer gpa.free(source);
         var loaded = try zdepict.load(gpa, source, options);
         defer loaded.deinit();

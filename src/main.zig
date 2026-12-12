@@ -4,6 +4,8 @@ const build_options = @import("build_options");
 const html = @import("html.zig");
 const mcp = @import("mcp.zig");
 const movie = @import("movie.zig");
+const molecule = @import("molecule.zig");
+const input_source = @import("source.zig");
 const views = @import("views.zig");
 const cli = @import("cli.zig");
 const Args = cli.Args;
@@ -26,6 +28,9 @@ const usage =
     \\structure, and a Chemical Component Dictionary file, SDF or molfile,
     \\MOL2 or XYZ for a small molecule; any of them may be compressed with
     \\gzip or Zstandard. The format is told from the content.
+    \\In place of a file, smiles:CCO is a molecule written as SMILES, given a
+    \\3D shape, and smiles2d:CCO the same drawn flat. A name may follow the
+    \\SMILES after a space: 'smiles:CCO ethanol'.
     \\
     \\zdepict view opens the input in the viewer, in the browser: turn it,
     \\choose how it is drawn, and save pictures or the command that makes
@@ -492,6 +497,7 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 /// The input's file name without its directory and without the extensions
 /// that say what it is: `dir/4hhb.cif.gz` gives `4hhb`.
 fn stem(path: []const u8) []const u8 {
+    if (molecule.written(path)) |one| return if (one.name.len > 0) one.name else one.smiles;
     var name = std.fs.path.basename(path);
     for ([_][]const u8{ ".gz", ".zst" }) |extension| {
         if (std.ascii.endsWithIgnoreCase(name, extension)) name = name[0 .. name.len - extension.len];
@@ -500,6 +506,18 @@ fn stem(path: []const u8) []const u8 {
         if (std.ascii.endsWithIgnoreCase(name, extension)) return name[0 .. name.len - extension.len];
     }
     return name;
+}
+
+/// `stem`, for use as a file's name.
+fn fileStem(arena: std.mem.Allocator, path: []const u8) ![]const u8 {
+    const one = molecule.written(path) orelse return stem(path);
+    var buffer: [64]u8 = undefined;
+    return arena.dupe(u8, molecule.fileName(&buffer, one));
+}
+
+/// Says that an input cannot be read, where that has not been said.
+fn cannotRead(io: std.Io, path: []const u8, err: anyerror) void {
+    if (err != error.Reported) fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
 }
 
 /// One image to make: an input, or one component of an input.
@@ -543,19 +561,22 @@ const Batch = struct {
         if (self.html) {
             var page: std.Io.Writer.Allocating = .init(gpa);
             defer page.deinit();
-            const raw: ?[]u8 = if (job.source == null) try std.Io.Dir.cwd().readFileAlloc(self.io, job.path, gpa, .limited(zdepict.input.max_bytes)) else null;
+            const raw: ?[]u8 = if (job.source == null) try input_source.raw(gpa, self.io, job.path) else null;
             defer if (raw) |bytes| gpa.free(bytes);
             readable(gpa, job.source orelse raw.?, self.options) catch |err| {
                 if (err != error.NoSymmetryAxis) return err;
                 cannotDraw(self.io, gpa, job.name, job.source orelse raw.?, self.options, err);
                 return error.Reported;
             };
-            try html.write(&page.writer, job.source orelse raw.?, "", initialOf(&self.options, job.name));
+            var initial = initialOf(&self.options, job.name);
+            var shown: [80]u8 = undefined;
+            nameMolecule(&initial, &shown, job.path);
+            try html.write(&page.writer, job.source orelse raw.?, "", initial);
             var html_name: [512]u8 = undefined;
             try self.out_dir.writeFile(self.io, .{ .sub_path = try std.fmt.bufPrint(&html_name, "{s}.html", .{job.name}), .data = page.written() });
             return;
         }
-        const owned: ?[]u8 = if (job.source == null) try zdepict.input.readFile(gpa, self.io, job.path) else null;
+        const owned: ?[]u8 = if (job.source == null) try input_source.text(gpa, self.io, job.path) else null;
         defer if (owned) |bytes| gpa.free(bytes);
         const source = job.source orelse owned.?;
 
@@ -891,7 +912,7 @@ pub fn main(init: std.process.Init) !u8 {
         io.random(&salt);
         const map = init.environ_map;
         const dir = map.get("TMPDIR") orelse map.get("TEMP") orelse map.get("TMP") orelse "/tmp";
-        const name = if (args.inputs.items.len > 0) stem(args.inputs.items[0]) else "viewer";
+        const name = if (args.inputs.items.len > 0) try fileStem(arena, args.inputs.items[0]) else "viewer";
         args.output = try std.fmt.allocPrint(arena, "{s}{s}zdepict-{s}-{x}.html", .{ dir, if (std.mem.endsWith(u8, dir, "/") or std.mem.endsWith(u8, dir, "\\")) "" else std.fs.path.sep_str, name, salt });
         args.html = true;
     }
@@ -943,6 +964,12 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
     }
     if (args.models and args.trajectory != null) {
         fail(io, "--models and --trajectory cannot be combined", .{});
+        return Exit.usage_error;
+    }
+    for (inputs) |path| {
+        if (molecule.written(path) == null) continue;
+        const why = if (args.trajectory != null) "--trajectory" else if (args.models) "--models" else if (args.options.component != null or args.all_components) "--component" else continue;
+        fail(io, "{s} goes with a file, not with a molecule written as SMILES", .{why});
         return Exit.usage_error;
     }
     if (args.movie != null or args.trajectory != null or (args.models and !args.html)) return film(io, gpa, args);
@@ -997,7 +1024,7 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
         }
     } else {
         for (inputs) |path| {
-            const name = if (args.options.component) |id| try std.fmt.allocPrint(arena, "{s}-{s}", .{ stem(path), id }) else stem(path);
+            const name = if (args.options.component) |id| try std.fmt.allocPrint(arena, "{s}-{s}", .{ stem(path), id }) else try fileStem(arena, path);
             try jobs.append(arena, .{ .path = path, .name = name });
         }
     }
@@ -1056,12 +1083,13 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         fail(io, "a movie cannot be combined with --component all", .{});
         return Exit.usage_error;
     }
+    var name_buffer: [64]u8 = undefined;
     var request: movie.Request = .{
         .input = inputs[0],
         .trajectory = args.trajectory,
         .models = args.models,
         .output = args.output,
-        .name = stem(inputs[0]),
+        .name = if (molecule.written(inputs[0])) |one| molecule.fileName(&name_buffer, one) else stem(inputs[0]),
         .kind = args.movie orelse .frames,
         .options = args.options,
         .frames_per_second = args.fps,
@@ -1123,7 +1151,8 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
             error.AtomCountMismatch => fail(io, "{s} and its trajectory do not have the same number of atoms", .{inputs[0]}),
             error.OneModel => fail(io, "{s} has one model only", .{inputs[0]}),
             error.FileNotFound => fail(io, "cannot make the movie: FileNotFound (the input, the trajectory, or ffmpeg for mp4 and webm)", .{}),
-            error.NoSymmetryAxis => if (zdepict.input.readFile(gpa, io, inputs[0])) |text| {
+            error.Reported => {},
+            error.NoSymmetryAxis => if (input_source.text(gpa, io, inputs[0])) |text| {
                 defer gpa.free(text);
                 noAxis(io, gpa, inputs[0], text, args.options);
             } else |_| fail(io, "{s}: {s}", .{ inputs[0], reason(err) }),
@@ -1144,12 +1173,21 @@ fn readable(gpa: std.mem.Allocator, source: []const u8, options: zdepict.Options
     loaded.deinit();
 }
 
+/// What a page calls a molecule that was written as SMILES, and what it
+/// asks for when it makes a link to it.
+fn nameMolecule(initial: *html.Initial, buffer: *[80]u8, path: []const u8) void {
+    const one = molecule.written(path) orelse return;
+    var name: [64]u8 = undefined;
+    initial.name = std.fmt.bufPrint(buffer, "{s}.mol", .{molecule.fileName(&name, one)}) catch unreachable;
+    initial.id = path;
+}
+
 /// The HTML viewer, holding `path`'s file when there is one.
 fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const u8) !u8 {
     // The file goes in as it is on disk; the viewer decompresses it.
     const data: []u8 = if (path) |p|
-        std.Io.Dir.cwd().readFileAlloc(io, p, gpa, .limited(zdepict.input.max_bytes)) catch |err| {
-            fail(io, "cannot read {s}: {s}", .{ p, @errorName(err) });
+        input_source.raw(gpa, io, p) catch |err| {
+            cannotRead(io, p, err);
             return Exit.failure;
         }
     else
@@ -1161,6 +1199,8 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
     var block_text: ?[]u8 = null;
     defer if (block_text) |text| gpa.free(text);
     var initial = initialOf(&args.options, if (path) |p| std.fs.path.basename(p) else "");
+    var shown: [80]u8 = undefined;
+    if (path) |p| nameMolecule(&initial, &shown, p);
     if (args.options.component) |id| {
         const text = zdepict.input.decode(gpa, data) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ path.?, @errorName(err) });
@@ -1243,8 +1283,8 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     defer places.deinit();
     var summary: zdepict.Summary = undefined;
     if (args.list) {
-        const source = zdepict.input.readFile(gpa, io, path) catch |err| {
-            fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
+        const source = input_source.text(gpa, io, path) catch |err| {
+            cannotRead(io, path, err);
             return Exit.failure;
         };
         defer gpa.free(source);
@@ -1270,8 +1310,8 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
         try writePlaces(gpa, &loaded, args, &places.writer);
         warnEmpty(io, gpa, stem(path), &loaded, args.options, &wheresOf(args));
     } else {
-        const source = zdepict.input.readFile(gpa, io, path) catch |err| {
-            fail(io, "cannot read {s}: {s}", .{ path, @errorName(err) });
+        const source = input_source.text(gpa, io, path) catch |err| {
+            cannotRead(io, path, err);
             return Exit.failure;
         };
         defer gpa.free(source);

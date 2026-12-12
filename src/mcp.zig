@@ -382,7 +382,7 @@ const tools = .{
             .type = "object",
             .properties = .{
                 .path = .{ .type = "string", .description = "A file on this computer: PDBx/mmCIF, BinaryCIF, PDB, GROMACS .gro, SDF/molfile, MOL2 or XYZ, plain or compressed with gzip or Zstandard. An absolute path is safest." },
-                .id = .{ .type = "string", .description = "An entry for the browser to fetch from its public archive: a PDB ID (4hhb), a UniProt accession for its AlphaFold model (P69905), or a chemical component (ATP, ccd:A1BJI)." },
+                .id = .{ .type = "string", .description = "An entry for the browser to fetch from its public archive: a PDB ID (4hhb), a UniProt accession for its AlphaFold model (P69905), or a chemical component (ATP, ccd:A1BJI). Or a molecule written as SMILES, which is given a 3D shape and not fetched: smiles:CCO, with a name after a space where it has one; smiles2d:CCO draws it flat." },
                 .trajectory = .{ .type = "string", .description = "An .xtc, .trr or .dcd file of the structure at path, or of the one that is open when path and id are left out." },
                 .picture = .{ .type = "boolean", .description = "Also return a picture of it. Default false." },
             },

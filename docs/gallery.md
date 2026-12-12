@@ -149,13 +149,15 @@ C	MK1	902	241.1	224.0
 
 ## Small molecules
 
-A chemical component, an SDF or molfile, MOL2 or XYZ. Hydrogens are left out unless asked for.
+A chemical component, an SDF or molfile, MOL2, XYZ or SMILES. Hydrogens are left out unless asked for.
 
 <table>
 <tr><td width="25%"><img src="gallery/small-atp.png" alt="ATP.cif"></td><td width="25%"><img src="gallery/small-hem.png" alt="HEM.cif"></td><td width="25%"><img src="gallery/small-caffeine-atoms.png" alt="CFF.cif --style atoms"></td><td width="25%"><img src="gallery/small-cholesterol-comic.png" alt="CLR.cif --look comic"></td></tr>
 <tr><td><code>ATP.cif</code></td><td><code>HEM.cif</code></td><td><code>CFF.cif --style atoms</code></td><td><code>CLR.cif --look comic</code></td></tr>
 <tr><td width="25%"><img src="gallery/small-b12-hatch.png" alt="B12.cif --look hatch"></td><td width="25%"><img src="gallery/small-nad-neon.png" alt="NAD.cif --look neon"></td><td width="25%"><img src="gallery/small-atp-hydrogens.png" alt="ATP.cif --hydrogens"></td><td width="25%"><img src="gallery/small-taxol.svg" alt="TA1.cif"></td></tr>
 <tr><td><code>B12.cif --look hatch</code></td><td><code>NAD.cif --look neon</code></td><td><code>ATP.cif --hydrogens</code></td><td><code>TA1.cif</code></td></tr>
+<tr><td width="25%"><img src="gallery/small-smiles.png" alt="'smiles:CC(=O)Oc1ccccc1C(=O)O'"></td><td width="25%"><img src="gallery/small-smiles-flat.png" alt="'smiles2d:CC(=O)Oc1ccccc1C(=O)O' --look blueprint"></td><td width="25%"><img src="gallery/small-smiles-hydrogens.png" alt="'smiles:CN1C=NC2=C1C(=O)N(C)C(=O)N2C' --hydrogens --look soft"></td><td width="25%"><img src="gallery/small-smiles-atoms.png" alt="'smiles:CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O' --style atoms --look hatch"></td></tr>
+<tr><td><code>'smiles:CC(=O)Oc1ccccc1C(=O)O'</code></td><td><code>'smiles2d:CC(=O)Oc1ccccc1C(=O)O' --look blueprint</code></td><td><code>'smiles:CN1C=NC2=C1C(=O)N(C)C(=O)N2C' --hydrogens --look soft</code></td><td><code>'smiles:CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O' --style atoms --look hatch</code></td></tr>
 </table>
 
 ## Line and light
