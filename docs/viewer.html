@@ -4226,6 +4226,11 @@ function gpuDraw(g) {
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
     gl.blitFramebuffer(0, 0, width, height, 0, 0, outWidth, outHeight, gl.COLOR_BUFFER_BIT, gl.LINEAR);
   }
+  // Nothing of ours stays bound: Chrome on a Mac loses the canvas for good,
+  // without an error, when it is resized while the samples are still bound to
+  // be read. Every frame after that, as once a panel has been opened or
+  // closed, was empty.
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   matchPaper();
 }
 
@@ -4436,6 +4441,14 @@ glCanvas.addEventListener("webglcontextlost", event => {
   gpuOff = true;
   hideGl();
   if (hasModel) refresh();
+});
+// The browser gives the context back, with nothing left in it: everything
+// is set up again, or the view would move as drafts from then on.
+glCanvas.addEventListener("webglcontextrestored", () => {
+  gpu = null; mesh = null; gpuFence = null;
+  gpuOff = false; gpuGaveUp = null;
+  gpuFullSpeed();
+  gpuReady();
 });
 
 worker.onmessage = event => {
