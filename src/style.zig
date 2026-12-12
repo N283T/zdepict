@@ -608,6 +608,35 @@ pub fn paletteColor(palette: Palette, index: usize) Rgb {
     return if (lap % 2 == 1) mix(base, .{ 255, 255, 255 }, 0.28) else mix(base, .{ 0, 0, 0 }, 0.22);
 }
 
+/// A few colours that say what a colouring looks like, for a page to show
+/// beside its name: steps of a scale, or some of its kinds. `auto` has
+/// none, as it is one of the others.
+pub fn sampleColors(by: ColorBy) []const Rgb {
+    return color_samples[@backingInt(by)];
+}
+
+const color_samples = blk: {
+    @setEvalBranchQuota(200000);
+    const values = std.enums.values(ColorBy);
+    var out: [values.len][]const Rgb = undefined;
+    for (values, 0..) |by, i| {
+        const colors: []const Rgb = switch (by) {
+            .auto => &.{},
+            .chain => palettes.default[0..5],
+            .entity => &.{ palettes.default[0], palettes.default[0], palettes.default[1], palettes.default[1], palettes.default[2] },
+            .ss => &.{ ssColor(.helix, .protein), ssColor(.strand, .protein), ssColor(.coil, .protein) },
+            .rainbow => &.{ rainbow(0), rainbow(0.25), rainbow(0.5), rainbow(0.75), rainbow(1) },
+            .plddt => &.{ plddt(40), plddt(60), plddt(80), plddt(95) },
+            .element => &.{ elementColor("C ".*), elementColor("N ".*), elementColor("O ".*), elementColor("S ".*), elementColor("P ".*) },
+            .bfactor => &.{ bfactor(0), bfactor(0.25), bfactor(0.5), bfactor(0.75), bfactor(1) },
+            .hydrophobicity => &.{ hydrophobicityColor(structure.nameKey("ARG")), hydrophobicityColor(structure.nameKey("GLY")), hydrophobicityColor(structure.nameKey("ILE")) },
+            .residue => &.{ residueColor(structure.nameKey("ASP")), residueColor(structure.nameKey("LYS")), residueColor(structure.nameKey("SER")), residueColor(structure.nameKey("CYS")), residueColor(structure.nameKey("LEU")), residueColor(structure.nameKey("PHE")) },
+        };
+        out[i] = colors;
+    }
+    break :blk out;
+};
+
 pub fn mix(a: Rgb, b: Rgb, t: f32) Rgb {
     var out: Rgb = undefined;
     for (0..3) |k| {

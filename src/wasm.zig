@@ -1307,6 +1307,7 @@ export fn zs_gif_bytes() [*]const u8 {
 }
 
 const names = blk: {
+    @setEvalBranchQuota(200000);
     var text: []const u8 = "{";
     const lists = .{
         .{ "style", zdepict.style.Style },
@@ -1327,10 +1328,32 @@ const names = blk: {
         }
         text = text ++ "]";
     }
-    break :blk text ++ "}";
+    // Colours for the page to show beside the colourings and the palettes.
+    text = text ++ ",\"swatches\":{\"color\":[";
+    for (std.enums.values(zdepict.style.ColorBy), 0..) |by, i| {
+        text = text ++ (if (i > 0) "," else "") ++ hexList(zdepict.style.sampleColors(by));
+    }
+    text = text ++ "],\"palette\":[";
+    for (std.enums.values(zdepict.style.Palette), 0..) |palette, i| {
+        var colors: [8]zdepict.style.Rgb = undefined;
+        for (&colors, 0..) |*color, at| color.* = zdepict.style.paletteColor(palette, at);
+        const fixed = colors;
+        text = text ++ (if (i > 0) "," else "") ++ hexList(&fixed);
+    }
+    break :blk text ++ "]}}";
 };
 
-/// JSON: for each option, its values in slot-number order.
+/// `["#4c8ec9", ...]`.
+fn hexList(comptime colors: []const zdepict.style.Rgb) []const u8 {
+    var text: []const u8 = "[";
+    for (colors, 0..) |color, i| {
+        text = text ++ (if (i > 0) "," else "") ++ std.fmt.comptimePrint("\"#{x:0>6}\"", .{zdepict.style.pack(color)});
+    }
+    return text ++ "]";
+}
+
+/// JSON: for each option, its values in slot-number order, and under
+/// `swatches` some colours of each colouring and palette, in that order.
 export fn zs_names() [*]const u8 {
     return names.ptr;
 }
@@ -1367,11 +1390,23 @@ export fn zs_info() [*]const u8 {
     const subject = &(loaded orelse return &info_buffer);
     const summary = subject.summary();
     var name: [320]u8 = undefined;
-    const text = std.fmt.bufPrint(&info_buffer, "{{\"chains\":{d},\"residues\":{d},\"atoms\":{d},\"hetero\":{d},\"component\":\"{s}\"}}", .{
-        summary.chains, summary.residues, summary.atoms, summary.hetero_atoms, jsonText(&name, summary.component orelse ""),
+    const text = std.fmt.bufPrint(&info_buffer, "{{\"chains\":{d},\"residues\":{d},\"atoms\":{d},\"hetero\":{d},\"nucleic\":{},\"component\":\"{s}\"}}", .{
+        summary.chains, summary.residues, summary.atoms, summary.hetero_atoms, hasNucleic(subject), jsonText(&name, summary.component orelse ""),
     }) catch return &info_buffer;
     info_len = text.len;
     return &info_buffer;
+}
+
+/// Whether anything in the file has bases to draw.
+fn hasNucleic(subject: *const zdepict.Loaded) bool {
+    const entry = switch (subject.subject) {
+        .entry => |*entry| entry,
+        .compound => return false,
+    };
+    for (entry.chains) |chain| {
+        for (chain.residues) |residue| if (residue.kind == .nucleic) return true;
+    }
+    return false;
 }
 
 export fn zs_info_len() usize {

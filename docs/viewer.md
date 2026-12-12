@@ -41,7 +41,7 @@ The bar at the top is a menu:
 | Spin | Turns the view. |
 | Reset | Puts the view back (a double-click does too). |
 | Clear | Undoes what was done by hand. |
-| Save, Style, Colour | Open a panel beside the picture. |
+| Save, Style, Look, Colour, View | Open a panel beside the picture. |
 | Refresh | Has the moving view find its pace afresh. |
 
 <details><summary>More on the menu</summary>
@@ -56,7 +56,9 @@ The bar at the top is a menu:
   chains' own colours and styles, and the residues' own styles.
 - A panel goes away when its entry is chosen again. Drag the panel's edge
   to resize it (a double-click there puts it back); the browser remembers
-  the width.
+  the width. On a narrow window, as on a phone, the panel is a sheet
+  under the picture.
+- Style, Look, Colour and View are also tabs at the top of the panel.
 - Refresh is set apart at the end; it turns amber, and says how, when the
   view has slowed itself to keep up.
 
@@ -103,56 +105,72 @@ show.
 
 </details>
 
-**Style** and **Colour** hold the drawing controls, most of them a
-command-line option of the same meaning. Defaults, under either, puts
-every setting back to how the page opened and leaves the view.
+**Style**, **Look**, **Colour** and **View** hold the drawing controls,
+most of them a command-line option of the same meaning. The four are tabs
+at the top of the panel.
 
-| Part | Controls |
+| Panel | Parts |
 |---|---|
-| Structure (Style) | Style, ligands, waters, assembly, and the options that read the file again. |
-| See-through (Style) | The Surface slider (`--see-through`) and the glass options. |
-| Look (Style) | The looks and their sliders. |
-| Colour (Colour) | Colouring, palette, background, ligand carbon, ring and copy colours. |
-| Chains (Colour) | A colour and a style for each chain. |
+| Style | Structure (the styles, as pictures), See-through, Ligands, Waters. |
+| Look | The looks, as pictures; Comic dots or Hatching for those looks; Outline; Shading. |
+| Colour | Colour by and the palettes, each with its colours; Background; Chains; Rings and copies. |
+| View | Orientation, Symmetry, and what is read From the file. |
 
-<details><summary>More on Style and Colour</summary>
+A panel shows the controls that do something to the picture on show: the
+hatch angle comes with the hatch look, Smoothness with a surface. The
+arrow beside a part's name appears once something in it was changed, and
+puts that part back to how the page opened. Defaults, under each panel,
+does so for every setting and leaves the view.
 
-- **Structure**: style, helices, bases, ligands, links, pocket, assembly.
-  Ligand size `--ligand-scale`, Water size `--water-scale` (empty for the
-  ligands' size), Tube size `--backbone-scale`, Smoothness
-  `--surface-smooth`, Hide ligands `--hide-ligands` (such as `SO4,PEG`),
-  Upright `--upright`, Waters `--waters`, Centre on `--center-on` (still
-  or moving), Mirror `--mirror` (a drag still turns the way the mouse
-  moves).
-- These Structure controls read the file again, as a new assembly does,
-  and are empty for the usual: Waters within `--waters-within`, Buried
-  waters only `--waters-buried`, Waters where `--waters-where`, Upright
-  axis and Upright end `--upright-axis` and `--upright-end`, Along axis
-  `--along`, Secondary `--ss`, Component `--component-coords`, Altloc
-  `--altloc`. Where there is no axis of the order asked, the usual view is
-  shown and the corner says so.
-- **See-through**: the Surface slider is off at the right. Within,
+<details><summary>More on Style, Look, Colour and View</summary>
+
+- A control that was changed stays on show while it is, also where it has
+  nothing to act on, so one set by a typed command can be found. The
+  browser remembers which parts are folded.
+- **Structure**: the style, and with a cartoon its helices and (of a
+  nucleic acid) bases; Tube size `--backbone-scale` with a backbone,
+  Smoothness `--surface-smooth` with a surface.
+- **See-through**, for what is drawn as a surface: the Surface slider
+  (`--see-through`) is off at the right. Once it is lower, Within,
   Ligands over, Glass, Over and Solid chains are `--within`,
-  `--ligands-over`, `--glass`, `--over` and `--solid`, greyed while it is
-  off. Glass shade, Glass rim, Glass ink, Rim colour, Over colour and Over
-  size are `--glass-shade`, `--glass-rim`, `--glass-ink`,
-  `--glass-rim-color`, `--over-color` and `--over-scale`. The moving view
-  draws the glass too, but for the sticker look, which moves as a draft.
-- **Look**: the looks, each shown on crambin, and the sliders (Outline,
-  Detail, Ink tint, Light, Gloss, Fill, Shade, Fog, Dots) with the drop
-  shadow. Dots colour, Pure dots, Hatch colour, Hatch paper, Outline
-  colour, Hatch angle and Hatch by light are `--dots-color`,
-  `--dots-pure`, `--hatch-color`, `--hatch-paper`, `--outline-color`,
-  `--hatch-angle` and `--hatch-invert`. Picking a look sets the sliders to
-  its own values, as Preset does; a slider that does nothing in the look
-  is greyed.
-- **Colour**: background takes any colour as `custom`, and a page written
-  with `--background` opens on it. Ring colours and Copy colours are
+  `--ligands-over`, `--glass`, `--over` and `--solid`. Glass shade, Glass
+  rim, Glass ink, Rim colour, Over colour and Over size are
+  `--glass-shade`, `--glass-rim`, `--glass-ink`, `--glass-rim-color`,
+  `--over-color` and `--over-scale`. The moving view draws the glass too,
+  but for the sticker look, which moves as a draft.
+- **Ligands**: how they are drawn, Ligand size `--ligand-scale`, Pocket
+  `--pocket`, Links `--links`, Hide ligands `--hide-ligands` (such as
+  `SO4,PEG`).
+- **Waters** `--waters`, and once they are on, Water size `--water-scale`
+  (empty for the ligands' size), Waters within `--waters-within`, Waters
+  where `--waters-where`, Buried waters only `--waters-buried`.
+- **Look**: the looks, each shown on crambin, and the sliders of Outline
+  (Outline, Detail, Ink tint) and Shading (Light, Gloss, Shade, Fog, and
+  Fill with the chalk and neon looks) with the drop shadow. Outline
+  colour is `--outline-color`. Picking a look sets the sliders to its own
+  values, as Preset does; a slider that does nothing in the look is
+  greyed.
+- **Comic dots**: Dots `--dots`, Dots colour `--dots-color`, Pure dots
+  `--dots-pure`. **Hatching**: Hatch angle `--hatch-angle`, Hatch colour
+  `--hatch-color`, Hatch paper `--hatch-paper`, Hatch by light
+  `--hatch-invert`.
+- **Colour**: the palette is greyed where the colouring does not use it.
+  Background takes any colour as `custom`, and a page written with
+  `--background` opens on it. Ring colours and Copy colours are
   `--ring-colors` and `--copy-colors`.
 - **Chains**: a colour and a style (or `hidden`) for each chain, and a
   colour for all. Ids switches the list, and the chain a click names,
   between the file's ids and the authors' (choices made by id are
   dropped).
+- **View**: Upright `--upright` and Upright end `--upright-end`, Mirror
+  `--mirror` (a drag still turns the way the mouse moves), Centre on
+  `--center-on` (still or moving), Assembly `--assembly`, Along axis
+  `--along`, Upright axis `--upright-axis`, Secondary `--ss`, Component
+  `--component-coords` (of a component), Altloc `--altloc`. Where there is
+  no axis of the order asked, the usual view is shown and the corner says
+  so.
+- The controls of View but Mirror and Centre on, and those of Waters but
+  Water size, read the file again.
 
 </details>
 
@@ -219,7 +237,7 @@ fetched from. The browser remembers them.
   one, two or three pixels to a point; on a clear background, the page's
   colour or white.
 - **Opens with**: the panel open when the page opens: Style where the
-  window is wide enough, Style always, or none.
+  window is wide enough, one of the four always, or none.
 - **Spin**: how fast and which way Spin turns the view.
 - **Mouse**: `zdepict` (drag turns, right-drag moves) or `3-button`, as in
   ChimeraX and PyMOL (drag turns, middle-drag moves, right-drag zooms).
