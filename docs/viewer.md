@@ -175,7 +175,8 @@ does so for every setting and leaves the view.
 </details>
 
 **Commands.** The line at the bottom takes typed commands, such as `look
-sticker`, `paint /A:10-20 red` or `focus :HEM`; `help` lists them. An AI
+sticker`, `paint /A:10-20 red` or `focus :HEM`; `help` lists them, and
+`where fog` shows where a control is. An AI
 assistant can run them too: see [With an AI assistant](mcp.md).
 
 <details><summary>More on typed commands</summary>
@@ -213,6 +214,7 @@ These move the view, or tell something:
 | `turn 0,90,0` | Turns the view further, by degrees about the line across, the upright and the line of sight. |
 | `reset` | Puts the view back. |
 | `spin on`, `play on` (`off`), `frame 10` | Spins the view, plays a trajectory, goes to one frame of it. |
+| `where <control>` | Opens the panel a control is in and frames it, until it is used or Escape is pressed: `where fog`, `where look hatch`, `where save format`, `where chain A`. `where` lists every control, `where off` takes the frame away. |
 | `list` | Names the chains, ligands and assemblies. |
 | `residues within 4 of :HEM` | Names the residues of a selection. |
 

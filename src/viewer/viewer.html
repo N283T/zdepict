@@ -114,6 +114,14 @@ Copyright (c) Zig contributors, under the MIT License as above.
   #ring { position: fixed; display: none; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0, 0, 0, 0.35); transform: translate(-50%, -50%); }
   #gl { pointer-events: none; opacity: 0; }
+  /* What the command where points at, and what it is, beside it. */
+  #here, #hereNote { position: fixed; display: none; pointer-events: none; box-sizing: border-box; z-index: 6; }
+  #here { border: 2px solid var(--accent-fill); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-fill) 35%, transparent); }
+  #here.fresh { animation: here 0.9s ease-out 4; }
+  #hereNote { width: max-content; max-width: min(260px, calc(100% - 20px)); padding: 8px 10px; background: var(--solid); color: var(--dim);
+    border: 1px solid var(--accent-fill); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2); }
+  #hereNote b { display: block; color: var(--text); }
+  @keyframes here { from { box-shadow: 0 0 0 0 var(--accent-fill); } to { box-shadow: 0 0 0 16px transparent; } }
   button, select, input[type=text], input[type=number] { font: inherit; color: var(--text); background: var(--fill); border: 1px solid transparent;
     border-radius: 0; padding: 3px 8px; }
   button { cursor: pointer; }
@@ -256,7 +264,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
     background: var(--dim); transition: transform 0.12s; }
   #side :is(.on, .ink, .check) input[type=checkbox]:checked { background: var(--accent-fill); box-shadow: none; }
   #side :is(.on, .ink, .check) input[type=checkbox]:checked::after { background: var(--on-accent); transform: translateX(12px); }
-  @media (prefers-reduced-motion: reduce) { #side * { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { #side * { transition: none !important; } #here.fresh { animation: none; } }
   #side .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   #side .tile { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 7px 6px; background: var(--fill); color: var(--dim); cursor: pointer; position: relative; }
   #side .tile:hover { background: var(--fill-strong); color: var(--text); }
@@ -696,6 +704,8 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <span id="count"></span>
 </div>
 <div id="ring"></div>
+<div id="here"></div>
+<div id="hereNote"></div>
 <div id="tag"></div>
 <div id="status">starting…</div>
 <div id="bar">
@@ -1145,7 +1155,7 @@ const idlers = [];
 function idle() { return loading || making ? new Promise(resolve => idlers.push(resolve)) : Promise.resolve(); }
 // An embedded trajectory: its bytes, and which frame is on show.
 let frameName = "", notice = "", making = false;
-let setBare = () => {};
+let setBare = () => {}, openMenu = () => {};
 // The menu bar on one row: with the names where they fit, without where not.
 // What is on it and in which order is set under Settings; a line parts
 // one group from the next. What does not fit goes under the dots.
@@ -1458,6 +1468,8 @@ function pictures(select, box, drawn) {
 // what matters to the picture on show. One that was changed stays, whatever
 // the rest says, as it can then be seen and put back.
 let opened = {};
+// What the command where points at; see below.
+let here = null;
 const PARTS = [...document.querySelectorAll("#side details[data-part]")].map(box => ({
   box, fields: [...box.querySelectorAll("input[id], select[id]")],
 }));
@@ -1503,7 +1515,7 @@ function arrange() {
     for (const field of fields) {
       const own = changed(field), row = field.closest(".field, .tile, .row") || field;
       moved = moved || own;
-      rows.set(row, rows.get(row) || own || wanted[field.id] !== false || row.contains(document.activeElement));
+      rows.set(row, rows.get(row) || own || wanted[field.id] !== false || row.contains(document.activeElement) || (!!here && here.row === row));
     }
     for (const [row, on] of rows) if (row.hidden === on && !row.matches("select")) row.hidden = !on;
     box.hidden = box.dataset.part !== "through" && ![...rows.values()].includes(true);
@@ -2235,10 +2247,18 @@ function interact() {
   motion++;
   if (gpuReady()) scheduleGl(); else request("draft");
   clearTimeout(settleTimer);
-  settleTimer = setTimeout(() => { if (!spinning() && !playing) request("settled"); }, 160);
+  settleTimer = setTimeout(() => { settleTimer = 0; if (!spinning() && !playing) request("settled"); }, 160);
 }
 
-function refresh() { clearTimeout(settleTimer); askChains(); request("settled"); }
+function refresh() { clearTimeout(settleTimer); settleTimer = 0; askChains(); request("settled"); }
+
+// A picture in place of a moving view that cannot be drawn just now. With
+// no settled one to come after it, as when a setting was changed right
+// after the view moved, a draft would be what stays.
+function standIn() {
+  hideGl();
+  request(settleTimer || spinning() || playing ? "draft" : "settled");
+}
 
 // The list of chains under Colours, kept up with the file, the palette
 // and the colouring: each chain shows the colour it has.
@@ -2267,6 +2287,9 @@ turn <x>,<y>,<z>             turn it further by these degrees as it is seen:
 rotate <x>,<y>,<z>           turn it to these degrees from the usual view
 zoom <0.2-20> · pan <x>,<y>  by fractions of the page: pan 0.1,0
 spin on/off · play on/off · frame <n>: of a trajectory, from 1
+where <control>              opens its panel and points at it: where fog,
+                             where look hatch, where chain A, where snapshot
+where · where off            every control's name · points no more
 link                         a link to this view: the ID, the options and the turn
 paint <selection> <colour>   colour residues: paint /A:10-20 orange
 sticks <selection>           side chains: sticks within 4 of ligand
@@ -2534,6 +2557,221 @@ const VIEW_COMMANDS = {
   defaults() { document.getElementById("defaults").click(); say("Every setting as the page opened."); },
 };
 VIEW_COMMANDS.chaincolour = VIEW_COMMANDS.chaincolor;
+
+// The command where: opens the panel a control is in and points at it, for
+// who asks an assistant, or the line itself, where something is set.
+const plainly = text => text.toLowerCase().replace(/colour/g, "color").replace(/[^a-z0-9]+/g, "");
+// Other words for the controls, by what is looked for.
+const ALSO = {
+  through: "transparency transparent opacity translucent", color: "colorby coloring", back: "backgroundcolor", contrast: "lighting",
+  shade: "contactshadow ambientocclusion", fog: "depthfade depthcue", outline: "outlinewidth linewidth", snap: "screenshot", mode: "darkmode lightmode",
+  pdbId: "fetch pdbid", help: "help shortcuts keys", centerOn: "center", ss: "secondarystructure", chain_ids: "chainids", hideLigands: "hide", overScale: "overscale",
+  backboneScale: "backbonescale", mirror: "flip handedness", saveGo: "savepicture savepng", filmGo: "savemovie savegif savemp4", info: "info",
+};
+// Why a control may have nothing to act on.
+function needs(id) {
+  if (WITH_THROUGH.includes(id) && !(hasThrough() && stylesShown().has("surface"))) return "a see-through surface (style surface, through 0.4)";
+  return {
+    helix: "the cartoon style", nucleic: "a cartoon of a nucleic acid", backboneScale: "the backbone style", surfaceSmooth: "the surface style", through: "the surface style",
+    glassRimColorOn: "Glass rim above 0", glassRimColor: "Glass rim above 0", overColorOn: "a selection in Over", overColor: "a selection in Over", overScale: "a selection in Over",
+    waterScale: "Waters switched on", watersWithin: "Waters switched on", watersWhere: "Waters switched on", watersBuried: "Waters switched on",
+    dots: "the comic look", dotsColorOn: "the comic look", dotsColor: "the comic look", dotsPure: "the comic look",
+    hatchAngle: "the hatch look", hatchColorOn: "the hatch look", hatchColor: "the hatch look", hatchPaperOn: "the hatch look", hatchPaper: "the hatch look", hatchInvert: "the hatch look",
+    fill: "the chalk or the neon look", uprightEnd: "Upright, or an Upright axis", componentCoords: "a chemical component open by itself",
+    ss: "a structure with chains", altloc: "a structure with chains", assembly: "a structure with chains",
+  }[id] || "";
+}
+// What its tip says beyond its name.
+const titled = (element, name) => { const tip = element.title || ""; const more = tip === name ? "" : tip.startsWith(name + ": ") ? tip.slice(name.length + 2) : tip; return more.charAt(0).toUpperCase() + more.slice(1); };
+// Parted as sentences, whether or not a tip ends as one.
+const sentences = (...parts) => parts.filter(Boolean).map(part => part.replace(/\.?$/, ".")).join(" ");
+// Everything there is to point at: what it is called, the element, the
+// panel and the part it is in.
+function places() {
+  const found = [], rows = new Map();
+  const summaryOf = box => box.querySelector("summary").textContent.trim();
+  for (const panel of document.querySelectorAll("#side .menu")) {
+    const menuName = panel.dataset.menu, own = [];
+    const partOf = element => { const box = element.closest("details"); return box ? summaryOf(box) : ""; };
+    for (const field of panel.querySelectorAll("input[id], select[id], .acts button[id]")) {
+      if (field.closest("#chainRows, #barList")) continue;
+      const choice = choices.find(([select]) => select === field), button = field.tagName === "BUTTON";
+      const row = button ? field : field.closest(".field, .tile, .row, .check") || (choice ? choice[1] : field);
+      const known = rows.get(row);
+      if (known) { known.ids.push(field.id); continue; }
+      const label = button ? field : row.matches(".pictures, .strips, #backGrid") ? null : row.querySelector(":scope > span:not(.pair), :scope > label") || row;
+      const place = {
+        name: (label ? label.textContent : field.getAttribute("aria-label") || field.placeholder || field.id).trim(),
+        ids: [field.id], row, menu: menuName, part: partOf(row), select: field.tagName === "SELECT" ? field : null, about: row.title || "",
+      };
+      rows.set(row, place);
+      own.push(place);
+    }
+    found.push(...own);
+    for (const box of panel.querySelectorAll("details")) {
+      found.push({ name: summaryOf(box), ids: [], row: box.querySelector("summary"), menu: menuName, part: summaryOf(box), select: null, about: "", whole: true });
+    }
+  }
+  const tools = [...document.querySelectorAll("[data-tool], #pace, #bar .round, #fold")].map(tool => ({
+    name: tool.getAttribute("aria-label") || tool.textContent.trim(), ids: [tool.id, tool.dataset.tool, tool.dataset.menu].filter(Boolean), row: tool, menu: "", part: "", select: null, tool: true,
+  }));
+  for (const tool of tools) tool.about = titled(tool.row, tool.name);
+  // The controls of the drawing before the buttons, and those before what
+  // is under Save and Settings, where several have one name.
+  const drawing = place => ["style", "look", "colour", "view"].includes(place.menu);
+  // Under each of those four panels.
+  const foot = document.getElementById("defaults");
+  found.push({ name: "Defaults", ids: ["defaults"], row: foot, menu: drawing({ menu }) ? menu : "style", part: "", select: null, about: foot.title });
+  return [...found.filter(place => drawing(place) && !place.whole), ...tools, ...found.filter(place => !drawing(place) && !place.whole), ...found.filter(place => place.whole)];
+}
+function pathOf(place) {
+  const panel = place.menu ? place.menu[0].toUpperCase() + place.menu.slice(1) : "";
+  const names = [panel, place.part, place.name].filter(Boolean);
+  return names.filter((name, at) => name !== names[at - 1]).join(" › ") + (place.option ? ": " + place.option.text : "");
+}
+// The places a text names, the best first: by the name or the id, with the
+// panel or the part before it, or with one of its choices after it.
+function placesFor(text, all) {
+  const names = place => [place.name, ...place.ids, ...place.ids.flatMap(id => (ALSO[id] || "").split(" "))].map(plainly).filter(Boolean);
+  const called = new Map(all.map(place => [place, names(place)]));
+  const named = wanted => all.filter(place => called.get(place).includes(wanted));
+  const within = wanted => all.filter(place => called.get(place).some(call => [plainly(place.menu) + call, plainly(place.part) + call, plainly(place.menu + place.part) + call].includes(wanted)));
+  const choiceOf = (place, wanted) => place.select && [...place.select.options].find(option => wanted && (plainly(option.value) === wanted || plainly(option.text) === wanted));
+  const wanted = plainly(text), words = text.split(/\s+/), found = named(wanted);
+  if (found.length) return found;
+  for (let at = words.length - 1; at > 0; at--) {
+    const first = plainly(words.slice(0, at).join(" "));
+    for (const place of [...named(first), ...within(first)]) {
+      const option = choiceOf(place, plainly(words.slice(at).join(" ")));
+      if (option) found.push({ ...place, option });
+    }
+    if (found.length) return found;
+  }
+  found.push(...within(wanted));
+  if (found.length) return found;
+  for (const place of all) { const option = choiceOf(place, wanted); if (option) found.push({ ...place, option }); }
+  if (found.length) return found;
+  const parts = words.map(plainly).filter(Boolean);
+  const holding = of => parts.length ? all.filter(place => { const said = plainly(of(place)); return parts.every(part => said.includes(part)); }) : [];
+  const near = holding(pathOf);
+  return near.length ? near : holding(place => pathOf(place) + " " + place.about);
+}
+// Points at a place, or at nothing. It lasts until the control is used.
+function pointAt(place) {
+  const was = here;
+  here = place;
+  const mark = document.getElementById("here"), note = document.getElementById("hereNote");
+  mark.classList.remove("fresh");
+  if (!place) {
+    mark.style.display = note.style.display = "none";
+    if (was) arrange();
+    return;
+  }
+  setBare(false);
+  if (place.menu) {
+    if (menu !== place.menu) openMenu(place.menu);
+    const box = place.row.closest("details");
+    if (box) box.open = true;
+  } else if (place.row.closest("#moreMenu")) showMore(true);
+  arrange();
+  const choice = place.option && choices.find(([select]) => select === place.select);
+  place.mark = choice ? [...choice[1].children].find(button => button.dataset.value === place.option.value) : place.row;
+  if (place.menu) place.mark.scrollIntoView({ block: "center" });
+  note.textContent = "";
+  const title = document.createElement("b");
+  title.textContent = pathOf(place);
+  note.append(title, sentences(place.about.replace(/ \(--[a-z-]+\)/g, ""), place.needs && `Acts with ${place.needs}`));
+  void mark.offsetWidth;
+  mark.classList.add("fresh");
+  placeHere();
+}
+function placeHere() {
+  if (!here) return;
+  const mark = document.getElementById("here"), note = document.getElementById("hereNote"), side = document.getElementById("side");
+  let at = here.mark.getBoundingClientRect();
+  // On the bar but under its dots, which are shut.
+  if (!at.width && here.tool && here.mark.closest("#moreMenu")) at = document.getElementById("more").getBoundingClientRect();
+  let seen = at.width > 0;
+  if (seen && here.menu) {
+    const frame = side.getBoundingClientRect(), middle = at.top + at.height / 2;
+    seen = middle > frame.top + side.querySelector(".top").offsetHeight && middle < frame.bottom;
+  }
+  mark.style.display = note.style.display = seen ? "block" : "none";
+  if (!seen) return;
+  const left = Math.max(1, at.left - 4), top = Math.max(1, at.top - 4);
+  Object.assign(mark.style, { left: left + "px", top: top + "px", width: Math.min(innerWidth - 1, at.right + 4) - left + "px", height: Math.min(innerHeight - 1, at.bottom + 4) - top + "px" });
+  const wide = note.offsetWidth, high = note.offsetHeight, keep = (value, most) => Math.max(10, Math.min(value, most - 10));
+  const beside = here.menu && side.getBoundingClientRect().left > wide + 24;
+  const x = beside ? side.getBoundingClientRect().left - wide - 14 : keep(at.left, innerWidth - wide);
+  const y = beside ? keep(at.top + at.height / 2 - high / 2, innerHeight - high) : at.bottom + 14 + high < innerHeight && !(here.menu && at.top > high + 24) ? at.bottom + 14 : at.top - high - 14;
+  Object.assign(note.style, { left: x + "px", top: y + "px" });
+}
+addEventListener("scroll", placeHere, true);
+addEventListener("resize", () => requestAnimationFrame(placeHere));
+document.getElementById("side").addEventListener("toggle", placeHere, true);
+new ResizeObserver(placeHere).observe(document.getElementById("side"));
+{
+  // Used, it has been found. The control does its own work first.
+  const used = event => {
+    if (!here || !here.row.contains(event.target)) return;
+    if (event.type === "click" && !here.tool && !event.target.closest("button, summary, input[type=checkbox]")) return;
+    const place = here;
+    setTimeout(() => { if (here === place) pointAt(null); }, 0);
+  };
+  addEventListener("click", used, true);
+  addEventListener("change", used, true);
+}
+VIEW_COMMANDS.where = async function (rest, verb) {
+  if (rest.toLowerCase() === "off") { pointAt(null); return say(""); }
+  const all = places();
+  if (!rest) {
+    const groups = new Map();
+    for (const place of all) {
+      if (place.whole) continue;
+      const group = place.menu ? pathOf({ ...place, name: "", option: null }) : "Buttons";
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(place.name);
+    }
+    groups.get("Colour › Chains").push("Chain <id>");
+    return say([...groups].map(([group, names]) => `${group}: ${names.join(", ")}`).join("\n") + `\n${verb} and one of these points at it: ${verb} fog, ${verb} look hatch`);
+  }
+  let found = [];
+  const chain = rest.match(/^chain\s*(?:colou?r|style)?\s+(\S+)$/i);
+  if (chain && !["ids"].includes(chain[1].toLowerCase())) {
+    if (!hasModel) return say("There is no structure yet.", true);
+    const box = document.getElementById("chainsBox");
+    setBare(false);
+    if (menu !== "colour") openMenu("colour");
+    box.open = true;
+    askChains();
+    // The renderer sends the list.
+    const key = loadSerial;
+    for (let wait = 0; wait < 60 && !(key === loadSerial && chains.length && document.getElementById("chainRows").children.length); wait++) await new Promise(resolve => setTimeout(resolve, 50));
+    const at = chains.findIndex(one => one.id === chain[1]), row = document.getElementById("chainRows").children[at];
+    if (!row) return say(`There is no chain ${chain[1]} in the list of chains.`, true);
+    found = [{ name: `Chain ${chain[1]}`, ids: [], row, menu: "colour", part: "Chains", select: null, about: "Its colour, and the style it is drawn in" }];
+  } else found = placesFor(rest, all);
+  if (!found.length) return say(`Nothing here is called ${rest}. ${verb} by itself lists what there is.`, true);
+  const place = found[0];
+  // An entry taken off the bar is under Settings.
+  if (place.tool && place.row.hidden) {
+    const item = [...document.getElementById("barList").children].find(one => one.dataset.id === place.row.dataset.tool);
+    if (!item) return say(`${place.name} is not on show now.`, true);
+    pointAt({ ...place, row: item, menu: "settings", part: "Menu bar", tool: false, about: "It is off the menu bar: tick it to have it back" });
+    return say(`${place.name} is off the menu bar; pointing at its tick under ${pathOf(here)}.`);
+  }
+  const wanted = wantedNow();
+  if (place.ids.length && place.ids.every(id => wanted[id] === false)) place.needs = needs(place.ids[0]);
+  pointAt(place);
+  if (!place.mark.getBoundingClientRect().width && !place.row.closest("#moreMenu")) {
+    const path = pathOf(place);
+    pointAt(null);
+    return say(`${path} is not on show with what is chosen there now.`, true);
+  }
+  const others = [...new Set(found.map(pathOf))].filter(path => path !== pathOf(place)).slice(0, 5);
+  say(sentences(`Pointing at ${pathOf(place)}`, place.about, place.needs && `It acts with ${place.needs}`) + (others.length ? `\nAlso: ${others.join("; ")}` : ""));
+};
+VIEW_COMMANDS.point = VIEW_COMMANDS.where;
 
 async function run(line) {
   const text = line.trim();
@@ -4682,13 +4920,12 @@ function glFrame(now) {
   }
   glSpunAt = now;
   // Geometry that is out of date gives way to the draft until the new comes.
-  if (!gpuReady()) { hideGl(); request("draft"); return; }
+  if (!gpuReady()) { standIn(); return; }
   try {
     gpuDraw(gpu);
   } catch (error) {
     gpuOff = true;
-    hideGl();
-    request("draft");
+    standIn();
     return;
   }
   if (!glUp) { glUp = true; glCanvas.style.opacity = "1"; canvas.style.opacity = "0"; }
@@ -4728,7 +4965,7 @@ function gpuSettle(timed) {
   gpuPace = gpuPace > 0 ? 0.8 * gpuPace + 0.2 * took : took;
   if (paceFixed) return true;
   if (gpuSamples > 1 && gpuPace > 24) { gpuSamples = 1; gpuPace = 0; gpuWarm = 4; glEvery = 1; glAsked = 0; glMissed = 0; paceShow(); }
-  else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; gpuGaveUp = gpuCostKey; hideGl(); request("draft"); paceShow(); }
+  else if (gpuSamples === 1 && gpuPace > 150) { gpuOff = true; gpuGaveUp = gpuCostKey; standIn(); paceShow(); }
   return true;
 }
 
@@ -5011,6 +5248,7 @@ function wire() {
       command.value = typed[recalled] || "";
     } else if (event.key === "Escape") {
       say("");
+      pointAt(null);
       command.blur();
     }
   });
@@ -5154,6 +5392,7 @@ function wire() {
     else if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
     else if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
     else if ((event.key === "p" || event.key === "P") && !event.ctrlKey && !event.metaKey && !event.altKey) setPicking(!picking);
+    else if (event.key === "Escape" && here) pointAt(null);
     else if (event.key === "Escape" && picking) setPicking(false);
     else if ((event.key === "h" || event.key === "H") && !event.ctrlKey && !event.metaKey && !event.altKey) setBare(!document.body.classList.contains("bare"));
     else if (event.key === "/") { event.preventDefault(); setBare(false); document.getElementById("command").focus(); }
@@ -5257,6 +5496,7 @@ function wire() {
   // room for both. The same menu again puts it away.
   const swatches = document.getElementById("side");
   const showMenu = name => {
+    if (here && here.menu && here.menu !== name) pointAt(null);
     menu = name;
     document.body.classList.toggle("side-open", !!name);
     document.body.dataset.menu = name;
@@ -5270,6 +5510,7 @@ function wire() {
     interact();
     askChains();
   };
+  openMenu = showMenu;
   // A tab of the panel only goes to its panel; on the bar the same entry
   // again puts the panel away.
   for (const button of document.querySelectorAll("button[data-menu]")) {
@@ -5503,6 +5744,7 @@ function wire() {
     fold.title = bare ? "Bring the menu and the rest back (H)" : "Put the menu and the rest away (H)";
     fold.setAttribute("aria-label", bare ? "Bring the menu back" : "Put the menu away");
     showCard(null, false);
+    if (bare) pointAt(null);
     if (bare) { keptMenu = menu; showMenu(""); } else showMenu(keptMenu);
   };
   document.getElementById("fold").addEventListener("click", () => setBare(!document.body.classList.contains("bare")));

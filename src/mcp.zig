@@ -369,6 +369,8 @@ const instructions =
     \\zdepict shows a molecular structure in a viewer in the user's browser. The user and you share that one view: the user can turn it, click on residues and change settings at any time, so read get_state (or get_picture) again rather than rely on what you set before. A residue the user clicked is "picked" there: that is what "this residue" means.
     \\
     \\Open a structure with open_structure, then change what is shown with run_commands, and look at the result with get_picture before you say what it shows. Commands are the viewer's own; the command help lists them all and how a selection is written. To give the user a file, get_state has the zdepict command line that draws the same picture, and a link to the same view.
+    \\
+    \\When the user asks how or where to do something in the viewer themselves, show them: run the command where with the control's name, which highlights it on their page until they use it, and say in words what to do with it. Highlight one control at a time, and do not change the setting for them unless they ask. The highlight is on the page only, not in get_picture.
 ;
 
 const tools = .{
@@ -397,6 +399,7 @@ const tools = .{
         \\  paint /A:10-20 orange, sticks within 4 of :HEM, stylewhere /B surface, chaincolor A #4a7cd0, chainstyle B hidden, through 0.4 (see-through surface), background white
         \\  focus :HEM (centre and enlarge; of several copies name one by its chain, /E), focus off, turn 0,90,0 (degrees, as seen), zoom 2, reset, defaults, clear
         \\  residues within 4 of :HEM (names them), list (chains, ligands, assemblies), assembly 1, frame 10, spin on
+        \\  where fog, where look hatch, where chain A, where snapshot (opens the panel with that control and highlights it for the user; where alone lists every control, where off ends it)
         \\  help (every command, and how selections are written)
         \\Selections: /chain, :number, :from-to, :NAME, @atom, joined as /A:10-20@CA; protein, nucleic, ligand, ion; within 4 of <selection>; ~ & | and parentheses.
         ,
