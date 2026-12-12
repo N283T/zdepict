@@ -122,7 +122,11 @@ def check(server: subprocess.Popen, profile: str, save: Path | None) -> None:
     assert "the hatch look" in run("where hatch angle")
     assert "Chain A" in run("where chain A") and "Look › Outline: Outline" in run("where")
     assert "Nothing here is called" in run("where nonsense", fails=True)
+    assert "Background: black" in run("where make the background black")
     run("where off")
+    said = run("help transparent")
+    assert "See-through › Surface" in said and "paint <selection>" in run("help color residues"), said
+    assert "Nothing here is about" in run("help nonsense", fails=True)
 
     # Each wrong command says why, and the others are done.
     said = run("look nonsense", "zoom 2", "residues :HEM", "focus ((", "chaincolor Z red", "bogus", fails=True)

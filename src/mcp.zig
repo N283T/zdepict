@@ -400,7 +400,7 @@ const tools = .{
         \\  focus :HEM (centre and enlarge; of several copies name one by its chain, /E), focus off, turn 0,90,0 (degrees, as seen), zoom 2, reset, defaults, clear
         \\  residues within 4 of :HEM (names them), list (chains, ligands, assemblies), assembly 1, frame 10, spin on
         \\  where fog, where look hatch, where chain A, where snapshot (opens the panel with that control and highlights it for the user; where alone lists every control, where off ends it)
-        \\  help (every command, and how selections are written)
+        \\  help (every command, and how selections are written), help transparent (the controls and commands for something, by any words)
         \\Selections: /chain, :number, :from-to, :NAME, @atom, joined as /A:10-20@CA; protein, nucleic, ligand, ion; within 4 of <selection>; ~ & | and parentheses.
         ,
         .inputSchema = .{
