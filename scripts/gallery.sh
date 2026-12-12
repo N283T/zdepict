@@ -313,6 +313,12 @@ shot view-scale-4hhb.png 4hhb --scale 5
 shot view-scale-trim.png 1ubq --scale 5 --trim
 shot view-scale-lines.png 1gfl --outline 3 --scale-lines
 
+section "Several views" "\`--views\` draws a structure from several sides at once, at one scale, on one sheet or as a file each." 1
+"$bin" --width 320 --height 260 --views six -o "$out/views-six.png" "$(entry 4hhb)"
+cell views-six.png "4hhb --views six"
+"$bin" --width 240 --height 220 --views 8 --style surface --look hatch -o "$out/views-round.png" "$(entry 1ubq)"
+cell views-round.png "1ubq --views 8 --style surface --look hatch"
+
 section "SVG" "Flat shapes that stay sharp at any size. The looks \`sticker\` and \`silhouette\` apply." 3
 shot svg-cartoon.svg 4hhb
 shot svg-sticker.svg 1ehz --look sticker

@@ -13,13 +13,16 @@ in=test_data/1crn.cif.gz
 "$bin" "$in" --style surface --look hatch -o "$out/b.png"
 "$bin" "$in" -o "$out/a.svg"
 "$bin" "$in" -o "$out/a.html"
+"$bin" "$in" --views six -o "$out/views.png"
+"$bin" "$in" --views front,y30x-20 --format svg --out-dir "$out/views"
 
-for f in a.png b.png; do
+for f in a.png b.png views.png; do
     if [ "$(head -c 4 "$out/$f" | od -An -c | tr -d ' \n')" != '211PNG' ]; then
         echo "$f is not a PNG" >&2
         exit 1
     fi
 done
+[ -s "$out/views/1crn-front.svg" ] && [ -s "$out/views/1crn-y30x-20.svg" ] || { echo "--views wrote no files" >&2; exit 1; }
 grep -q '<svg' "$out/a.svg" || { echo "a.svg has no <svg" >&2; exit 1; }
 grep -qi '<html' "$out/a.html" || { echo "a.html has no <html" >&2; exit 1; }
 "$bin" "$in" --list | grep -q 'chain' || { echo "--list names no chain" >&2; exit 1; }

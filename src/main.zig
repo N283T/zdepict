@@ -4,6 +4,7 @@ const build_options = @import("build_options");
 const html = @import("html.zig");
 const mcp = @import("mcp.zig");
 const movie = @import("movie.zig");
+const views = @import("views.zig");
 const cli = @import("cli.zig");
 const Args = cli.Args;
 const apply = cli.apply;
@@ -43,7 +44,8 @@ const usage =
     \\  -o, --output <file>     Write the image here (default: standard output)
     \\      --out-dir <dir>     Write one image per input into this directory,
     \\                          named after the input. Required with several
-    \\                          inputs or several components.
+    \\                          inputs or several components. With --views,
+    \\                          one for each view.
     \\      --inputs <file>     Read more input paths from this file, one per
     \\                          line
     \\  -j, --jobs <n>          Draw this many images at once (default: one per
@@ -291,6 +293,18 @@ const usage =
     \\                          (implies --upright)
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
+    \\      --views <list>      Draw several views in one go, all at one
+    \\                          scale: front, right, back, left, top,
+    \\                          bottom or corner; six for the first six;
+    \\                          a number for that many round the upright
+    \\                          axis; or turns such as y30x-20. Each
+    \\                          starts from the view the other options
+    \\                          give, such as 'front,top' or '8'.
+    \\                          --output puts them on one PNG, each
+    \\                          --width by --height; --out-dir writes
+    \\                          each to a file, such as 4hhb-front.png
+    \\      --columns <n>       Columns of that one PNG (default: what
+    \\                          leaves the fewest places empty)
     \\      --mirror            Flip the finished view left for right: a
     \\                          mirror image, of the wrong handedness
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
@@ -506,6 +520,10 @@ const Batch = struct {
     out_dir: std.Io.Dir,
     verbose: bool,
     html: bool = false,
+    /// Each input is drawn once for each of these, where there are any.
+    views: []const views.View = &.{},
+    /// Views of one input drawn at a time.
+    view_workers: usize = 1,
     next: std.atomic.Value(usize) = .init(0),
     failed: std.atomic.Value(usize) = .init(0),
 
@@ -549,11 +567,28 @@ const Batch = struct {
             return error.Reported;
         };
         defer loaded.deinit();
+        var name_buffer: [512]u8 = undefined;
+        if (self.views.len > 0) {
+            var arena_state: std.heap.ArenaAllocator = .init(gpa);
+            defer arena_state.deinit();
+            const shots = try Shot.drawAll(gpa, arena_state.allocator(), &loaded, self.options, self.views, false, self.view_workers);
+            defer for (shots) |*shot| shot.deinit(gpa);
+            warnEmpty(self.io, gpa, job.name, &loaded, self.options, &.{});
+            for (shots, self.views, 0..) |*shot, view, i| {
+                if (shot.failure) |err| return err;
+                const file_name = try std.fmt.bufPrint(&name_buffer, "{s}-{s}.{s}", .{ job.name, view.name, @tagName(self.options.format) });
+                try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = shot.out.written() });
+                const shown = file_name[0 .. file_name.len - @tagName(self.options.format).len - 1];
+                warnCut(self.io, shown, shot.summary);
+                if (i == 0) warnCoords(self.io, job.name, shot.summary);
+                if (self.verbose) report(self.io, shown, shot.summary, shot.out.written().len);
+            }
+            return;
+        }
         var summary = try zdepict.write(gpa, &loaded, &out.writer, self.options);
         summary.component = null;
         warnEmpty(self.io, gpa, job.name, &loaded, self.options, &.{});
 
-        var name_buffer: [512]u8 = undefined;
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
         try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = out.written() });
         warnCut(self.io, job.name, summary);
@@ -561,6 +596,108 @@ const Batch = struct {
         if (self.verbose) report(self.io, job.name, summary, out.written().len);
     }
 };
+
+/// One of the views of a structure, drawn.
+const Shot = struct {
+    options: zdepict.Options,
+    /// The file, where the views are written one by one.
+    out: std.Io.Writer.Allocating,
+    /// The picture, where they are put on one sheet.
+    image: ?zdepict.Image = null,
+    summary: zdepict.Summary = undefined,
+    failure: ?anyerror = null,
+
+    const Round = struct {
+        gpa: std.mem.Allocator,
+        loaded: *const zdepict.Loaded,
+        shots: []Shot,
+        pictures: bool,
+        next: std.atomic.Value(usize) = .init(0),
+
+        fn work(self: *Round) void {
+            while (true) {
+                const index = self.next.fetchAdd(1, .monotonic);
+                if (index >= self.shots.len) return;
+                const shot = &self.shots[index];
+                shot.draw(self.gpa, self.loaded, self.pictures) catch |err| {
+                    shot.failure = err;
+                };
+            }
+        }
+    };
+
+    fn draw(self: *Shot, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, picture: bool) !void {
+        if (picture) {
+            const options = try zdepict.centered(gpa, loaded, self.options);
+            self.image = try zdepict.rasterize(gpa, loaded, zdepict.sized(loaded, options));
+        } else {
+            self.summary = try zdepict.write(gpa, loaded, &self.out.writer, self.options);
+            self.summary.component = null;
+        }
+    }
+
+    /// Draws `list` with up to `workers` threads. The shots are in `arena`,
+    /// what they hold is `gpa`'s: `deinit` each.
+    fn drawAll(gpa: std.mem.Allocator, arena: std.mem.Allocator, loaded: *const zdepict.Loaded, options: zdepict.Options, list: []const views.View, pictures: bool, workers: usize) ![]Shot {
+        const each = try views.optionsOf(arena, loaded, options, list);
+        const shots = try arena.alloc(Shot, list.len);
+        for (shots, each) |*shot, one| shot.* = .{ .options = one, .out = .init(gpa) };
+        var round: Round = .{ .gpa = gpa, .loaded = loaded, .shots = shots, .pictures = pictures };
+        const threads = try arena.alloc(std.Thread, @max(1, @min(workers, list.len)) - 1);
+        var started: usize = 0;
+        for (threads) |*thread| {
+            thread.* = std.Thread.spawn(.{}, Round.work, .{&round}) catch break;
+            started += 1;
+        }
+        round.work();
+        for (threads[0..started]) |thread| thread.join();
+        return shots;
+    }
+
+    fn deinit(self: *Shot, gpa: std.mem.Allocator) void {
+        self.out.deinit();
+        if (self.image) |*image| image.deinit(gpa);
+    }
+};
+
+/// The picture of `loaded`, or with `--views` the sheet of all of them.
+fn drawPicture(io: std.Io, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *const Args, w: *std.Io.Writer) !zdepict.Summary {
+    const text = args.views orelse return zdepict.write(gpa, loaded, w, args.options);
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const list = (try views.parse(arena, text)).?;
+    const shots = try Shot.drawAll(gpa, arena, loaded, args.options, list, true, args.jobs orelse (std.Thread.getCpuCount() catch 1));
+    defer for (shots) |*shot| shot.deinit(gpa);
+    const tiles = try arena.alloc(zdepict.Image, shots.len);
+    for (tiles, shots) |*tile, *shot| {
+        if (shot.failure) |err| return err;
+        tile.* = shot.image.?;
+    }
+    const columns = @min(args.columns orelse views.columnsFor(tiles.len), tiles.len);
+    var sheet = try views.sheet(gpa, tiles, columns, zdepict.paperOf(args.options, tiles[0].look));
+    defer sheet.deinit(gpa);
+    try zdepict.writePng(gpa, w, &sheet, args.options.colors);
+    if (args.verbose) {
+        fail(io, "{s}: {d} views in {d} columns, {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ stem(args.inputs.items[0]), tiles.len, columns, sheet.width, sheet.height, sheet.scale });
+        for (list, 0..) |view, i| fail(io, "{s}: row {d}, column {d}: {s}", .{ stem(args.inputs.items[0]), i / columns + 1, i % columns + 1, view.name });
+    }
+    var summary = loaded.summary();
+    summary.component = null;
+    return summary;
+}
+
+/// What `--views` cannot be given with, or `null`.
+fn viewsRefused(args: *const Args) ?[]const u8 {
+    if (args.views == null) return if (args.columns != null) "--columns lays out the sheet of --views" else null;
+    if (args.view or args.html) return "--views draws pictures: a viewer turns by itself";
+    if (args.movie != null or args.trajectory != null or args.models) return "--views cannot be combined with a movie, --trajectory or --models";
+    if (args.list) return "--views cannot be combined with --list";
+    if (args.out_dir != null) return if (args.columns != null) "--columns lays out one sheet: use --output, not --out-dir" else null;
+    if (args.where != null or args.where_centroid != null or args.where_copies != null or args.where_b != null) return "the --where options place atoms in one picture, not in the sheet of --views";
+    if ((args.format orelse .png) == .svg or (args.output != null and std.ascii.endsWithIgnoreCase(args.output.?, ".svg"))) return "the sheet of --views is a PNG: with --out-dir, each view is an SVG of its own";
+    return null;
+}
 
 /// Why an input could not be read or drawn, in words where the error's
 /// name does not say it.
@@ -800,6 +937,10 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
         fail(io, "--where, --where-centroid, --where-copies and --where-b write where atoms are in one PNG written with --output", .{});
         return Exit.usage_error;
     }
+    if (viewsRefused(args)) |why| {
+        fail(io, "{s}", .{why});
+        return Exit.usage_error;
+    }
     if (args.models and args.trajectory != null) {
         fail(io, "--models and --trajectory cannot be combined", .{});
         return Exit.usage_error;
@@ -882,9 +1023,11 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
         .out_dir = out_dir,
         .verbose = args.verbose,
         .html = args.html,
+        .views = if (args.views) |text| (try views.parse(arena, text)).? else &.{},
     };
     const cpus = std.Thread.getCpuCount() catch 1;
     const workers = @max(1, @min(args.jobs orelse cpus, jobs.items.len));
+    batch.view_workers = @max(1, (args.jobs orelse cpus) / workers);
     const threads = try arena.alloc(std.Thread, workers - 1);
     var started: usize = 0;
     for (threads) |*thread| {
@@ -896,7 +1039,8 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
 
     const failed = batch.failed.load(.monotonic);
     if (args.verbose or failed > 0) {
-        fail(io, "{d} of {d} images written to {s}", .{ jobs.items.len - failed, jobs.items.len, dir_path });
+        const each = @max(1, batch.views.len);
+        fail(io, "{d} of {d} images written to {s}", .{ (jobs.items.len - failed) * each, jobs.items.len * each, dir_path });
     }
     return if (failed > 0) Exit.failure else Exit.success;
 }
@@ -1122,7 +1266,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
             return Exit.failure;
         };
         defer loaded.deinit();
-        summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
+        summary = try drawPicture(io, gpa, &loaded, args, &out.writer);
         try writePlaces(gpa, &loaded, args, &places.writer);
         warnEmpty(io, gpa, stem(path), &loaded, args.options, &wheresOf(args));
     } else {
@@ -1136,7 +1280,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
             return Exit.failure;
         };
         defer loaded.deinit();
-        summary = try zdepict.write(gpa, &loaded, &out.writer, args.options);
+        summary = try drawPicture(io, gpa, &loaded, args, &out.writer);
         summary.component = null;
         try writePlaces(gpa, &loaded, args, &places.writer);
         warnEmpty(io, gpa, stem(path), &loaded, args.options, &wheresOf(args));
@@ -1152,7 +1296,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args) !u8 {
     }
     warnCut(io, stem(path), summary);
     warnCoords(io, stem(path), summary);
-    if (args.verbose) report(io, stem(path), summary, out.written().len);
+    if (args.verbose and args.views == null) report(io, stem(path), summary, out.written().len);
     if (places.written().len > 0) try std.Io.File.stdout().writeStreamingAll(io, places.written());
     return Exit.success;
 }
@@ -1289,4 +1433,5 @@ test {
     _ = movie;
     _ = html;
     _ = mcp;
+    _ = views;
 }

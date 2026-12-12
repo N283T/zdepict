@@ -67,6 +67,15 @@ pub const Mat3 = [3]Vec3;
 
 pub const identity: Mat3 = .{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } };
 
+/// `a` after `b`.
+pub fn product(a: Mat3, b: Mat3) Mat3 {
+    var out: Mat3 = undefined;
+    for (0..3) |i| {
+        for (0..3) |j| out[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j];
+    }
+    return out;
+}
+
 pub fn apply(m: Mat3, v: Vec3) Vec3 {
     return .{ dot(m[0], v), dot(m[1], v), dot(m[2], v) };
 }

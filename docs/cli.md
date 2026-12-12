@@ -43,7 +43,8 @@ Output:
   -o, --output <file>     Write the image here (default: standard output)
       --out-dir <dir>     Write one image per input into this directory,
                           named after the input. Required with several
-                          inputs or several components.
+                          inputs or several components. With --views,
+                          one for each view.
       --inputs <file>     Read more input paths from this file, one per
                           line
   -j, --jobs <n>          Draw this many images at once (default: one per
@@ -291,6 +292,18 @@ Drawing:
                           (implies --upright)
       --rotate <x,y,z>    Turn the automatic view by these degrees about
                           the picture's x, y and z axes, in that order
+      --views <list>      Draw several views in one go, all at one
+                          scale: front, right, back, left, top,
+                          bottom or corner; six for the first six;
+                          a number for that many round the upright
+                          axis; or turns such as y30x-20. Each
+                          starts from the view the other options
+                          give, such as 'front,top' or '8'.
+                          --output puts them on one PNG, each
+                          --width by --height; --out-dir writes
+                          each to a file, such as 4hhb-front.png
+      --columns <n>       Columns of that one PNG (default: what
+                          leaves the fewest places empty)
       --mirror            Flip the finished view left for right: a
                           mirror image, of the wrong handedness
       --zoom <factor>     Enlarge about the centre (default: 1)
@@ -1263,6 +1276,7 @@ writes `--rotate`, `--zoom` and `--pan` for the view on show.
 | `--pan 0.1,0` | Moves the picture by parts of its width and height. |
 | `--center-on ':VIA'` | Puts a selection's centre at the middle of the picture. |
 | `--mirror` | Flips the view left for right: a mirror image. |
+| `--views six` | Draws several views in one go. |
 
 <details><summary>More on the view</summary>
 
@@ -1285,6 +1299,42 @@ writes `--rotate`, `--zoom` and `--pan` for the view on show.
   reversed. `--where` and `-v` give places in the mirrored picture, and
   `-v` says it is a mirror image. `--mirror` applies to PNG, SVG and
   movies.
+
+</details>
+
+**Several views.** `--views` draws one structure from several sides at
+once, all at one scale: on one sheet with `--output`, or as a file each
+with `--out-dir`.
+
+```sh
+zdepict 4hhb.cif.gz --views six --width 480 --height 400 -o sides.png
+zdepict 4hhb.cif.gz --views front,right,top --out-dir views
+```
+
+![Six views of 4hhb on one sheet](gallery/views-six.png)
+
+<details><summary>More on --views</summary>
+
+| In the list | Views |
+|---|---|
+| `front`, `right`, `back`, `left`, `top`, `bottom` | That side of the structure, turned to the reader. `front` is the view as it is without `--views`. |
+| `corner` | From the front, the right and above at once. |
+| `six` | The six sides, in the order above. |
+| `8` | That many round the upright axis, evenly, as a movie turns: `y000`, `y045` and so on. |
+| `y30x-20` | Turned by these degrees about the picture's axes, in the order written. |
+
+- They are joined with commas, such as `corner,4`, up to 72 in all, each
+  once.
+- Every view starts from the one that `--rotate`, `--upright`, `--along` and
+  the rest give.
+- The sheet is a PNG. `--width` and `--height` are the size of each view on
+  it, rows are filled from the left, and `-v` lists which view is where.
+  `--columns` sets the columns. With `--trim`, each view is cut to the size
+  that the largest needs.
+- With `--out-dir` the files are named after the input and the view, such
+  as `4hhb-front.png`, and may be SVG. Several inputs may be given: each has
+  a scale of its own, unless `--scale` gives them one.
+- A sheet has no names on it: add them where it is placed.
 
 </details>
 
