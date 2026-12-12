@@ -1798,6 +1798,31 @@ code .nw {
   .prose > table td:empty {
     display: none !important;
   }
+
+  /* Gallery tables: the pictures alone, three to a row whatever the table's
+     own columns; the options are in the enlarged view. */
+  .prose > table:has(td[width]) {
+    display: block;
+  }
+
+  .prose > table:has(td[width]) tbody {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .prose > table:has(td[width]) tr {
+    display: contents;
+  }
+
+  .prose > table:has(td[width]) td {
+    width: auto !important;
+    padding: 0;
+  }
+
+  .prose > table:has(td[width]) td:not(:has(img)) {
+    display: none;
+  }
 }
 
 /* ----- the artwork page: a wall of pictures, details in a panel ----- */
