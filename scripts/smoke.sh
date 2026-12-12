@@ -15,12 +15,14 @@ in=test_data/1crn.cif.gz
 "$bin" "$in" -o "$out/a.html"
 "$bin" "$in" --views six -o "$out/views.png"
 "$bin" "$in" --views front,y30x-20 --format svg --out-dir "$out/views"
+"$bin" "$in" --with "$in" --align -v -o "$out/two.png" 2> "$out/two.txt"
+grep -q '46 of 46 residue pairs' "$out/two.txt" || { echo "a structure does not lie over itself" >&2; exit 1; }
 "$bin" 'smiles:CC(=O)Oc1ccccc1C(=O)O aspirin' -o "$out/smiles.png"
 "$bin" 'smiles2d:CC(=O)Oc1ccccc1C(=O)O' -o "$out/smiles2d.png"
 if "$bin" smiles:C1CC -o "$out/bad.png" 2> "$out/bad.txt"; then echo "an open ring was drawn" >&2; exit 1; fi
 grep -q 'unclosed ring' "$out/bad.txt" || { echo "a bad SMILES is refused without the reason" >&2; exit 1; }
 
-for f in a.png b.png views.png smiles.png smiles2d.png; do
+for f in a.png b.png views.png two.png smiles.png smiles2d.png; do
     if [ "$(head -c 4 "$out/$f" | od -An -c | tr -d ' \n')" != '211PNG' ]; then
         echo "$f is not a PNG" >&2
         exit 1

@@ -25,7 +25,9 @@ fn base64(w: *std.Io.Writer, bytes: []const u8) std.Io.Writer.Error!void {
 /// they are on disk (the viewer decompresses them itself), or empty for a
 /// viewer that waits for a file to be dropped on it. `frames` is a
 /// trajectory of that structure as `movie.pack` makes it, or empty.
-pub fn write(w: *std.Io.Writer, data: []const u8, frames: []const u8, initial: Initial) std.Io.Writer.Error!void {
+/// `others` are the files drawn together with it, `initial.with` their
+/// names.
+pub fn write(w: *std.Io.Writer, data: []const u8, others: []const []const u8, frames: []const u8, initial: Initial) std.Io.Writer.Error!void {
     var rest: []const u8 = template;
     const marks = [_][]const u8{ "/*WASM*/", "/*DATA*/", "/*FRAMES*/", "/*INITIAL*/{}" };
     for (marks, 0..) |mark, index| {
@@ -33,12 +35,19 @@ pub fn write(w: *std.Io.Writer, data: []const u8, frames: []const u8, initial: I
         try w.writeAll(rest[0..at]);
         switch (index) {
             0 => try base64(w, wasm),
-            1 => try base64(w, data),
+            1 => {
+                try base64(w, data);
+                for (others) |other| {
+                    // No character of base64.
+                    try w.writeByte(',');
+                    try base64(w, other);
+                }
+            },
             2 => try base64(w, frames),
             else => {
                 // Inside a script a `<` can open a comment or close the
                 // element, whatever JSON makes of it.
-                var buffer: [8192]u8 = undefined;
+                var buffer: [32768]u8 = undefined;
                 var json: std.Io.Writer = .fixed(&buffer);
                 try std.json.Stringify.value(initial, .{}, &json);
                 for (json.buffered()) |c| {
@@ -76,7 +85,7 @@ test "a page opens with the ligand and glass settings it was written with" {
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     const colors = [_]style.LigandColor{.{ .id = "HEM", .rgb = .{ 0xff, 0x30, 0x30 } }};
-    try write(&out.writer, "", "", .{
+    try write(&out.writer, "", &.{}, "", .{
         .hidden_ligands = &.{ "SO4", "PEG" },
         .ligand_colors = &colors,
         .ligand_scale = 2,

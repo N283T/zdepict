@@ -30,6 +30,8 @@ pub const secondary = @import("secondary.zig");
 pub const solid = @import("solid.zig");
 pub const select = @import("select.zig");
 pub const small = @import("small.zig");
+pub const models = @import("models.zig");
+pub const alignment = @import("align.zig");
 pub const structure = @import("structure.zig");
 pub const style = @import("style.zig");
 pub const surface = @import("surface.zig");
@@ -58,6 +60,9 @@ pub const Options = struct {
     draw: style.Options = .{},
     /// Where helices and strands come from (`--ss`).
     ss: SsSource = .auto,
+    /// Of several structures (`loadSeveral`): lay each over the first
+    /// (`alignment.onto`). Else they are drawn where their files have them.
+    superpose: bool = false,
     /// Biological assembly to draw, or `null` for the deposited coordinates.
     assembly: ?[]const u8 = null,
     /// The alternate location drawn of a residue that has several, where
@@ -328,7 +333,7 @@ pub const AtomName = struct {
                 const insertion: []const u8 = if (atom.insertion > ' ') &.{atom.insertion} else "";
                 const head = std.fmt.bufPrint(&out.bytes, "{s} {s} {d}{s} {s}", .{ model.chainId(atom.chain, ids), model.componentId(atom.comp_key), atom.number, insertion, atom.nameText() }) catch break :name out.bytes[0..0];
                 if (!copies or model.asym_names.len == 0) break :name head;
-                const tail = std.fmt.bufPrint(out.bytes[head.len..], " #{d}", .{atom.chain / model.asym_names.len + 1}) catch break :name head;
+                const tail = std.fmt.bufPrint(out.bytes[head.len..], " #{d}", .{model.copyOf(atom.chain)}) catch break :name head;
                 break :name out.bytes[0 .. head.len + tail.len];
             },
         } catch out.bytes[0..0];
@@ -447,7 +452,12 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
             return;
         },
     };
-    if (s.id.len > 0 or s.title.len > 0) {
+    for (s.models, 1..) |one, number| {
+        try w.print("model\t#{d}\t{s}\t", .{ number, one.id });
+        try writeField(w, one.title);
+        try w.writeByte('\n');
+    }
+    if (s.models.len == 0 and (s.id.len > 0 or s.title.len > 0)) {
         try w.print("entry\t{s}\t", .{s.id});
         try writeField(w, s.title);
         try w.writeByte('\n');
@@ -631,7 +641,7 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options, sele
     const cell: f32 = @floatFromInt(placed.cell);
     const width: f32 = @floatFromInt(drawn.width);
     const height: f32 = @floatFromInt(drawn.height);
-    const copies = options.assembly != null and model.asym_names.len > 0;
+    const copies = (options.assembly != null or model.models.len > 0) and model.asym_names.len > 0;
     var scheme = style.Scheme.init(drawn.draw, model, style_drawn);
     scheme.painted = try scene.painted(arena, model, drawn.draw);
 
@@ -677,7 +687,7 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options, sele
         const at: [2]f32 = .{ total[0] / total[4], total[1] / total[4] };
         if (!(at[0] >= 0 and at[0] <= width and at[1] >= 0 and at[1] <= height)) continue;
         try w.print("{s}\t{d:.1}\t{d:.1}", .{ model.chainId(ordinal, options.draw.chain_ids), at[0], at[1] });
-        if (copies) try w.print("\t{d}", .{ordinal / model.asym_names.len + 1});
+        if (copies) try w.print("\t{d}", .{model.copyOf(ordinal)});
         if (options.where_depth) try w.print("\t{d:.2}\t{d:.1}", .{ total[2] / total[4], total[3] / total[4] });
         try w.writeByte('\n');
     }
@@ -783,12 +793,18 @@ fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Opt
     if (name) |text| try w.print("{s}\t", .{text});
     try w.print("{d:.1}\t{d:.1}", .{ at[0], at[1] });
     if (scored) |b| try w.print("\t{d:.2}\t#{x:0>2}{x:0>2}{x:0>2}\t{c}", .{ b.b_factor, b.rgb[0], b.rgb[1], b.rgb[2], b.ss });
-    if (copies) try w.print("\t{d}", .{atom.chain / model.asym_names.len + 1});
+    if (copies) try w.print("\t{d}", .{model.copyOf(atom.chain)});
     if (options.where_depth) try w.print("\t{d:.2}\t{d:.1}", .{ b_depth[0], b_depth[1] });
     try w.writeByte('\n');
 }
 
-pub const LoadError = structure.ReadError || compound.ReadError || error{NoSymmetryAxis};
+pub const LoadError = structure.ReadError || compound.ReadError || error{
+    NoSymmetryAxis,
+    /// `loadSeveral` was given a small molecule: it takes structures.
+    SmallMolecule,
+    /// More than `models.max_models`.
+    TooManyModels,
+};
 pub const RenderError = LoadError || std.Io.Writer.Error;
 
 pub const Subject = union(enum) {
@@ -810,6 +826,10 @@ pub const Loaded = struct {
     /// its first, which the view and a kept frame are taken from, so that
     /// pictures of each alternate location lie over one another.
     frame: ?structure.Structure = null,
+    /// Of several structures laid over the first: how each of the others
+    /// was, the second's first, or `null` where nothing in it is like the
+    /// first and it was left where it was. The entry's arena has them.
+    fits: []const ?alignment.Fit = &.{},
 
     pub fn deinit(self: *Loaded) void {
         switch (self.subject) {
@@ -925,6 +945,73 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         loaded.view = orient.principalView(shape);
         loaded.radius = radiusOf(loaded.view, shape, 4.0);
     }
+    try settleView(gpa, &loaded, options);
+    return loaded;
+}
+
+/// Reads several structures and makes one picture's worth of them
+/// (`models.merge`), each read by the same options. With
+/// `Options.superpose` the others are laid over the first. `at` is left at
+/// the one being read, for a caller to say which could not be.
+pub fn loadSeveral(gpa: std.mem.Allocator, sources: []const []const u8, options: Options, at: *usize) LoadError!Loaded {
+    at.* = 0;
+    if (sources.len == 1) return load(gpa, sources[0], options);
+    if (sources.len > models.max_models) return error.TooManyModels;
+    for (sources, 0..) |source, i| {
+        at.* = i;
+        if (bcif.looksLike(source)) continue;
+        if (small.detect(source) != null or compound.looksLike(source)) return error.SmallMolecule;
+    }
+    var read_ones: std.ArrayList(structure.Structure) = .empty;
+    defer {
+        for (read_ones.items) |*one| one.deinit();
+        read_ones.deinit(gpa);
+    }
+    try read_ones.ensureTotalCapacity(gpa, sources.len);
+    var fits: std.ArrayList(?alignment.Fit) = .empty;
+    defer fits.deinit(gpa);
+    var assigned = false;
+    var strands_missing = false;
+    for (sources, 0..) |source, i| {
+        at.* = i;
+        var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null or options.waters_where.len > 0 or options.waters_buried, .altloc = options.altloc };
+        var by_residue: structure.AltlocByResidue = .empty;
+        defer by_residue.deinit(gpa);
+        if (options.altloc_where.len > 0) {
+            var first = reading;
+            first.altloc = null;
+            var plain = try readEntry(gpa, source, first, options);
+            defer plain.deinit();
+            by_residue = try alternatesByResidue(gpa, &plain, options.altloc_where, options.draw.chain_ids);
+            reading.altloc_by_residue = &by_residue;
+        }
+        read_ones.appendAssumeCapacity(try readEntry(gpa, source, reading, options));
+        const model = &read_ones.items[read_ones.items.len - 1];
+        const found = try settleSs(gpa, model, options.ss);
+        assigned = assigned or found.assigned;
+        strands_missing = strands_missing or found.strands_missing;
+        if (options.superpose and read_ones.items.len > 1) {
+            const how = try alignment.onto(gpa, &read_ones.items[0], model);
+            if (how) |one| models.move(model, one.motion);
+            try fits.append(gpa, how);
+        }
+    }
+    at.* = 0;
+    // Their helices and strands are settled, each by its own file.
+    var as_is = options;
+    as_is.ss = .file;
+    var loaded = try adopt(gpa, try models.merge(gpa, read_ones.items), as_is, null);
+    errdefer loaded.deinit();
+    loaded.assigned_ss = assigned;
+    loaded.strands_missing = strands_missing;
+    loaded.fits = try loaded.subject.entry.arena.allocator().dupe(?alignment.Fit, fits.items);
+    try settleView(gpa, &loaded, options);
+    return loaded;
+}
+
+/// Turns a structure just read to the axes the options ask for, and ranks
+/// its chains round them.
+fn settleView(gpa: std.mem.Allocator, loaded: *Loaded, options: Options) LoadError!void {
     // The axis the chains of a ring are ranked about, and whether it is
     // the one looked down.
     var ring_axis: ?vec.Vec3 = null;
@@ -964,7 +1051,6 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     // middle as it shows them.
     const finished = turned(loaded.view, turnOf(options));
     try loaded.subject.entry.rankRound(if (ring_axis) |axis| ringView(finished, axis, looked_down) else finished);
-    return loaded;
 }
 
 /// The view the chains of a ring about `axis` are ranked in
@@ -1016,12 +1102,13 @@ fn readEntry(gpa: std.mem.Allocator, source: []const u8, reading: structure.Opti
 /// `source` and `options` make, `options.along` aside: those among the
 /// assembly's operators and those between chains of one entity, as
 /// `load` looks for them. A chemical component has none.
-pub fn symmetryFolds(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadError!orient.Folds {
+pub fn symmetryFolds(gpa: std.mem.Allocator, sources: []const []const u8, options: Options) LoadError!orient.Folds {
     var found: orient.Folds = .empty;
     var without = options;
     without.along = null;
     without.upright_axis = null;
-    var loaded = try load(gpa, source, without);
+    var at: usize = 0;
+    var loaded = try loadSeveral(gpa, sources, without, &at);
     defer loaded.deinit();
     const entry = switch (loaded.subject) {
         .entry => |*model| model,
@@ -1030,6 +1117,35 @@ pub fn symmetryFolds(gpa: std.mem.Allocator, source: []const u8, options: Option
     orient.symmetryFolds(entry.rotations, &found);
     try orient.chainFolds(gpa, entry, &found);
     return found;
+}
+
+const SsFound = struct { assigned: bool, strands_missing: bool };
+
+/// Gives `model` its helices and strands, from where `source` says.
+fn settleSs(gpa: std.mem.Allocator, model: *structure.Structure, source: SsSource) std.mem.Allocator.Error!SsFound {
+    var assigned = false;
+    var strands_missing = false;
+    switch (source) {
+        // What the file records and nothing else.
+        .file => {},
+        .compute => {
+            try secondary.assign(gpa, model);
+            assigned = true;
+        },
+        .auto => if (!model.recorded_ss) {
+            try secondary.assign(gpa, model);
+            assigned = true;
+        } else if (!model.recorded_strands) {
+            // Predicted models (AlphaFold DB) record their helices and no
+            // strand: where geometry finds strands, it assigns the whole.
+            strands_missing = try secondary.assignWhereStrands(gpa, model);
+            assigned = strands_missing;
+            if (!strands_missing) _ = try secondary.assignMissing(gpa, model);
+        } else {
+            _ = try secondary.assignMissing(gpa, model);
+        },
+    }
+    return .{ .assigned = assigned, .strands_missing = strands_missing };
 }
 
 /// Makes a structure ready to be drawn; it is freed if that fails. With
@@ -1049,34 +1165,12 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
             return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss, .strands_missing = reference.strands_missing };
         }
     }
-    var assigned = false;
-    var strands_missing = false;
-    switch (options.ss) {
-        // What the file records and nothing else.
-        .file => {},
-        .compute => {
-            try secondary.assign(gpa, &model);
-            assigned = true;
-        },
-        .auto => if (!model.recorded_ss) {
-            try secondary.assign(gpa, &model);
-            assigned = true;
-        } else if (!model.recorded_strands) {
-            // Predicted models (AlphaFold DB) record their helices and no
-            // strand: where geometry finds strands, it assigns the whole.
-            strands_missing = try secondary.assignWhereStrands(gpa, &model);
-            assigned = strands_missing;
-            if (!strands_missing) _ = try secondary.assignMissing(gpa, &model);
-        } else {
-            _ = try secondary.assignMissing(gpa, &model);
-        },
-    }
-
+    const found = try settleSs(gpa, &model, options.ss);
     const points = try shapeOf(gpa, &model, null);
     defer gpa.free(points);
     const view = orient.principalView(points);
     try model.rankRound(turned(view, turnOf(options)));
-    return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points, 4.0), .assigned_ss = assigned, .strands_missing = strands_missing };
+    return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points, 4.0), .assigned_ss = found.assigned, .strands_missing = found.strands_missing };
 }
 
 /// The points the view is fitted to: the backbone and the ligands, which
@@ -2273,7 +2367,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             for (longest.ends, longest.at, &summary.longest_ends, &summary.longest_atoms) |end, index, *at, *named| {
                 const p = view.apply(end);
                 at.* = .{ image.origin[0] + p[0] * image.scale, image.origin[1] - p[1] * image.scale };
-                if (longest.length > 0) named.* = .of(loaded, index, options.draw.chain_ids, options.assembly != null);
+                if (longest.length > 0) named.* = .of(loaded, index, options.draw.chain_ids, options.assembly != null or (loaded.subject == .entry and loaded.subject.entry.models.len > 0));
             }
             if (loaded.subject == .entry) {
                 const model = &loaded.subject.entry;
@@ -3505,7 +3599,7 @@ test "an assembly is looked at along its symmetry axis when asked to" {
     try std.testing.expectApproxEqAbs(@as(f32, 1), @abs(loaded.view.rotation[2][0]), 1e-5);
     try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .assembly = "1", .along = 3 }));
     // What there is instead: the half turn.
-    const found = try symmetryFolds(gpa, dimer, .{ .assembly = "1", .along = 3 });
+    const found = try symmetryFolds(gpa, &.{dimer}, .{ .assembly = "1", .along = 3 });
     try std.testing.expectEqual(@as(usize, 1), found.count());
     try std.testing.expect(found.isSet(2));
     try std.testing.expectError(error.NoSymmetryAxis, load(gpa, dimer, .{ .along = 2 }));

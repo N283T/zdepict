@@ -147,6 +147,15 @@ C	MK1	902	241.1	224.0
 <tr><td><code>1aon --palette earth</code></td><td><code>6n2y</code></td><td><code>4v9d --palette pastel</code></td><td><code>3j3q --palette earth</code></td></tr>
 </table>
 
+## Several structures
+
+Drawn together with `--with`, and with `--align` laid over the first.
+
+<table>
+<tr><td width="25%"><img src="gallery/together-haemoglobins.png" alt="4hhb --with 1hho --assembly 1 --align"></td><td width="25%"><img src="gallery/together-globins.png" alt="1mbn --with 4hhb --align --chain-style *#2=hidden,A#2=cartoon --sticks #1:93,64"></td><td width="25%"><img src="gallery/together-gfp.png" alt="1ema --with 1gfl --align --style backbone --palette vivid"></td><td width="25%"><img src="gallery/together-surface.png" alt="4hhb --with 1mbn --align --style cartoon --chain-style *#1=surface --see-through 0.35"></td></tr>
+<tr><td><code>4hhb --with 1hho --assembly 1 --align</code></td><td><code>1mbn --with 4hhb --align --chain-style *#2=hidden,A#2=cartoon --sticks #1:93,64</code></td><td><code>1ema --with 1gfl --align --style backbone --palette vivid</code></td><td><code>4hhb --with 1mbn --align --style cartoon --chain-style *#1=surface --see-through 0.35</code></td></tr>
+</table>
+
 ## Small molecules
 
 A chemical component, an SDF or molfile, MOL2, XYZ or SMILES. Hydrogens are left out unless asked for.

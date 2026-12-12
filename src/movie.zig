@@ -45,6 +45,8 @@ pub const Kind = enum { gif, apng, mp4, webm, frames };
 
 pub const Request = struct {
     input: []const u8,
+    /// The text of what turns together with the input.
+    others: []const []const u8 = &.{},
     trajectory: ?[]const u8 = null,
     /// Play the models of the input (an NMR ensemble) as the trajectory.
     models: bool = false,
@@ -69,7 +71,13 @@ pub const Request = struct {
     workers: usize = 1,
 };
 
-pub const Report = struct { frames: usize, bytes: usize };
+pub const Report = struct {
+    frames: usize,
+    bytes: usize,
+    /// Which of `Request.others` were to be laid over the input and have
+    /// nothing like it.
+    apart: std.StaticBitSet(zdepict.models.max_models) = .empty,
+};
 
 const Trajectory = union(enum) {
     xtc: ztraj.xtc.XtcReader,
@@ -637,7 +645,10 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
         // A turntable.
         const source = try @import("source.zig").text(gpa, io, request.input);
         defer gpa.free(source);
-        var loaded = try zdepict.load(gpa, source, options);
+        const sources = try std.mem.concat(gpa, []const u8, &.{ &.{source}, request.others });
+        defer gpa.free(sources);
+        var at: usize = 0;
+        var loaded = try zdepict.loadSeveral(gpa, sources, options, &at);
         defer loaded.deinit();
         // Fit to everything the turn sweeps through.
         var sweep = zdepict.extent(&loaded, options);
@@ -671,7 +682,11 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
             done += n;
         }
         try sink.finish();
-        return .{ .frames = sink.frames, .bytes = sink.bytes };
+        var report: Report = .{ .frames = sink.frames, .bytes = sink.bytes };
+        for (loaded.fits, 0..) |fit, i| {
+            if (fit == null) report.apart.set(i);
+        }
+        return report;
     }
 
     var topology = try Topology.open(io, gpa, request.input);

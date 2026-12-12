@@ -2,6 +2,8 @@
 //!
 //! A selection is built from these, in the manner of ChimeraX:
 //!
+//! - `#2` or `#1,3`: of several structures drawn together, the one with this
+//!   number; of an assembly, the copy.
 //! - `/A` or `/A,B`: chains, by the ids the options choose (`ChainIds`):
 //!   the file's own `label_asym_id` unless `--chain-ids auth`.
 //! - `:10`, `:10-20`, `:10,15,20-30`: residues by number, the one people know
@@ -14,8 +16,8 @@
 //!   and `?` for any one: `@O*` is every atom whose name starts with O,
 //!   `:?A?` every residue of a three-letter name with A in the middle.
 //! - `element O` or `element FE,ZN` (also `elem`): atoms by element.
-//! - The three may follow each other, each narrowing the one before:
-//!   `/A:10-20@CA`.
+//! - The four may follow each other, each narrowing the one before:
+//!   `/A:10-20@CA`, `#2/A`.
 //! - Words: `all`, `protein`, `nucleic`, `polymer` (both), `ligand` (a
 //!   hetero group of several atoms), `ion` (one of a single atom), `hetero`
 //!   (both).
@@ -109,7 +111,7 @@ pub fn suggest(buffer: []u8, text: []const u8) ?[]const u8 {
         inline for (comptime std.enums.values(Word)) |word| {
             const name = @tagName(word);
             const end = at + name.len;
-            if (end < text.len and std.ascii.startsWithIgnoreCase(text[at..], name) and std.mem.indexOfScalar(u8, "/:@", text[end]) != null) {
+            if (end < text.len and std.ascii.startsWithIgnoreCase(text[at..], name) and std.mem.indexOfScalar(u8, "#/:@", text[end]) != null) {
                 return std.fmt.bufPrint(buffer, "{s} & {s}", .{ text[0..end], text[end..] }) catch null;
             }
         }
@@ -251,7 +253,7 @@ const Parser = struct {
         if (self.take("b")) return self.byB();
         if (self.take("element") or self.take("elem")) return self.byElement();
         const next = self.peek() orelse return error.BadSelection;
-        if (next == '/' or next == ':' or next == '@') return self.address();
+        if (next == '#' or next == '/' or next == ':' or next == '@') return self.address();
         inline for (comptime std.enums.values(Word)) |word| {
             if (self.take(@tagName(word))) return self.named(word);
         }
@@ -346,15 +348,28 @@ const Parser = struct {
         const start = self.at;
         while (self.at < self.text.len) : (self.at += 1) {
             const c = self.text[self.at];
-            if (std.ascii.isWhitespace(c) or std.mem.indexOfScalar(u8, ",/:@()|&~", c) != null) break;
+            if (std.ascii.isWhitespace(c) or std.mem.indexOfScalar(u8, ",#/:@()|&~", c) != null) break;
         }
         return self.text[start..self.at];
     }
 
-    /// `/chains`, `:residues` and `@atoms`, any of them, in that order.
+    /// `#models`, `/chains`, `:residues` and `@atoms`, any of them, in that
+    /// order.
     fn address(self: *Parser) Error![]bool {
         const s = self.s;
         const out = try self.mask(true);
+        if (self.at < self.text.len and self.text[self.at] == '#') {
+            self.at += 1;
+            @memset(out, false);
+            while (true) {
+                const wanted = self.number() orelse return error.BadSelection;
+                if (wanted < 1) return error.BadSelection;
+                for (s.atoms, out) |atom, *k| {
+                    if (s.copyOf(atom.chain) == wanted) k.* = true;
+                }
+                if (!self.comma()) break;
+            }
+        }
         if (self.at < self.text.len and self.text[self.at] == '/') {
             self.at += 1;
             const keep = try self.mask(false);

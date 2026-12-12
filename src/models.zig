@@ -1,0 +1,199 @@
+//! Several structures in one picture: they are made into one `Structure`,
+//! in which each is what a copy is in an assembly (`Structure.copyOf`):
+//! `A#2` is chain A of the second. Everything that draws, selects and
+//! lists then works on them as on one.
+
+const std = @import("std");
+const structure = @import("structure.zig");
+const vec = @import("vec.zig");
+
+const Allocator = std.mem.Allocator;
+const Structure = structure.Structure;
+
+/// The most structures drawn together.
+pub const max_models = 64;
+
+/// How many ordinals the chains and atoms of `s` use.
+fn ordinalsOf(s: *const Structure) u32 {
+    var most: u32 = @intCast(s.asym_names.len);
+    for (s.chains) |chain| most = @max(most, chain.ordinal + 1);
+    for (s.atoms) |atom| most = @max(most, atom.chain + 1);
+    return most;
+}
+
+/// One structure of all of `list`, in order. They stay the caller's.
+/// Nothing of the alternate locations is kept, and of the assemblies and
+/// the title what the first has.
+pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure {
+    var out: Structure = .{ .arena = .init(gpa) };
+    errdefer out.arena.deinit();
+    const arena = out.arena.allocator();
+
+    var chain_count: usize = 0;
+    var atom_count: usize = 0;
+    var link_count: usize = 0;
+    var ordinals: usize = 0;
+    for (list) |*s| {
+        chain_count += s.chains.len;
+        atom_count += s.atoms.len;
+        link_count += s.links.len;
+        ordinals += ordinalsOf(s);
+    }
+    const chains = try arena.alloc(structure.Chain, chain_count);
+    const atoms = try arena.alloc(structure.Atom, atom_count);
+    const links = try arena.alloc(structure.Link, link_count);
+    const asym_names = try arena.alloc([]const u8, ordinals);
+    const auth_names = try arena.alloc([]const u8, ordinals);
+    const parts = try arena.alloc(structure.Model, list.len);
+    var components: std.ArrayList(structure.Component) = .empty;
+    var bonds: std.ArrayList(structure.ComponentBond) = .empty;
+
+    var chain_at: usize = 0;
+    var atom_at: u32 = 0;
+    var link_at: usize = 0;
+    var ordinal_at: u32 = 0;
+    var entity_at: u32 = 0;
+    var group_at: u32 = 0;
+    out.recorded_ss = true;
+    out.recorded_strands = true;
+    for (list, parts) |*s, *part| {
+        part.* = .{ .start = ordinal_at, .id = try arena.dupe(u8, s.id), .title = try arena.dupe(u8, s.title) };
+        const own = ordinalsOf(s);
+        // The names of an assembly's copies are written out for each.
+        for (0..own) |i| {
+            const ordinal: u32 = @intCast(i);
+            asym_names[ordinal_at + i] = try arena.dupe(u8, s.chainId(ordinal, .label));
+            auth_names[ordinal_at + i] = try arena.dupe(u8, s.chainId(ordinal, .auth));
+        }
+        var entities: u32 = 0;
+        var groups: u32 = 0;
+        for (s.chains) |chain| {
+            const ordinal = ordinal_at + chain.ordinal;
+            chains[chain_at] = .{
+                .asym = asym_names[ordinal],
+                .auth = auth_names[ordinal],
+                .entity = entity_at + chain.entity,
+                .ordinal = ordinal,
+                .residues = try arena.dupe(structure.Residue, chain.residues),
+            };
+            chain_at += 1;
+            entities = @max(entities, chain.entity + 1);
+        }
+        for (s.atoms, atoms[atom_at..][0..s.atoms.len]) |atom, *to| {
+            to.* = atom;
+            to.chain += ordinal_at;
+            to.entity += entity_at;
+            to.group += group_at;
+            entities = @max(entities, atom.entity + 1);
+            groups = @max(groups, atom.group + 1);
+        }
+        for (s.links) |link| {
+            links[link_at] = .{ .a = atom_at + link.a, .b = atom_at + link.b, .kind = link.kind, .order = link.order };
+            link_at += 1;
+        }
+        // A component is the same in every file: the first that tells of it
+        // is taken at its word.
+        for (s.components) |component| {
+            const known = for (components.items) |*one| {
+                if (one.key == component.key) break one;
+            } else null;
+            if (known) |one| {
+                if (one.name.len == 0 and component.name.len > 0) one.name = try arena.dupe(u8, component.name);
+            } else try components.append(arena, .{ .key = component.key, .id = try arena.dupe(u8, component.id), .name = try arena.dupe(u8, component.name) });
+        }
+        const before = bonds.items.len;
+        for (s.component_bonds) |bond| {
+            const known = for (bonds.items[0..before]) |one| {
+                if (one.comp == bond.comp) break true;
+            } else false;
+            if (!known) try bonds.append(arena, bond);
+        }
+        out.hetero_count += s.hetero_count;
+        out.recorded_ss = out.recorded_ss and s.recorded_ss;
+        out.recorded_strands = out.recorded_strands and s.recorded_strands;
+        ordinal_at += own;
+        entity_at += entities;
+        group_at += groups;
+        atom_at += @intCast(s.atoms.len);
+    }
+    std.mem.sort(structure.Component, components.items, {}, struct {
+        fn less(_: void, a: structure.Component, b: structure.Component) bool {
+            return a.key < b.key;
+        }
+    }.less);
+    std.mem.sort(structure.ComponentBond, bonds.items, {}, struct {
+        fn less(_: void, a: structure.ComponentBond, b: structure.ComponentBond) bool {
+            return a.comp < b.comp;
+        }
+    }.less);
+    out.chains = chains;
+    out.atoms = atoms;
+    out.links = links;
+    out.asym_names = asym_names;
+    out.auth_names = auth_names;
+    out.models = parts;
+    out.components = components.items;
+    out.component_bonds = bonds.items;
+    if (list.len > 0) {
+        out.id = parts[0].id;
+        out.title = parts[0].title;
+        out.assemblies = try arena.alloc(structure.Assembly, list[0].assemblies.len);
+        for (out.assemblies, list[0].assemblies) |*to, one| to.* = .{ .id = try arena.dupe(u8, one.id), .copies = one.copies };
+    }
+    return out;
+}
+
+/// Moves everything in `s`.
+pub fn move(s: *Structure, motion: anytype) void {
+    for (s.chains) |chain| {
+        for (chain.residues) |*r| {
+            r.trace = motion.apply(r.trace);
+            if (r.guide) |p| r.guide = motion.apply(p);
+            if (r.sugar) |p| r.sugar = motion.apply(p);
+            if (r.base_tip) |p| r.base_tip = motion.apply(p);
+        }
+    }
+    for (s.atoms) |*atom| atom.pos = motion.apply(atom.pos);
+}
+
+const two_chains =
+    \\ATOM      1  CA  ALA A   1       0.000   0.000   0.000  1.00 10.00           C
+    \\ATOM      2  CA  GLY A   2       3.800   0.000   0.000  1.00 10.00           C
+    \\TER
+    \\ATOM      3  CA  ALA B   1       0.000   9.000   0.000  1.00 10.00           C
+    \\ATOM      4  CA  GLY B   2       3.800   9.000   0.000  1.00 10.00           C
+    \\TER
+    \\HETATM    5 ZN    ZN C   1       1.000   4.000   0.000  1.00 10.00          ZN
+    \\END
+    \\
+;
+
+test "structures merged keep their atoms, names and places" {
+    const gpa = std.testing.allocator;
+    var one = try structure.read(gpa, two_chains, .{});
+    defer one.deinit();
+    var other = try structure.read(gpa, two_chains, .{});
+    defer other.deinit();
+    move(&other, @import("fit.zig").Motion{ .to = .{ 100, 0, 0 } });
+    var both = try merge(gpa, &.{ one, other });
+    defer both.deinit();
+    try std.testing.expectEqual(@as(usize, 4), both.chains.len);
+    try std.testing.expectEqual(one.atoms.len * 2, both.atoms.len);
+    try std.testing.expectEqual(@as(u32, 2), both.copyCount());
+    try std.testing.expectEqual(@as(u32, 1), both.copyOf(both.chains[1].ordinal));
+    try std.testing.expectEqual(@as(u32, 2), both.copyOf(both.chains[2].ordinal));
+    try std.testing.expectEqualStrings("A", both.asymName(both.chains[2].ordinal));
+    try std.testing.expectEqual(@as(f32, 100), both.chains[2].residues[0].trace[0]);
+    // No residue, entity or chain of one is taken for the other's.
+    const last = both.atoms[both.atoms.len - 1];
+    try std.testing.expect(last.hetero);
+    for (both.atoms[0..one.atoms.len]) |atom| {
+        try std.testing.expect(atom.group != last.group and atom.chain != last.chain);
+    }
+    try std.testing.expect(both.chains[0].entity != both.chains[2].entity);
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const chosen = try @import("select.zig").evaluate(arena.allocator(), &both, "#2/A:1", .label);
+    try std.testing.expectEqual(@as(usize, 1), std.mem.count(bool, chosen, &.{true}));
+    try std.testing.expect(chosen[one.atoms.len]);
+}

@@ -342,6 +342,43 @@ itself, from these hosts and no other:
 
 </details>
 
+## Several structures
+
+Open several files at once, or drop them, and they are drawn together. Add,
+beside Fetch, draws an entry together with what is open, and Add files… does
+the same with files. Under Structures together, in the same panel, each has
+its colour, a tick that shows or hides it, and a × that takes it out. Lay
+over the first moves each onto the first, and says how well it fits.
+
+On the typed line:
+
+```text
+fetch 4hhb
+add 1hho
+align
+hide #2
+show #2
+chaincolor *#2 #c8c8c8
+paint #2/A:87 red
+remove 2
+```
+
+<details><summary>More on several structures</summary>
+
+- The first is `#1`, and the numbers of the rest follow the list. Taking one
+  out moves those after it up, and what was chosen for their chains with
+  them.
+- The laying over is that of [`--align`](cli.md#several-structures). Without
+  it each structure is where its file has it.
+- The settings of reading (assembly, waters, secondary structure) apply to
+  all of them.
+- Small molecules and trajectories are drawn alone. What cannot be added is
+  left out again, and the corner says why.
+- Command writes the others as `--with`, and a link has all the IDs:
+  `#id=4hhb,1hho&args=--align`.
+
+</details>
+
 ## Links
 
 The part of the page's address after `#` can name a structure, by `id`,
@@ -361,7 +398,8 @@ link for what is on show.
 <details><summary>More on links</summary>
 
 - `id` is an ID as [Fetching by ID](#fetching-by-id) takes it, fetched
-  from the archive the page's own Settings name.
+  from the archive the page's own Settings name, or several with commas
+  between them, [drawn together](#several-structures).
 - `args` is options as on the command line, URL-encoded
   (`encodeURIComponent`: a space is `%20`, and `+` is also read as one).
   They are read by the command line's own parser, built into the page:
@@ -373,7 +411,7 @@ link for what is on show.
   one, and Defaults goes back to what the link said. Changing the
   fragment of an open page applies it at once.
 - Options about files and output (`-o`, `--output`, `--out-dir`,
-  `--inputs`, `--format`, `-t`, `--trajectory`, `--component`, `-j`,
+  `--inputs`, `--format`, `-t`, `--trajectory`, `--with`, `--component`, `-j`,
   `--list`, the `--where` options, `-h`, `-V`, `-v`) and input paths are
   left out and named under the command line: `Link: left out, as a link
   opens no file and writes none: -o --where-b foo.cif`. The rest of the
