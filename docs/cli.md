@@ -351,6 +351,30 @@ Drawing:
                           its ink and its shadow; 0 for none (default:
                           20)
 
+Labels:
+      --label <selection>[=<text>][@<x>,<y>]
+                          Name what a selection names in the
+                          picture, with a leader line: each residue,
+                          as His87 or HEM; each chain where it names
+                          chains alone (/A), each structure where
+                          it names structures alone (#2). The text
+                          after = replaces the name; @x,y puts the
+                          label's middle that far from what it
+                          names, in letter heights, x right and y
+                          down, else it goes where it covers least.
+                          May be given again, such as
+                          --label '/A:87=proximal His'
+      --label-size <px>   Height of the letters (default: what fits
+                          the picture, 18 in one 800 by 600)
+      --label-color <hex> Colour of the labels, the legend and the
+                          scale bar (default: dark, or light on a
+                          dark background)
+      --legend <corner>   What the colours stand for, in a corner:
+                          top-left, top-right, bottom-left or
+                          bottom-right
+      --scale-bar <A>     A bar this many Angstroms long at the
+                          bottom left, or auto for a round length
+
 Movies:
   -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
                           AMBER NetCDF .nc) on the input's atoms. The
@@ -1182,6 +1206,67 @@ a usage error (exit status 2).
   not listed, so `'*=#ff5fa2'` draws a small molecule in one colour.
 - On a small molecule `--ligand-carbon` sets the carbon colour, and
   `--style sticks` draws the bonds without balls.
+
+</details>
+
+## Labels
+
+```bash
+zdepict -o 4hhb.png 4hhb.cif.gz --label ':HEM' --label '/A:87,58' \
+  --legend top-right --scale-bar auto
+```
+
+| Option | Draws |
+|---|---|
+| `--label '/A:87'` | each residue a selection names, with a leader line: `His87`, `HEM` |
+| `--label '/B,D'` | each chain where the selection names chains alone, on the chain: `B` |
+| `--label '#2'` | each structure where it names [structures](#several-structures) alone: `1HHO` |
+| `--label '/A:87=proximal His'` | the text after `=` in place of the name |
+| `--label '/A:87@2,-1.5'` | the label's middle 2 letter heights right of the residue and 1.5 up |
+| `--legend top-right` | what the colours stand for, in that corner |
+| `--scale-bar auto` | a bar of a round length at the bottom left; `--scale-bar 20` one 20 A long |
+
+Labels go where they cover as little of the structure and of each other as
+they can, and their leader lines cross no other label where that can be
+helped. In an SVG they are text, in groups named `labels`, `legend` and
+`scale-bar`, to be moved or restyled in a drawing program.
+
+<details><summary>More on labels</summary>
+
+- `--label` may be given again, up to 256 times; each names what its
+  selection names. A residue is named by its three-letter name and number
+  (`His87`), a ligand by its id (`HEM`), a nucleotide by its name and
+  number (`DG12`). Where one label names residues in several chains, each
+  is followed by its chain (`His87/A`), and of an assembly or several
+  structures by its copy (`His87/A#2`).
+- The text is what follows the last `=` whose left side is a selection, so
+  `--label 'b>=90=confident'` labels the residues of `b>=90` "confident".
+  `@x,y` at the end places the label; without it, the label is placed
+  automatically. A label's place may be written that way to keep it where
+  it is in every picture.
+- A label names the middle of the atoms its selection names in a residue,
+  so `--label '/A:87@NE2'` points at one atom. Atoms hidden, or outside the
+  picture, are not labelled.
+- The letters are Noto Sans Medium, `--label-size` high to the em (by
+  default, what fits the picture: 18 pixels in one 800 by 600), with a rim
+  of the background's colour round them so that they read over the
+  structure. In an SVG they are text in the font that the program showing
+  it has, Noto Sans where there is one.
+- `--label-color` colours the labels, their lines, the legend's words and
+  the scale bar. By default they are near black, or near white on a dark
+  `--background`.
+- The legend lists the chains, entities or structures with their colours,
+  the secondary structure, AlphaFold's confidence bands, the elements of
+  `--color element`, or a scale from one end to the other of `bfactor`
+  (with its range), `rainbow` and `hydrophobicity`. `--color residue` has
+  none, and a warning says so. Of more than twelve chains, the first
+  twelve are listed.
+- The scale bar is along the bottom, at the left unless the legend is in
+  the bottom left corner. Its length is in Angstroms in the plane of the
+  picture: a picture has no perspective, so it holds for anything at any
+  depth.
+- Labels, legends and scale bars go on PNG and SVG pictures, `--views`
+  included; a movie and the viewer refuse them for now.
 
 </details>
 

@@ -59,6 +59,9 @@ pub const Args = struct {
     /// What `options.altloc_where` points into.
     altlocs: [64]zdepict.AltlocWhere = undefined,
     paint_count: usize = 0,
+    /// What `options.annotations.labels` points into.
+    labels: [256]zdepict.annotate.Label = undefined,
+    label_count: usize = 0,
     ligand_colors: [256]zdepict.style.LigandColor = undefined,
     ligand_color_count: usize = 0,
     hidden_ligands: [256][]const u8 = undefined,
@@ -109,12 +112,14 @@ pub const valued = [_][]const u8{
     "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",     "--altloc",
     "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",    "--outline-color",
     "--center-on",    "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",        "--with",
+    "--label",        "--label-size",      "--label-color",    "--legend",           "--scale-bar",
 };
 
 /// The options whose value is one colour.
 pub const one_color = [_][]const u8{
-    "--background", "--ligand-carbon", "--glass",       "--glass-ink",   "--glass-rim-color",
-    "--over-color", "--dots-color",    "--hatch-color", "--hatch-paper", "--outline-color",
+    "--background",  "--ligand-carbon", "--glass",       "--glass-ink",   "--glass-rim-color",
+    "--over-color",  "--dots-color",    "--hatch-color", "--hatch-paper", "--outline-color",
+    "--label-color",
 };
 
 /// The options whose value is a list of `id=colour` pairs, or of colours.
@@ -323,6 +328,27 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         args.paints[args.paint_count] = .{ .selection = value[0..at], .rgb = rgb };
         args.paint_count += 1;
         o.draw.paints = args.paints[0..args.paint_count];
+    } else if (eql(u8, name, "--label")) {
+        if (args.label_count == args.labels.len) return false;
+        args.labels[args.label_count] = zdepict.annotate.Label.parse(value, isSelection) orelse return false;
+        args.label_count += 1;
+        o.annotations.labels = args.labels[0..args.label_count];
+    } else if (eql(u8, name, "--label-size")) {
+        const size = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(size >= 4 and size <= 400)) return false;
+        o.annotations.size = size;
+    } else if (eql(u8, name, "--label-color")) {
+        o.annotations.color = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--legend")) {
+        o.annotations.legend = zdepict.annotate.Corner.parse(value) orelse return false;
+    } else if (eql(u8, name, "--scale-bar")) {
+        if (eql(u8, value, "auto")) {
+            o.annotations.scale_bar = 0;
+        } else {
+            const length = std.fmt.parseFloat(f32, value) catch return false;
+            if (!(length > 0 and length <= 100000)) return false;
+            o.annotations.scale_bar = length;
+        }
     } else if (eql(u8, name, "--pocket")) {
         const reach = std.fmt.parseFloat(f32, value) catch return false;
         if (!(reach >= 0 and reach <= 20)) return false;
@@ -878,10 +904,11 @@ pub const about_files = [_][]const u8{
 /// Options the viewer page does not take: a link leaves them out and says
 /// so.
 pub const not_in_viewer = [_][]const u8{
-    "--width",       "--height",   "--hydrogens",     "--element-color", "--smooth",     "--lengthwise",  "--scale",
-    "--keep-frame",  "--trim",     "--trim-margin",   "--models",        "--fps",        "--first",       "--last",
-    "--stride",      "--no-align", "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
-    "--hatch-lines", "--glow",     "--supersample",   "--colors",        "--views",      "--columns",
+    "--width",       "--height",      "--hydrogens",     "--element-color", "--smooth",     "--lengthwise",  "--scale",
+    "--keep-frame",  "--trim",        "--trim-margin",   "--models",        "--fps",        "--first",       "--last",
+    "--stride",      "--no-align",    "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
+    "--hatch-lines", "--glow",        "--supersample",   "--colors",        "--views",      "--columns",     "--label",
+    "--label-size",  "--label-color", "--legend",        "--scale-bar",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {

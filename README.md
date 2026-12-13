@@ -13,7 +13,8 @@ molecule (a Chemical Component Dictionary block, SDF or molfile, MOL2, XYZ
 or SMILES) and writes a 2D picture of it as PNG or SVG, a movie of it
 turning or of a trajectory playing (GIF, APNG, MP4, WebM), or a
 self-contained HTML viewer that turns it with the mouse. Several structures
-can be drawn together, one laid over the other. The pictures are for
+can be drawn together, one laid over the other, and labels, a legend and a
+scale bar drawn on the picture. The pictures are for
 looking at, not for measuring: shapes are simplified where that makes them
 read better.
 

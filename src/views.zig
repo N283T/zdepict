@@ -173,7 +173,7 @@ pub fn sheet(gpa: std.mem.Allocator, tiles: []const zdepict.Image, columns: usiz
         const row = @as(usize, tile.width) * 4;
         for (0..tile.height) |y| @memcpy(rgba[((top + y) * width + left) * 4 ..][0..row], tile.rgba[y * row ..][0..row]);
     }
-    return .{ .width = @intCast(width), .height = @intCast(height), .rgba = rgba, .style = tiles[0].style, .look = tiles[0].look, .scale = tiles[0].scale };
+    return .{ .width = @intCast(width), .height = @intCast(height), .rgba = rgba, .style = tiles[0].style, .look = tiles[0].look, .scale = tiles[0].scale, .lettering = tiles[0].lettering };
 }
 
 fn expectFront(text: []const u8, side: vec.Vec3) !void {

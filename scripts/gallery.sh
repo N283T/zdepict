@@ -293,6 +293,12 @@ shot large-6n2y.png 6n2y
 shot large-4v9d.png 4v9d --palette pastel
 shot large-3j3q.png 3j3q --palette earth
 
+section "Labels" "Names, a legend and a scale bar on the picture, placed where they cover least. In an SVG they are text."
+shot label-haem.png 4hhb --label ':HEM' --label '/A:87,58' --legend top-right --scale-bar auto
+shot label-plddt.png AF_AFP04637F1 --color plddt --legend bottom-left --label '/A:100-290=DNA-binding domain' --label '/A:325-356=tetramerisation'
+shot label-gfp.png 1ema --color ss --legend bottom-right --label ':CRO=chromophore' --label ':222,203,148' --look soft
+shot label-blueprint.png 1hsg --look blueprint --label ':MK1=indinavir' --label ':25' --scale-bar auto
+
 section "Several structures" "Drawn together with \`--with\`, and with \`--align\` laid over the first."
 together together-haemoglobins.png 4hhb 1hho --assembly 1 --align
 together together-globins.png 1mbn 4hhb --align --chain-style '*#2=hidden,A#2=cartoon' --sticks '#1:93,64'
