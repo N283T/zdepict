@@ -381,12 +381,13 @@ remove 2
 
 ## Links
 
-The part of the page's address after `#` can name a structure, by `id`,
-and the options to show it with, by `args`, so that a link opens the page
-on a given view:
+The part of the page's address after `#` can name a structure, by `id`
+or `url`, and the options to show it with, by `args`, so that a link opens
+the page on a given view:
 
 ```text
 viewer.html#id=4hhb&args=--style%20surface%20--look%20hatch
+viewer.html#url=%2Ffiles%2F4hhb.cif.gz&args=--look%20sketch
 viewer.html#id=afdb%3AP69905&args=--rotate%2030%2C-20%2C0%20--zoom%201.4
 viewer.html#id=ccd%3AATP&args=--component-coords%20model
 viewer.html#args=--look%20sticker
@@ -400,12 +401,20 @@ link for what is on show.
 - `id` is an ID as [Fetching by ID](#fetching-by-id) takes it, fetched
   from the archive the page's own Settings name, or several with commas
   between them, [drawn together](#several-structures).
+- `url` is a file on the host the page itself is on, by its path
+  (`/files/4hhb.cif.gz`, or relative to the page): how a server that
+  serves the viewer beside its own files, such as
+  [zmine](https://github.com/N283T/zmine), hands one over. The file is
+  named as the host's `Content-Disposition` names it, else by the last
+  part of the path. An address on another host is refused, as is a `url`
+  in a page opened as a file: the page fetches from the archives Settings
+  names and from nowhere else. A link has `id` or `url`, not both.
 - `args` is options as on the command line, URL-encoded
   (`encodeURIComponent`: a space is `%20`, and `+` is also read as one).
   They are read by the command line's own parser, built into the page:
   the same names, values, quoting (`'...'`, `"..."`, `\`) and messages,
   and nothing in them is run.
-- The two are parted by `&`, in either order; a link has nothing else.
+- They are parted by `&`, in any order; a link has nothing else.
 - The fragment stays in the browser and is not sent to the host. A link
   sets everything: what it does not name is as the page opens without
   one, and Defaults goes back to what the link said. Changing the
@@ -424,9 +433,10 @@ link for what is on show.
 - A link that cannot be read is not followed at all, and the corner and
   the line say why: `Link not followed: its options: invalid value for
   --style: nonsense`, `... unknown option: --bogus`, `... a quote is not
-  closed`, `it has foo, and a link takes id and args only`, an `id` that
+  closed`, `it has foo, and a link takes id, url and args only`, an `id` that
   is not an ID, or one the archive does not have.
-- A written link has the ID the structure was fetched by, the options
+- A written link has the ID the structure was fetched by, or the path of
+  one fetched by `url` where it is drawn alone, the options
   Command would write but `--width` and `--height`, and the view, to 0.01
   degree and 0.001 of zoom and pan, so it comes back exactly.
 - A structure opened from a file cannot go in a link, and the panel says
