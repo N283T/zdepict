@@ -39,6 +39,10 @@ pub const trace = @import("trace.zig");
 pub const outlines = @import("outline.zig");
 pub const svg = @import("svg.zig");
 pub const vec = @import("vec.zig");
+pub const annotate = @import("annotate.zig");
+pub const overlay = @import("overlay.zig");
+pub const lettering = @import("text.zig");
+pub const layout = @import("layout.zig");
 
 pub const Format = enum { svg, png };
 
@@ -254,6 +258,8 @@ pub const Options = struct {
     supersample: u32 = 3,
     /// Palette size of the PNG, 2 to 256, or 0 for full colour.
     colors: u32 = 256,
+    /// Labels, a legend and a scale bar drawn over the picture.
+    annotations: annotate.Asked = .{},
 };
 
 pub const Summary = struct {
@@ -311,6 +317,8 @@ pub const Summary = struct {
     /// With `--color bfactor`: the B-factors drawn blue and red, the ends
     /// of the scale (`style.bRange`).
     b_scale: [2]f32 = .{ 0, 0 },
+    /// What the annotations could not do as asked.
+    annotated: annotate.Notes = .{},
 };
 
 /// A short text naming an atom, kept in place so that a `Summary` owns
@@ -1287,6 +1295,9 @@ pub const Image = struct {
     /// shadow: left, top, right and bottom, the last two past the end;
     /// `null` where nothing is drawn.
     body: ?[4]u32 = null,
+    /// The colour of the letters drawn over the picture and of their rim,
+    /// whose blends a palette keeps (`quantize.reduceAlong`).
+    lettering: ?[2]style.Rgb = null,
 
     pub fn deinit(self: *Image, gpa: std.mem.Allocator) void {
         gpa.free(self.rgba);
@@ -2268,7 +2279,7 @@ fn bodyUnion(a: ?[4]u32, b: ?[4]u32) ?[4]u32 {
 /// Writes `image` as a PNG of `colors` colours, or of all it has for 0.
 pub fn writePng(gpa: std.mem.Allocator, w: *std.Io.Writer, image: *const Image, colors: u32) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     if (colors == 0) return png.write(gpa, w, image.width, image.height, image.rgba);
-    var reduced = try quantize.reduce(gpa, image.rgba, std.math.clamp(colors, 2, 256));
+    var reduced = try quantize.reduceAlong(gpa, image.rgba, std.math.clamp(colors, 2, 256), image.lettering);
     defer reduced.deinit(gpa);
     try png.writeIndexed(gpa, w, image.width, image.height, reduced.indices, reduced.palette);
 }
@@ -2295,12 +2306,21 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                 var plain = options;
                 plain.shadow = false;
                 const chosen = try drawSolid(gpa, loaded, &target, plain, view, .silhouette, n);
-                try outlines.writeSilhouette(gpa, w, &target, .{
+                const silhouette_options: outlines.Options = .{
                     .width = options.width,
                     .height = options.height,
                     .background = options.background,
                     .outline = outlineFor(options, .silhouette),
-                });
+                };
+                if (!options.annotations.any()) {
+                    try outlines.writeSilhouette(gpa, w, &target, silhouette_options);
+                } else {
+                    var over: overlay.Overlay = .init(gpa);
+                    defer over.deinit();
+                    const k: f32 = @floatFromInt(n);
+                    summary.annotated = try annotate.build(gpa, pictureOf(loaded, options, chosen, target.scale / k, .{ target.origin_x / k, target.origin_y / k }, options.width, options.height, options.background), options.annotations, &over);
+                    try writeOver(gpa, w, &over, outlines.writeSilhouette, .{ &target, silhouette_options });
+                }
                 summary.style = chosen;
                 summary.look = .silhouette;
                 return summary;
@@ -2348,14 +2368,26 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                 }
                 svg_options.border = loops;
             }
-            try svg.write(gpa, w, &drawn, svg_options);
+            if (!options.annotations.any()) {
+                try svg.write(gpa, w, &drawn, svg_options);
+            } else {
+                var over: overlay.Overlay = .init(gpa);
+                defer over.deinit();
+                const t = svg.transformOf(&drawn, svg_options);
+                summary.annotated = try annotate.build(gpa, pictureOf(loaded, options, drawn.style, t.scale, .{ t.half_w - t.cx * t.scale, t.half_h + t.cy * t.scale }, options.width, options.height, options.background), options.annotations, &over);
+                try writeOver(gpa, w, &over, struct {
+                    fn draw(g: std.mem.Allocator, out: *std.Io.Writer, d: *scene.Scene, o: svg.Options) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+                        try svg.write(g, out, d, o);
+                    }
+                }.draw, .{ &drawn, svg_options });
+            }
             summary.style = drawn.style;
         },
         .png => {
             if (trimmedOf(loaded, options)) |trimmed| {
                 if (trimmed.width > options.width or trimmed.height > options.height) summary.cut = .{ trimmed.width, trimmed.height };
             }
-            var image = try rasterize(gpa, loaded, sized(loaded, options));
+            var image = try rasterizeAnnotated(gpa, loaded, sized(loaded, options), &summary.annotated);
             defer image.deinit(gpa);
             const box = drawnExtent(loaded, options);
             summary.drawn = .{ box.max[0] - box.min[0], box.max[1] - box.min[1] };
@@ -2392,6 +2424,60 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
         },
     }
     return summary;
+}
+
+/// `rasterize`, with the labels, legend and scale bar that
+/// `options.annotations` asks for painted over the picture; `notes`, where
+/// given, has what they could not do.
+pub fn rasterizeAnnotated(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, notes: ?*annotate.Notes) std.mem.Allocator.Error!Image {
+    var image = try rasterize(gpa, loaded, options);
+    errdefer image.deinit(gpa);
+    if (!options.annotations.any()) return image;
+    var over: overlay.Overlay = .init(gpa);
+    defer over.deinit();
+    const said = try annotate.build(gpa, pictureOf(loaded, options, image.style, image.scale, image.origin, image.width, image.height, paperOf(options, image.look)), options.annotations, &over);
+    if (notes) |n| n.* = said;
+    try over.paint(gpa, image.rgba, image.width, image.height);
+    image.lettering = over.lettering;
+    return image;
+}
+
+/// What `annotate.build` lays its overlay over: `loaded` drawn with
+/// `options` in the style `chosen`, at `scale` pixels per Angstrom with
+/// view-space (0, 0) at `origin`.
+fn pictureOf(loaded: *const Loaded, options: Options, chosen: style.Style, scale: f32, origin: [2]f32, width: u32, height: u32, paper: ?style.Rgb) annotate.Picture {
+    const model: ?*const structure.Structure = switch (loaded.subject) {
+        .entry => |*m| m,
+        .compound => null,
+    };
+    return .{
+        .model = model,
+        .draw = options.draw,
+        .chosen = chosen,
+        .view = turned(loaded.view, turnOf(options)),
+        .scale = scale,
+        .origin = origin,
+        .width = width,
+        .height = height,
+        .paper = paper,
+        .copies = if (model) |m| (options.assembly != null or m.models.len > 0) and m.asym_names.len > 0 else false,
+    };
+}
+
+/// Writes the SVG that `draw` writes with `args`, with `over` laid on top
+/// before it ends.
+fn writeOver(gpa: std.mem.Allocator, w: *std.Io.Writer, over: *const overlay.Overlay, comptime draw: anytype, args: anytype) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
+    var buffer: std.Io.Writer.Allocating = .init(gpa);
+    defer buffer.deinit();
+    @call(.auto, draw, .{ gpa, &buffer.writer } ++ args) catch |err| switch (err) {
+        error.WriteFailed => return error.OutOfMemory,
+        else => |e| return e,
+    };
+    const written = buffer.written();
+    const end = std.mem.lastIndexOf(u8, written, "</svg>") orelse written.len;
+    try w.writeAll(written[0..end]);
+    try over.writeSvg(w);
+    try w.writeAll(written[end..]);
 }
 
 /// Reads `source` and writes it as an image in `options.format`. The
@@ -3965,6 +4051,39 @@ test "render writes a deterministic SVG" {
     defer second.deinit();
     _ = try render(std.testing.allocator, tiny, &second.writer, .{ .format = .svg });
     try std.testing.expectEqualStrings(first.written(), second.written());
+}
+
+test "labels, a legend and a scale bar are written into an SVG and painted into a PNG" {
+    const gpa = std.testing.allocator;
+    const labels = [_]annotate.Label{ .{ .selection = "/A:2" }, .{ .selection = "/A", .text = "chain <A>" }, .{ .selection = ":ZN", .offset = .{ 2, -1 } } };
+    const asked: annotate.Asked = .{ .labels = &labels, .legend = .@"top-left", .scale_bar = 0 };
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    _ = try render(gpa, tiny, &out.writer, .{ .format = .svg, .annotations = asked });
+    const written = out.written();
+    for ([_][]const u8{ "<g id=\"labels\"", ">Ala2</text>", ">chain &lt;A&gt;</text>", ">ZN</text>", "<g id=\"legend\"", "<g id=\"scale-bar\"", " Å</text>" }) |part| {
+        if (std.mem.indexOf(u8, written, part) == null) {
+            std.debug.print("missing {s}\n", .{part});
+            return error.TestUnexpectedResult;
+        }
+    }
+    try std.testing.expect(std.mem.endsWith(u8, written, "</g>\n</svg>\n"));
+
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const options = sized(&loaded, .{ .width = 300, .height = 200 });
+    var plain = try rasterize(gpa, &loaded, options);
+    defer plain.deinit(gpa);
+    var with = options;
+    with.annotations = asked;
+    var labelled = try rasterizeAnnotated(gpa, &loaded, with, null);
+    defer labelled.deinit(gpa);
+    try std.testing.expectEqual(plain.width, labelled.width);
+    var changed: usize = 0;
+    for (0..plain.rgba.len / 4) |i| {
+        if (!std.mem.eql(u8, plain.rgba[i * 4 ..][0..4], labelled.rgba[i * 4 ..][0..4])) changed += 1;
+    }
+    try std.testing.expect(changed > 300);
 }
 
 test "an SVG has the silhouette look and the sticker's border" {

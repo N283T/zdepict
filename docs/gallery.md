@@ -147,6 +147,15 @@ C	MK1	902	241.1	224.0
 <tr><td><code>1aon --palette earth</code></td><td><code>6n2y</code></td><td><code>4v9d --palette pastel</code></td><td><code>3j3q --palette earth</code></td></tr>
 </table>
 
+## Labels
+
+Names, a legend and a scale bar on the picture, placed where they cover least. In an SVG they are text.
+
+<table>
+<tr><td width="25%"><img src="gallery/label-haem.png" alt="4hhb --label :HEM --label /A:87,58 --legend top-right --scale-bar auto"></td><td width="25%"><img src="gallery/label-plddt.png" alt="AF_AFP04637F1 --color plddt --legend bottom-left --label /A:100-290=DNA-binding domain --label /A:325-356=tetramerisation"></td><td width="25%"><img src="gallery/label-gfp.png" alt="1ema --color ss --legend bottom-right --label :CRO=chromophore --label :222,203,148 --look soft"></td><td width="25%"><img src="gallery/label-blueprint.png" alt="1hsg --look blueprint --label :MK1=indinavir --label :25 --scale-bar auto"></td></tr>
+<tr><td><code>4hhb --label :HEM --label /A:87,58 --legend top-right --scale-bar auto</code></td><td><code>AF_AFP04637F1 --color plddt --legend bottom-left --label /A:100-290=DNA-binding domain --label /A:325-356=tetramerisation</code></td><td><code>1ema --color ss --legend bottom-right --label :CRO=chromophore --label :222,203,148 --look soft</code></td><td><code>1hsg --look blueprint --label :MK1=indinavir --label :25 --scale-bar auto</code></td></tr>
+</table>
+
 ## Several structures
 
 Drawn together with `--with`, and with `--align` laid over the first.

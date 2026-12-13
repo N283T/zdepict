@@ -81,6 +81,40 @@ fn lessByChannel(channel: u2, a: Entry, b: Entry) bool {
 
 /// Reduces `rgba` to at most `max_colors` (2 to 256) colours.
 pub fn reduce(gpa: Allocator, rgba: []const u8, max_colors: usize) Allocator.Error!Result {
+    return reduceAlong(gpa, rgba, max_colors, null);
+}
+
+/// Levels kept for the colours between the two ends of `reduceAlong`.
+const ramp_levels = 12;
+
+/// The level of the ramp from `ends[0]` to `ends[1]` that the opaque
+/// `color` lies on, or `null` where it lies off it.
+fn rampLevel(ends: [2][3]u8, color: [4]u8) ?usize {
+    if (color[3] != 255) return null;
+    var along: f32 = 0;
+    var length: f32 = 0;
+    for (0..3) |k| {
+        const d = @as(f32, @floatFromInt(ends[1][k])) - @as(f32, @floatFromInt(ends[0][k]));
+        along += d * (@as(f32, @floatFromInt(color[k])) - @as(f32, @floatFromInt(ends[0][k])));
+        length += d * d;
+    }
+    if (length < 1) return null;
+    const t = std.math.clamp(along / length, 0, 1);
+    var off: f32 = 0;
+    for (0..3) |k| {
+        const on = @as(f32, @floatFromInt(ends[0][k])) + t * (@as(f32, @floatFromInt(ends[1][k])) - @as(f32, @floatFromInt(ends[0][k])));
+        const d = on - @as(f32, @floatFromInt(color[k]));
+        off += d * d;
+    }
+    if (off > 4 * 4) return null;
+    return @intFromFloat(@round(t * (ramp_levels - 1)));
+}
+
+/// As `reduce`, with the colours that lie between `ramp[0]` and `ramp[1]`
+/// (text in the one colour set on a rim of the other, and its anti-aliased
+/// edge) given evenly spaced entries of their own, so that letters keep
+/// their colour among many others.
+pub fn reduceAlong(gpa: Allocator, rgba: []const u8, max_colors: usize, ramp: ?[2][3]u8) Allocator.Error!Result {
     std.debug.assert(max_colors >= 2 and max_colors <= 256);
     const pixel_count = rgba.len / 4;
 
@@ -101,6 +135,7 @@ pub fn reduce(gpa: Allocator, rgba: []const u8, max_colors: usize) Allocator.Err
             shade_present[color[3]] = true;
             continue;
         }
+        if (ramp) |ends| if (rampLevel(ends, color) != null) continue;
         const key = std.mem.readInt(u32, &color, .big);
         const slot = try seen.getOrPut(gpa, key);
         if (slot.found_existing) {
@@ -123,7 +158,8 @@ pub fn reduce(gpa: Allocator, rgba: []const u8, max_colors: usize) Allocator.Err
         shade_hi = @max(shade_hi, alpha);
     }
     const shade_levels = @min(shade_distinct, @max(max_colors / 8, 1));
-    const color_budget = if (entries.items.len == 0) 0 else @max(max_colors - shade_levels, 1);
+    const ramp_count: usize = if (ramp != null and max_colors > 32) ramp_levels else 0;
+    const color_budget = if (entries.items.len == 0) 0 else @max(max_colors - shade_levels - ramp_count, 1);
 
     var boxes: std.ArrayList(Box) = .empty;
     defer boxes.deinit(gpa);
@@ -157,8 +193,14 @@ pub fn reduce(gpa: Allocator, rgba: []const u8, max_colors: usize) Allocator.Err
         try boxes.append(gpa, Box.measure(entries.items, box.start + cut, box.end));
     }
 
-    const palette = try gpa.alloc([4]u8, boxes.items.len + shade_levels);
+    const palette = try gpa.alloc([4]u8, boxes.items.len + shade_levels + ramp_count);
     errdefer gpa.free(palette);
+    const ramp_start = boxes.items.len + shade_levels;
+    if (ramp_count > 0) for (0..ramp_levels) |level| {
+        const t = @as(f32, @floatFromInt(level)) / (ramp_levels - 1);
+        for (0..3) |k| palette[ramp_start + level][k] = @intFromFloat(@round(@as(f32, @floatFromInt(ramp.?[0][k])) + t * (@as(f32, @floatFromInt(ramp.?[1][k])) - @as(f32, @floatFromInt(ramp.?[0][k])))));
+        palette[ramp_start + level][3] = 255;
+    };
     var shade_index: [256]u8 = @splat(0);
     for (0..shade_levels) |level| {
         const alpha = if (shade_levels > 1)
@@ -191,10 +233,15 @@ pub fn reduce(gpa: Allocator, rgba: []const u8, max_colors: usize) Allocator.Err
     for (0..pixel_count) |i| {
         var color: [4]u8 = rgba[i * 4 ..][0..4].*;
         if (color[3] == 0) color = .{ 0, 0, 0, 0 };
-        indices[i] = if (isShade(color))
-            shade_index[color[3]]
-        else
-            @intCast(seen.get(std.mem.readInt(u32, &color, .big)).?);
+        if (isShade(color)) {
+            indices[i] = shade_index[color[3]];
+            continue;
+        }
+        if (ramp_count > 0) if (rampLevel(ramp.?, color)) |level| {
+            indices[i] = @intCast(ramp_start + level);
+            continue;
+        };
+        indices[i] = @intCast(seen.get(std.mem.readInt(u32, &color, .big)).?);
     }
     return .{ .palette = palette, .indices = indices };
 }

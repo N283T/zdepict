@@ -354,6 +354,30 @@ const usage =
     \\                          its ink and its shadow; 0 for none (default:
     \\                          20)
     \\
+    \\Labels:
+    \\      --label <selection>[=<text>][@<x>,<y>]
+    \\                          Name what a selection names in the
+    \\                          picture, with a leader line: each residue,
+    \\                          as His87 or HEM; each chain where it names
+    \\                          chains alone (/A), each structure where
+    \\                          it names structures alone (#2). The text
+    \\                          after = replaces the name; @x,y puts the
+    \\                          label's middle that far from what it
+    \\                          names, in letter heights, x right and y
+    \\                          down, else it goes where it covers least.
+    \\                          May be given again, such as
+    \\                          --label '/A:87=proximal His'
+    \\      --label-size <px>   Height of the letters (default: what fits
+    \\                          the picture, 18 in one 800 by 600)
+    \\      --label-color <hex> Colour of the labels, the legend and the
+    \\                          scale bar (default: dark, or light on a
+    \\                          dark background)
+    \\      --legend <corner>   What the colours stand for, in a corner:
+    \\                          top-left, top-right, bottom-left or
+    \\                          bottom-right
+    \\      --scale-bar <A>     A bar this many Angstroms long at the
+    \\                          bottom left, or auto for a round length
+    \\
     \\Movies:
     \\  -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
     \\                          AMBER NetCDF .nc) on the input's atoms. The
@@ -675,6 +699,7 @@ const Batch = struct {
                 const shown = file_name[0 .. file_name.len - @tagName(self.options.format).len - 1];
                 warnCut(self.io, shown, shot.summary);
                 if (i == 0) warnCoords(self.io, job.name, shot.summary);
+                if (i == 0) warnLegend(self.io, job.name, shot.summary);
                 if (self.verbose) report(self.io, shown, shot.summary, shot.out.written().len);
             }
             return;
@@ -687,6 +712,7 @@ const Batch = struct {
         try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = out.written() });
         warnCut(self.io, job.name, summary);
         warnCoords(self.io, job.name, summary);
+        warnLegend(self.io, job.name, summary);
         if (self.verbose) report(self.io, job.name, summary, out.written().len);
     }
 };
@@ -723,7 +749,7 @@ const Shot = struct {
     fn draw(self: *Shot, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, picture: bool) !void {
         if (picture) {
             const options = try zdepict.centered(gpa, loaded, self.options);
-            self.image = try zdepict.rasterize(gpa, loaded, zdepict.sized(loaded, options));
+            self.image = try zdepict.rasterizeAnnotated(gpa, loaded, zdepict.sized(loaded, options), null);
         } else {
             self.summary = try zdepict.write(gpa, loaded, &self.out.writer, self.options);
             self.summary.component = null;
@@ -862,6 +888,7 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     Check.one(io, gpa, name, loaded, ids, "--center-on", options.center_on);
     Check.one(io, gpa, name, loaded, ids, "--waters-where", options.waters_where);
     Check.one(io, gpa, name, loaded, ids, "--sticks", options.draw.sticks);
+    for (options.annotations.labels) |label| Check.one(io, gpa, name, loaded, ids, "--label", label.selection);
     for (wheres) |where_| {
         if (where_[1]) |text| Check.one(io, gpa, name, loaded, ids, where_[0], text);
     }
@@ -874,6 +901,11 @@ fn warnCoords(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     const drawn = summary.coords orelse return;
     const other: []const u8 = if (drawn == .ideal) "model" else "ideal";
     fail(io, "{s}: warning: the component has no {s} coordinates for every atom: drawn from its {s} ones", .{ name, other, @tagName(drawn) });
+}
+
+/// Says where `--legend` has nothing to say of the colouring.
+fn warnLegend(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
+    if (summary.annotated.no_legend) fail(io, "{s}: warning: --legend has no key for --color residue: twenty colours, one for each amino acid", .{name});
 }
 
 /// Says where `--trim` cut what is drawn to the width and height given, and
@@ -1042,6 +1074,10 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
     }
     if (viewsRefused(args)) |why| {
         fail(io, "{s}", .{why});
+        return Exit.usage_error;
+    }
+    if (args.options.annotations.any() and (args.movie != null or args.trajectory != null or args.models or args.view or args.html)) {
+        fail(io, "--label, --legend and --scale-bar are drawn on pictures, PNG or SVG: not yet on a movie or in the viewer", .{});
         return Exit.usage_error;
     }
     if (args.models and args.trajectory != null) {
@@ -1447,6 +1483,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
     }
     warnCut(io, stem(path), summary);
     warnCoords(io, stem(path), summary);
+    warnLegend(io, stem(path), summary);
     if (args.verbose and args.views == null) report(io, stem(path), summary, out.written().len);
     if (places.written().len > 0) try std.Io.File.stdout().writeStreamingAll(io, places.written());
     return Exit.success;

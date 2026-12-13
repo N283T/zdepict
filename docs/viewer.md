@@ -418,7 +418,8 @@ link for what is on show.
   link applies.
 - Options the viewer does not have (`--width`, `--height`, `--scale`,
   `--trim`, `--supersample`, `--hydrogens`, `--element-color`, `--smooth`,
-  `--lengthwise`, the movie options and a few others) are left out, and
+  `--lengthwise`, the label options, the movie options and a few others)
+  are left out, and
   named as `not in the viewer`.
 - A link that cannot be read is not followed at all, and the corner and
   the line say why: `Link not followed: its options: invalid value for
