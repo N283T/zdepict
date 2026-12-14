@@ -3623,8 +3623,9 @@ async function received(answer, doing) {
   return bytes;
 }
 // What was fetched, by the ID it was fetched by: what a link names. Empty
-// for a file opened here or written into the page.
-let sourceId = "", fromPage = false;
+// for a file opened here or written into the page. `sourceUrl` is the path
+// on this page's host it was fetched from instead, by a link's url.
+let sourceId = "", sourceUrl = "", fromPage = false;
 // The structures drawn together with that one: the bytes, the name and the
 // ID of each. The first is #1 to a selection, these #2 and on.
 let more = [], models = [];
@@ -3650,6 +3651,7 @@ function take(one, how = {}) {
     fileBytes = one.bytes;
     fileName = one.name;
     sourceId = one.id || "";
+    sourceUrl = one.url || "";
     fromPage = false;
     component = "";
     more = [];
@@ -3687,7 +3689,7 @@ function renameChains(to) {
 function removeModel(number) {
   if (number === 1) {
     const next = more.shift();
-    fileBytes = next.bytes; fileName = next.name; sourceId = next.id || "";
+    fileBytes = next.bytes; fileName = next.name; sourceId = next.id || ""; sourceUrl = next.url || "";
     fromPage = !!next.fromPage;
   } else more.splice(number - 2, 1);
   renameChains(id => {
@@ -3831,6 +3833,38 @@ async function fetchEntry(given, how = {}) {
   return take({ bytes, name: id + ending, id }, how);
 }
 
+// A file on the page's own host, as a link's url names it: how a server
+// that serves this page beside its own files, such as zmine, hands one
+// over. Another host is refused: the page fetches from the archives in
+// Settings and from nowhere else.
+async function fetchUrl(given, how = {}) {
+  const refuse = why => { notice = why; setStatus(null); return false; };
+  let url;
+  try { url = new URL(given, location.href); } catch { return refuse(`not a path: ${given}`); }
+  if (location.protocol === "file:") return refuse(`the page is a file on this computer, and has no host to fetch ${given} from`);
+  if (url.origin !== location.origin) return refuse(`${given} is not on this page's host: a link's url is a path such as /files/4hhb.cif`);
+  const path = url.pathname + url.search;
+  if (fetching) return false;
+  fetching = true;
+  notice = "";
+  setStatus(`fetching ${path}…`);
+  let bytes = null, name = "", why = "";
+  try {
+    const answer = await fetch(url, { credentials: "same-origin" });
+    if (answer.ok) {
+      // The name the host gives the file, else the last part of the path.
+      const said = /filename="?([^";]+)"?/i.exec(answer.headers.get("content-disposition") || "");
+      name = said ? said[1] : decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() || "structure");
+      bytes = await received(answer, `fetching ${name}`);
+    } else why = answer.status === 404 ? `there is no file at ${path}` : `cannot fetch ${path}: the host answered ${answer.status}`;
+  } catch {
+    why = unanswered(path, location.host);
+  }
+  fetching = false;
+  if (!bytes) return refuse(why);
+  return take({ bytes, name, id: "", url: path }, how);
+}
+
 // Links. The part of the address after # names the structure and the
 // options, as `#id=4hhb&args=--style%20surface`: the browser sends nothing
 // of it to the host the page is on. The options are read by the command
@@ -3857,12 +3891,14 @@ async function openLink(hash) {
     const key = at < 0 ? part : part.slice(0, at);
     let value;
     try { value = decodeURIComponent((at < 0 ? "" : part.slice(at + 1)).replace(/\+/g, " ")); } catch { return fail(`${key} is not written as a link writes it (a % not followed by two hex digits)`); }
-    if (key !== "id" && key !== "args") return fail(`it has ${key}, and a link takes id and args only, as #id=4hhb&args=--look%20hatch`);
+    if (key !== "id" && key !== "url" && key !== "args") return fail(`it has ${key}, and a link takes id, url and args only, as #id=4hhb&args=--look%20hatch`);
     if (key in fields) return fail(`it has ${key} twice`);
     fields[key] = value;
   }
-  if (!("id" in fields) && !("args" in fields)) return fail("it names nothing, as #id=4hhb&args=--look%20hatch would");
+  if (!("id" in fields) && !("url" in fields) && !("args" in fields)) return fail("it names nothing, as #id=4hhb&args=--look%20hatch would");
   if ("id" in fields && !fields.id.trim()) return fail("its id is empty");
+  if ("url" in fields && !fields.url.trim()) return fail("its url is empty");
+  if ("id" in fields && "url" in fields) return fail("it has both id and url, and names one structure by one of them");
   // A link says all: without args it is the usual settings and view.
   const read = await askArgs(fields.args || "");
   if (!read.ok) return fail(`its options: ${read.message}`);
@@ -3875,7 +3911,10 @@ async function openLink(hash) {
   const notes = [];
   if (read.files.length) notes.push(`left out, as a link opens no file and writes none: ${read.files.join(" ")}`);
   if (read.ignored.length) notes.push(`not in the viewer: ${read.ignored.join(" ")}`);
-  if ("id" in fields) {
+  if ("url" in fields) {
+    say("");
+    if (!(await fetchUrl(fields.url.trim(), { prepare }))) return fail(notice || `cannot fetch ${fields.url}`);
+  } else if ("id" in fields) {
     say("");
     // Several IDs are drawn together, and read once all are here.
     const ids = MOLECULE.test(fields.id) ? [fields.id] : fields.id.split(",").map(id => id.trim()).filter(Boolean);
@@ -3908,8 +3947,11 @@ function linkText() {
   const made = commandLine();
   // The size is the window's, not the view's.
   const options = made.options.filter(option => !/^--(width|height) /.test(option)).join(" ");
-  const parts = [], all = [sourceId, ...more.map(one => one.id || "")], known = all.every(Boolean);
-  if (known) parts.push("id=" + all.map(encodeURIComponent).join(","));
+  const parts = [], all = [sourceId, ...more.map(one => one.id || "")];
+  // A file from this page's host goes in by its path, where it is alone.
+  const byUrl = !!sourceUrl && !more.length, known = byUrl || all.every(Boolean);
+  if (byUrl) parts.push("url=" + encodeURIComponent(sourceUrl));
+  else if (known) parts.push("id=" + all.map(encodeURIComponent).join(","));
   if (options) parts.push("args=" + encodeURIComponent(options));
   // An assistant's page is on this computer for as long as it is open: the
   // link is to the viewer on the website then.
