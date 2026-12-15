@@ -39,6 +39,7 @@ The bar at the top is a menu:
 | Snapshot | Saves the picture as it is. |
 | Pick | Names what the pointer is on. |
 | Spin | Turns the view. |
+| 2D | Holds the view still, to move the labels by hand (see [Labels and 2D](#labels-and-2d)). |
 | Reset | Puts the view back (a double-click does too). |
 | Clear | Undoes what was done by hand. |
 | Save, Style, Look, Colour, View | Open a panel beside the picture. |
@@ -206,6 +207,9 @@ control's name and a value set it (`look sticker`, `pocket 5`, `gloss
 | `chaincolor A orange` (`off`), `chainstyle B surface` (`hidden`, `off`), `ligandcarbon green` (`off`) | `--chain-color`, `--chain-style`, `--ligand-carbon` |
 | `assembly 1` (`off`), `within cartoon` (`off`), `ligandsover on` (`off`), `shadow on` (`off`) | `--assembly`, `--within`, `--ligands-over`, `--no-shadow` |
 | `rotate 30,-20,0`, `zoom 2`, `pan 0.1,0` | `--rotate`, `--zoom`, `--pan` |
+| `label /A:87`, `label /A:87 = proximal His`, `label :HEM @2,-1.5`, `unlabel /A:87`, `unlabel` | `--label` |
+| `labelsize 24` (`auto`), `labelcolor navy` (`off`) | `--label-size`, `--label-color` |
+| `legend top-right` (a corner, `x,y`, or `off`), `scalebar auto` (a length, a corner, `x,y`, or `off`) | `--legend`, `--scale-bar`, `--scale-bar-at` |
 | `clear`, `defaults`, `preset`, `link`, `help` | |
 
 These move the view, or tell something:
@@ -213,6 +217,7 @@ These move the view, or tell something:
 | Command | Does |
 |---|---|
 | `focus <selection>` | Puts its middle at the middle and enlarges it to fill the page; `focus off` goes back to the whole. |
+| `edit on` (`off`) | The 2D mode: see [Labels and 2D](#labels-and-2d). |
 | `turn 0,90,0` | Turns the view further, by degrees about the line across, the upright and the line of sight. |
 | `reset` | Puts the view back. |
 | `spin on`, `play on` (`off`), `frame 10` | Spins the view, plays a trajectory, goes to one frame of it. |
@@ -293,6 +298,56 @@ with several models gets a player.
 
 `zdepict --format html -o viewer.html` without an input writes an empty
 viewer; [viewer.html](viewer.html) is one.
+
+## Labels and 2D
+
+```bash
+zdepict view 4hhb.cif.gz --label ':HEM' --legend top-right --scale-bar auto
+```
+
+The labels, the legend and the scale bar of the
+[command line](cli.md#labels) are drawn over the picture, and placed as a
+PNG of the page's size places them. Typed commands add them: `label /A:87
+= proximal His`, `legend top-right`, `scalebar auto`. As the view turns,
+the labels follow what they name.
+
+To finish a figure, choose the pose in 3D, then press **2D** (or `E`, or
+type `edit on`). The view holds still, and a dashed box marks each label,
+the legend and the scale bar:
+
+- Drag a label to put it elsewhere. It keeps its place as its offset from
+  what it names, in letter heights, which Command writes as
+  `--label '/A:87@2,-1.5'`.
+- Drag the legend or the scale bar anywhere. Its place is the top left of
+  its box, in parts of the picture, written as `--legend 0.05,0.4` or
+  `--scale-bar-at 0.7,0.9`. `legend top-right` and `scalebar bottom-left`
+  put them back in a corner.
+- Click a residue or a ligand to label it, and Delete to take off what is
+  chosen. Escape lets go of it, and then leaves 2D.
+- 2D again (or `E`, or `edit off`) gives the view back to the mouse. The
+  labels stay where they were put, beside what they name.
+
+Command writes all of it, so the same figure can be drawn again from the
+command line, and a link carries it too.
+
+<details><summary>More on labels in the viewer</summary>
+
+- The page fits the picture to the sphere round the structure, so that its
+  scale holds as it turns. Command writes `--steady`, which fits a PNG the
+  same way, and the page's size as `--width` and `--height`: that command
+  draws the labels where the page has them.
+- Snapshot, Save (PNG, JPEG, WebP and SVG) and an assistant's picture have
+  the labels painted in. A `--label-size` grows with a picture saved
+  larger than the page, as the outline does. A GIF or MP4 has none, as a
+  movie from the command line has none.
+- On the page the letters are in the browser's Noto Sans, or a sans-serif
+  like it; in a PNG they are zdepict's own Noto Sans.
+- One label of several residues, as `label :HEM`, is placed for each; a
+  drag moves all of them by the same offset.
+- The legend and the scale bar may lie under the menu bar or the command
+  line: `H` puts those away.
+
+</details>
 
 ## Fetching by ID
 
@@ -427,7 +482,7 @@ link for what is on show.
   link applies.
 - Options the viewer does not have (`--width`, `--height`, `--scale`,
   `--trim`, `--supersample`, `--hydrogens`, `--element-color`, `--smooth`,
-  `--lengthwise`, the label options, the movie options and a few others)
+  `--lengthwise`, the movie options and a few others)
   are left out, and
   named as `not in the viewer`.
 - A link that cannot be read is not followed at all, and the corner and

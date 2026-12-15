@@ -108,6 +108,19 @@ const Slot = enum(usize) {
     /// Read when files are loaded: lay the others over the first
     /// (`--align`).
     superpose,
+    has_label_color,
+    /// 0xRRGGBB (`--label-color`).
+    label_color,
+    /// Where the legend goes: 0 for none, 1 to 4 for the corners in the
+    /// order of `annotate.Corner`, 5 for (`legend_x`, `legend_y`).
+    legend,
+    /// 1 for a scale bar (`--scale-bar`), `scale_bar` Angstroms long.
+    has_scale_bar,
+    /// Where the scale bar goes, as `legend` has it, 0 for the usual place.
+    scale_bar_at,
+    /// 1 to paint the labels, the legend and the scale bar into the
+    /// pictures of `zs_render`; the page draws its own over the view.
+    annotated,
     /// f32 from here on.
     outline,
     fog,
@@ -135,6 +148,14 @@ const Slot = enum(usize) {
     zoom,
     pan_x,
     pan_y,
+    /// Pixels to the em, 0 for what fits the picture (`--label-size`).
+    label_size,
+    legend_x,
+    legend_y,
+    /// Angstroms, 0 for a round length.
+    scale_bar,
+    scale_bar_x,
+    scale_bar_y,
     /// Nine slots, row by row.
     turn,
 };
@@ -954,6 +975,56 @@ fn writeChains() !void {
     try chains_text.append(gpa, ']');
 }
 
+/// The labels (`--label`), as their values were given, and as read.
+var label_texts: std.ArrayList([]u8) = .empty;
+var labels: std.ArrayList(zdepict.annotate.Label) = .empty;
+
+export fn zs_labels_clear() void {
+    for (label_texts.items) |text| gpa.free(text);
+    label_texts.clearRetainingCapacity();
+    labels.clearRetainingCapacity();
+}
+
+/// Adds a label written as the value of `--label`, and read as that is.
+/// Returns 1, or 0 where it cannot be read.
+export fn zs_label(ptr: [*]const u8, len: usize) u32 {
+    const text = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    const label = zdepict.annotate.Label.parse(text, cli.isSelection) orelse {
+        gpa.free(text);
+        return 0;
+    };
+    label_texts.append(gpa, text) catch {
+        gpa.free(text);
+        return 0;
+    };
+    labels.append(gpa, label) catch {
+        gpa.free(label_texts.pop().?);
+        return 0;
+    };
+    return 1;
+}
+
+/// A place of the legend or the scale bar from its slots.
+fn placeOf(slot: Slot, x: Slot, y: Slot) ?zdepict.annotate.Place {
+    const corners = std.enums.values(zdepict.annotate.Corner);
+    const n = int(slot);
+    if (n >= 1 and n <= corners.len) return .{ .corner = corners[n - 1] };
+    if (n == corners.len + 1) return .{ .at = .{ std.math.clamp(float(x, 0), 0, 1), std.math.clamp(float(y, 0), 0, 1) } };
+    return null;
+}
+
+fn annotationsAsked() zdepict.annotate.Asked {
+    const size = float(.label_size, 0);
+    return .{
+        .labels = labels.items,
+        .size = if (size > 0) std.math.clamp(size, 4, 400) else null,
+        .color = if (int(.has_label_color) != 0) rgbOf(int(.label_color)) else null,
+        .legend = placeOf(.legend, .legend_x, .legend_y),
+        .scale_bar = if (int(.has_scale_bar) != 0) @max(float(.scale_bar, 0), 0) else null,
+        .scale_bar_at = placeOf(.scale_bar_at, .scale_bar_x, .scale_bar_y),
+    };
+}
+
 fn options(width: u32, height: u32) zdepict.Options {
     var turn: zdepict.vec.Mat3 = undefined;
     for (0..3) |i| {
@@ -1032,6 +1103,7 @@ fn options(width: u32, height: u32) zdepict.Options {
         .solid = solid_chains.ids.items,
         .supersample = std.math.clamp(int(.supersample), 1, 4),
         .center_on = center_on,
+        .annotations = annotationsAsked(),
     };
     // The centre is found once here, for the picture, the mesh and a pick
     // alike; a selection that selects nothing leaves the usual middle.
@@ -1205,7 +1277,9 @@ export fn zs_render(width: u32, height: u32) ?[*]const u8 {
     const subject = &(loaded orelse return null);
     gpa.free(image);
     image = &.{};
-    var drawn = zdepict.rasterize(gpa, subject, options(width, height)) catch {
+    const asked = options(width, height);
+    const made = if (int(.annotated) != 0) zdepict.rasterizeAnnotated(gpa, subject, asked, null) else zdepict.rasterize(gpa, subject, asked);
+    var drawn = made catch {
         message = "OutOfMemory";
         return null;
     };
@@ -1215,6 +1289,39 @@ export fn zs_render(width: u32, height: u32) ?[*]const u8 {
     }
     image = drawn.rgba;
     return image.ptr;
+}
+
+/// Lays out the labels, the legend and the scale bar over a `width` by
+/// `height` picture made with the options now in the slots, as the
+/// command line places them, and writes JSON at `zs_report`: `svg`, them as
+/// SVG elements; `marks`, where each label (by `index` among those given,
+/// and the `anchor` it names), the legend and the scale bar went, as
+/// boxes `[left, top, right, bottom]`; `letters`, the size of the letters
+/// a label's offset is counted in; `no_legend`, true where the colouring
+/// has no key. Returns its length.
+export fn zs_overlay(width: u32, height: u32) usize {
+    report.clearRetainingCapacity();
+    writeOverlay(width, height) catch {
+        report.clearRetainingCapacity();
+        return 0;
+    };
+    return report.written().len;
+}
+
+fn writeOverlay(width: u32, height: u32) !void {
+    const subject = &(loaded orelse return error.NothingLoaded);
+    var laid: zdepict.overlay.Overlay = .init(gpa);
+    defer laid.deinit();
+    const notes = try zdepict.annotationsOf(gpa, subject, options(width, height), &laid);
+    var svg_text: std.Io.Writer.Allocating = .init(gpa);
+    defer svg_text.deinit();
+    try laid.writeSvg(&svg_text.writer);
+    try std.json.Stringify.value(.{
+        .svg = svg_text.written(),
+        .marks = laid.marks.items,
+        .letters = laid.letters,
+        .no_legend = notes.no_legend,
+    }, .{}, &report.writer);
 }
 
 var svg_out: ?std.Io.Writer.Allocating = null;

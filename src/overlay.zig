@@ -55,10 +55,25 @@ pub const Item = union(enum) {
 
 pub const Role = enum { label, legend, scale };
 
+/// Where something drawn over the picture lies, for a page that moves it:
+/// a label (by its place among those asked for, and the point it names),
+/// the legend or the scale bar, and its box: left, top, right, bottom.
+pub const Mark = struct {
+    role: Role,
+    index: u32 = 0,
+    box: [4]f32,
+    anchor: [2]f32 = .{ 0, 0 },
+};
+
 pub const Overlay = struct {
     items: std.ArrayList(Item) = .empty,
     /// The colour of the text and of its rim, where there is text.
     lettering: ?[2]Rgb = null,
+    /// Where each label, the legend and the scale bar went.
+    marks: std.ArrayList(Mark) = .empty,
+    /// The size of the letters, in pixels to the em, that a label's offset
+    /// is measured in.
+    letters: f32 = 0,
     arena: std.heap.ArenaAllocator,
 
     pub fn init(gpa: Allocator) Overlay {
@@ -74,6 +89,10 @@ pub const Overlay = struct {
             self.lettering = .{ item.text.color, rim };
         };
         try self.items.append(self.arena.allocator(), item);
+    }
+
+    pub fn mark(self: *Overlay, one: Mark) Allocator.Error!void {
+        try self.marks.append(self.arena.allocator(), one);
     }
 
     /// Writes the items as SVG elements, in groups by role, after what the

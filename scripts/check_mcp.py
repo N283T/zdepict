@@ -107,6 +107,21 @@ def check(server: subprocess.Popen, profile: str, save: Path | None) -> None:
         assert part in state["command"], state["command"]
     assert state["link"].startswith("https://n283t.github.io/zdepict/viewer/#"), state["link"]
 
+    # Labels, a legend and a scale bar are on the picture, in the state and
+    # in the command.
+    said = run("label /A:16 = a cysteine @2,-2", "label :1-3", "legend top-right", "scalebar auto", "label /A:(", fails=True)
+    assert said.count("ERROR") == 1 and "Not a selection" in said, said
+    text, labelled = call("get_picture", size=600)
+    assert labelled != after
+    state = json.loads(call("get_state")[0])
+    assert state["labels"] == ["/A:16=a cysteine@2,-2", ":1-3"] and state["legend"] == "top-right", state
+    assert {one["what"] for one in state["laid_out"]} >= {"label /A:16", "legend", "scale bar"}, state["laid_out"]
+    for part in ("--steady", "--label '/A:16=a cysteine@2,-2'", "--legend top-right", "--scale-bar auto"):
+        assert part in state["command"], state["command"]
+    assert "--label" in state["link"] and "--steady" not in state["link"], state["link"]
+    run("unlabel", "legend off", "scalebar off")
+    assert "labels" not in json.loads(call("get_state")[0])
+
     # rotate is --rotate, whatever the view was; focus enlarges.
     run("rotate 30,-20,10")
     assert json.loads(call("get_state")[0])["view"]["rotate"] == [30, -20, 10]

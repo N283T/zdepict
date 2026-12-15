@@ -164,6 +164,14 @@ Copyright (c) Zig contributors, under the MIT License as above.
   #ring { position: fixed; display: none; border: 2px solid var(--accent); border-radius: 50%; pointer-events: none;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0, 0, 0, 0.35); transform: translate(-50%, -50%); }
   #gl { pointer-events: none; opacity: 0; }
+  /* The labels, the legend and the scale bar, laid out as the command line
+     lays them out, over the picture; in 2D they can be moved. */
+  #marks { position: fixed; left: 0; top: 0; width: calc(100% - var(--side)); height: calc(100% - var(--below)); pointer-events: none; overflow: hidden; }
+  #marks .handle { fill: transparent; stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+  #marks .handle.chosen { stroke-dasharray: none; stroke-width: 2; }
+  body.editing #marks { outline: 2px solid var(--accent); outline-offset: -2px; }
+  body.editing canvas { cursor: crosshair; }
+  body.editing canvas.on-mark { cursor: move; }
   /* What the command where points at, and what it is, beside it. */
   #here, #hereNote { position: fixed; display: none; pointer-events: none; box-sizing: border-box; z-index: 6; }
   #here { border: 2px solid var(--accent-fill); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-fill) 35%, transparent); }
@@ -478,6 +486,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
 <body>
 <canvas id="view"></canvas>
 <canvas id="gl"></canvas>
+<svg id="marks" aria-hidden="true"></svg>
 <div id="frame"></div>
 <div id="empty">Drop a structure file here<small>or fetch a PDB entry, a chemical component, or an AlphaFold model by its UniProt accession, or write a molecule as SMILES</small>
   <div class="ask"><input id="emptyId" type="text" placeholder="4hhb, ATP, P69905 or SMILES" maxlength="4000" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="PDB ID, component ID, UniProt accession or SMILES" title="4 characters, the first a digit: a PDB entry (4hhb, pdb_00004hhb); 1 to 3 or 5: a chemical component (ATP, A1BJI); 6 or 10: a UniProt accession, for its AlphaFold model (P69905). pdb:, ccd: and afdb: say which. Or a molecule as SMILES: smiles:CCO, or smiles2d:CCO to draw it flat"><button id="emptyGo">Fetch</button></div></div>
@@ -492,6 +501,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <button class="tool" data-tool="view" data-group="look" data-menu="view" aria-pressed="false" title="View: how it stands, and what is read of the file"><svg class="icon" aria-hidden="true"><use href="#i-view"/></svg><span>View</span></button>
   <button id="pick" class="tool" data-tool="pick" data-group="view" title="Pick: point at a residue to see which it is, click to pick it out (P)" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>Pick</span></button>
   <label class="tool" data-tool="spin" data-group="view" title="Spin"><input id="spin" type="checkbox" class="sunk" aria-label="Spin"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg><span>Spin</span></label>
+  <button id="edit2d" class="tool" data-tool="edit" data-group="view" title="2D: hold the view still, and move the labels, the legend and the scale bar by hand; a click on a residue labels it (E)" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg><span>2D</span></button>
   <button id="reset" class="tool" data-tool="reset" data-group="view" title="Reset the view (double-click the picture)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/></svg><span>Reset</span></button>
   <button id="clear" class="tool" data-tool="clear" data-group="view" title="Clear what was done by hand: paints, side chains, the pick, chain colours and styles, residues' styles"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20h11M5.6 13.4l7.8-7.8a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L11 20H8.6l-3-3a2.5 2.5 0 0 1 0-3.6zM10 9l6 6"/></svg><span>Clear</span></button>
   <button id="more" title="More: what does not fit on the bar" aria-label="More" aria-expanded="false" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></svg></button>
@@ -801,6 +811,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <b>Double-click</b><span>reset the view</span>
   <b>Click</b><span>pick a residue</span>
   <b>P</b><span>Pick mode</span>
+  <b>E</b><span>2D: move the labels, hold the view</span>
   <b>H</b><span>hide or show the menu</span>
   <b>Space, ← →</b><span>play, step</span>
   <b>/</b><span>command line (<b>help</b>)</span>
@@ -850,7 +861,7 @@ function setSlots(m) {
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
     m.ligandColors || [], m.hideLigands || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [],
-    m.styleWhere || [], m.hatchAngles || [], m.centerOn || ""]);
+    m.styleWhere || [], m.hatchAngles || [], m.centerOn || "", m.labels || []]);
   if (tints === tinted) return;
   tinted = tints;
   wasm.zs_chain_colors_clear();
@@ -888,6 +899,9 @@ function setSlots(m) {
   each([[m.centerOn || "", 0]], wasm.zs_center_on);
   // A style by its number, or -1 for a hidden chain.
   each(m.shows, wasm.zs_chain_style);
+  // Each label as the value of --label, read as that is.
+  wasm.zs_labels_clear();
+  each((m.labels || []).map(value => [value, 0]), wasm.zs_label);
 }
 
 const handle = async event => {
@@ -1000,7 +1014,7 @@ const handle = async event => {
     const key = m.base + "|" + m.frame;
     const length = wasm.zs_pick(m.x, m.y, m.width, m.height, key === built ? 1 : 0, m.hover ? 1 : 0);
     built = key;
-    postMessage({ kind: "picked", found: length ? JSON.parse(text(wasm.zs_pick_text(), length)) : null, at: m.at, hover: m.hover, motion: m.motion });
+    postMessage({ kind: "picked", found: length ? JSON.parse(text(wasm.zs_pick_text(), length)) : null, at: m.at, hover: m.hover, motion: m.motion, labelling: m.labelling });
   } else if (m.kind === "gif") {
     setSlots(m);
     let failed = wasm.zs_gif_begin(m.width, m.height, m.fps, m.flat) ? "" : message();
@@ -1075,6 +1089,12 @@ const handle = async event => {
       postMessage({ kind: "filmFrame", index: i, of: m.shots.length, pixels, width: m.width, height: m.height }, [pixels.buffer]);
     }
     postMessage({ kind: "film", failed });
+  } else if (m.kind === "overlay") {
+    // The labels, the legend and the scale bar, laid out for the page.
+    if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
+    setSlots(m);
+    const size = wasm.zs_overlay(m.width, m.height);
+    postMessage({ kind: "overlay", serial: m.serial, width: m.width, height: m.height, laid: size ? JSON.parse(text(wasm.zs_report(), size)) : null });
   } else if (m.kind === "shot") {
     // A picture to save: of its own size, and not for the page to show.
     if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
@@ -1108,7 +1128,8 @@ onmessage = async event => {
       selected: { kind: "selected", serial: m.serial, count: -1 },
       list: { kind: "list", serial: m.serial, text: "" },
       residues: { kind: "residues", serial: m.serial, found: { ok: false } },
-      pick: { kind: "picked", found: null, at: m.at, hover: m.hover, motion: m.motion, lost: true },
+      pick: { kind: "picked", found: null, at: m.at, hover: m.hover, motion: m.motion, labelling: m.labelling, lost: true },
+      overlay: { kind: "overlay", serial: m.serial, laid: null },
       load: { kind: "loaded", ok: false, message: failed },
     }[m.kind];
     if (reply) postMessage({ failed, ...reply });
@@ -1155,6 +1176,13 @@ let paints = [], sticks = "";
 // Styles given to selections of residues ([selection, style name or
 // "hidden"], a later one over an earlier one).
 let styleWheres = [];
+// Labels ({ selection, text or null for the name, offset [x, y] in letter
+// heights or null to be placed }), their size (0 for what fits) and colour
+// (0xRRGGBB, null for the usual), and the legend and the scale bar: where
+// each goes (a corner's name, [x, y] in parts of the picture, or null), and
+// the scale bar's length (0 for a round one, null for none). As --label,
+// --label-size, --label-color, --legend, --scale-bar and --scale-bar-at.
+let labels = [], labelSize = 0, labelColor = null, legendAt = null, scaleBar = null, scaleBarAt = null;
 // The hatch look's angles of chains of their own ([chain as --hatch-angle
 // names it, degrees]), in the order given; the first that names a chain
 // is its angle.
@@ -1258,7 +1286,7 @@ let setBare = () => {}, openMenu = () => {};
 // The menu bar on one row: with the names where they fit, without where not.
 // What is on it and in which order is set under Settings; a line parts
 // one group from the next. What does not fit goes under the dots.
-const barFirst = ["open", "save", "snap", "style", "look", "colour", "view", "pick", "spin", "reset", "clear"];
+const barFirst = ["open", "save", "snap", "style", "look", "colour", "view", "pick", "spin", "edit", "reset", "clear"];
 let barOrder = barFirst.map(id => ({ id, on: true }));
 function fitBar() {
   const held = document.activeElement;
@@ -1440,6 +1468,8 @@ function describe(quality) {
     dots_pure: document.getElementById("dotsPure").checked ? 1 : 0,
     hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0,
     mirror: mirrored() ? 1 : 0,
+    has_label_color: labelColor != null ? 1 : 0, label_color: labelColor ?? 0,
+    legend: placeCode(legendAt), has_scale_bar: scaleBar != null ? 1 : 0, scale_bar_at: placeCode(scaleBarAt), annotated: 0,
   };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
   const m = {
@@ -1450,7 +1480,7 @@ function describe(quality) {
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
     styleWhere: styleWheres.map(([selection, name]) => [selection, name === "hidden" ? -1 : names.style.indexOf(name)]),
-    hatchAngles: hatchAngles.slice(), centerOn: centerOn(),
+    hatchAngles: hatchAngles.slice(), centerOn: centerOn(), labels: labels.map(labelValue),
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
       fog: Number(document.getElementById("fog").value), zoom, pan_x: pan[0], pan_y: pan[1],
@@ -1467,6 +1497,8 @@ function describe(quality) {
       surface_smooth: Number(document.getElementById("surfaceSmooth").value),
       water_scale: waterScale(),
       hatch_angle: Number(document.getElementById("hatchAngle").value),
+      label_size: labelSize, legend_x: Array.isArray(legendAt) ? legendAt[0] : 0, legend_y: Array.isArray(legendAt) ? legendAt[1] : 0,
+      scale_bar: scaleBar || 0, scale_bar_x: Array.isArray(scaleBarAt) ? scaleBarAt[0] : 0, scale_bar_y: Array.isArray(scaleBarAt) ? scaleBarAt[1] : 0,
     },
   };
   return m;
@@ -1703,6 +1735,7 @@ let menu = "";
 function request(quality, then) {
   syncChoices();
   if (!hasModel) return;
+  askOverlay();
   const m = describe(quality);
   if (then) afterDraw.set(m.id, then);
   if (busy) { if (waiting) afterDraw.delete(waiting.id); waiting = m; return; }
@@ -1932,6 +1965,7 @@ function savePng(copy) {
   m.height = size.height;
   m.ints.supersample = size.samples;
   m.floats.outline = slider("outline") * size.scale;
+  annotated(m, size.scale);
   if (document.getElementById("saveFrame").value === "whole") Object.assign(m.floats, { zoom: 1, pan_x: 0, pan_y: 0 });
   else fitArea(m, size.area);
   // A trimmed picture is drawn clear, cut down, and laid on its colour here.
@@ -1968,6 +2002,7 @@ function pictureOf(scale, as, colour) {
   while (samples > 1 && m.width * m.height * samples * samples > 3.2e7) samples--;
   m.ints.supersample = samples;
   m.floats.outline = slider("outline") * scale;
+  annotated(m, scale);
   fitArea(m, { x: 0, y: 0, w, h });
   m.trim = false;
   m.copy = false;
@@ -2022,6 +2057,7 @@ function saveSvg() {
   m.width = Math.max(16, Math.round(own ? whole("saveWide", 16, 8192, 1920) : area.w));
   m.height = Math.max(16, Math.round(own ? whole("saveHigh", 16, 8192, 1080) : area.h));
   m.floats.outline = slider("outline") * m.width / area.w;
+  annotated(m, m.width / area.w);
   saveBack(m);
   setStatus("making an SVG…");
   worker.postMessage(m);
@@ -2187,6 +2223,8 @@ function commandLine() {
   fitArea(m, { x: 0, y: 0, w, h });
   add("--width", m.width);
   add("--height", m.height);
+  // Fitted as the page fits it, to the sphere round the structure.
+  add("--steady");
   const assembly = document.getElementById("assembly").value.trim();
   if (assembly) add("--assembly", assembly);
   if (more.length && document.getElementById("superpose").checked) add("--align");
@@ -2257,6 +2295,12 @@ function commandLine() {
   if (sticks) add("--sticks", sticks);
   for (const [selection, colour] of paints) add("--paint", selection + "=#" + hex6(colour));
   for (const [selection, name] of styleWheres) add("--style-where", selection + "=" + name);
+  for (const one of labels) add("--label", labelValue(one));
+  if (labelSize > 0) add("--label-size", short(labelSize));
+  if (labelColor != null) add("--label-color", "#" + hex6(labelColor));
+  if (legendAt) add("--legend", placeText(legendAt));
+  if (scaleBar != null) add("--scale-bar", scaleBar > 0 ? short(scaleBar) : "auto");
+  if (scaleBarAt) add("--scale-bar-at", placeText(scaleBarAt));
   const degrees = turnedBy();
   if (degrees.some(angle => Math.abs(angle) >= 0.01)) add("--rotate", degrees.join(","));
   const zoomed = Math.max(0.1, Math.min(20, m.floats.zoom));
@@ -2351,6 +2395,7 @@ function interact() {
   notice = "";
   hideTag();
   motion++;
+  askOverlay();
   if (gpuReady()) scheduleGl(); else request("draft");
   clearTimeout(settleTimer);
   settleTimer = setTimeout(() => { settleTimer = 0; if (!spinning() && !playing) request("settled"); }, 160);
@@ -2444,6 +2489,16 @@ componentcoords ideal/model: a chemical component's coordinates
 hatchangle A=30,B=120 · hatchangle chains off: chains at angles of their own
 ligandsize <0.2-5> · hide <ids>: hide SO4,PEG · hide off
 ligandcolor <id> <colour>: ligandcolor HEM red · ligandcolor off
+label <selection>            names it in the picture: label /A:87 · label :HEM
+label <selection> = <text>   says something else: label /A:87 = proximal His
+                             @x,y at the end puts it so many letters away
+unlabel · unlabel <selection> every label off · that one
+labelsize <px> · labelsize auto · labelcolor <colour> · labelcolor off
+legend <corner> · legend <x>,<y> · legend off: what the colours stand for,
+                             top-left … bottom-right, or its top left in parts
+scalebar auto · scalebar <Å> · scalebar <corner> · scalebar <x>,<y> · scalebar off
+edit on/off                  2D: the view holds still; drag the labels, the
+                             legend and the scale bar; click a residue to label it
 A selection is #structure, /chain, :number, :from-to or :NAME, @atom, joined as in
 /A:10-20@CA; all, protein, nucleic, polymer, ligand, ion or hetero;
 within <A> of <selection>; and ~ & | with parentheses.`;
@@ -2706,8 +2761,113 @@ const VIEW_COMMANDS = {
     say((wanted === "off" ? "Nothing more in the glass." : `within: ${wanted}`) + (hasThrough() ? "" : " (once the surface is see-through: through 0.4)"));
   },
   defaults() { document.getElementById("defaults").click(); say("Every setting as the page opened."); },
+  async label(rest, verb) {
+    if (!rest) return say(`${verb} takes a selection, and = and a text to say something else: label /A:87 · label /A:87 = proximal His · label :HEM @2,-1.5`, true);
+    if (!hasModel) return say("There is no structure yet.", true);
+    // Where its middle goes, in letter heights from what it names.
+    let body = rest, offset;
+    const at = /\s*@\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*$/.exec(body);
+    if (at && Math.abs(Number(at[1])) <= 1000 && Math.abs(Number(at[2])) <= 1000) { offset = [Number(at[1]), Number(at[2])]; body = body.slice(0, at.index); }
+    // The text follows " = ", or the last = with a selection before it, as
+    // --label reads it; b>=70 is a selection whole.
+    let selection = body.trim(), said;
+    const spaced = /^(.*?)\s+=\s*(.*)$/.exec(body);
+    if (spaced) { selection = spaced[1].trim(); said = spaced[2].trim(); }
+    else if ((await countSelected(selection)) < 0) {
+      for (let cut = body.lastIndexOf("="); cut > 0; cut = body.lastIndexOf("=", cut - 1)) {
+        if ((await countSelected(body.slice(0, cut).trim())) >= 0) { selection = body.slice(0, cut).trim(); said = body.slice(cut + 1).trim(); break; }
+      }
+    }
+    const count = await countSelected(selection);
+    if (count < 0) return say(`Not a selection: ${selection}\nhelp shows how one is written.`, true);
+    if (count === 0) return say(`Nothing matches ${selection}.`, true);
+    const text = said ? said : null, known = labels.find(one => one.selection === selection);
+    if (known) {
+      if (said !== undefined) known.text = text;
+      if (offset) known.offset = offset;
+    } else labels.push({ selection, text, offset: offset || null });
+    askOverlay();
+    showCommand();
+    say(`${known ? "Label of" : "Labelled"} ${selection}${text ? ": " + text : ""}${offset ? ` at ${offset.join(",")} letter heights from it` : ""}.`);
+  },
+  unlabel(rest, verb) {
+    if (!rest || rest.toLowerCase() === "all") {
+      labels = [];
+      askOverlay();
+      showCommand();
+      return say("No labels.");
+    }
+    const before = labels.length;
+    labels = labels.filter(one => one.selection !== rest);
+    if (labels.length === before) return say(`${rest} has no label of its own. ${verb} by itself takes all of them off; the labels are: ${labels.map(one => one.selection).join(", ") || "none"}.`, true);
+    askOverlay();
+    showCommand();
+    say(`Taken off: the label of ${rest}.`);
+  },
+  labelsize(rest, verb) {
+    const wanted = rest.toLowerCase(), value = Number(wanted);
+    if (wanted === "auto" || wanted === "off") labelSize = 0;
+    else if (wanted === "" || !(value >= 4 && value <= 400)) return say(`${verb} takes a height of the letters in pixels, 4 to 400, or auto.`, true);
+    else labelSize = value;
+    askOverlay();
+    showCommand();
+    say(labelSize > 0 ? `label size: ${labelSize}` : "Letters of the size that fits the picture.");
+  },
+  labelcolor(rest, verb) {
+    const off = rest.toLowerCase() === "off", rgb = off ? null : colourOf(rest);
+    if (!off && rgb == null) return say(rest ? `Not a colour: ${rest}` : `${verb} takes a colour, or off.`, true);
+    labelColor = rgb;
+    askOverlay();
+    showCommand();
+    say(off ? "The labels dark, or light on a dark background." : `label colour: #${hex6(rgb)}`);
+  },
+  legend(rest, verb) {
+    const wanted = rest.toLowerCase();
+    if (wanted === "off" || wanted === "none") legendAt = null;
+    else {
+      const place = placeOf(rest);
+      if (!place) return say(`${verb} takes a corner (${CORNERS.join(", ")}), or x,y from 0 to 1 for its top left, or off: legend top-right`, true);
+      legendAt = place;
+    }
+    askOverlay();
+    showCommand();
+    say(legendAt ? `legend: ${placeText(legendAt)}` : "No legend.");
+  },
+  scalebar(rest, verb) {
+    const words = rest.split(/\s+/).filter(Boolean);
+    const usage = `${verb} takes auto or a length in Angstroms, a corner (${CORNERS.join(", ")}) or x,y from 0 to 1, or off: scalebar auto · scalebar 20 top-right`;
+    if (!words.length) return say(usage, true);
+    if (words.length === 1 && ["off", "none"].includes(words[0].toLowerCase())) { scaleBar = null; scaleBarAt = null; }
+    else {
+      let length = scaleBar ?? 0, place = scaleBarAt;
+      for (const word of words) {
+        const value = Number(word);
+        if (word.toLowerCase() === "auto") length = 0;
+        else if (!word.includes(",") && Number.isFinite(value)) {
+          if (!(value > 0 && value <= 100000)) return say(usage, true);
+          length = value;
+        } else if (word.toLowerCase() === "bottom" || word.toLowerCase() === "usual") place = null;
+        else if (placeOf(word)) place = placeOf(word);
+        else return say(usage, true);
+      }
+      scaleBar = length;
+      scaleBarAt = place;
+    }
+    askOverlay();
+    showCommand();
+    say(scaleBar == null ? "No scale bar." : `scale bar: ${scaleBar > 0 ? scaleBar + " Å" : "auto"}${scaleBarAt ? ", " + placeText(scaleBarAt) : ""}`);
+  },
+  edit(rest, verb) {
+    const on = onOff(rest || (editing ? "off" : "on"), verb);
+    if (on == null) return;
+    setEditing(on);
+    say(on ? "2D: the view holds still. Drag a label, the legend or the scale bar; click a residue to label it; Delete takes off what is chosen. edit off turns the view again."
+      : "The view turns again, and the labels follow what they name.");
+  },
 };
 VIEW_COMMANDS.chaincolour = VIEW_COMMANDS.chaincolor;
+VIEW_COMMANDS.labelcolour = VIEW_COMMANDS.labelcolor;
+VIEW_COMMANDS["2d"] = VIEW_COMMANDS.edit;
 
 // The command where: opens the panel a control is in and points at it, for
 // who asks an assistant, or the line itself, where something is set.
@@ -2915,6 +3075,13 @@ const TYPED = [
   ["link", "", "Copies a link to this view", "share url address"],
   ["hide", "<ids>", "Leaves ligands out: hide SO4,PEG", "remove ions"],
   ["ligandcolor", "<id> <colour>", "One ligand in a colour: ligandcolor HEM red", "heme"],
+  ["label", "<selection>", "Names residues, chains or a structure in the picture: label /A:87 = proximal His", "annotate annotation name text caption tag"],
+  ["unlabel", "", "Takes the labels off, or one: unlabel /A:87", "remove delete annotation"],
+  ["labelsize", "<px>", "The height of the labels' letters: labelsize 24, labelsize auto", "font text bigger smaller"],
+  ["labelcolor", "<colour>", "The colour of the labels, the legend and the scale bar", "font text ink"],
+  ["legend", "<corner>", "What the colours stand for, in a corner: legend top-right", "key colours explain"],
+  ["scalebar", "auto", "A bar of a round length in Angstroms: scalebar auto, scalebar 20 top-right", "scale ruler size length"],
+  ["edit", "on", "2D: holds the view still to move the labels, the legend and the scale bar by hand", "2d arrange layout drag move place figure"],
 ];
 // Words that ask and name nothing.
 const ASKING = new Set("a an the i we my it its is are be do does can could how what where which to of in on for with and or me make set change get want find show please".split(" "));
@@ -3384,6 +3551,162 @@ help shows how one is written.`, true);
 }
 
 function hex6(value) { return value.toString(16).padStart(6, "0"); }
+
+// ---------------------------------------------------------------------
+// Labels, a legend and a scale bar over the picture, and the 2D mode.
+//
+// The renderer lays them out (`zs_overlay`) with the code the command line
+// lays them out with, for a picture of the page's size as Command writes
+// it, and the page shows them over its own picture as SVG. In 2D the view
+// holds still: a label dragged keeps where it was put as its offset from
+// what it names, in letter heights (--label ...@x,y), and the legend and
+// the scale bar as the top left of their box in parts of the picture
+// (--legend x,y, --scale-bar-at x,y). A click on a residue labels it.
+// ---------------------------------------------------------------------
+const CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"];
+const rounded = value => Math.round(value * 100) / 100;
+// A place as the renderer's slots number it: 0 for none, 1 to 4 for the
+// corners, 5 for a point.
+function placeCode(place) { return Array.isArray(place) ? 5 : place ? CORNERS.indexOf(place) + 1 : 0; }
+function placeText(place) { return Array.isArray(place) ? place.map(value => String(Math.round(value * 1000) / 1000)).join(",") : place; }
+function placeFrom(given) {
+  if (typeof given === "string" && CORNERS.includes(given)) return given;
+  if (Array.isArray(given) && given.length === 2) return given.map(value => Math.round(Math.max(0, Math.min(1, value)) * 1000) / 1000);
+  return null;
+}
+// A corner's name, or x,y with each from 0 to 1; null for anything else.
+function placeOf(text) {
+  const wanted = text.toLowerCase();
+  if (CORNERS.includes(wanted)) return wanted;
+  const at = numbersOf(text, 2);
+  return at && at.every(value => value >= 0 && value <= 1) ? at : null;
+}
+// A label as the value of --label.
+function labelValue(one) {
+  return one.selection + (one.text != null ? "=" + one.text : "") + (one.offset ? "@" + one.offset.map(rounded).join(",") : "");
+}
+function hasMarks() { return labels.length > 0 || legendAt != null || scaleBar != null; }
+// A picture to save has them painted in, the size asked for grown as the
+// picture is.
+function annotated(m, scale) {
+  m.ints.annotated = 1;
+  if (labelSize > 0) m.floats.label_size = labelSize * scale;
+}
+// What was laid out last; one question is out at a time, and the latest
+// state waits for its answer.
+let laid = null, overlayBusy = false, overlayAgain = false, editing = false, chosenMark = null, dragging = null;
+function askOverlay() {
+  if (!hasModel || !hasMarks()) {
+    laid = null;
+    document.getElementById("marks").textContent = "";
+    return;
+  }
+  if (overlayBusy) { overlayAgain = true; return; }
+  overlayBusy = true;
+  const [w, h] = viewSize(), m = describe("settled");
+  m.kind = "overlay";
+  m.width = Math.max(16, Math.round(w));
+  m.height = Math.max(16, Math.round(h));
+  fitArea(m, { x: 0, y: 0, w, h });
+  worker.postMessage(m);
+}
+function showOverlay() {
+  const svg = document.getElementById("marks");
+  if (!laid || !hasModel || !hasMarks()) { svg.textContent = ""; return; }
+  svg.setAttribute("viewBox", `0 0 ${laid.width} ${laid.height}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  let handles = "";
+  if (editing) {
+    for (const mark of laid.marks) {
+      const [x0, y0, x1, y1] = mark.box, chosen = chosenMark && chosenMark.role === mark.role && chosenMark.index === mark.index;
+      handles += `<rect class="handle${chosen ? " chosen" : ""}" x="${x0 - 3}" y="${y0 - 3}" width="${x1 - x0 + 6}" height="${y1 - y0 + 6}" rx="3"/>`;
+    }
+  }
+  svg.innerHTML = laid.svg + (handles ? `<g>${handles}</g>` : "");
+}
+// What is drawn at a point of the picture, the last drawn first.
+function markAt(x, y) {
+  if (!laid) return null;
+  for (let i = laid.marks.length - 1; i >= 0; i--) {
+    const [x0, y0, x1, y1] = laid.marks[i].box;
+    if (x >= x0 - 4 && x <= x1 + 4 && y >= y0 - 4 && y <= y1 + 4) return laid.marks[i];
+  }
+  return null;
+}
+function setEditing(on) {
+  editing = on;
+  document.body.classList.toggle("editing", on);
+  document.getElementById("edit2d").setAttribute("aria-pressed", String(on));
+  if (on) {
+    if (spinning()) document.getElementById("spin").click();
+    if (playing) setPlaying(false);
+    if (picking) setPicking(false);
+    hideTag();
+  }
+  chosenMark = null;
+  dragging = null;
+  canvas.classList.remove("on-mark");
+  showOverlay();
+}
+// Moves what `dragging` holds by (dx, dy) of the page from where it was.
+function dragMark(dx, dy) {
+  const mark = dragging.mark, [x0, y0, x1, y1] = dragging.box, [w, h] = [laid.width, laid.height];
+  if (mark.role === "label") {
+    const one = labels[mark.index], letters = laid.letters || 1;
+    if (!one) return;
+    one.offset = [rounded(((x0 + x1) / 2 + dx - mark.anchor[0]) / letters), rounded(((y0 + y1) / 2 + dy - mark.anchor[1]) / letters)];
+  } else {
+    const at = [Math.max(0, Math.min(1, (x0 + dx) / w)), Math.max(0, Math.min(1, (y0 + dy) / h))].map(value => Math.round(value * 1000) / 1000);
+    if (mark.role === "legend") legendAt = at; else scaleBarAt = at;
+  }
+  // The box moves at once; the layout follows.
+  const handle = document.querySelector("#marks rect.handle.chosen");
+  if (handle) { handle.setAttribute("x", x0 - 3 + dx); handle.setAttribute("y", y0 - 3 + dy); }
+  askOverlay();
+}
+function markName(mark) {
+  return mark.role === "label" ? (labels[mark.index] ? labels[mark.index].selection : "") : mark.role === "legend" ? "the legend" : "the scale bar";
+}
+function sayMark(mark) {
+  if (mark.role === "label") {
+    const one = labels[mark.index];
+    if (one) say(`label ${one.selection}${one.text != null ? " = " + one.text : ""}${one.offset ? " @" + one.offset.join(",") : ""}: drag it, or Delete takes it off.`);
+  } else if (mark.role === "legend") say(`legend ${placeText(legendAt)}: drag it, or Delete takes it off.`);
+  else say(`scalebar ${scaleBar > 0 ? scaleBar : "auto"} ${placeText(scaleBarAt) || ""}`.trimEnd() + ": drag it, or Delete takes it off.");
+}
+function dropMark(mark) {
+  if (mark.role === "label") labels.splice(mark.index, 1);
+  else if (mark.role === "legend") legendAt = null;
+  else { scaleBar = null; scaleBarAt = null; }
+  say(`Taken off: ${markName(mark) || "the label"}.`);
+  chosenMark = null;
+  askOverlay();
+  showCommand();
+}
+// A click in 2D on what is drawn labels its residue.
+function labelAt(clientX, clientY) {
+  if (!hasModel || info.component) return;
+  const m = describe("settled");
+  m.kind = "pick";
+  m.x = clientX * devicePixelRatio;
+  m.y = clientY * devicePixelRatio;
+  m.at = [clientX, clientY];
+  m.base = meshBase();
+  // As a pointer over it would: nothing is highlighted.
+  m.hover = true;
+  m.labelling = true;
+  worker.postMessage(m);
+}
+function labelFound(found) {
+  if (!found) return say("Nothing there to label: click on a residue, or drag a label.");
+  const selection = (found.model ? "#" + found.model : "") + (found.chain ? "/" + found.chain : "") + ":" + (found.hetero ? found.component : found.number);
+  let index = labels.findIndex(one => one.selection === selection);
+  if (index < 0) { labels.push({ selection, text: null, offset: null }); index = labels.length - 1; }
+  chosenMark = { role: "label", index };
+  askOverlay();
+  showCommand();
+  say(`Labelled ${selection}. label ${selection} = <text> says something else; Delete takes it off.`);
+}
 
 function showChains() {
   const rows = document.getElementById("chainRows");
@@ -3947,7 +4270,7 @@ function linkText() {
   if (!hasModel) return { link: "", note: "Open a structure first." };
   const made = commandLine();
   // The size is the window's, not the view's.
-  const options = made.options.filter(option => !/^--(width|height) /.test(option)).join(" ");
+  const options = made.options.filter(option => !/^--(width|height) |^--steady$/.test(option)).join(" ");
   const parts = [], all = [sourceId, ...more.map(one => one.id || "")];
   // A file from this page's host goes in by its path, where it is alone.
   const byUrl = !!sourceUrl && !more.length, known = byUrl || all.every(Boolean);
@@ -4109,6 +4432,15 @@ async function stateNow() {
     view: { rotate: turnedBy(), zoom: Math.round(zoom * 1000) / 1000, pan: pan.map(value => Math.round(value * 1000) / 1000), page: viewSize() },
     note: notice || undefined, command: made.text, link: link.link, link_note: link.note || undefined,
   };
+  if (hasMarks()) {
+    state.labels = labels.map(labelValue);
+    if (labelSize > 0) state.label_size = labelSize;
+    if (legendAt) state.legend = placeText(legendAt);
+    if (scaleBar != null) state.scale_bar = { length: scaleBar > 0 ? scaleBar : "auto", at: placeText(scaleBarAt) || "bottom" };
+    // Where each is on the page: its box, left, top, right and bottom.
+    if (laid) state.laid_out = laid.marks.map(mark => ({ what: mark.role === "label" ? "label " + markName(mark) : mark.role === "legend" ? "legend" : "scale bar", box: mark.box.map(Math.round) }));
+  }
+  if (editing) state.edit_2d = true;
   if (frameCount > 1) state.frames = { on: frame + 1, of: frameCount, playing };
   if (spinning()) state.spinning = true;
   return state;
@@ -5453,6 +5785,8 @@ function answered(m) {
     if (INITIAL.assistant) assist();
   } else if (m.kind === "loaded") {
     hasModel = m.ok;
+    laid = null;
+    showOverlay();
     loading = false;
     loadSerial++;
     hideGl();
@@ -5532,6 +5866,14 @@ function answered(m) {
     } else { turn = identity.slice(); zoom = 1; pan = [0, 0]; }
     lastMs = 0;
     refresh();
+  } else if (m.kind === "overlay") {
+    overlayBusy = false;
+    laid = m.laid ? { ...m.laid, width: m.width, height: m.height } : null;
+    if (laid && laid.no_legend && legendAt) { notice = "the legend has no key for this colouring"; setStatus(null); }
+    showOverlay();
+    if (overlayAgain) { overlayAgain = false; askOverlay(); }
+  } else if (m.kind === "picked" && m.labelling) {
+    if (m.lost) setStatus("cannot pick: " + m.failed); else labelFound(m.found);
   } else if (m.kind === "picked" && m.hover) {
     hoverBusy = false;
     const next = hoverNext;
@@ -5780,6 +6122,12 @@ function wire() {
     readouts();
     document.getElementById("spin").checked = false;
     paints = (startWith.paints || []).map(given => [given.selection, given.rgb]);
+    labels = (startWith.labels || []).map(given => ({ selection: given.selection, text: given.text ?? null, offset: given.offset ? given.offset.map(rounded) : null }));
+    labelSize = startWith.label_size > 0 ? startWith.label_size : 0;
+    labelColor = startWith.label_color ?? null;
+    legendAt = placeFrom(startWith.legend);
+    scaleBar = startWith.scale_bar ?? null;
+    scaleBarAt = placeFrom(startWith.scale_bar_at);
     styleWheres = (startWith.style_where || []).map(given => [given.selection, given.style]);
     sticks = startWith.sticks || "";
     tints.clear();
@@ -5821,6 +6169,7 @@ function wire() {
   document.getElementById("reset").addEventListener("click", () => { turn = identity.slice(); zoom = 1; pan = [0, 0]; refresh(); });
   document.getElementById("spin").addEventListener("keydown", event => { if (event.key === "Enter") event.target.click(); });
   document.getElementById("spin").addEventListener("change", () => {
+    if (editing && spinning()) setEditing(false);
     glSpunAt = performance.now();
     if (!spinning()) { if (!playing) refresh(); }
     else if (gpuReady()) scheduleGl();
@@ -5844,7 +6193,15 @@ function wire() {
     else if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && (!plain || tag === "INPUT" && at.type === "range")) return;
     else if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
     else if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
-    else if ((event.key === "p" || event.key === "P") && !event.ctrlKey && !event.metaKey && !event.altKey) setPicking(!picking);
+    else if ((event.key === "p" || event.key === "P") && !event.ctrlKey && !event.metaKey && !event.altKey) { if (editing) setEditing(false); setPicking(!picking); }
+    else if ((event.key === "e" || event.key === "E") && plain) setEditing(!editing);
+    else if ((event.key === "Delete" || event.key === "Backspace") && editing && chosenMark && !own) {
+      event.preventDefault();
+      const mark = laid && laid.marks.find(one => one.role === chosenMark.role && one.index === chosenMark.index);
+      if (mark) dropMark(mark);
+    }
+    else if (event.key === "Escape" && editing && chosenMark) { chosenMark = null; showOverlay(); }
+    else if (event.key === "Escape" && editing && !here) setEditing(false);
     else if (event.key === "Escape" && here) pointAt(null);
     else if (event.key === "Escape" && picking) setPicking(false);
     else if ((event.key === "h" || event.key === "H") && !event.ctrlKey && !event.metaKey && !event.altKey) setBare(!document.body.classList.contains("bare"));
@@ -6305,6 +6662,14 @@ function wire() {
   canvas.addEventListener("contextmenu", event => event.preventDefault());
   canvas.addEventListener("pointerdown", event => {
     canvas.setPointerCapture(event.pointerId);
+    if (editing) {
+      // In 2D the left button moves what it is on; nothing turns.
+      if (event.button !== 0) return;
+      const mark = markAt(event.clientX, event.clientY);
+      dragging = { mark, from: [event.clientX, event.clientY], box: mark ? mark.box.slice() : null, moved: false };
+      if (mark) { chosenMark = { role: mark.role, index: mark.index }; showOverlay(); sayMark(mark); }
+      return;
+    }
     // The middle button moves the picture, and does not scroll the page.
     if (event.button === 1) event.preventDefault();
     pressedAt = pointers.size === 0 ? [event.clientX, event.clientY] : null;
@@ -6314,6 +6679,14 @@ function wire() {
     pinchAt = null;
   });
   canvas.addEventListener("pointermove", event => {
+    if (editing) {
+      if (!dragging) { canvas.classList.toggle("on-mark", !!markAt(event.clientX, event.clientY)); return; }
+      const dx = event.clientX - dragging.from[0], dy = event.clientY - dragging.from[1];
+      if (!dragging.moved && Math.hypot(dx, dy) < 3) return;
+      dragging.moved = true;
+      if (dragging.mark) dragMark(dx, dy);
+      return;
+    }
     const last = pointers.get(event.pointerId);
     if (!last && picking && pointers.size === 0 && event.pointerType !== "touch") hover(event.clientX, event.clientY);
     if (!last) return;
@@ -6344,6 +6717,14 @@ function wire() {
   });
   const release = event => { pointers.delete(event.pointerId); pinch = 0; pinchAt = null; if (pointers.size === 0) canvas.classList.remove("dragging"); };
   canvas.addEventListener("pointerup", event => {
+    if (editing) {
+      const held = dragging;
+      dragging = null;
+      if (!held) return;
+      if (held.mark && held.moved) { sayMark(held.mark); showCommand(); }
+      else if (!held.mark && !held.moved) { chosenMark = null; showOverlay(); labelAt(event.clientX, event.clientY); }
+      return;
+    }
     if (pressedAt && pointers.size === 1 && event.button === 0) pick(event.clientX, event.clientY);
     pressedAt = null;
     release(event);
@@ -6353,10 +6734,12 @@ function wire() {
   document.getElementById("pick").addEventListener("click", () => setPicking(!picking));
   canvas.addEventListener("wheel", event => {
     event.preventDefault();
+    if (editing) return;
     zoomTo(zoom * Math.exp(-event.deltaY * 0.0015));
     interact();
   }, { passive: false });
-  canvas.addEventListener("dblclick", () => document.getElementById("reset").click());
+  canvas.addEventListener("dblclick", () => { if (!editing) document.getElementById("reset").click(); });
+  document.getElementById("edit2d").addEventListener("click", () => setEditing(!editing));
   // The panel is as wide as was chosen, where the window has room for it.
   addEventListener("resize", () => sideWidth(stored() || 300, false));
 

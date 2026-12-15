@@ -401,6 +401,7 @@ const tools = .{
         \\  focus :HEM (centre and enlarge; of several copies name one by its chain, /E), focus off, turn 0,90,0 (degrees, as seen), zoom 2, reset, defaults, clear
         \\  add 1hho (another structure together with what is open), align (each laid over the first, with the RMSD), hide #2, show #2, remove 2, chaincolor *#2 red; in a selection #2/A is chain A of the second
         \\  residues within 4 of :HEM (names them), list (chains, ligands, assemblies), assembly 1, frame 10, spin on
+        \\  label /A:87 (names it in the picture), label /A:87 = proximal His, label :HEM @2,-1 (its middle that many letter heights away), unlabel, legend top-right, scalebar auto, labelsize 24, edit on (2D: the view holds still for the user to drag the labels)
         \\  where fog, where look hatch, where chain A, where snapshot (opens the panel with that control and highlights it for the user; where alone lists every control, where off ends it)
         \\  help (every command, and how selections are written), help transparent (the controls and commands for something, by any words)
         \\Selections: /chain, :number, :from-to, :NAME, @atom, joined as /A:10-20@CA; protein, nucleic, ligand, ion; within 4 of <selection>; ~ & | and parentheses.
@@ -419,7 +420,7 @@ const tools = .{
     .{
         .name = "get_state",
         .title = "Read the viewer's state",
-        .description = "What the shared viewer shows now, the user's own changes included: the file and what it holds (chains, ligands, assemblies), the residue the user has picked, the view, the trajectory's frame, the zdepict command that draws the same picture, and a link to the view.",
+        .description = "What the shared viewer shows now, the user's own changes included: the file and what it holds (chains, ligands, assemblies), the residue the user has picked, the view, the trajectory's frame, the labels, legend and scale bar and where each lies on the page, the zdepict command that draws the same picture, and a link to the view.",
         .inputSchema = .{ .type = "object", .additionalProperties = false },
         .annotations = .{ .readOnlyHint = true, .openWorldHint = false },
     },

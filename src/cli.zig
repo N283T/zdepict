@@ -112,7 +112,7 @@ pub const valued = [_][]const u8{
     "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",     "--altloc",
     "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",    "--outline-color",
     "--center-on",    "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",        "--with",
-    "--label",        "--label-size",      "--label-color",    "--legend",           "--scale-bar",
+    "--label",        "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",
 };
 
 /// The options whose value is one colour.
@@ -340,7 +340,10 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--label-color")) {
         o.annotations.color = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--legend")) {
-        o.annotations.legend = zdepict.annotate.Corner.parse(value) orelse return false;
+        o.annotations.legend = zdepict.annotate.Place.parse(value) orelse return false;
+    } else if (eql(u8, name, "--scale-bar-at")) {
+        o.annotations.scale_bar_at = zdepict.annotate.Place.parse(value) orelse return false;
+        if (o.annotations.scale_bar == null) o.annotations.scale_bar = 0;
     } else if (eql(u8, name, "--scale-bar")) {
         if (eql(u8, value, "auto")) {
             o.annotations.scale_bar = 0;
@@ -741,6 +744,12 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .ligand_colors = options.draw.ligand_colors,
         .ligand_scale = options.draw.ligand_scale,
         .hidden_ligands = options.draw.hidden_ligands,
+        .labels = options.annotations.labels,
+        .label_size = options.annotations.size,
+        .label_color = if (options.annotations.color) |rgb| zdepict.style.pack(rgb) else null,
+        .legend = options.annotations.legend,
+        .scale_bar = options.annotations.scale_bar,
+        .scale_bar_at = options.annotations.scale_bar_at,
     };
 }
 
@@ -817,6 +826,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             args.options.ligands_over = true;
         } else if (eql(u8, arg, "--where-depth")) {
             args.options.where_depth = true;
+        } else if (eql(u8, arg, "--steady")) {
+            args.options.steady = true;
         } else if (eql(u8, arg, "--keep-frame")) {
             args.options.keep_frame = true;
         } else if (eql(u8, arg, "--trim")) {
@@ -904,11 +915,10 @@ pub const about_files = [_][]const u8{
 /// Options the viewer page does not take: a link leaves them out and says
 /// so.
 pub const not_in_viewer = [_][]const u8{
-    "--width",       "--height",      "--hydrogens",     "--element-color", "--smooth",     "--lengthwise",  "--scale",
-    "--keep-frame",  "--trim",        "--trim-margin",   "--models",        "--fps",        "--first",       "--last",
-    "--stride",      "--no-align",    "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
-    "--hatch-lines", "--glow",        "--supersample",   "--colors",        "--views",      "--columns",     "--label",
-    "--label-size",  "--label-color", "--legend",        "--scale-bar",
+    "--width",       "--height",   "--hydrogens",     "--element-color", "--smooth",     "--lengthwise",  "--scale",
+    "--keep-frame",  "--trim",     "--trim-margin",   "--models",        "--fps",        "--first",       "--last",
+    "--stride",      "--no-align", "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
+    "--hatch-lines", "--glow",     "--supersample",   "--colors",        "--views",      "--columns",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {
@@ -1037,6 +1047,29 @@ test "a link's options are read as the command line reads them, files and output
     for ([_][]const u8{ "-o", "4hhb.cif", "--where-b" }, link.files) |want, got| try std.testing.expectEqualStrings(want, got);
     try std.testing.expectEqual(@as(usize, 1), link.ignored.len);
     try std.testing.expectEqualStrings("--width", link.ignored[0]);
+}
+
+test "a link carries the labels, the legend and the scale bar to the page" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const args = try arena.create(Args);
+    args.* = .{};
+    const link = try parseLink(args, arena, "--steady --label '/A:87=proximal His@1.5,-2' --label :HEM --label-size 20 --legend 0.1,0.4 --scale-bar-at top-left");
+    try std.testing.expect(link.parsed == .go);
+    try std.testing.expectEqual(@as(usize, 0), link.ignored.len);
+    try std.testing.expectEqual(@as(usize, 2), link.initial.labels.len);
+    try std.testing.expectEqualStrings("proximal His", link.initial.labels[0].text.?);
+    try std.testing.expectEqual([2]f32{ 1.5, -2 }, link.initial.labels[0].offset.?);
+    try std.testing.expectEqual(@as(?f32, 20), link.initial.label_size);
+    try std.testing.expectEqual(zdepict.annotate.Place{ .at = .{ 0.1, 0.4 } }, link.initial.legend.?);
+    // A place for the scale bar asks for one.
+    try std.testing.expectEqual(@as(?f32, 0), link.initial.scale_bar);
+    try std.testing.expectEqual(zdepict.annotate.Place{ .corner = .@"top-left" }, link.initial.scale_bar_at.?);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    try std.json.Stringify.value(link.initial, .{}, &out.writer);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "\"scale_bar_at\":\"top-left\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "\"legend\":[0.1") != null);
 }
 
 test "a link with a bad value, an unknown option or an open quote is refused" {
