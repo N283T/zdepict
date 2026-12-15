@@ -25,7 +25,7 @@ import subprocess
 import tempfile
 
 import numpy as np
-from chimerax.atomic import AtomicStructure
+from chimerax.atomic import AtomicStructure, Residue
 from chimerax.core.commands import (
     BoolArg,
     CmdDesc,
@@ -127,7 +127,10 @@ class _Shown:
 
     def __init__(self, structure):
         residues = structure.residues
-        ribbon = residues.ribbon_displays
+        # The cartoon command sets ribbon_display on every residue it is
+        # given, water and ligands too, though only polymer residues draw
+        # a ribbon: count it only for those.
+        ribbon = residues.ribbon_displays & (residues.polymer_types != Residue.PT_NONE)
         atoms = residues.atoms
         visible = atoms.visibles
         # Whether each residue has an atom on show.
