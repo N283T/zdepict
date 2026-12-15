@@ -44,6 +44,7 @@ pub const overlay = @import("overlay.zig");
 pub const lettering = @import("text.zig");
 pub const layout = @import("layout.zig");
 pub const ascii = @import("ascii.zig");
+pub const braille = @import("braille.zig");
 
 /// What a picture is written as. `text` is the characters of the `ascii`
 /// look, whatever look is asked for.
@@ -2405,6 +2406,22 @@ pub fn paperOf(options: Options, look: style.Look) ?style.Rgb {
 }
 
 /// Writes `loaded` as an image in `options.format`.
+/// The scene of the vector painter (`scene.zig`) for `options`: what an
+/// SVG draws, and what `braille.zig` draws in a terminal. The caller owns
+/// it.
+pub fn sceneOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!scene.Scene {
+    const view = turned(loaded.view, turnOf(options));
+    var drawn = switch (loaded.subject) {
+        .entry => |*model| try scene.build(gpa, model, view, options.draw),
+        .compound => |*c| try scene.buildCompound(gpa, c, view, options.draw),
+    };
+    if (options.box) |box| {
+        drawn.min = box.min;
+        drawn.max = box.max;
+    }
+    return drawn;
+}
+
 pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, given: Options) (std.mem.Allocator.Error || std.Io.Writer.Error)!Summary {
     const options = try centered(gpa, loaded, given);
     var summary = loaded.summary();

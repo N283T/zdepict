@@ -20,6 +20,8 @@ pub const Terminal = enum {
     iterm,
     /// An image as sixel.
     sixel,
+    /// Lines of Unicode Braille dots in colour (`braille.zig`).
+    braille,
     /// Unicode half blocks in colour.
     blocks,
     /// The `ascii` look in ANSI colour.
@@ -128,6 +130,8 @@ pub const Args = struct {
     show: bool = false,
     /// How a picture is shown in the terminal; `null` is `auto`.
     terminal: ?Terminal = null,
+    /// `zdepict show -i`: turned and zoomed with keys until quit.
+    interactive: bool = false,
     verbose: bool = false,
     /// Write what the entry holds instead of a picture.
     list: bool = false,
@@ -1027,6 +1031,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             return .version;
         } else if (eql(u8, arg, "-v") or eql(u8, arg, "--verbose")) {
             args.verbose = true;
+        } else if (eql(u8, arg, "-i") or eql(u8, arg, "--interactive")) {
+            args.interactive = true;
         } else if (eql(u8, arg, "--waters-buried")) {
             args.options.waters_buried = true;
         } else if (eql(u8, arg, "--waters")) {
@@ -1182,6 +1188,8 @@ pub const about_files = [_][]const u8{
     "-v",
     "--verbose",
     "--terminal",
+    "-i",
+    "--interactive",
 };
 
 /// Options the viewer page does not take: a link leaves them out and says

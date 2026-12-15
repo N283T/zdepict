@@ -9,6 +9,7 @@ const molecule = @import("molecule.zig");
 const input_source = @import("source.zig");
 const views = @import("views.zig");
 const terminal = @import("terminal.zig");
+const interact = @import("interact.zig");
 const fetch = @import("fetch.zig");
 const figure = @import("figure.zig");
 const cli = @import("cli.zig");
@@ -46,10 +47,12 @@ pub const usage =
     \\
     \\zdepict show draws the input in the terminal, sized to it: as an image
     \\where the terminal shows images (kitty, Ghostty, iTerm2, WezTerm, or
-    \\sixel), else in coloured half blocks, else in characters (--look
-    \\ascii). An input that is no file but a PDB ID, such as 4hhb, is
-    \\fetched from RCSB. Without --output, a picture written to a terminal
-    \\is shown the same way.
+    \\sixel), else as coloured lines of Braille dots, else in characters
+    \\(--look ascii). An input that is no file but a PDB ID, such as 4hhb,
+    \\is fetched from RCSB. Without --output, a picture written to a
+    \\terminal is shown the same way. zdepict show -i draws it in Braille
+    \\over the whole terminal, to turn with the arrow keys (or h j k l),
+    \\roll with , and ., zoom with + and -, reset with r and quit with q.
     \\
     \\zdepict figure lays several pictures out as the panels of one figure,
     \\PNG or SVG, each with its letter: an input given alone is drawn with
@@ -102,10 +105,14 @@ pub const usage =
     \\                          paper for blueprint, chalk, neon, cyber,
     \\                          hatch and ascii)
     \\      --terminal <mode>   How show draws in the terminal: auto, kitty,
-    \\                          iterm, sixel, blocks or ascii (default:
-    \\                          auto, the best the terminal is known to
-    \\                          have from TERM, TERM_PROGRAM and the like).
-    \\                          NO_COLOR leaves ascii uncoloured.
+    \\                          iterm, sixel, braille, blocks (half blocks)
+    \\                          or ascii (default: auto, the best the
+    \\                          terminal is known to have from TERM,
+    \\                          TERM_PROGRAM and the like). NO_COLOR leaves
+    \\                          ascii uncoloured; COLORFGBG tells braille a
+    \\                          light background.
+    \\  -i, --interactive       With show: turn and zoom the picture with
+    \\                          keys until q (Braille, macOS and Linux)
     \\
     \\What to draw:
     \\      --assembly <id>     Draw this biological assembly instead of the
@@ -1481,6 +1488,10 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
             return Exit.usage_error;
         };
     }
+    if (args.interactive and !args.show) {
+        fail(io, "-i turns the picture of show: zdepict show -i <input>", .{});
+        return Exit.usage_error;
+    }
     if (args.show) {
         const why: ?[]const u8 = if (args.output != null or args.out_dir != null or args.format != null or args.html)
             "show draws in the terminal: it takes no --output, --out-dir or --format"
@@ -1854,6 +1865,24 @@ fn showInTerminal(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others:
     const tty = stdout.isTty(io) catch false;
     if (builtin.os.tag == .windows and tty) stdout.enableAnsiEscapeCodes(io) catch {};
     const color = terminal.colorOf(environ);
+    if (args.interactive) {
+        if (!tty) {
+            fail(io, "show -i draws on a terminal: standard output is none", .{});
+            return Exit.usage_error;
+        }
+        interact.run(io, gpa, environ, &loaded, zdepict.sized(&loaded, args.options), stem(path), color) catch |err| switch (err) {
+            error.Unsupported => {
+                fail(io, "show -i is not available on this system: zdepict show draws the picture once", .{});
+                return Exit.usage_error;
+            },
+            error.NotATerminal => {
+                fail(io, "show -i reads keys from a terminal: standard input is none", .{});
+                return Exit.usage_error;
+            },
+            else => |e| return e,
+        };
+        return Exit.success;
+    }
     // Asked for, a way is written whatever standard output is; else what is
     // not a terminal has plain characters.
     const forced = args.terminal != null and args.terminal.? != .auto;
@@ -1883,6 +1912,18 @@ fn showInTerminal(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others:
             options.width = columns * cell;
             options.height = rows * cell * 2;
             summary = try zdepict.write(gpa, &loaded, &out.writer, options);
+        },
+        .braille => {
+            const shown = zdepict.sized(&loaded, options);
+            var drawn = try zdepict.sceneOf(gpa, &loaded, shown);
+            defer drawn.deinit(gpa);
+            try zdepict.braille.write(gpa, &out.writer, &drawn, .{
+                .columns = options.columns orelse size.columns,
+                .rows = rows,
+                .color = if (color == .none) .truecolor else color,
+                .dark = terminal.isDark(environ),
+            });
+            summary.style = drawn.style;
         },
         .blocks => {
             // Drawn four times as large each way and shrunk, so that each
@@ -2126,6 +2167,7 @@ test {
     _ = mcp;
     _ = views;
     _ = terminal;
+    _ = interact;
     _ = fetch;
     _ = figure;
 }
