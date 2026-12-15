@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const zdepict = @import("zdepict");
 const build_options = @import("build_options");
 const html = @import("html.zig");
@@ -7,6 +8,8 @@ const movie = @import("movie.zig");
 const molecule = @import("molecule.zig");
 const input_source = @import("source.zig");
 const views = @import("views.zig");
+const terminal = @import("terminal.zig");
+const fetch = @import("fetch.zig");
 const cli = @import("cli.zig");
 const Args = cli.Args;
 const apply = cli.apply;
@@ -21,6 +24,7 @@ const color_lists = cli.color_lists;
 const usage =
     \\Usage: zdepict [options] <input>...
     \\       zdepict view [options] [<input>]
+    \\       zdepict show [options] <input>
     \\       zdepict mcp
     \\
     \\Draws biomolecular structures and small molecules as 2D images.
@@ -36,6 +40,13 @@ const usage =
     \\choose how it is drawn, and save pictures or the command that makes
     \\them. Without an input the viewer waits for a file to be dropped on
     \\it. The options that say how to draw are where it starts from.
+    \\
+    \\zdepict show draws the input in the terminal, sized to it: as an image
+    \\where the terminal shows images (kitty, Ghostty, iTerm2, WezTerm, or
+    \\sixel), else in coloured half blocks, else in characters (--look
+    \\ascii). An input that is no file but a PDB ID, such as 4hhb, is
+    \\fetched from RCSB. Without --output, a picture written to a terminal
+    \\is shown the same way.
     \\
     \\zdepict mcp is the same viewer shared with an AI assistant: a Model
     \\Context Protocol server for the assistant's program to start, which
@@ -55,20 +66,27 @@ const usage =
     \\                          line
     \\  -j, --jobs <n>          Draw this many images at once (default: one per
     \\                          processor)
-    \\      --format <name>     png, svg, html, gif, apng, mp4 or webm
+    \\      --format <name>     png, svg, text, html, gif, apng, mp4 or webm
     \\                          (default: from the output file's extension,
-    \\                          else png). html is a self-contained viewer:
-    \\                          drag to turn, change style and look, save
-    \\                          PNG. Without an input it is an empty viewer
-    \\                          to drop files on. gif, apng, mp4 and webm
-    \\                          are movies (below).
+    \\                          .txt for text, else png). text is the
+    \\                          characters of --look ascii, in colour when
+    \\                          written to a terminal. html is a
+    \\                          self-contained viewer: drag to turn, change
+    \\                          style and look, save PNG. Without an input
+    \\                          it is an empty viewer to drop files on.
+    \\                          gif, apng, mp4 and webm are movies (below).
     \\      --width <px>        Image width (default: 800)
     \\      --height <px>       Image height (default: 600)
     \\      --background <hex>  Background colour such as '#ffffff', or
     \\                          'none' for a transparent one in every look
     \\                          (default: transparent, or the look's own
-    \\                          paper for blueprint, chalk, neon, cyber and
-    \\                          hatch)
+    \\                          paper for blueprint, chalk, neon, cyber,
+    \\                          hatch and ascii)
+    \\      --terminal <mode>   How show draws in the terminal: auto, kitty,
+    \\                          iterm, sixel, blocks or ascii (default:
+    \\                          auto, the best the terminal is known to
+    \\                          have from TERM, TERM_PROGRAM and the like).
+    \\                          NO_COLOR leaves ascii uncoloured.
     \\
     \\What to draw:
     \\      --assembly <id>     Draw this biological assembly instead of the
@@ -421,11 +439,17 @@ const usage =
     \\PNG only:
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
     \\                          blueprint, chalk, neon, cyber, sticker,
-    \\                          silhouette or pixel (default: auto; toon for
-    \\                          cartoons, flat otherwise). sticker adds a
-    \\                          white border around the whole shape;
+    \\                          silhouette, pixel or ascii (default: auto;
+    \\                          toon for cartoons, flat otherwise). sticker
+    \\                          adds a white border around the whole shape;
     \\                          silhouette is flat shapes. These two apply
-    \\                          to SVG too.
+    \\                          to SVG too. ascii is characters: a ramp of
+    \\                          them for tone and - _ / | \ for edges, set
+    \\                          in Noto Sans Mono in a PNG and as rows of
+    \\                          text in an SVG, on dark paper.
+    \\      --ascii-columns <n> Columns of characters of the ascii look
+    \\                          (default: one for every 8 pixels of the
+    \\                          width; the rows follow from the height)
     \\      --outline <px>      Ink width; 0 for none (default: the look's own,
     \\                          1.4 for most)
     \\      --outline-color <hex>
@@ -1051,7 +1075,7 @@ pub fn main(init: std.process.Init) !u8 {
         args.output = try std.fmt.allocPrint(arena, "{s}{s}zdepict-{s}-{x}.html", .{ dir, if (std.mem.endsWith(u8, dir, "/") or std.mem.endsWith(u8, dir, "\\")) "" else std.fs.path.sep_str, name, salt });
         args.html = true;
     }
-    const code = try run(io, gpa, arena, &args);
+    const code = try run(io, gpa, arena, &args, init.environ_map);
     if (!args.view or code != Exit.success) return code;
     const page = args.output.?;
     var opener = mcp.openInBrowser(io, init.environ_map, page) catch |err| {
@@ -1064,7 +1088,7 @@ pub fn main(init: std.process.Init) !u8 {
 }
 
 /// What the arguments ask for, once they are read.
-fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args) !u8 {
+fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args, environ: *const std.process.Environ.Map) !u8 {
     if (args.input_list) |list_path| {
         const text = std.Io.Dir.cwd().readFileAlloc(io, list_path, arena, .limited(1 << 30)) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ list_path, @errorName(err) });
@@ -1132,7 +1156,22 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
             return Exit.usage_error;
         };
     }
+    if (args.show) {
+        const why: ?[]const u8 = if (args.output != null or args.out_dir != null or args.format != null or args.html)
+            "show draws in the terminal: it takes no --output, --out-dir or --format"
+        else if (inputs.len != 1)
+            "show takes one input"
+        else if (args.movie != null or args.trajectory != null or args.models or args.views != null or args.list)
+            "show draws one picture: not a movie, --views or --list"
+        else
+            null;
+        if (why) |text| {
+            fail(io, "{s}", .{text});
+            return Exit.usage_error;
+        }
+    }
     const others = try Others.read(io, arena, args) orelse return Exit.failure;
+    if (args.show) return showInTerminal(io, gpa, args, others, environ);
     if (args.movie != null or args.trajectory != null or (args.models and !args.html)) return film(io, gpa, args, others);
     if (inputs.len == 0) {
         if (args.html and args.out_dir == null) return viewer(io, gpa, args, null, others);
@@ -1154,11 +1193,19 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
     }
     args.options.format = args.format orelse blk: {
         const output = args.output orelse break :blk .png;
-        break :blk if (std.ascii.endsWithIgnoreCase(output, ".svg")) .svg else .png;
+        break :blk if (std.ascii.endsWithIgnoreCase(output, ".svg")) .svg else if (std.ascii.endsWithIgnoreCase(output, ".txt")) .text else .png;
     };
+    if (args.options.format == .text and args.options.annotations.any()) {
+        fail(io, "--label, --legend and --scale-bar are drawn on pictures, PNG or SVG: not on text", .{});
+        return Exit.usage_error;
+    }
 
     const dir_path = args.out_dir orelse {
         if (args.html) return viewer(io, gpa, args, inputs[0], others);
+        // A picture for a terminal is shown there, not written as bytes.
+        const places = args.where != null or args.where_centroid != null or args.where_copies != null or args.where_b != null;
+        if (args.output == null and args.format == null and args.views == null and !args.list and !places and
+            (std.Io.File.stdout().isTty(io) catch false)) return showInTerminal(io, gpa, args, others, environ);
         return single(io, gpa, args, others);
     };
 
@@ -1446,6 +1493,116 @@ fn wheresOf(args: *const Args) [4]struct { []const u8, ?[]const u8 } {
     return .{ .{ "--where", args.where }, .{ "--where-centroid", args.where_centroid }, .{ "--where-copies", args.where_copies }, .{ "--where-b", args.where_b } };
 }
 
+/// The text of the input of `show`: its file, or, where there is no such
+/// file and it is a PDB ID, the entry fetched from RCSB.
+fn shownText(io: std.Io, gpa: std.mem.Allocator, path: []const u8, verbose: bool) ![]u8 {
+    return input_source.text(gpa, io, path) catch |err| {
+        if (err != error.FileNotFound or !fetch.isPdbId(path)) return err;
+        var buffer: [64]u8 = undefined;
+        if (verbose) fail(io, "fetching {s}", .{fetch.urlOf(&buffer, path)});
+        const bytes = fetch.entry(gpa, io, path) catch |fetched| {
+            switch (fetched) {
+                error.NotFound => fail(io, "{s} is no file, and RCSB has no entry {s}", .{ path, path }),
+                else => fail(io, "{s} is no file, and the entry could not be fetched from {s}: {s}", .{ path, fetch.urlOf(&buffer, path), @errorName(fetched) }),
+            }
+            return error.Reported;
+        };
+        defer gpa.free(bytes);
+        return zdepict.input.decode(gpa, bytes);
+    };
+}
+
+/// One input drawn in the terminal, sized to it, the best way it has
+/// (`terminal.zig`): `zdepict show`, or a picture written to a terminal.
+fn showInTerminal(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others, environ: *const std.process.Environ.Map) !u8 {
+    const path = args.inputs.items[0];
+    const source = shownText(io, gpa, path, args.verbose) catch |err| {
+        cannotRead(io, path, err);
+        return Exit.failure;
+    };
+    defer gpa.free(source);
+    var loaded = try others.load(io, gpa, path, source, args.options) orelse return Exit.failure;
+    defer loaded.deinit();
+    others.report(io, stem(path), &loaded, args.options.draw.chain_ids, args.verbose);
+
+    const stdout = std.Io.File.stdout();
+    const tty = stdout.isTty(io) catch false;
+    if (builtin.os.tag == .windows and tty) stdout.enableAnsiEscapeCodes(io) catch {};
+    const color = terminal.colorOf(environ);
+    // Asked for, a way is written whatever standard output is; else what is
+    // not a terminal has plain characters.
+    const forced = args.terminal != null and args.terminal.? != .auto;
+    const mode: cli.Terminal = if (forced)
+        args.terminal.?
+    else if (!tty or color == .none or args.options.draw.look == .ascii)
+        .ascii
+    else
+        terminal.detect(environ);
+    const size = terminal.sizeOf(io, environ);
+    // A line for the prompt after the picture, and one to spare.
+    const rows = @max(size.rows -| 2, 4);
+    var options = args.options;
+    // Fitted to the terminal, and cut to what is drawn.
+    options.trim = true;
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var summary = loaded.summary();
+    switch (mode) {
+        .auto => unreachable,
+        .ascii => {
+            const columns = options.columns orelse size.columns;
+            options.columns = null;
+            options.format = .text;
+            options.text_color = if (tty or forced) color else .none;
+            const cell: u32 = @intFromFloat(zdepict.ascii.default_cell);
+            options.width = columns * cell;
+            options.height = rows * cell * 2;
+            summary = try zdepict.write(gpa, &loaded, &out.writer, options);
+        },
+        .blocks => {
+            // Drawn four times as large each way and shrunk, so that each
+            // half block is the mean of what it covers.
+            const k = 4;
+            options.width = size.columns * k;
+            options.height = rows * 2 * k;
+            var image = try zdepict.rasterizeAnnotated(gpa, &loaded, zdepict.sized(&loaded, options), &summary.annotated);
+            defer image.deinit(gpa);
+            const small = try terminal.shrink(gpa, image.rgba, image.width, image.height, k);
+            defer gpa.free(small.rgba);
+            try terminal.writeBlocks(&out.writer, small.rgba, small.width, small.height, if (color == .none) .truecolor else color);
+        },
+        .kitty, .iterm, .sixel => {
+            const cell: [2]u32 = if (size.cell_width > 0 and size.cell_height > 0) .{ size.cell_width, size.cell_height } else terminal.guessed_cell;
+            // At most 3000 pixels wide; a cell then holds fewer of them.
+            const wide = size.columns * cell[0];
+            const shrunk = @min(1, 3000 / @as(f32, @floatFromInt(wide)));
+            const per_column = @as(f32, @floatFromInt(cell[0])) * shrunk;
+            options.width = @intFromFloat(@as(f32, @floatFromInt(wide)) * shrunk);
+            options.height = @intFromFloat(@as(f32, @floatFromInt(rows * cell[1])) * shrunk);
+            if (mode == .sixel) {
+                var image = try zdepict.rasterizeAnnotated(gpa, &loaded, zdepict.sized(&loaded, options), &summary.annotated);
+                defer image.deinit(gpa);
+                try terminal.writeSixel(gpa, &out.writer, image.rgba, image.width, image.height);
+            } else {
+                options.format = .png;
+                var png: std.Io.Writer.Allocating = .init(gpa);
+                defer png.deinit();
+                summary = try zdepict.write(gpa, &loaded, &png.writer, options);
+                const columns: u32 = @max(1, @as(u32, @intFromFloat(@ceil(@as(f32, @floatFromInt(summary.width)) / per_column))));
+                if (mode == .kitty) {
+                    try terminal.writeKitty(&out.writer, png.written(), columns);
+                } else {
+                    try terminal.writeIterm(&out.writer, png.written(), columns);
+                }
+            }
+        },
+    }
+    try stdout.writeStreamingAll(io, out.written());
+    warnLegend(io, stem(path), summary);
+    if (args.verbose) fail(io, "{s}: shown as {s} in a terminal of {d} x {d} characters", .{ stem(path), @tagName(mode), size.columns, size.rows });
+    return Exit.success;
+}
+
 /// One input to one output file or to standard output.
 fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !u8 {
     const path = args.inputs.items[0];
@@ -1643,4 +1800,6 @@ test {
     _ = html;
     _ = mcp;
     _ = views;
+    _ = terminal;
+    _ = fetch;
 }

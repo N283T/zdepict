@@ -155,6 +155,8 @@ fn tuning(look: style.Look) Tuning {
         // No shade and no ink within a body: ink only where bodies meet.
         .silhouette => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 1e6, .ink_full = 2e6, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.2 },
         .sticker => .{ .ao_small = 0.25, .ao_large = 0.35, .ao_limit = 0.36, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.3 },
+        // Its tones are painted as `soft` is, and its edges are characters.
+        .ascii => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
     };
 }
 
@@ -355,6 +357,9 @@ pub fn blur(gpa: Allocator, src: []const f32, width: usize, height: usize, radiu
     return out;
 }
 
+/// The paper of the `ascii` look: a terminal's dark grey.
+pub const ascii_paper: Rgb = .{ 0x12, 0x14, 0x18 };
+
 /// The background a look brings with it when the caller names none.
 pub fn defaultBackground(look: style.Look) ?Rgb {
     return switch (look) {
@@ -363,6 +368,7 @@ pub fn defaultBackground(look: style.Look) ?Rgb {
         .neon => .{ 0x06, 0x07, 0x0f },
         .cyber => cyber_paper,
         .hatch => .{ 0xf4, 0xef, 0xe3 },
+        .ascii => ascii_paper,
         else => null,
     };
 }
@@ -838,7 +844,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 fog *= 0.35;
                             },
                             .flat => lit = 0.94 + 0.06 * normal[2],
-                            .soft => {
+                            // The ascii look reads its tones from `soft`.
+                            .soft, .ascii => {
                                 lit = 0.40 + 0.60 * @max(lambert, 0);
                                 highlight = 0.45 * std.math.pow(f32, @max(highlight_cos, 0), 48);
                             },

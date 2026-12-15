@@ -18,6 +18,7 @@ them all.
 ```text
 Usage: zdepict [options] <input>...
        zdepict view [options] [<input>]
+       zdepict show [options] <input>
        zdepict mcp
 
 Draws biomolecular structures and small molecules as 2D images.
@@ -33,6 +34,13 @@ zdepict view opens the input in the viewer, in the browser: turn it,
 choose how it is drawn, and save pictures or the command that makes
 them. Without an input the viewer waits for a file to be dropped on
 it. The options that say how to draw are where it starts from.
+
+zdepict show draws the input in the terminal, sized to it: as an image
+where the terminal shows images (kitty, Ghostty, iTerm2, WezTerm, or
+sixel), else in coloured half blocks, else in characters (--look
+ascii). An input that is no file but a PDB ID, such as 4hhb, is
+fetched from RCSB. Without --output, a picture written to a terminal
+is shown the same way.
 
 zdepict mcp is the same viewer shared with an AI assistant: a Model
 Context Protocol server for the assistant's program to start, which
@@ -52,20 +60,27 @@ Output:
                           line
   -j, --jobs <n>          Draw this many images at once (default: one per
                           processor)
-      --format <name>     png, svg, html, gif, apng, mp4 or webm
+      --format <name>     png, svg, text, html, gif, apng, mp4 or webm
                           (default: from the output file's extension,
-                          else png). html is a self-contained viewer:
-                          drag to turn, change style and look, save
-                          PNG. Without an input it is an empty viewer
-                          to drop files on. gif, apng, mp4 and webm
-                          are movies (below).
+                          .txt for text, else png). text is the
+                          characters of --look ascii, in colour when
+                          written to a terminal. html is a
+                          self-contained viewer: drag to turn, change
+                          style and look, save PNG. Without an input
+                          it is an empty viewer to drop files on.
+                          gif, apng, mp4 and webm are movies (below).
       --width <px>        Image width (default: 800)
       --height <px>       Image height (default: 600)
       --background <hex>  Background colour such as '#ffffff', or
                           'none' for a transparent one in every look
                           (default: transparent, or the look's own
-                          paper for blueprint, chalk, neon, cyber and
-                          hatch)
+                          paper for blueprint, chalk, neon, cyber,
+                          hatch and ascii)
+      --terminal <mode>   How show draws in the terminal: auto, kitty,
+                          iterm, sixel, blocks or ascii (default:
+                          auto, the best the terminal is known to
+                          have from TERM, TERM_PROGRAM and the like).
+                          NO_COLOR leaves ascii uncoloured.
 
 What to draw:
       --assembly <id>     Draw this biological assembly instead of the
@@ -418,11 +433,17 @@ Movies:
 PNG only:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
                           blueprint, chalk, neon, cyber, sticker,
-                          silhouette or pixel (default: auto; toon for
-                          cartoons, flat otherwise). sticker adds a
-                          white border around the whole shape;
+                          silhouette, pixel or ascii (default: auto;
+                          toon for cartoons, flat otherwise). sticker
+                          adds a white border around the whole shape;
                           silhouette is flat shapes. These two apply
-                          to SVG too.
+                          to SVG too. ascii is characters: a ramp of
+                          them for tone and - _ / | \ for edges, set
+                          in Noto Sans Mono in a PNG and as rows of
+                          text in an SVG, on dark paper.
+      --ascii-columns <n> Columns of characters of the ascii look
+                          (default: one for every 8 pixels of the
+                          width; the rows follow from the height)
       --outline <px>      Ink width; 0 for none (default: the look's own,
                           1.4 for most)
       --outline-color <hex>
@@ -1315,6 +1336,7 @@ helped. In an SVG they are text, in groups named `labels`, `legend` and
 | `pixel` | Pixel art, large square pixels and 28 colours. |
 | `sticker` | A die-cut sticker inside a white border, for slides and icons. |
 | `silhouette` | Flat shapes, each its plain colour with ink around it. |
+| `ascii` | Characters, as text art: a ramp of them for tone, `- _ / \| \` for edges, on dark paper. |
 
 | ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) |
 |---|---|
@@ -1477,6 +1499,74 @@ tone. `--contrast` sets how dark they are: 0.4 is near flat colour, about
   cell makes no spot of its own.
 - Under the dots, faces turned from the light are a flat shade darker, and
   contact shadows darken the colour half as much as in `toon`.
+
+</details>
+
+**Ascii.** The picture is a grid of characters, each cell twice as high
+as it is wide, as in a terminal. A ramp of characters, `.:;=+*#%@`, gives
+the tone; where the silhouette runs through a cell, or a long step in
+depth crosses it, one of `- _ / | \` follows the edge's direction, so a
+thin tube becomes a line of strokes along its course. Each character has
+the colour of what it covers. A PNG sets the characters in Noto Sans Mono,
+an SVG writes each row as a line of text that can be copied, and
+`--format text` (or `-o` ending in `.txt`) writes the characters alone.
+
+```bash
+zdepict --look ascii -o 1crn.png 1crn.cif.gz
+zdepict --look ascii --style surface -o 1ubq.svg 1ubq.cif.gz
+zdepict --ascii-columns 64 --trim -o 1crn.txt 1crn.cif.gz
+```
+
+```text
+                /-\
+              /// \\\
+             //     \\\
+            //       \\\\             /-__
+           ///         \\|           /##*+=_-----\\
+           ||           |\           \\___=\\     \\\\
+           ||           ||\              \\+|        \\\/@\
+          /=     /-\    |||\       /--____-=|  /\      #%%/
+         //;\\-//-:\\  /=||;\     /####***=/*\//%\\\___=//
+        ///   -/   \---/:||;;\    \______=/  |/+*##*+=;//
+        //            |;:| \=+\      \\\:\   |++\\\---/
+       ||            |/::/ \=\+\       //%\\\\\%%%|
+       \\\    _       \;+\_//-\=\\/--=/\\###*\\\##|
+         \-----\\\\\  ||  \/    /*\=;:\++\\\_;;///
+                  \\-:||      //%@@\\-\\%%\|
+                      ||      |=\#%##\\\%%/|
+                       \\     |**\\\_=;///
+                        \%%\\\ |%%%|
+                        +\#*++\\**//
+                          \\-___//
+```
+
+| Option | Effect |
+|---|---|
+| `--ascii-columns 120` | Columns of characters (default: one for every 8 pixels of the width); the rows follow from the height. |
+| `--outline 0` | Tone alone, without edges. |
+| `--detail 2` | Edges at smaller steps in depth (`0.5` at larger ones). |
+| `--contrast`, `--gloss`, `--occlusion`, `--fog`, `--saturation` | The tone and the colour, as in other looks. |
+| `--outline-color '#ffffff'` | One colour for the edges. |
+
+<details><summary>More on ascii</summary>
+
+- The tone is read from the picture painted in grey in the `soft` look,
+  contact shadows and all, so it follows the light and not the colour. On
+  dark paper more light is a denser character; on light paper
+  (`--background '#ffffff'`) the ramp runs the other way and the colours
+  are darker.
+- An edge is found as the ink of the other looks is: a neighbour that is
+  background or nearer by a step (3 Angstroms, divided by `--detail`).
+  Its direction is that of the structure tensor of the edges' normals in
+  the cell; `_` is a level edge in the lower part of its cell.
+- The characters are colourless in a text file. Written to a terminal they
+  are in colour, 24-bit where `COLORTERM` says the terminal has it and
+  xterm's 256 colours otherwise; `NO_COLOR` turns colour off.
+- `--scale-lines` widens a character with the picture as it does the
+  outline. The look has no drop shadow, no see-through surface, and no
+  labels in text.
+- The viewer page has the look too, its characters 8 pixels of the page
+  wide; an SVG saved from it is copyable text.
 
 </details>
 
@@ -1862,11 +1952,63 @@ MP4 and WebM need `ffmpeg` on the `PATH`.
 
 PNG is the default because it is smaller and looks the same everywhere.
 SVG scales without loss and can be edited, but its ribbons are flat and it
-has no shading, shadows or looks.
+has no shading, shadows or looks, but for `sticker`, `silhouette` and
+`ascii`. Text (`--format text`, or `-o` ending in `.txt`) is the characters
+of the `ascii` look.
 
 <details><summary>More on PNG and SVG</summary>
 
 - For `4hhb` at 640x480 the PNG is about 70 kB and the SVG 437 kB.
+
+</details>
+
+## In the terminal
+
+`zdepict show` draws a structure in the terminal, as large as it is:
+
+```bash
+zdepict show 1crn.cif.gz
+zdepict show 4hhb
+zdepict show --style surface --terminal blocks 4hhb
+```
+
+An input that is no file but a PDB ID, such as `4hhb`, is fetched from
+RCSB (`https://files.rcsb.org/download/4HHB.cif.gz`). Without `--output`
+or `--format`, a picture that would go to a terminal is shown the same
+way: `zdepict 1crn.cif.gz` on its own shows the picture rather than
+writing a PNG's bytes to the screen.
+
+It is shown the best way the terminal has, told from its environment:
+
+| `--terminal` | What is written | Where `auto` takes it |
+|---|---|---|
+| `kitty` | A PNG through the kitty graphics protocol. | kitty (`KITTY_WINDOW_ID`, `TERM=xterm-kitty`), Ghostty, Konsole. |
+| `iterm` | A PNG as an inline image of iTerm2. | iTerm2 (`TERM_PROGRAM=iTerm.app`, `LC_TERMINAL=iTerm2`), WezTerm. |
+| `sixel` | The pixels as sixel. | foot, mlterm, contour, a `TERM` that names sixel. |
+| `blocks` | Unicode half blocks, two pixels to a character, in colour. | A terminal with 24-bit colour (`COLORTERM=truecolor`), and within tmux or screen, which an image would need passing through. |
+| `ascii` | The `ascii` look in ANSI colour. | Any other terminal, and `--look ascii`. |
+
+The picture fills the width of the terminal and its height less two
+lines, and is cut to what is drawn (`--trim`); the size is the terminal's
+own (TIOCGWINSZ), else `COLUMNS` and `LINES`, else 80 by 24. The image
+modes take the size of a character in pixels from the terminal where it
+says, else 10 by 20. Every option that says how to draw applies.
+
+<details><summary>More on the terminal</summary>
+
+- What is shown is told from the environment alone (`TERM`,
+  `TERM_PROGRAM`, `LC_TERMINAL`, `KITTY_WINDOW_ID`, `KONSOLE_VERSION`,
+  `COLORTERM`, `TMUX`): the terminal is not asked, so nothing waits for
+  an answer. Name the mode with `--terminal` where it guesses wrong.
+- Written to a pipe or a file, `show` writes the `ascii` look without
+  colour, unless `--terminal` names a mode, which is then written as it
+  is: `zdepict show 1crn.cif.gz --terminal ascii | less -R`.
+- The kitty image is sent in chunks of 4096 characters of base64 with
+  `a=T,f=100,q=2` and its width in columns (`c=`); iTerm2's is one
+  `ESC ] 1337 ; File=inline=1` with its width in columns. Sixel leaves
+  the background where nothing is drawn, as half blocks do.
+- `NO_COLOR` turns the colour of `ascii` off, and `auto` then writes
+  `ascii`.
 
 </details>
 

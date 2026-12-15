@@ -156,12 +156,16 @@ DISCLAIMER:
  It is provided "as is" without express or implied warranty.
 ```
 
-## Noto Sans
+## Noto Sans and Noto Sans Mono
 
 - **Used for**: the letters of labels, legends and scale bars in PNG
   pictures (`src/font_data.zig`: the outlines of 154 characters of Noto
-  Sans at weight 500, written by `scripts/font.py`)
-- **Source**: https://github.com/notofonts/latin-greek-cyrillic (version 2.013)
+  Sans at weight 500), and the characters of the `ascii` look in PNG
+  pictures (`src/font_mono_data.zig`: the outlines of the 95 printable
+  ASCII characters of Noto Sans Mono at weight 500), both written by
+  `scripts/font.py`
+- **Source**: https://github.com/notofonts/latin-greek-cyrillic (Noto Sans
+  version 2.013, Noto Sans Mono version 2.014)
 - **License**: SIL Open Font License 1.1
 
 ```

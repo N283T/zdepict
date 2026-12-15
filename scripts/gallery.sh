@@ -188,6 +188,7 @@ shot look-cyber.png 4hhb --look cyber
 shot look-sticker.png 4hhb --look sticker
 shot look-silhouette.png 4hhb --look silhouette
 shot look-pixel.png 4hhb --look pixel
+shot look-ascii.png 4hhb --look ascii
 
 section "Looks on other styles" "A look goes with any style."
 shot mix-atoms-comic.png 1crn --style atoms --look comic
@@ -199,6 +200,7 @@ shot mix-backbone-chalk.png 1aon --style backbone --look chalk
 shot mix-surface-soft.png 1gfl --style surface --look soft
 shot mix-putty-sketch.png 1mbn --style putty --look sketch
 shot mix-sticks-cyber.png 1hsg --style sticks --look cyber
+shot mix-surface-ascii.png 1ubq --style surface --look ascii
 
 section "Colour" "What the colours stand for. Without \`--color\` several chains are coloured by chain and one chain as a rainbow."
 shot color-chain.png 4hhb --color chain
@@ -358,10 +360,11 @@ cell views-six.png "4hhb --views six"
 "$bin" --width 240 --height 220 --views 8 --style surface --look hatch -o "$out/views-round.png" "$(entry 1ubq)"
 cell views-round.png "1ubq --views 8 --style surface --look hatch"
 
-section "SVG" "Flat shapes that stay sharp at any size. The looks \`sticker\` and \`silhouette\` apply." 3
+section "SVG" "Flat shapes that stay sharp at any size. The looks \`sticker\`, \`silhouette\` and \`ascii\` apply; the characters of \`ascii\` are text that can be copied."
 shot svg-cartoon.svg 4hhb
 shot svg-sticker.svg 1ehz --look sticker
 shot svg-silhouette.svg 4hhb --look silhouette --style surface
+shot svg-ascii.svg 1crn --look ascii
 
 section "Movies" "A turn of the structure, the models of an entry, or a trajectory, as GIF, APNG, MP4 or WebM." 3
 "$bin" --width 320 --height 240 --frames 48 -o "$out/movie-turn.gif" "$(entry 4hhb)"

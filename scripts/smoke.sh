@@ -20,12 +20,25 @@ grep -q '46 of 46 residue pairs' "$out/two.txt" || { echo "a structure does not 
 "$bin" "$in" --label ':10' --legend top-left --scale-bar auto -o "$out/labels.png"
 "$bin" "$in" --label ':10=Ile10' --scale-bar 5 -o "$out/labels.svg"
 grep -q '>Ile10</text>' "$out/labels.svg" && grep -q '>5 Å</text>' "$out/labels.svg" || { echo "labels.svg has no labels" >&2; exit 1; }
+# The ascii look as pixels, as copyable SVG text and as text; shown in a
+# terminal as characters and as an image of the kitty protocol.
+"$bin" "$in" --look ascii -o "$out/ascii.png"
+"$bin" "$in" --look ascii -o "$out/ascii.svg"
+"$bin" "$in" --ascii-columns 60 -o "$out/ascii.txt"
+grep -q '<text x=' "$out/ascii.svg" || { echo "ascii.svg has no rows of text" >&2; exit 1; }
+grep -q '[|/\\_]' "$out/ascii.txt" || { echo "ascii.txt has no edges" >&2; exit 1; }
+if grep -q "$(printf '\033')" "$out/ascii.txt"; then echo "ascii.txt has colour written to a file" >&2; exit 1; fi
+[ "$(awk '{ if (length($0) > n) n = length($0) } END { print n }' "$out/ascii.txt")" -le 60 ] || { echo "ascii.txt is wider than 60 columns" >&2; exit 1; }
+COLUMNS=80 LINES=24 "$bin" show "$in" --terminal ascii > "$out/show.txt"
+grep -q "$(printf '\033')\[38;" "$out/show.txt" || { echo "show --terminal ascii wrote no colour" >&2; exit 1; }
+COLUMNS=80 LINES=24 "$bin" show "$in" --terminal kitty > "$out/kitty.txt"
+head -c 12 "$out/kitty.txt" | grep -q "_Ga=T,f=100" || { echo "show --terminal kitty wrote no kitty image" >&2; exit 1; }
 "$bin" 'smiles:CC(=O)Oc1ccccc1C(=O)O aspirin' -o "$out/smiles.png"
 "$bin" 'smiles2d:CC(=O)Oc1ccccc1C(=O)O' -o "$out/smiles2d.png"
 if "$bin" smiles:C1CC -o "$out/bad.png" 2> "$out/bad.txt"; then echo "an open ring was drawn" >&2; exit 1; fi
 grep -q 'unclosed ring' "$out/bad.txt" || { echo "a bad SMILES is refused without the reason" >&2; exit 1; }
 
-for f in a.png b.png views.png two.png labels.png smiles.png smiles2d.png; do
+for f in a.png b.png views.png two.png labels.png smiles.png smiles2d.png ascii.png; do
     if [ "$(head -c 4 "$out/$f" | od -An -c | tr -d ' \n')" != '211PNG' ]; then
         echo "$f is not a PNG" >&2
         exit 1
