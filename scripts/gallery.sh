@@ -360,6 +360,12 @@ cell views-six.png "4hhb --views six"
 "$bin" --width 240 --height 220 --views 8 --style surface --look hatch -o "$out/views-round.png" "$(entry 1ubq)"
 cell views-round.png "1ubq --views 8 --style surface --look hatch"
 
+section "Figures" "\`zdepict figure\` lays several pictures out as lettered panels of one PNG or SVG, here all at one scale." 1
+"$bin" figure --width 1280 --same-scale "$(entry 1mbn)" "$(entry 4hhb)" --panel "$(entry 1gfl) --look comic" --panel "$(entry 1ubq) --label /A:48 --scale-bar auto" -o "$out/figure-same-scale.png"
+cell figure-same-scale.png "figure 1mbn 4hhb --panel '1gfl --look comic' --panel '1ubq --label /A:48 --scale-bar auto' --same-scale"
+"$bin" --width 320 --height 260 --views front,right,top --letters '(a)' --look soft -o "$out/figure-views.png" "$(entry 1gfl)"
+cell figure-views.png "1gfl --views front,right,top --letters '(a)' --look soft"
+
 section "SVG" "Flat shapes that stay sharp at any size. The looks \`sticker\`, \`silhouette\` and \`ascii\` apply; the characters of \`ascii\` are text that can be copied."
 shot svg-cartoon.svg 4hhb
 shot svg-sticker.svg 1ehz --look sticker

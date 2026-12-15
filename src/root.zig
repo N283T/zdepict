@@ -275,6 +275,10 @@ pub const Options = struct {
     ascii_cell: f32 = ascii.default_cell,
     /// How the `text` format writes colour.
     text_color: ascii.TextColor = .none,
+    /// Pixels to the inch, for the picture to be printed at its size: a
+    /// PNG records it (`pHYs`) and an SVG is as wide and high in
+    /// millimetres. `null` records none.
+    dpi: ?f32 = null,
 };
 
 pub const Summary = struct {
@@ -1345,6 +1349,8 @@ pub const Image = struct {
     /// The colour of the letters drawn over the picture and of their rim,
     /// whose blends a palette keeps (`quantize.reduceAlong`).
     lettering: ?[2]style.Rgb = null,
+    /// Pixels to the inch, recorded in the PNG (`Options.dpi`).
+    dpi: ?f32 = null,
 
     pub fn deinit(self: *Image, gpa: std.mem.Allocator) void {
         gpa.free(self.rgba);
@@ -1530,6 +1536,24 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
         .scale = placed.scale,
         .look = look,
     };
+}
+
+/// Pixels per Angstrom of the picture `options` draw of `loaded`, without
+/// `zoom` and before `trim` cuts it down: the scale that fits it to its
+/// width and height, or the one given (`Options.scale`). Pictures given
+/// the least of their fitted scales share one and each still fits.
+pub fn fittedScale(loaded: *const Loaded, given: Options) f32 {
+    var options = given;
+    options.zoom = 1;
+    if (options.trim) options.margin = given.trim_margin orelse given.margin;
+    const view = turned(loaded.view, turnOf(options));
+    const chosen: style.Style = switch (loaded.subject) {
+        .entry => |*model| solid.resolveStyle(model, options.draw.style),
+        .compound => compoundStyle(options.draw.style),
+    };
+    const look = resolveLook(options.draw.look, chosen, loaded.subject == .compound);
+    const placed = place(loaded, options, view, chosen, look, 1);
+    return placed.scale * @as(f32, @floatFromInt(placed.cell));
 }
 
 fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style) solid.Box {
@@ -2367,10 +2391,10 @@ fn bodyUnion(a: ?[4]u32, b: ?[4]u32) ?[4]u32 {
 
 /// Writes `image` as a PNG of `colors` colours, or of all it has for 0.
 pub fn writePng(gpa: std.mem.Allocator, w: *std.Io.Writer, image: *const Image, colors: u32) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
-    if (colors == 0) return png.write(gpa, w, image.width, image.height, image.rgba);
+    if (colors == 0) return png.writeAt(gpa, w, image.width, image.height, image.rgba, image.dpi);
     var reduced = try quantize.reduceAlong(gpa, image.rgba, std.math.clamp(colors, 2, 256), image.lettering);
     defer reduced.deinit(gpa);
-    try png.writeIndexed(gpa, w, image.width, image.height, reduced.indices, reduced.palette);
+    try png.writeIndexedAt(gpa, w, image.width, image.height, reduced.indices, reduced.palette, image.dpi);
 }
 
 /// What is behind a picture drawn in `look`, once it is drawn: the
@@ -2402,17 +2426,17 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
         }
         const ground = paperOf(asked, .ascii);
         if (!options.annotations.any()) {
-            try ascii.writeSvg(w, &grid, ground);
+            try ascii.writeSvgAt(w, &grid, ground, options.dpi);
         } else {
             var over: overlay.Overlay = .init(gpa);
             defer over.deinit();
             const k: f32 = @floatFromInt(std.math.clamp(asked.supersample, 1, 4));
             summary.annotated = try annotate.build(gpa, pictureOf(loaded, asked, drawn.chosen, drawn.target.scale / k, .{ drawn.target.origin_x / k, drawn.target.origin_y / k }, asked.width, asked.height, ground), options.annotations, &over);
             try writeOver(gpa, w, &over, struct {
-                fn draw(_: std.mem.Allocator, out: *std.Io.Writer, g: *const ascii.Grid, bg: ?style.Rgb) std.Io.Writer.Error!void {
-                    try ascii.writeSvg(out, g, bg);
+                fn draw(_: std.mem.Allocator, out: *std.Io.Writer, g: *const ascii.Grid, bg: ?style.Rgb, dpi: ?f32) std.Io.Writer.Error!void {
+                    try ascii.writeSvgAt(out, g, bg, dpi);
                 }
-            }.draw, .{ &grid, ground });
+            }.draw, .{ &grid, ground, options.dpi });
         }
         return summary;
     }
@@ -2433,6 +2457,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                     .height = options.height,
                     .background = options.background,
                     .outline = outlineFor(options, .silhouette),
+                    .dpi = options.dpi,
                 };
                 if (!options.annotations.any()) {
                     try outlines.writeSilhouette(gpa, w, &target, silhouette_options);
@@ -2462,6 +2487,8 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                 .margin = options.margin,
                 .background = options.background,
                 .shadow = options.shadow,
+                .scale = options.scale,
+                .dpi = options.dpi,
             };
             var arena_state = std.heap.ArenaAllocator.init(gpa);
             defer arena_state.deinit();
@@ -2540,6 +2567,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             summary.mirror = options.mirror;
             summary.width = image.width;
             summary.height = image.height;
+            image.dpi = options.dpi;
             try writePng(gpa, w, &image, options.colors);
             summary.style = image.style;
             summary.look = image.look;

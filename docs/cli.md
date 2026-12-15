@@ -19,6 +19,7 @@ them all.
 Usage: zdepict [options] <input>...
        zdepict view [options] [<input>]
        zdepict show [options] <input>
+       zdepict figure [options] [<input>]... [--panel '<input> [options]']...
        zdepict mcp
 
 Draws biomolecular structures and small molecules as 2D images.
@@ -41,6 +42,11 @@ sixel), else in coloured half blocks, else in characters (--look
 ascii). An input that is no file but a PDB ID, such as 4hhb, is
 fetched from RCSB. Without --output, a picture written to a terminal
 is shown the same way.
+
+zdepict figure lays several pictures out as the panels of one figure,
+PNG or SVG, each with its letter: an input given alone is drawn with
+the options given outside the panels, and --panel '<input> [options]'
+with its own options as well (see Figures below).
 
 zdepict mcp is the same viewer shared with an AI assistant: a Model
 Context Protocol server for the assistant's program to start, which
@@ -71,6 +77,17 @@ Output:
                           gif, apng, mp4 and webm are movies (below).
       --width <px>        Image width (default: 800)
       --height <px>       Image height (default: 600)
+      --size <size>       Width and height at once, for print: 85mm,
+                          85x60mm, or the same in cm, in or px (the
+                          default unit). Without a height, it is
+                          three quarters of the width. In mm, cm or
+                          in, the pixels are counted at --dpi
+      --dpi <n>           Pixels to the inch (default with --size in
+                          mm, cm or in: 300). A PNG records it and an
+                          SVG is given its width and height in mm.
+                          The labels are then 7 pt and the lines
+                          widen with the picture (--scale-lines), so
+                          that it prints alike at any resolution
       --background <hex>  Background colour such as '#ffffff', or
                           'none' for a transparent one in every look
                           (default: transparent, or the look's own
@@ -343,8 +360,11 @@ Drawing:
                           --output puts them on one PNG, each
                           --width by --height; --out-dir writes
                           each to a file, such as 4hhb-front.png
-      --columns <n>       Columns of that one PNG (default: what
-                          leaves the fewest places empty)
+      --columns <n>       Columns of that one PNG, or of the panels of
+                          a figure (default: what leaves the fewest
+                          places empty). --letters, --letter-size,
+                          --letter-place, --letter-style and --gap
+                          lay the views out as a figure's panels
       --mirror            Flip the finished view left for right: a
                           mirror image, of the wrong handedness
       --zoom <factor>     Enlarge about the centre (default: 1)
@@ -393,11 +413,14 @@ Labels:
                           down, else it goes where it covers least.
                           May be given again, such as
                           --label '/A:87=proximal His'
-      --label-size <px>   Height of the letters (default: what fits
-                          the picture, 18 in one 800 by 600)
-      --label-color <hex> Colour of the labels, the legend and the
-                          scale bar (default: dark, or light on a
-                          dark background)
+      --label-size <size> Size of the letters, in pixels or, with
+                          --dpi, such as 8pt or 3mm (default: 7pt
+                          with --dpi, else what fits the picture, 18
+                          in one 800 by 600)
+      --label-color <hex> Colour of the labels, the legend, the
+                          scale bar and the letters of panels
+                          (default: dark, or light on a dark
+                          background)
       --legend <corner>   What the colours stand for, in a corner:
                           top-left, top-right, bottom-left or
                           bottom-right; or x,y, each 0 to 1, for
@@ -408,6 +431,38 @@ Labels:
       --scale-bar-at <corner>
                           Where the scale bar goes: a corner, or x,y
                           as for --legend (implies --scale-bar auto)
+
+Figures:
+  In zdepict figure, --output, --format, --size, --width, --height,
+  --dpi, --columns, --jobs, --verbose and the options below are of the
+  figure as a whole; every other option is given to each panel. The
+  panels share the figure's size; without one each is 800 by 600, and
+  with a width alone three quarters as high as it is wide.
+      --panel <input and options>
+                          One panel: an input and the options it
+                          alone is drawn with, in one argument, such
+                          as --panel '1abc.cif --look comic'. May be
+                          given again; an input given alone is a
+                          panel too, in the order given
+      --gap <size>        Space between the panels, in pixels or, with
+                          --dpi, such as 2mm (default: 0)
+      --letters <form>    How the panels are lettered: A, a, (a), A.
+                          or other text whose first A or a counts
+                          up; none for no letters (default: A)
+      --letter-size <size>
+                          Size of the letters, in pixels or, with
+                          --dpi, such as 10pt (default: 10pt with
+                          --dpi, else what fits a panel)
+      --letter-place <corner>
+                          top-left, top-right, bottom-left or
+                          bottom-right (default: top-left). What a
+                          panel draws keeps clear of its letter
+      --letter-style <style>
+                          bold or plain (default: bold)
+      --same-scale        Draw every panel at one scale, the largest
+                          at which each one fits, so that the panels
+                          can be compared: one --scale-bar holds for
+                          all. A panel's --zoom enlarges it past it
 
 Movies:
   -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -1291,7 +1346,8 @@ helped. In an SVG they are text, in groups named `labels`, `legend` and
   so `--label '/A:87@NE2'` points at one atom. Atoms hidden, or outside the
   picture, are not labelled.
 - The letters are Noto Sans Medium, `--label-size` high to the em (by
-  default, what fits the picture: 18 pixels in one 800 by 600), with a rim
+  default, what fits the picture: 18 pixels in one 800 by 600, or 7 pt at
+  a [print size](#print-size)), with a rim
   of the background's colour round them so that they read over the
   structure. In an SVG they are text in the font that the program showing
   it has, Noto Sans where there is one.
@@ -1316,6 +1372,113 @@ helped. In an SVG they are text, in groups named `labels`, `legend` and
 - Labels, legends and scale bars go on PNG and SVG pictures, `--views`
   included, and into the [viewer](viewer.md#labels-and-2d), which places
   them as a PNG does; a movie refuses them for now.
+
+</details>
+
+## Print size
+
+```sh
+zdepict 4hhb.cif.gz --size 85mm --dpi 600 -o 4hhb.png
+zdepict 4hhb.cif.gz --size 85x60mm -o 4hhb.svg
+```
+
+`--size` gives the width and height at once: `85mm`, `85x60mm`, the same
+in `cm` or `in`, or in `px`, the unit taken where none is written. Without
+a height the picture is three quarters as high as it is wide. A size on
+paper is made pixels at `--dpi`, 300 where it is not given: 85 mm at 600
+dpi is 2008 pixels.
+
+With a resolution, the picture is ready to print at its size:
+
+- A PNG records it (its `pHYs` chunk), so that a layout or word processor
+  places it 85 mm wide. An SVG is given its width and height in mm, with
+  its drawing still in pixels.
+- Labels, the legend and the scale bar are 7 pt (`--label-size 8pt`, or
+  `3mm`, gives another size), whatever the resolution and the width:
+  letters are read at their own size.
+- The lines widen with the picture, as `--scale-lines` widens them: the
+  outline is as wide, on paper, as that of an 800-pixel picture set at the
+  same width, and the dots of comic and the lines of hatch with it. A
+  picture drawn at 300 dpi and at 600 dpi looks the same in print, one
+  sharper than the other.
+
+<details><summary>More on print size</summary>
+
+- `--dpi` alone, with `--width` and `--height` in pixels, records the
+  resolution and makes the labels 7 pt and the lines wide as above: 1200
+  pixels at `--dpi 300` print 4 inches wide.
+- `--size` is written once with a unit, after the last number: `85x60mm`,
+  not `85mmx60mm`. It sets `--width` and `--height`, in place of what
+  they give. A picture is at most 8192 pixels each way: about 345 mm at
+  600 dpi.
+- A label size in pixels, `--label-size 20`, stays that many pixels at any
+  resolution.
+- The scale bar's length is in Angstroms, so it holds at any print size.
+  `--scale` (pixels per Angstrom) with `--dpi` sets a scale on paper:
+  `--scale 23.6 --dpi 600` is 1 mm to the Angstrom, 1:10,000,000.
+
+</details>
+
+## Figures
+
+```sh
+zdepict figure 1mbn.cif 4hhb.cif \
+  --panel '1gfl.cif --look comic' --panel '1ubq.cif --label /A:48' \
+  --same-scale --size 180mm --dpi 600 -o figure.png
+```
+
+![A figure of four panels at one scale](gallery/figure-same-scale.png)
+
+`zdepict figure` draws several pictures as the panels of one PNG or SVG,
+each with its letter. An input given alone is a panel drawn with the
+options given outside the panels; `--panel '<input> [options]'` is an input
+with options of its own as well, in one argument, quoted as a shell quotes.
+The panels are in the order given, filling rows from the left.
+
+| Option | Lays out |
+|---|---|
+| `--columns 3` | the panels in three columns (default: what leaves the fewest places empty) |
+| `--size 180mm`, `--width 2000` | the whole figure; the panels share it |
+| `--gap 2mm` | space between the panels (default: none, the panels' margins aside) |
+| `--letters '(a)'` | the letters as `(a)`, `(b)`...; `a`, `A.` or `none` likewise (default: `A`) |
+| `--letter-size 12pt` | the letters' size (default: 10 pt at a print size, else what fits a panel) |
+| `--letter-place top-right` | the letters in that corner of each panel (default: `top-left`) |
+| `--letter-style plain` | the letters in the font's own weight (default: `bold`) |
+| `--same-scale` | every panel at one scale, so that the panels can be compared |
+
+<details><summary>More on figures</summary>
+
+- `--output`, `--format`, `--size`, `--width`, `--height`, `--dpi`,
+  `--columns`, `--jobs`, `--verbose` and the options above are of the
+  figure as a whole, and a panel refuses them. Every other option given
+  outside the panels is given to each panel, before the panel's own: a
+  panel's `--look` replaces the shared one, a panel's `--label` adds to
+  the shared ones.
+- Without a size each panel is 800 by 600 pixels, and the figure as large
+  as they make it. With a width alone, the panels share it and are three
+  quarters as high as wide; with a height too, they share both.
+- `--same-scale` finds, for each panel, the scale at which it fits its
+  place, and draws every panel at the least of them: one Angstrom is as
+  many pixels throughout, so one `--scale-bar` holds for all. `-v` says
+  the scale of each panel. A panel's `--zoom` enlarges it past that scale;
+  `--scale` gives one of your own instead.
+- A panel keeps what it draws clear of its letter, by a margin a little
+  wider than the letter is high. The letters are dark, or light on a dark panel, or
+  `--label-color`.
+- A panel with `--trim` is cut to what it draws and set in the middle of
+  its place.
+- Where every panel has the same paper (`--background`, or a look's own),
+  the whole figure is on it; else what is between the panels is
+  transparent.
+- In an SVG each panel is a group, `panel-a`, `panel-b` and so on, holding
+  the panel's own SVG and its letter as text, to be moved in a drawing
+  program. The ids and styles of a panel are its own: those of the
+  labels' group are `panel-a-labels` and so on.
+- `--with` and `--align` go in a panel, which then draws its structures
+  together. A panel is one picture: not `--views`, a movie or a viewer.
+- The sheet of `--views` is laid out the same way and takes the letters,
+  `--gap` and `--dpi` too.
+- A figure has 26 panels at most.
 
 </details>
 
@@ -1654,7 +1817,9 @@ zdepict 4hhb.cif.gz --views front,right,top --out-dir views
 - With `--out-dir` the files are named after the input and the view, such
   as `4hhb-front.png`, and may be SVG. Several inputs may be given: each has
   a scale of its own, unless `--scale` gives them one.
-- A sheet has no names on it: add them where it is placed.
+- `--letters a` letters the views on the sheet as the panels of a
+  [figure](#figures) are lettered, with `--letter-size`, `--letter-place`,
+  `--letter-style` and `--gap`. Without it the sheet has no names on it.
 
 </details>
 
@@ -1959,6 +2124,8 @@ of the `ascii` look.
 <details><summary>More on PNG and SVG</summary>
 
 - For `4hhb` at 640x480 the PNG is about 70 kB and the SVG 437 kB.
+- `--scale` gives an SVG its scale as it gives a PNG one, and `--dpi` its
+  size in mm (see [Print size](#print-size)).
 
 </details>
 

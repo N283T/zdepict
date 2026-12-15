@@ -26,6 +26,9 @@ pub const Item = union(enum) {
         /// What the text names, for an SVG to group it by: `label`,
         /// `legend` or `scale`.
         role: Role = .label,
+        /// Heavier than the font's own weight: in a PNG the letters are
+        /// drawn again `boldOf` their size to the right and up.
+        bold: bool = false,
     },
     line: struct {
         a: [2]f32,
@@ -123,6 +126,7 @@ pub const Overlay = struct {
                     .text => |t| {
                         try w.print("<text x=\"{d:.1}\" y=\"{d:.1}\" font-size=\"{d:.1}\" fill=\"{f}\"", .{ t.at[0], t.at[1], t.size, hex(t.color) });
                         if (t.alignment != .start) try w.print(" text-anchor=\"{s}\"", .{@tagName(t.alignment)});
+                        if (t.bold) try w.writeAll(" font-weight=\"700\"");
                         if (t.rim) |rim| try w.print(" stroke=\"{f}\" stroke-width=\"{d:.1}\" stroke-linejoin=\"round\" paint-order=\"stroke\"", .{ hex(rim), rimOf(t.size) * 2 });
                         try w.writeAll(">");
                         try writeEscaped(w, t.string);
@@ -163,6 +167,7 @@ pub const Overlay = struct {
                 defer path.deinit(gpa);
                 var color: Rgb = undefined;
                 var rim_width: f32 = 0;
+                var bold: f32 = 0;
                 switch (item) {
                     .text => |t| {
                         if (rims and t.rim == null) continue;
@@ -172,6 +177,12 @@ pub const Overlay = struct {
                             .end => t.at[0] - text.width(t.string, t.size),
                         };
                         try path.text(gpa, t.string, x, t.at[1], t.size);
+                        if (t.bold) {
+                            // Drawn again a little to the right and up, as
+                            // a font is made bold where it has no bold.
+                            bold = boldOf(t.size);
+                            for ([_][2]f32{ .{ 1, 0 }, .{ 0.5, -0.5 }, .{ 1, -0.5 } }) |d| try path.text(gpa, t.string, x + d[0] * bold, t.at[1] + d[1] * bold, t.size);
+                        }
                         color = if (rims) t.rim.? else t.color;
                         rim_width = rimOf(t.size);
                     },
@@ -204,6 +215,12 @@ pub const Overlay = struct {
         }
     }
 };
+
+/// How much heavier bold letters of `size` are drawn than the font's own:
+/// as much as takes Noto Sans from its medium weight near its bold.
+pub fn boldOf(size: f32) f32 {
+    return 0.045 * size;
+}
 
 /// Half the width of the band round text of `size`.
 fn rimOf(size: f32) f32 {

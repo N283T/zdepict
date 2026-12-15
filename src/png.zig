@@ -36,12 +36,30 @@ fn paeth(a: u8, b: u8, c: u8) u8 {
 
 /// Writes `rgba` (`width * height * 4` bytes, straight alpha) as a PNG.
 pub fn write(gpa: Allocator, w: *Writer, width: u32, height: u32, rgba: []const u8) Error!void {
+    return writeAt(gpa, w, width, height, rgba, null);
+}
+
+/// `write`, recording that the picture is `dpi` pixels to the inch, where
+/// given, for it to be printed at its size.
+pub fn writeAt(gpa: Allocator, w: *Writer, width: u32, height: u32, rgba: []const u8, dpi: ?f32) Error!void {
     const data = try pack(gpa, width, height, rgba);
     defer gpa.free(data);
     try w.writeAll(signature);
     try chunk(w, "IHDR", &header(width, height, 6));
+    try density(w, dpi);
     try chunk(w, "IDAT", data);
     try chunk(w, "IEND", "");
+}
+
+/// The `pHYs` chunk: pixels to the metre, the same both ways.
+fn density(w: *Writer, dpi: ?f32) Writer.Error!void {
+    const given = dpi orelse return;
+    const per_metre: u32 = @intFromFloat(@round(std.math.clamp(given, 1, 1e6) / 0.0254));
+    var data: [9]u8 = undefined;
+    std.mem.writeInt(u32, data[0..4], per_metre, .big);
+    std.mem.writeInt(u32, data[4..8], per_metre, .big);
+    data[8] = 1; // the unit is the metre
+    try chunk(w, "pHYs", &data);
 }
 
 fn header(width: u32, height: u32, color_type: u8) [13]u8 {
@@ -194,6 +212,11 @@ fn pack(gpa: Allocator, width: u32, height: u32, rgba: []const u8) Error![]u8 {
 
 /// Writes an indexed PNG: one palette index per pixel, RGBA palette entries.
 pub fn writeIndexed(gpa: Allocator, w: *Writer, width: u32, height: u32, indices: []const u8, palette: []const [4]u8) Error!void {
+    return writeIndexedAt(gpa, w, width, height, indices, palette, null);
+}
+
+/// `writeIndexed`, with the resolution as `writeAt` records it.
+pub fn writeIndexedAt(gpa: Allocator, w: *Writer, width: u32, height: u32, indices: []const u8, palette: []const [4]u8, dpi: ?f32) Error!void {
     std.debug.assert(indices.len == @as(usize, width) * height);
     std.debug.assert(palette.len >= 1 and palette.len <= 256);
 
@@ -217,6 +240,7 @@ pub fn writeIndexed(gpa: Allocator, w: *Writer, width: u32, height: u32, indices
 
     try w.writeAll(signature);
     try chunk(w, "IHDR", &header(width, height, 3));
+    try density(w, dpi);
     var colors: [256 * 3]u8 = undefined;
     var alphas: [256]u8 = undefined;
     var opaque_all = true;
@@ -274,4 +298,22 @@ test "write produces a PNG that decodes back to the same pixels" {
         }
     }
     try std.testing.expectEqualSlices(u8, &pixels, &decoded);
+}
+
+test "a resolution is recorded in a pHYs chunk before the pixels" {
+    const gpa = std.testing.allocator;
+    var out: Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const pixels = [_]u8{ 1, 2, 3, 255 };
+    try writeAt(gpa, &out.writer, 1, 1, &pixels, 300);
+    const bytes = out.written();
+    const at = std.mem.indexOf(u8, bytes, "pHYs").?;
+    try std.testing.expect(at < std.mem.indexOf(u8, bytes, "IDAT").?);
+    // 300 per inch is 11811 per metre.
+    try std.testing.expectEqual(@as(u32, 11811), std.mem.readInt(u32, bytes[at + 4 ..][0..4], .big));
+    try std.testing.expectEqual(@as(u8, 1), bytes[at + 12]);
+    var plain: Writer.Allocating = .init(gpa);
+    defer plain.deinit();
+    try write(gpa, &plain.writer, 1, 1, &pixels);
+    try std.testing.expect(std.mem.indexOf(u8, plain.written(), "pHYs") == null);
 }

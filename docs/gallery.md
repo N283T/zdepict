@@ -223,6 +223,17 @@ The view is chosen so that the structure shows its broad side; turn, enlarge and
 <tr><td><code>1ubq --views 8 --style surface --look hatch</code></td></tr>
 </table>
 
+## Figures
+
+`zdepict figure` lays several pictures out as lettered panels of one PNG or SVG, here all at one scale.
+
+<table>
+<tr><td width="100%"><img src="gallery/figure-same-scale.png" alt="figure 1mbn 4hhb --panel '1gfl --look comic' --panel '1ubq --label /A:48 --scale-bar auto' --same-scale"></td></tr>
+<tr><td><code>figure 1mbn 4hhb --panel '1gfl --look comic' --panel '1ubq --label /A:48 --scale-bar auto' --same-scale</code></td></tr>
+<tr><td width="100%"><img src="gallery/figure-views.png" alt="1gfl --views front,right,top --letters '(a)' --look soft"></td></tr>
+<tr><td><code>1gfl --views front,right,top --letters '(a)' --look soft</code></td></tr>
+</table>
+
 ## SVG
 
 Flat shapes that stay sharp at any size. The looks `sticker`, `silhouette` and `ascii` apply; the characters of `ascii` are text that can be copied.

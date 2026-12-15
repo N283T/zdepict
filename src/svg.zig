@@ -30,7 +30,22 @@ pub const Options = struct {
     /// behind everything, over its shadow when there is one.
     border: []const []const trace.Point = &.{},
     shadow: bool = true,
+    /// Pixels per Angstrom, in place of the scale that fits the picture.
+    scale: ?f32 = null,
+    /// Pixels to the inch: the picture's width and height are then given
+    /// in millimetres, for it to be printed at its size.
+    dpi: ?f32 = null,
 };
+
+/// Opens an SVG of `width` by `height` pixels, which is that many
+/// millimetres wide and high at `dpi` where it is given.
+pub fn writeOpen(w: *Writer, width: u32, height: u32, dpi: ?f32) Writer.Error!void {
+    try w.print("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {d} {d}\" ", .{ width, height });
+    if (dpi) |given| {
+        const mm = 25.4 / given;
+        try w.print("width=\"{d:.2}mm\" height=\"{d:.2}mm\">\n", .{ @as(f32, @floatFromInt(width)) * mm, @as(f32, @floatFromInt(height)) * mm });
+    } else try w.print("width=\"{d}\" height=\"{d}\">\n", .{ width, height });
+}
 
 pub const Transform = struct {
     scale: f32,
@@ -63,7 +78,7 @@ pub fn transformOf(scene: *const scene_mod.Scene, options: Options) Transform {
     const room_x = @max(width - 2 * options.margin, 1);
     const room_y = @max(height - 2 * options.margin, 1);
     return .{
-        .scale = @min(room_x / extent_x, room_y / extent_y),
+        .scale = options.scale orelse @min(room_x / extent_x, room_y / extent_y),
         .cx = 0.5 * (scene.min[0] + scene.max[0]),
         .cy = 0.5 * (scene.min[1] + scene.max[1]),
         .half_w = 0.5 * width,
@@ -76,10 +91,7 @@ pub fn write(gpa: Allocator, w: *Writer, scene: *scene_mod.Scene, options: Optio
     const t = transformOf(scene, options);
     const outline = std.math.clamp(t.scale * 0.14, 0.5, 1.5);
 
-    try w.print(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {d} {d}\" width=\"{d}\" height=\"{d}\">\n",
-        .{ options.width, options.height, options.width, options.height },
-    );
+    try writeOpen(w, options.width, options.height, options.dpi);
     try w.print(
         "<style>.e,.h,.t{{fill:none}}.e,.b,.t{{stroke-linecap:round;stroke-linejoin:round}}" ++
             ".e,.b{{stroke-width:{d:.2}}}.f{{stroke-width:.6;stroke-linejoin:round}}.h{{stroke-linejoin:round}}</style>\n",

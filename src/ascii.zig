@@ -451,10 +451,13 @@ const families = "'Noto Sans Mono', 'DejaVu Sans Mono', Menlo, Consolas, monospa
 /// row, held to the width of the grid, with a `<tspan>` for each run of one
 /// colour, so that the rows can be copied as text.
 pub fn writeSvg(w: *std.Io.Writer, grid: *const Grid, background: ?Rgb) std.Io.Writer.Error!void {
-    try w.print(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {d} {d}\" width=\"{d}\" height=\"{d}\">\n",
-        .{ grid.width, grid.height, grid.width, grid.height },
-    );
+    return writeSvgAt(w, grid, background, null);
+}
+
+/// `writeSvg`, its width and height in millimetres at `dpi` where given
+/// (`svg.writeOpen`).
+pub fn writeSvgAt(w: *std.Io.Writer, grid: *const Grid, background: ?Rgb, dpi: ?f32) std.Io.Writer.Error!void {
+    try @import("svg.zig").writeOpen(w, grid.width, grid.height, dpi);
     if (background) |bg| try w.print("<rect width=\"100%\" height=\"100%\" fill=\"#{x:0>2}{x:0>2}{x:0>2}\"/>\n", .{ bg[0], bg[1], bg[2] });
     const size = fontSize(grid);
     try w.print("<g font-family=\"{s}\" font-size=\"{d:.2}\" xml:space=\"preserve\">\n", .{ families, size });
