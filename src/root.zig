@@ -120,6 +120,9 @@ pub const Options = struct {
     /// Applied after the automatic view: rows are where the picture's x, y
     /// and z axes go.
     turn: vec.Mat3 = vec.identity,
+    /// A view given outright in place of the automatic one, such as that of
+    /// another program's window (`Camera`); `turn` still applies after it.
+    camera: ?Camera = null,
     /// Flips the finished view left for right: a mirror image, of the
     /// opposite handedness. Applied after `turn`.
     mirror: bool = false,
@@ -922,6 +925,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         // mirror image.
         if (isDrawing(points.items)) view.rotation = vec.identity;
         if (options.upright) view = orient.stand(gpa, view, points.items, options.stand);
+        if (options.camera) |camera| view = .{ .center = camera.center, .rotation = camera.rotation };
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
@@ -1017,6 +1021,36 @@ pub fn loadSeveral(gpa: std.mem.Allocator, sources: []const []const u8, options:
     return loaded;
 }
 
+/// A view given outright: what the picture looks at, from where, and at
+/// what scale, all in the structure's own coordinates.
+pub const Camera = struct {
+    /// Rows are the picture's x (right), y (up) and z (toward the reader)
+    /// axes in the structure's coordinates: a proper rotation.
+    rotation: vec.Mat3,
+    /// The point drawn at the middle of the picture, in Angstroms.
+    center: vec.Vec3,
+    /// Pixels per Angstrom at the picture's width and height.
+    scale: f32,
+
+    /// The camera from 13 numbers: the rotation's rows, the centre and the
+    /// scale. The rows are made orthonormal (the first kept, the second
+    /// made square to it); null where they cannot be, or where they make a
+    /// mirror image.
+    pub fn fromNumbers(n: [13]f32) ?Camera {
+        for (n) |v| if (!std.math.isFinite(v)) return null;
+        if (!(n[12] > 0)) return null;
+        const rows: [3]vec.Vec3 = .{ .{ n[0], n[1], n[2] }, .{ n[3], n[4], n[5] }, .{ n[6], n[7], n[8] } };
+        for (rows) |row| if (!(vec.length(row) > 1e-3)) return null;
+        const x = vec.normalizeOr(rows[0], .{ 1, 0, 0 });
+        const y_raw = vec.sub(rows[1], vec.scale(x, vec.dot(rows[1], x)));
+        if (!(vec.length(y_raw) > 1e-3 * vec.length(rows[1]))) return null;
+        const y = vec.normalizeOr(y_raw, .{ 0, 1, 0 });
+        const z = vec.cross(x, y);
+        if (!(vec.dot(z, rows[2]) > 0)) return null;
+        return .{ .rotation = .{ x, y, z }, .center = .{ n[9], n[10], n[11] }, .scale = n[12] };
+    }
+};
+
 /// Turns a structure just read to the axes the options ask for, and ranks
 /// its chains round them.
 fn settleView(gpa: std.mem.Allocator, loaded: *Loaded, options: Options) LoadError!void {
@@ -1054,6 +1088,7 @@ fn settleView(gpa: std.mem.Allocator, loaded: *Loaded, options: Options) LoadErr
         if (options.axis_end != null) loaded.view = orient.facingUp(loaded.view, up);
         if (ring_axis == null) ring_axis = axis;
     }
+    if (options.camera) |camera| loaded.view = .{ .center = camera.center, .rotation = camera.rotation };
     // The chains of a ring are ranked round its axis, seen down it, as the
     // finished picture turns it; without an axis, round the picture's
     // middle as it shows them.
@@ -1502,7 +1537,7 @@ fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: sty
     const extent_x = @max(box.max[0] - box.min[0], 1e-3);
     const extent_y = @max(box.max[1] - box.min[1], 1e-3);
     var out: Placement = .{ .scale = @min(@max(w - 2 * margin, 1) / extent_x, @max(h - 2 * margin, 1) / extent_y), .origin_x = 0, .origin_y = 0, .cell = cell };
-    if (options.scale) |asked| out.scale = asked * @as(f32, @floatFromInt(ss)) / cell_f;
+    if (options.scale orelse if (options.camera) |camera| camera.scale else null) |asked| out.scale = asked * @as(f32, @floatFromInt(ss)) / cell_f;
     out.origin_x = 0.5 * w - 0.5 * (box.min[0] + box.max[0]) * out.scale;
     out.origin_y = 0.5 * h + 0.5 * (box.min[1] + box.max[1]) * out.scale;
     if (options.zoom != 1) {
@@ -1511,7 +1546,7 @@ fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: sty
         out.origin_y = 0.5 * h + (out.origin_y - 0.5 * h) * zoom;
         out.scale *= zoom;
     }
-    if (options.center) |at| {
+    if (options.center orelse if (options.camera) |camera| camera.center else null) |at| {
         const p = view.apply(at);
         out.origin_x = 0.5 * w - p[0] * out.scale;
         out.origin_y = 0.5 * h + p[1] * out.scale;
@@ -2528,6 +2563,36 @@ const tiny =
     \\ZN ZN ZN B . 3.0 4.0 1.0
     \\
 ;
+
+test "a camera puts its centre at the picture's middle, at its scale and turned its way" {
+    const gpa = std.testing.allocator;
+    // The picture's x axis along the structure's y, its y along z.
+    const camera = Camera.fromNumbers(.{ 0, 1, 0, 0, 0, 1, 1, 0, 0, 1.9, 0.5, 0.25, 20 }).?;
+    var loaded = try load(gpa, tiny, .{ .camera = camera });
+    defer loaded.deinit();
+    try std.testing.expectEqual(camera.rotation, loaded.view.rotation);
+    var image = try rasterize(gpa, &loaded, .{ .width = 300, .height = 200, .camera = camera });
+    defer image.deinit(gpa);
+    try std.testing.expectApproxEqAbs(@as(f32, 20), image.scale, 1e-3);
+    const middle = turned(loaded.view, vec.identity).apply(camera.center);
+    try std.testing.expectApproxEqAbs(@as(f32, 150), image.origin[0] + middle[0] * image.scale, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 100), image.origin[1] - middle[1] * image.scale, 1e-3);
+    // --scale and --center-on, where given, are over the camera's.
+    var scaled = try rasterize(gpa, &loaded, .{ .width = 300, .height = 200, .camera = camera, .scale = 5 });
+    defer scaled.deinit(gpa);
+    try std.testing.expectApproxEqAbs(@as(f32, 5), scaled.scale, 1e-3);
+}
+
+test "a camera's rows are made orthonormal, and a mirror or a flat one is refused" {
+    const bent = Camera.fromNumbers(.{ 2, 0, 0, 0.1, 1, 0, 0, 0, 3, 0, 0, 0, 1 }).?;
+    try std.testing.expectApproxEqAbs(@as(f32, 1), bent.rotation[0][0], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), vec.dot(bent.rotation[0], bent.rotation[1]), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), bent.rotation[2][2], 1e-6);
+    try std.testing.expect(Camera.fromNumbers(.{ 1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0, 1 }) == null);
+    try std.testing.expect(Camera.fromNumbers(.{ 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1 }) == null);
+    try std.testing.expect(Camera.fromNumbers(.{ 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0 }) == null);
+    try std.testing.expect(Camera.fromNumbers(.{ 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, std.math.nan(f32), 1 }) == null);
+}
 
 test "a trimmed picture is no larger than what is drawn, at the same scale" {
     const gpa = std.testing.allocator;

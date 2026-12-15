@@ -102,6 +102,8 @@ viewer.
   Settings.
 - [With an AI assistant](docs/mcp.md): the viewer shared with one, over the
   Model Context Protocol.
+- [ChimeraX and PyMOL](docs/addons.md): add-ons that draw their view in
+  zdepict's looks.
 - [Notes](docs/notes.md): speed, how it draws, and the limits.
 
 ## License

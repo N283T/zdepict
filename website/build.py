@@ -73,7 +73,7 @@ LOGOS = [
 # website/docs/<id>.md; "index" is the docs landing page.
 NAV: list[tuple[str, list[str]]] = [
     ("Start", ["index"]),
-    ("Reference", ["cli", "viewer", "mcp", "notes"]),
+    ("Reference", ["cli", "viewer", "mcp", "addons", "notes"]),
     ("Pictures", ["gallery", "art", "artwork"]),
 ]
 LABELS = {
@@ -81,6 +81,7 @@ LABELS = {
     "cli": "Command line",
     "art": "Posters",
     "mcp": "AI assistant",
+    "addons": "ChimeraX and PyMOL",
 }
 
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
