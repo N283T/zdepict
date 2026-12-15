@@ -2442,6 +2442,23 @@ pub fn rasterizeAnnotated(gpa: std.mem.Allocator, loaded: *const Loaded, options
     return image;
 }
 
+/// Lays out into `over` the labels, legend and scale bar that
+/// `options.annotations` asks for, where `rasterizeAnnotated` paints them,
+/// without drawing the picture: for a page that draws them over its own.
+pub fn annotationsOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, over: *overlay.Overlay) std.mem.Allocator.Error!annotate.Notes {
+    const view = turned(loaded.view, turnOf(options));
+    const chosen: style.Style = switch (loaded.subject) {
+        .entry => |*model| solid.resolveStyle(model, options.draw.style),
+        .compound => compoundStyle(options.draw.style),
+    };
+    const look = resolveLook(options.draw.look, chosen, loaded.subject == .compound);
+    // As `rasterize` places the picture, with one sample to a pixel.
+    const placed = place(loaded, options, view, chosen, look, 1);
+    const cell: f32 = @floatFromInt(placed.cell);
+    const origin: [2]f32 = .{ placed.origin_x * cell, placed.origin_y * cell };
+    return annotate.build(gpa, pictureOf(loaded, options, chosen, placed.scale * cell, origin, options.width, options.height, paperOf(options, look)), options.annotations, over);
+}
+
 /// What `annotate.build` lays its overlay over: `loaded` drawn with
 /// `options` in the style `chosen`, at `scale` pixels per Angstrom with
 /// view-space (0, 0) at `origin`.
@@ -4053,10 +4070,38 @@ test "render writes a deterministic SVG" {
     try std.testing.expectEqualStrings(first.written(), second.written());
 }
 
+test "the labels laid out alone are where the picture paints them" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const labels = [_]annotate.Label{ .{ .selection = "/A:2" }, .{ .selection = "/A:1", .offset = .{ 2, -1 } } };
+    const options: Options = .{ .width = 300, .height = 200, .zoom = 1.3, .pan = .{ 0.1, 0 }, .steady = true, .annotations = .{ .labels = &labels, .legend = .{ .at = .{ 0.5, 0.5 } }, .scale_bar = 0, .scale_bar_at = .{ .corner = .@"top-left" } } };
+    var alone: overlay.Overlay = .init(gpa);
+    defer alone.deinit();
+    _ = try annotationsOf(gpa, &loaded, options, &alone);
+    var image = try rasterize(gpa, &loaded, options);
+    defer image.deinit(gpa);
+    var drawn: overlay.Overlay = .init(gpa);
+    defer drawn.deinit();
+    _ = try annotate.build(gpa, pictureOf(&loaded, options, image.style, image.scale, image.origin, image.width, image.height, paperOf(options, image.look)), options.annotations, &drawn);
+    try std.testing.expectEqual(drawn.marks.items.len, alone.marks.items.len);
+    try std.testing.expectEqual(@as(usize, 4), alone.marks.items.len);
+    for (drawn.marks.items, alone.marks.items) |a, b| {
+        try std.testing.expectEqual(a.role, b.role);
+        for (a.box, b.box) |x, y| try std.testing.expectApproxEqAbs(x, y, 0.01);
+    }
+    // The label with an offset has its middle that many letters away.
+    for (alone.marks.items) |m| {
+        if (m.role != .label or m.index != 1) continue;
+        try std.testing.expectApproxEqAbs(m.anchor[0] + 2 * alone.letters, (m.box[0] + m.box[2]) / 2, 0.01);
+        try std.testing.expectApproxEqAbs(m.anchor[1] - alone.letters, (m.box[1] + m.box[3]) / 2, 0.01);
+    }
+}
+
 test "labels, a legend and a scale bar are written into an SVG and painted into a PNG" {
     const gpa = std.testing.allocator;
     const labels = [_]annotate.Label{ .{ .selection = "/A:2" }, .{ .selection = "/A", .text = "chain <A>" }, .{ .selection = ":ZN", .offset = .{ 2, -1 } } };
-    const asked: annotate.Asked = .{ .labels = &labels, .legend = .@"top-left", .scale_bar = 0 };
+    const asked: annotate.Asked = .{ .labels = &labels, .legend = .{ .corner = .@"top-left" }, .scale_bar = 0 };
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
     _ = try render(gpa, tiny, &out.writer, .{ .format = .svg, .annotations = asked });

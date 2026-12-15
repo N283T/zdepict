@@ -76,6 +76,46 @@ pub const Corner = enum {
     }
 };
 
+/// Where the legend or the scale bar goes: in a corner, or with the top
+/// left of its box at fractions of the picture's width and height.
+pub const Place = union(enum) {
+    corner: Corner,
+    at: [2]f32,
+
+    /// Reads a corner's name, or `<x>,<y>` with each from 0 to 1.
+    pub fn parse(s: []const u8) ?Place {
+        if (Corner.parse(s)) |corner| return .{ .corner = corner };
+        const comma = std.mem.indexOfScalar(u8, s, ',') orelse return null;
+        const x = std.fmt.parseFloat(f32, std.mem.trim(u8, s[0..comma], " ")) catch return null;
+        const y = std.fmt.parseFloat(f32, std.mem.trim(u8, s[comma + 1 ..], " ")) catch return null;
+        if (!(x >= 0 and x <= 1 and y >= 0 and y <= 1)) return null;
+        return .{ .at = .{ x, y } };
+    }
+
+    /// A corner as its name, a place as `[x, y]`.
+    pub fn jsonStringify(self: Place, json: anytype) !void {
+        switch (self) {
+            .corner => |corner| try json.write(@tagName(corner)),
+            .at => |at| try json.write(at),
+        }
+    }
+
+    /// The top left of a box `w` by `h` put here in a picture `width` by
+    /// `height`, kept inside it; a corner leaves `margin` around it.
+    fn topLeft(self: Place, w: f32, h: f32, width: f32, height: f32, margin: f32) [2]f32 {
+        return switch (self) {
+            .corner => |corner| .{
+                if (corner.right()) width - margin - w else margin,
+                if (corner.bottom()) height - margin - h else margin,
+            },
+            .at => |at| .{
+                std.math.clamp(at[0] * width, 0, @max(width - w, 0)),
+                std.math.clamp(at[1] * height, 0, @max(height - h, 0)),
+            },
+        };
+    }
+};
+
 /// What is asked for, with the defaults it has.
 pub const Asked = struct {
     labels: []const Label = &.{},
@@ -83,10 +123,13 @@ pub const Asked = struct {
     /// the picture.
     size: ?f32 = null,
     color: ?Rgb = null,
-    legend: ?Corner = null,
+    legend: ?Place = null,
     /// The length of the scale bar in Angstroms, 0 for a round one that
     /// fits; `null` for none.
     scale_bar: ?f32 = null,
+    /// Where the scale bar goes; `null` for the bottom left, or the bottom
+    /// right where the legend is at the bottom left.
+    scale_bar_at: ?Place = null,
 
     pub fn any(self: Asked) bool {
         return self.labels.len > 0 or self.legend != null or self.scale_bar != null;
@@ -145,21 +188,27 @@ pub fn build(gpa: Allocator, picture: Picture, asked: Asked, out: *overlay.Overl
     const edge: Rgb = style.mix(ink, rim, 0.55);
     const margin = 0.8 * size;
 
+    out.letters = size;
     var taken: std.ArrayList(layout.Box) = .empty;
-    var legend_corner: ?Corner = null;
-    if (asked.legend) |corner| if (picture.model) |model| {
+    var legend_place: ?Place = null;
+    if (asked.legend) |place| if (picture.model) |model| {
         const scheme = style.Scheme.init(picture.draw, model, picture.chosen);
         if (try legendOf(arena, model, picture, scheme)) |entries| {
-            const box = try writeLegend(out, entries, corner, size, width, height, margin, ink, rim, edge, arena);
+            const box = try writeLegend(out, entries, place, size, width, height, margin, ink, rim, edge);
             try taken.append(scratch, box);
-            legend_corner = corner;
+            try out.mark(.{ .role = .legend, .box = .{ box.x0, box.y0, box.x1, box.y1 } });
+            legend_place = place;
         } else notes.no_legend = true;
     };
     if (asked.scale_bar) |given| {
         // Along the bottom, at the other side from a legend there.
-        const right = if (legend_corner) |c| c == .@"bottom-left" else false;
-        const box = try writeScaleBar(out, given, picture.scale, size, width, height, margin, right, ink, rim, arena);
-        if (box) |b| try taken.append(scratch, b);
+        const right = if (legend_place) |p| p == .corner and p.corner == .@"bottom-left" else false;
+        const place = asked.scale_bar_at orelse Place{ .corner = if (right) .@"bottom-right" else .@"bottom-left" };
+        const box = try writeScaleBar(out, given, picture.scale, size, width, height, margin, place, ink, rim, arena);
+        if (box) |b| {
+            try taken.append(scratch, b);
+            try out.mark(.{ .role = .scale, .box = .{ b.x0, b.y0, b.x1, b.y1 } });
+        }
     }
     const model = picture.model orelse return notes;
     if (asked.labels.len == 0) return notes;
@@ -189,7 +238,8 @@ pub fn build(gpa: Allocator, picture: Picture, asked: Asked, out: *overlay.Overl
     var requests: std.ArrayList(layout.Request) = .empty;
     var strings: std.ArrayList([]const u8) = .empty;
     var sizes: std.ArrayList(f32) = .empty;
-    for (asked.labels) |label| {
+    var which: std.ArrayList(u32) = .empty;
+    for (asked.labels, 0..) |label, label_index| {
         const chosen = try select.lenientAtoms(scratch, model, label.selection, picture.draw.chain_ids);
         const unit = unitOf(label.selection);
         // The atoms of each thing labelled, summed: by residue, chain or
@@ -217,6 +267,7 @@ pub fn build(gpa: Allocator, picture: Picture, asked: Asked, out: *overlay.Overl
             try strings.append(scratch, string);
             const own = if (unit == .residue or unit == .stretch) size else 1.25 * size;
             try sizes.append(scratch, own);
+            try which.append(scratch, @intCast(label_index));
             try requests.append(scratch, .{
                 .anchor = anchor,
                 .size = .{ text.width(string, own) + 0.5 * own, 1.25 * own },
@@ -230,7 +281,8 @@ pub fn build(gpa: Allocator, picture: Picture, asked: Asked, out: *overlay.Overl
     for (placed) |p| {
         if (p.leader) |l| try out.add(.{ .line = .{ .a = l[0], .b = l[1], .thickness = thickness, .color = ink, .rim = rim } });
     }
-    for (placed, strings.items, sizes.items) |p, string, own| {
+    for (placed, strings.items, sizes.items, requests.items, which.items) |p, string, own, request, index| {
+        try out.mark(.{ .role = .label, .index = index, .box = .{ p.box.x0, p.box.y0, p.box.x1, p.box.y1 }, .anchor = request.anchor });
         const center: [2]f32 = .{ (p.box.x0 + p.box.x1) / 2, (p.box.y0 + p.box.y1) / 2 };
         try out.add(.{ .text = .{
             .at = .{ center[0], center[1] + text.capHeight(own) / 2 },
@@ -444,8 +496,7 @@ fn legendOf(arena: Allocator, model: *const structure.Structure, picture: Pictur
 }
 
 /// Writes the legend in `corner` and gives the box it fills.
-fn writeLegend(out: *overlay.Overlay, entries: []const Entry, corner: Corner, size: f32, width: f32, height: f32, margin: f32, ink: Rgb, rim: Rgb, edge: Rgb, arena: Allocator) Allocator.Error!layout.Box {
-    _ = arena;
+fn writeLegend(out: *overlay.Overlay, entries: []const Entry, place: Place, size: f32, width: f32, height: f32, margin: f32, ink: Rgb, rim: Rgb, edge: Rgb) Allocator.Error!layout.Box {
     const small = 0.85 * size;
     const row = 1.4 * small;
     const swatch = 0.8 * small;
@@ -462,8 +513,8 @@ fn writeLegend(out: *overlay.Overlay, entries: []const Entry, corner: Corner, si
             h += 3 * row;
         },
     };
-    const x0 = if (corner.right()) width - margin - w else margin;
-    var y = if (corner.bottom()) height - margin - h else margin;
+    const x0, const y0 = place.topLeft(w, h, width, height, margin);
+    var y = y0;
     for (entries) |e| switch (e) {
         .swatch => |s| {
             try out.add(.{ .rect = .{ .at = .{ x0, y + (row - swatch) / 2 }, .size = .{ swatch, swatch }, .color = s.color, .edge = edge } });
@@ -480,7 +531,7 @@ fn writeLegend(out: *overlay.Overlay, entries: []const Entry, corner: Corner, si
             y += 3 * row;
         },
     };
-    return .{ .x0 = x0, .y0 = if (corner.bottom()) height - margin - h else margin, .x1 = x0 + w, .y1 = (if (corner.bottom()) height - margin - h else margin) + h };
+    return .{ .x0 = x0, .y0 = y0, .x1 = x0 + w, .y1 = y0 + h };
 }
 
 /// A round length near a fifth of the picture's width, in Angstroms.
@@ -494,21 +545,32 @@ pub fn roundLength(width: f32, scale: f32) f32 {
     return 5 * unit;
 }
 
-/// Writes the scale bar at the bottom left, or right, and gives its box;
-/// none where the picture has no scale.
-fn writeScaleBar(out: *overlay.Overlay, given: f32, scale: f32, size: f32, width: f32, height: f32, margin: f32, right: bool, ink: Rgb, rim: Rgb, arena: Allocator) Allocator.Error!?layout.Box {
+/// Writes the scale bar where `place` says and gives its box; none where
+/// the picture has no scale. In a corner the bar itself, not its length
+/// written over it, keeps the margin from the side.
+fn writeScaleBar(out: *overlay.Overlay, given: f32, scale: f32, size: f32, width: f32, height: f32, margin: f32, place: Place, ink: Rgb, rim: Rgb, arena: Allocator) Allocator.Error!?layout.Box {
     if (!(scale > 0)) return null;
     const length = if (given > 0) given else roundLength(width, scale);
     const bar = length * scale;
     const thick = @max(2, size * 0.22);
     const small = 0.85 * size;
-    const x0 = if (right) width - margin - bar else margin;
-    const y_bar = height - margin - thick / 2;
-    try out.add(.{ .line = .{ .a = .{ x0, y_bar }, .b = .{ x0 + bar, y_bar }, .thickness = thick, .color = ink, .rim = rim, .role = .scale } });
     const string = try std.fmt.allocPrint(arena, "{d} Å", .{length});
-    try out.add(.{ .text = .{ .at = .{ x0 + bar / 2, y_bar - thick - 0.35 * small }, .size = small, .string = string, .color = ink, .rim = rim, .alignment = .middle, .role = .scale } });
     const w = @max(bar, text.width(string, small));
-    return .{ .x0 = x0 + bar / 2 - w / 2, .y0 = y_bar - thick - 0.35 * small - text.capHeight(small), .x1 = x0 + bar / 2 + w / 2, .y1 = height - margin };
+    // From the top of the letters to the foot of the bar.
+    const tall = 1.5 * thick + 0.35 * small + text.capHeight(small);
+    const x0: f32, const y_bar: f32 = switch (place) {
+        .corner => |corner| .{
+            if (corner.right()) width - margin - bar else margin,
+            if (corner.bottom()) height - margin - thick / 2 else margin + tall - thick / 2,
+        },
+        .at => at: {
+            const top_left = place.topLeft(w, tall, width, height, margin);
+            break :at .{ top_left[0] + w / 2 - bar / 2, top_left[1] + tall - thick / 2 };
+        },
+    };
+    try out.add(.{ .line = .{ .a = .{ x0, y_bar }, .b = .{ x0 + bar, y_bar }, .thickness = thick, .color = ink, .rim = rim, .role = .scale } });
+    try out.add(.{ .text = .{ .at = .{ x0 + bar / 2, y_bar - thick - 0.35 * small }, .size = small, .string = string, .color = ink, .rim = rim, .alignment = .middle, .role = .scale } });
+    return .{ .x0 = x0 + bar / 2 - w / 2, .y0 = y_bar + thick / 2 - tall, .x1 = x0 + bar / 2 + w / 2, .y1 = y_bar + thick / 2 };
 }
 
 fn validForTest(s: []const u8) bool {
@@ -543,6 +605,16 @@ test "what a label stands for" {
     try std.testing.expectEqual(Unit.stretch, unitOf(":10-20"));
     try std.testing.expectEqual(Unit.residue, unitOf(":10-20,25"));
     try std.testing.expectEqual(Unit.residue, unitOf("/A:10-20@CA"));
+}
+
+test "a place is a corner or a point of the picture" {
+    try std.testing.expectEqual(Place{ .corner = .@"top-right" }, Place.parse("top-right").?);
+    try std.testing.expectEqual(Place{ .at = .{ 0.25, 0.5 } }, Place.parse("0.25,0.5").?);
+    try std.testing.expect(Place.parse("1.5,0") == null);
+    try std.testing.expect(Place.parse("middle") == null);
+    // Kept inside the picture.
+    try std.testing.expectEqual([2]f32{ 80, 0 }, (Place{ .at = .{ 1, 0 } }).topLeft(20, 10, 100, 50, 5));
+    try std.testing.expectEqual([2]f32{ 75, 5 }, (Place{ .corner = .@"top-right" }).topLeft(20, 10, 100, 50, 5));
 }
 
 test "round lengths" {

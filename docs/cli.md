@@ -345,6 +345,11 @@ Drawing:
                           lie over one another; it leaves the room
                           every look needs, so a shot of the whole is
                           a few per cent smaller than without it
+      --steady            Fit the picture to the sphere round the
+                          structure, as the viewer does, rather than
+                          to what is drawn, so that its scale is the
+                          same from any side; the viewer's Command
+                          writes it, to draw what the page shows
       --trim              Make a PNG only as large as what is drawn and
                           its margin; --width and --height are then
                           the most it may be
@@ -372,9 +377,14 @@ Labels:
                           dark background)
       --legend <corner>   What the colours stand for, in a corner:
                           top-left, top-right, bottom-left or
-                          bottom-right
+                          bottom-right; or x,y, each 0 to 1, for
+                          its top left as parts of the width and
+                          height
       --scale-bar <A>     A bar this many Angstroms long at the
                           bottom left, or auto for a round length
+      --scale-bar-at <corner>
+                          Where the scale bar goes: a corner, or x,y
+                          as for --legend (implies --scale-bar auto)
 
 Movies:
   -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -1226,8 +1236,9 @@ zdepict -o 4hhb.png 4hhb.cif.gz --label ':HEM' --label '/A:87,58' \
 | `--label '#2'` | each structure where it names [structures](#several-structures) alone: `1HHO` |
 | `--label '/A:87=proximal His'` | the text after `=` in place of the name |
 | `--label '/A:87@2,-1.5'` | the label's middle 2 letter heights right of the residue and 1.5 up |
-| `--legend top-right` | what the colours stand for, in that corner |
+| `--legend top-right` | what the colours stand for, in that corner; `--legend 0.05,0.4` with its top left at those parts of the width and height |
 | `--scale-bar auto` | a bar of a round length at the bottom left; `--scale-bar 20` one 20 A long |
+| `--scale-bar-at top-left` | the scale bar in another corner, or at `x,y` as for `--legend` |
 
 Labels go where they cover as little of the structure and of each other as
 they can, and their leader lines cross no other label where that can be
@@ -1265,11 +1276,17 @@ helped. In an SVG they are text, in groups named `labels`, `legend` and
   none, and a warning says so. Of more than twelve chains, the first
   twelve are listed.
 - The scale bar is along the bottom, at the left unless the legend is in
-  the bottom left corner. Its length is in Angstroms in the plane of the
+  the bottom left corner, or where `--scale-bar-at` puts it (which implies
+  `--scale-bar auto`). Its length is in Angstroms in the plane of the
   picture: a picture has no perspective, so it holds for anything at any
   depth.
+- A place `x,y` is where the top left of the legend's or the scale bar's
+  box goes, as parts of the picture's width and height, each 0 to 1; the
+  box stays inside the picture. In a corner they keep a margin from the
+  sides.
 - Labels, legends and scale bars go on PNG and SVG pictures, `--views`
-  included; a movie and the viewer refuse them for now.
+  included, and into the [viewer](viewer.md#labels-and-2d), which places
+  them as a PNG does; a movie refuses them for now.
 
 </details>
 
@@ -1845,5 +1862,11 @@ it on a structure fetched by its ID: see [Links](viewer.md#links).
   shows. `--no-shadow` unticks its Drop shadow.
 - `--background none` gives the page no background of its own, but a look
   with its own paper keeps it there.
+- `--label`, `--label-size`, `--label-color`, `--legend`, `--scale-bar`
+  and `--scale-bar-at` are drawn over the page's picture.
+- The page fits the picture to the sphere round the structure, so that it
+  keeps its scale as it turns. `--steady` fits a PNG the same way, and
+  the page's Command writes it, so that the command draws what the page
+  shows.
 
 </details>

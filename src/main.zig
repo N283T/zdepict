@@ -348,6 +348,11 @@ const usage =
     \\                          lie over one another; it leaves the room
     \\                          every look needs, so a shot of the whole is
     \\                          a few per cent smaller than without it
+    \\      --steady            Fit the picture to the sphere round the
+    \\                          structure, as the viewer does, rather than
+    \\                          to what is drawn, so that its scale is the
+    \\                          same from any side; the viewer's Command
+    \\                          writes it, to draw what the page shows
     \\      --trim              Make a PNG only as large as what is drawn and
     \\                          its margin; --width and --height are then
     \\                          the most it may be
@@ -375,9 +380,14 @@ const usage =
     \\                          dark background)
     \\      --legend <corner>   What the colours stand for, in a corner:
     \\                          top-left, top-right, bottom-left or
-    \\                          bottom-right
+    \\                          bottom-right; or x,y, each 0 to 1, for
+    \\                          its top left as parts of the width and
+    \\                          height
     \\      --scale-bar <A>     A bar this many Angstroms long at the
     \\                          bottom left, or auto for a round length
+    \\      --scale-bar-at <corner>
+    \\                          Where the scale bar goes: a corner, or x,y
+    \\                          as for --legend (implies --scale-bar auto)
     \\
     \\Movies:
     \\  -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -1079,8 +1089,8 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
         fail(io, "{s}", .{why});
         return Exit.usage_error;
     }
-    if (args.options.annotations.any() and (args.movie != null or args.trajectory != null or args.models or args.view or args.html)) {
-        fail(io, "--label, --legend and --scale-bar are drawn on pictures, PNG or SVG: not yet on a movie or in the viewer", .{});
+    if (args.options.annotations.any() and (args.movie != null or args.trajectory != null or args.models)) {
+        fail(io, "--label, --legend and --scale-bar are drawn on pictures, PNG or SVG, and in the viewer: not yet on a movie", .{});
         return Exit.usage_error;
     }
     if (args.models and args.trajectory != null) {

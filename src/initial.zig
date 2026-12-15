@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const style = @import("zdepict").style;
+const annotate = @import("zdepict").annotate;
 
 pub const Initial = struct {
     /// Name shown for the embedded file.
@@ -139,6 +140,19 @@ pub const Initial = struct {
     /// 0xRRGGBB: the colour behind the molecule; the look's own, or none,
     /// when `null`.
     background: ?u32 = null,
+    /// `--label`, each as its selection, its text (`null` for the name of
+    /// what it names) and its offset (`null` to be placed).
+    labels: []const annotate.Label = &.{},
+    /// `--label-size`; `null` for the size that fits the picture.
+    label_size: ?f32 = null,
+    /// 0xRRGGBB: `--label-color`.
+    label_color: ?u32 = null,
+    /// `--legend`: a corner's name, or `[x, y]`.
+    legend: ?annotate.Place = null,
+    /// `--scale-bar`: Angstroms, 0 for a round length.
+    scale_bar: ?f32 = null,
+    /// `--scale-bar-at`: a corner's name, or `[x, y]`.
+    scale_bar_at: ?annotate.Place = null,
     /// Where `zdepict mcp` takes what the page has to say, as the path of a
     /// server on this computer; empty in every other page.
     assistant: []const u8 = "",
