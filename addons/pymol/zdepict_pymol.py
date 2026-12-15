@@ -18,6 +18,7 @@ for the session) or the ZDEPICT environment variable.
 
 import math
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -132,9 +133,136 @@ class _Shown:
             "atoms.setdefault((chain, resv), []).append((name, elem, color))",
             space={"atoms": self.atoms},
         )
+        # Residues PyMOL does not count as polymer, such as ligands, by
+        # (chain, number, name).
+        self.others = set()
+        cmd.iterate(
+            f"%{name} and not polymer",
+            "others.add((chain, resv, resn))",
+            space={"others": self.others},
+        )
+        # (chain, number) -> PyMOL's secondary structure, H or S.
+        self.ss = {}
+        cmd.iterate(
+            f"%{name} and polymer and name CA and ss H+S",
+            "found[(chain, resv)] = ss",
+            space={"found": self.ss},
+        )
 
     def any(self):
         return bool(self.ribbon or self.atoms)
+
+
+_TOKEN = re.compile(r"'[^']*'|\"[^\"]*\"|\S+")
+
+
+def _fixed_cif(text, shown):
+    """PyMOL's mmCIF made fit for zdepict.
+
+    PyMOL writes a label_seq_id for every residue, ligands included, and
+    zdepict takes a residue with one as part of a polymer chain: it then
+    draws no ligand. Those of residues PyMOL does not count as polymer are
+    written as '.', and an auth_seq_id keeps their number. PyMOL writes no
+    helices and strands either, so its own
+    are added (struct_conf and struct_sheet_range), and zdepict draws the
+    ones PyMOL does.
+    """
+    lines = text.splitlines()
+    out = []
+    names = []
+    in_atoms = False
+    # (chain, number) -> label_asym_id of polymer residues.
+    asyms = {}
+    add_auth = None
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith("_atom_site."):
+            names.append(line.split()[0][len("_atom_site.") :])
+            in_atoms = True
+            out.append(line)
+            i += 1
+            continue
+        if (
+            in_atoms
+            and names
+            and not line.startswith(("_", "#", "loop_"))
+            and line.strip()
+        ):
+            tokens = _TOKEN.findall(line)
+            if len(tokens) == len(names):
+                row = dict(zip(names, tokens))
+                chain = row.get("auth_asym_id", "")
+                seq = row.get("label_seq_id", ".")
+                if add_auth is None:
+                    # The number a selection names a residue by, kept for
+                    # the ligands too.
+                    add_auth = "auth_seq_id" not in names
+                    if add_auth:
+                        out.append("_atom_site.auth_seq_id")
+                if add_auth:
+                    tokens.append(seq)
+                if seq.lstrip("-").isdigit():
+                    key = (chain, int(seq), row.get("label_comp_id", ""))
+                    if key in shown.others:
+                        tokens[names.index("label_seq_id")] = "."
+                    else:
+                        asyms[(chain, int(seq))] = row.get("label_asym_id", chain)
+                line = " ".join(tokens)
+            out.append(line)
+            i += 1
+            continue
+        if in_atoms and (
+            line.startswith(("#", "loop_", "data_"))
+            or (line.startswith("_") and not line.startswith("_atom_site."))
+        ):
+            in_atoms = False
+        out.append(line)
+        i += 1
+
+    helices, strands = [], []
+    for (chain, number), kind in sorted(shown.ss.items()):
+        asym = asyms.get((chain, number))
+        if asym is None:
+            continue
+        runs = helices if kind == "H" else strands
+        last = runs[-1] if runs else None
+        if last and last[0] == asym and last[2] == number - 1 and last[3] == kind:
+            last[2] = number
+        else:
+            runs.append([asym, number, number, kind])
+    if helices:
+        out += ["#", "loop_"]
+        out += [
+            f"_struct_conf.{n}"
+            for n in (
+                "conf_type_id",
+                "id",
+                "beg_label_asym_id",
+                "beg_label_seq_id",
+                "end_label_asym_id",
+                "end_label_seq_id",
+            )
+        ]
+        for k, (asym, first, last, _) in enumerate(helices, start=1):
+            out.append(f"HELX_P HELX_P{k} {asym} {first} {asym} {last}")
+    if strands:
+        out += ["#", "loop_"]
+        out += [
+            f"_struct_sheet_range.{n}"
+            for n in (
+                "sheet_id",
+                "id",
+                "beg_label_asym_id",
+                "beg_label_seq_id",
+                "end_label_asym_id",
+                "end_label_seq_id",
+            )
+        ]
+        for k, (asym, first, last, _) in enumerate(strands, start=1):
+            out.append(f"S{k} 1 {asym} {first} {asym} {last}")
+    out.append("#")
+    return "\n".join(out) + "\n"
 
 
 def _color_options(shown, model, several, sticks):
@@ -261,7 +389,10 @@ def zdepict(
         paths = []
         for i, shown in enumerate(shown_all):
             path = os.path.join(folder, f"model{i + 1}.cif")
-            cmd.save(path, shown.selection, state=-1, format="cif")
+            with open(path, "w") as f:
+                f.write(
+                    _fixed_cif(cmd.get_str("cif", shown.selection, state=-1), shown)
+                )
             paths.append(path)
         out_path = (
             os.path.expanduser(save)

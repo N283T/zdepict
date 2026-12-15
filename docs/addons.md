@@ -45,8 +45,8 @@ zdepict look=sketch, colors=0, options=--outline 3 --no-shadow
 zdepict executable=~/.local/bin/zdepict, look=toon
 ```
 
-It was made with PyMOL 2.5 and also runs in its Python with no window
-(`pymol -cq`).
+It was tried with PyMOL 2.5 (Schrödinger's build) and open-source PyMOL
+3.2, and also runs in PyMOL's Python with no window (`pymol -cq`).
 
 ## What the command takes
 
@@ -93,9 +93,10 @@ can be drawn again, or changed, from a shell.
 - Surfaces, labels, the background and the lighting are not carried over:
   give zdepict's own (`style surface`, `options "--label … --background
   white"`).
-- Helices and strands are ChimeraX's own, which it writes in the file.
-  PyMOL's file has none, so zdepict finds them from the geometry, which
-  can differ a little from PyMOL's.
+- Helices and strands are the program's own: ChimeraX writes them in the
+  file, and the PyMOL add-on adds PyMOL's to the file it writes. A chain
+  the program gives none to gets them from zdepict, found from the
+  geometry.
 - Residues are named by number, so two residues of one chain that differ
   only by an insertion code take one colour.
 - The view applies to PNG. For SVG, run the logged command line with
