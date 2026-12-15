@@ -110,6 +110,65 @@ fn rampLevel(ends: [2][3]u8, color: [4]u8) ?usize {
     return @intFromFloat(@round(t * (ramp_levels - 1)));
 }
 
+/// Whether the translucent `color` is the rim of the letters, `rim`, over
+/// nothing: the soft edge of the rim where the picture has no paper.
+fn isRimEdge(rim: [3]u8, color: [4]u8) bool {
+    if (color[3] == 0 or color[3] == 255) return false;
+    var off: u32 = 0;
+    for (0..3) |k| {
+        const d = @as(i32, color[k]) - @as(i32, rim[k]);
+        off += @intCast(d * d);
+    }
+    return off <= 6 * 6;
+}
+
+/// Evenly spaced levels of alpha of one colour, given palette entries of
+/// their own: the drop shadow (translucent black) and the edge of the
+/// letters' rim over nothing.
+const AlphaRamp = struct {
+    present: [256]bool = @splat(false),
+    lo: usize = 255,
+    hi: usize = 0,
+    distinct: usize = 0,
+    levels: usize = 0,
+    index: [256]u8 = @splat(0),
+
+    fn see(self: *AlphaRamp, alpha: u8) void {
+        if (self.present[alpha]) return;
+        self.present[alpha] = true;
+        self.distinct += 1;
+        self.lo = @min(self.lo, alpha);
+        self.hi = @max(self.hi, alpha);
+    }
+
+    /// Takes at most `most` levels.
+    fn plan(self: *AlphaRamp, most: usize) void {
+        self.levels = @min(self.distinct, most);
+    }
+
+    /// Writes the levels as `rgb` into `palette` from `start` on, and
+    /// which of them each alpha seen is.
+    fn fill(self: *AlphaRamp, palette: [][4]u8, start: usize, rgb: [3]u8) void {
+        const lo = self.lo;
+        const hi = self.hi;
+        const levels = self.levels;
+        for (0..levels) |level| {
+            const alpha = if (levels > 1)
+                lo + (level * (hi - lo) + (levels - 1) / 2) / (levels - 1)
+            else
+                (lo + hi) / 2;
+            palette[start + level] = .{ rgb[0], rgb[1], rgb[2], @intCast(alpha) };
+        }
+        if (levels > 0) for (lo..hi + 1) |alpha| {
+            const level = if (hi > lo and levels > 1)
+                ((alpha - lo) * (levels - 1) + (hi - lo) / 2) / (hi - lo)
+            else
+                0;
+            self.index[alpha] = @intCast(start + level);
+        };
+    }
+};
+
 /// As `reduce`, with the colours that lie between `ramp[0]` and `ramp[1]`
 /// (text in the one colour set on a rim of the other, and its anti-aliased
 /// edge) given evenly spaced entries of their own, so that letters keep
@@ -117,13 +176,17 @@ fn rampLevel(ends: [2][3]u8, color: [4]u8) ?usize {
 pub fn reduceAlong(gpa: Allocator, rgba: []const u8, max_colors: usize, ramp: ?[2][3]u8) Allocator.Error!Result {
     std.debug.assert(max_colors >= 2 and max_colors <= 256);
     const pixel_count = rgba.len / 4;
+    const lettered = ramp != null and max_colors > 32;
 
     // Distinct colours. Fully transparent pixels are one colour whatever
     // their RGB says.
     // Translucent black is the drop shadow, a smooth ramp of alpha that
     // shows every step. It gets palette entries of its own, evenly spaced,
-    // instead of competing with the colours for boxes.
-    var shade_present: [256]bool = @splat(false);
+    // instead of competing with the colours for boxes. So does the soft
+    // edge of the letters' rim where there is no paper under it, which
+    // would otherwise be lumped with a grey of the picture.
+    var shade: AlphaRamp = .{};
+    var rim: AlphaRamp = .{};
     var seen: std.AutoHashMapUnmanaged(u32, u32) = .empty;
     defer seen.deinit(gpa);
     var entries: std.ArrayList(Entry) = .empty;
@@ -132,10 +195,16 @@ pub fn reduceAlong(gpa: Allocator, rgba: []const u8, max_colors: usize, ramp: ?[
         var color: [4]u8 = rgba[i * 4 ..][0..4].*;
         if (color[3] == 0) color = .{ 0, 0, 0, 0 };
         if (isShade(color)) {
-            shade_present[color[3]] = true;
+            shade.see(color[3]);
             continue;
         }
-        if (ramp) |ends| if (rampLevel(ends, color) != null) continue;
+        if (lettered) {
+            if (rampLevel(ramp.?, color) != null) continue;
+            if (isRimEdge(ramp.?[1], color)) {
+                rim.see(color[3]);
+                continue;
+            }
+        }
         const key = std.mem.readInt(u32, &color, .big);
         const slot = try seen.getOrPut(gpa, key);
         if (slot.found_existing) {
@@ -148,18 +217,10 @@ pub fn reduceAlong(gpa: Allocator, rgba: []const u8, max_colors: usize, ramp: ?[
     // Sorting makes the result independent of pixel order.
     std.mem.sort(Entry, entries.items, @as(u2, 0), lessByChannel);
 
-    var shade_lo: usize = 255;
-    var shade_hi: usize = 0;
-    var shade_distinct: usize = 0;
-    for (shade_present, 0..) |present, alpha| {
-        if (!present) continue;
-        shade_distinct += 1;
-        shade_lo = @min(shade_lo, alpha);
-        shade_hi = @max(shade_hi, alpha);
-    }
-    const shade_levels = @min(shade_distinct, @max(max_colors / 8, 1));
-    const ramp_count: usize = if (ramp != null and max_colors > 32) ramp_levels else 0;
-    const color_budget = if (entries.items.len == 0) 0 else @max(max_colors - shade_levels - ramp_count, 1);
+    shade.plan(@max(max_colors / 8, 1));
+    rim.plan(@max(max_colors / 32, 1));
+    const ramp_count: usize = if (lettered) ramp_levels else 0;
+    const color_budget = if (entries.items.len == 0) 0 else @max(max_colors - shade.levels - rim.levels - ramp_count, 1);
 
     var boxes: std.ArrayList(Box) = .empty;
     defer boxes.deinit(gpa);
@@ -193,28 +254,15 @@ pub fn reduceAlong(gpa: Allocator, rgba: []const u8, max_colors: usize, ramp: ?[
         try boxes.append(gpa, Box.measure(entries.items, box.start + cut, box.end));
     }
 
-    const palette = try gpa.alloc([4]u8, boxes.items.len + shade_levels + ramp_count);
+    const palette = try gpa.alloc([4]u8, boxes.items.len + shade.levels + rim.levels + ramp_count);
     errdefer gpa.free(palette);
-    const ramp_start = boxes.items.len + shade_levels;
+    shade.fill(palette, boxes.items.len, .{ 0, 0, 0 });
+    if (lettered) rim.fill(palette, boxes.items.len + shade.levels, ramp.?[1]);
+    const ramp_start = boxes.items.len + shade.levels + rim.levels;
     if (ramp_count > 0) for (0..ramp_levels) |level| {
         const t = @as(f32, @floatFromInt(level)) / (ramp_levels - 1);
         for (0..3) |k| palette[ramp_start + level][k] = @intFromFloat(@round(@as(f32, @floatFromInt(ramp.?[0][k])) + t * (@as(f32, @floatFromInt(ramp.?[1][k])) - @as(f32, @floatFromInt(ramp.?[0][k])))));
         palette[ramp_start + level][3] = 255;
-    };
-    var shade_index: [256]u8 = @splat(0);
-    for (0..shade_levels) |level| {
-        const alpha = if (shade_levels > 1)
-            shade_lo + (level * (shade_hi - shade_lo) + (shade_levels - 1) / 2) / (shade_levels - 1)
-        else
-            (shade_lo + shade_hi) / 2;
-        palette[boxes.items.len + level] = .{ 0, 0, 0, @intCast(alpha) };
-    }
-    if (shade_distinct > 0) for (shade_lo..shade_hi + 1) |alpha| {
-        const level = if (shade_hi > shade_lo)
-            ((alpha - shade_lo) * (shade_levels - 1) + (shade_hi - shade_lo) / 2) / (shade_hi - shade_lo)
-        else
-            0;
-        shade_index[alpha] = @intCast(boxes.items.len + level);
     };
     for (boxes.items, 0..) |box, b| {
         var sum: [4]u64 = @splat(0);
@@ -234,13 +282,19 @@ pub fn reduceAlong(gpa: Allocator, rgba: []const u8, max_colors: usize, ramp: ?[
         var color: [4]u8 = rgba[i * 4 ..][0..4].*;
         if (color[3] == 0) color = .{ 0, 0, 0, 0 };
         if (isShade(color)) {
-            indices[i] = shade_index[color[3]];
+            indices[i] = shade.index[color[3]];
             continue;
         }
-        if (ramp_count > 0) if (rampLevel(ramp.?, color)) |level| {
-            indices[i] = @intCast(ramp_start + level);
-            continue;
-        };
+        if (lettered) {
+            if (rampLevel(ramp.?, color)) |level| {
+                indices[i] = @intCast(ramp_start + level);
+                continue;
+            }
+            if (isRimEdge(ramp.?[1], color)) {
+                indices[i] = rim.index[color[3]];
+                continue;
+            }
+        }
         indices[i] = @intCast(seen.get(std.mem.readInt(u32, &color, .big)).?);
     }
     return .{ .palette = palette, .indices = indices };
@@ -287,4 +341,23 @@ test "a shadow ramp keeps evenly spaced levels" {
     }
     // 8 levels over 59 steps of alpha: no pixel is more than 5 off.
     try std.testing.expect(worst <= 5);
+}
+
+test "the edge of the letters' rim over nothing keeps its colour" {
+    // Letters in dark grey on a white rim, over nothing, among many greys
+    // of the picture: the rim's translucent edge stays white.
+    // Eight levels over 100 steps of alpha: none more than 8 off.
+    const ink = [3]u8{ 0x22, 0x22, 0x22 };
+    const white = [3]u8{ 255, 255, 255 };
+    var pixels: [400 * 4]u8 = undefined;
+    for (0..300) |i| pixels[i * 4 ..][0..4].* = .{ @truncate(i), @truncate(i), @truncate(i / 2), @truncate(100 + i % 100) };
+    for (300..400) |i| pixels[i * 4 ..][0..4].* = .{ 255, 255, 255, @intCast(i - 290) };
+    var result = try reduceAlong(std.testing.allocator, &pixels, 256, .{ ink, white });
+    defer result.deinit(std.testing.allocator);
+    for (300..400) |i| {
+        const entry = result.palette[result.indices[i]];
+        try std.testing.expectEqual(white, entry[0..3].*);
+        const wanted: i32 = @intCast(i - 290);
+        try std.testing.expect(@abs(@as(i32, entry[3]) - wanted) <= 8);
+    }
 }

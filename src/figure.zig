@@ -153,7 +153,7 @@ pub fn compose(gpa: Allocator, tiles: []const zdepict.Image, layout: Layout, pap
             @memcpy(rgba[((top + y) * width + left) * 4 ..][0..source.len], source);
         }
     }
-    var out: zdepict.Image = .{ .width = layout.width, .height = layout.height, .rgba = rgba, .style = tiles[0].style, .look = tiles[0].look, .scale = tiles[0].scale, .lettering = tiles[0].lettering };
+    var out: zdepict.Image = .{ .width = layout.width, .height = layout.height, .rgba = rgba, .style = tiles[0].style, .look = tiles[0].look, .scale = tiles[0].scale, .lettering = letteringOf(tiles) };
     const given = letters orelse return out;
     var over: overlay.Overlay = .init(gpa);
     defer over.deinit();
@@ -169,6 +169,14 @@ pub fn compose(gpa: Allocator, tiles: []const zdepict.Image, layout: Layout, pap
         out.lettering = .{ ink, paper orelse ink };
     }
     return out;
+}
+
+/// The colours of the letters drawn over the tiles, for the palette to
+/// keep: those of the first tile that has letters (a label, a legend or a
+/// scale bar), whichever panel that is.
+fn letteringOf(tiles: []const zdepict.Image) ?[2]Rgb {
+    for (tiles) |tile| if (tile.lettering) |l| return l;
+    return null;
 }
 
 /// Writes the figure as an SVG of the panels' own SVGs in `panels`, each in
@@ -335,4 +343,16 @@ test "tiles are laid out in their panels, and the letters painted over them" {
         if (out.rgba[(y * 104 + x) * 4] < 100) dark += 1;
     };
     try std.testing.expect(dark > 5);
+}
+
+test "the letters of any panel are kept, not only those of the first" {
+    const gpa = std.testing.allocator;
+    var pixels: [4 * 4 * 4]u8 = @splat(255);
+    const plain: zdepict.Image = .{ .width = 4, .height = 4, .rgba = &pixels, .style = .cartoon, .look = .toon };
+    var lettered = plain;
+    lettered.lettering = .{ .{ 0x22, 0x22, 0x22 }, .{ 255, 255, 255 } };
+    const layout = Layout.of(3, 3, .{ null, null }, 4).?;
+    var out = try compose(gpa, &.{ plain, plain, lettered }, layout, null, &.{ null, null, null }, null);
+    defer out.deinit(gpa);
+    try std.testing.expectEqual(lettered.lettering, out.lettering);
 }
