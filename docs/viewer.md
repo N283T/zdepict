@@ -146,7 +146,7 @@ does so for every setting and leaves the view.
   where `--waters-where`, Buried waters only `--waters-buried`.
 - **Look**: the looks, each shown on crambin, and the sliders of Outline
   (Outline, Detail, Ink tint) and Shading (Light, Gloss, Shade, Fog, and
-  Fill with the chalk and neon looks) with the drop shadow. Outline
+  Fill with the chalk, neon and cyber looks) with the drop shadow. Outline
   colour is `--outline-color`. Picking a look sets the sliders to its own
   values, as Preset does; a slider that does nothing in the look is
   greyed.
@@ -268,9 +268,9 @@ with several models gets a player.
 
 - The moving picture is drawn with WebGL 2, at full size and in the same
   look. The two agree but for the glow of `neon`, which is close. The
-  pixel look, glass in the sticker look, `chalk` and `neon` with Fill
-  below full, and a browser without WebGL 2 get a small stretched draft
-  instead. The Drop shadow box turns off the drop shadow and the contact
+  pixel and cyber looks, glass in the sticker look, `chalk` and `neon`
+  with Fill below full, and a browser without WebGL 2 get a small
+  stretched draft instead. The Drop shadow box turns off the drop shadow and the contact
   shadows alike.
 - A click on a residue or ligand names it (`LYS 139 · chain C`) and
   highlights it; a click on nothing clears that. What is seen at that

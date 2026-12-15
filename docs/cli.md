@@ -64,7 +64,8 @@ Output:
       --background <hex>  Background colour such as '#ffffff', or
                           'none' for a transparent one in every look
                           (default: transparent, or the look's own
-                          paper for blueprint, chalk, neon and hatch)
+                          paper for blueprint, chalk, neon, cyber and
+                          hatch)
 
 What to draw:
       --assembly <id>     Draw this biological assembly instead of the
@@ -398,11 +399,12 @@ Movies:
 
 PNG only:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
-                          blueprint, chalk, neon, sticker, silhouette
-                          or pixel (default: auto; toon for cartoons,
-                          flat otherwise). sticker adds a white
-                          border around the whole shape; silhouette
-                          is flat shapes. These two apply to SVG too.
+                          blueprint, chalk, neon, cyber, sticker,
+                          silhouette or pixel (default: auto; toon for
+                          cartoons, flat otherwise). sticker adds a
+                          white border around the whole shape;
+                          silhouette is flat shapes. These two apply
+                          to SVG too.
       --outline <px>      Ink width; 0 for none (default: the look's own,
                           1.4 for most)
       --outline-color <hex>
@@ -427,8 +429,8 @@ PNG only:
                           pixels wide, and widen it with the picture;
                           the dots of comic and the lines of hatch
                           grow with it
-      --fill <0-8>        How heavily the chalk and neon looks fill
-                          their shapes, as a multiple of their own
+      --fill <0-8>        How heavily the chalk, neon and cyber looks
+                          fill their shapes, as a multiple of their own
                           (default: 1); 2 is clearly brighter
       --dots <0.2-5>      Multiply the size of the dots of the comic
                           look, apart from --contrast (default: 1)
@@ -461,8 +463,9 @@ PNG only:
                           Also by chain, as --chain-color names them,
                           such as 'A=30,B=120' ('*' every chain not
                           named)
-      --glow <0-8>        Reach of the glow of the neon look, as a
-                          multiple of its own; 0 is none (default: 1)
+      --glow <0-8>        Reach of the glow of the neon and cyber looks,
+                          as a multiple of their own; 0 is none
+                          (default: 1)
       --no-shadow         No drop shadow
       --occlusion <0-3>   Contact shadows: darkens what lies behind its
                           surroundings; 0 for none (default: 1)
@@ -1283,6 +1286,7 @@ helped. In an SVG they are text, in groups named `labels`, `legend` and
 | `blueprint` | White line on drafting blue, over a grid. |
 | `chalk` | Coloured chalk on a blackboard. |
 | `neon` | Glowing outlines on black; use `--colors 0`. |
+| `cyber` | A hologram on a display: glowing outlines, lit rims, scan lines and colour fringes over a grid. |
 | `pixel` | Pixel art, large square pixels and 28 colours. |
 | `sticker` | A die-cut sticker inside a white border, for slides and icons. |
 | `silhouette` | Flat shapes, each its plain colour with ink around it. |
@@ -1302,7 +1306,7 @@ A look is a preset, and these options adjust it:
 | `--contrast` | Depth of the shading by light. |
 | `--gloss` | The highlight. |
 | `--saturation` | Strength of colour; 0 is grey. |
-| `--fill` | How heavily `chalk` and `neon` fill their shapes. |
+| `--fill` | How heavily `chalk`, `neon` and `cyber` fill their shapes. |
 | `--fog`, `--occlusion`, `--no-shadow` | The same in every look. |
 
 So `--look toon --contrast 0 --gloss 0 --detail 2` is flat colour with
@@ -1325,14 +1329,21 @@ many lines, and `--look soft --gloss 2` is shiny.
   smooth path per body in the mean of its colours (a surface of
   haemoglobin is six paths, under 50 kB); `--outline` sets the line's
   width.
-- `hatch`, `blueprint`, `chalk` and `neon` bring their own background.
-  `--background` replaces it and `--background none` leaves it out; the
-  glow of `neon` is then translucent light, made for a dark backdrop.
+- `hatch`, `blueprint`, `chalk`, `neon` and `cyber` bring their own
+  background. `--background` replaces it and `--background none` leaves
+  it out; the glow of `neon` and `cyber` is then translucent light, made
+  for a dark backdrop.
+- `cyber` draws the structure as a hologram: a dim fill whose rims are
+  lit where the surface turns away, outlines that glow as in `neon`,
+  scan lines across the picture, red and blue pulled a little apart, and
+  a grid with corner marks on dark blue (the grid and marks are part of
+  its background). `--fill` and `--glow` act as in `neon`; `--gloss`
+  sets the rims' light. `--colors 0` gives a smooth glow.
 - `--outline` is 1.4 for most looks, 2.1 for `comic`.
 - `--outline-color` is untinted and takes the place of the look's ink and
   `--ink-tint`. In `hatch` the lines take it too unless `--hatch-color` is
   given; `--glass-ink` is over it for glass.
-- `--contrast` acts in `toon`, `flat`, `soft`, `sketch`, `comic`, `neon`,
+- `--contrast` acts in `toon`, `flat`, `soft`, `sketch`, `comic`, `neon`, `cyber`,
   `pixel` and `sticker`. In `toon`, `sticker` and `pixel` the darkest tone
   is black from about 3.
 - `--saturation`: `sketch`, `hatch` and `chalk` are pale by design and

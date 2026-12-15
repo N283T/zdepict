@@ -184,6 +184,7 @@ shot look-hatch.png 4hhb --look hatch
 shot look-blueprint.png 4hhb --look blueprint
 shot look-chalk.png 4hhb --look chalk
 shot look-neon.png 4hhb --look neon
+shot look-cyber.png 4hhb --look cyber
 shot look-sticker.png 4hhb --look sticker
 shot look-silhouette.png 4hhb --look silhouette
 shot look-pixel.png 4hhb --look pixel
@@ -197,6 +198,7 @@ shot mix-residues-sticker.png 1ubq --style residues --look sticker
 shot mix-backbone-chalk.png 1aon --style backbone --look chalk
 shot mix-surface-soft.png 1gfl --style surface --look soft
 shot mix-putty-sketch.png 1mbn --style putty --look sketch
+shot mix-sticks-cyber.png 1hsg --style sticks --look cyber
 
 section "Colour" "What the colours stand for. Without \`--color\` several chains are coloured by chain and one chain as a rainbow."
 shot color-chain.png 4hhb --color chain

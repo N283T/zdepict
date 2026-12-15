@@ -32,8 +32,10 @@ How it is drawn: line, light and paper. `toon` is the default for cartoons, `fla
 <tr><td><code>4hhb --look toon</code></td><td><code>4hhb --look flat</code></td><td><code>4hhb --look soft</code></td><td><code>4hhb --look sketch</code></td></tr>
 <tr><td width="25%"><img src="gallery/look-comic.png" alt="4hhb --look comic"></td><td width="25%"><img src="gallery/look-hatch.png" alt="4hhb --look hatch"></td><td width="25%"><img src="gallery/look-blueprint.png" alt="4hhb --look blueprint"></td><td width="25%"><img src="gallery/look-chalk.png" alt="4hhb --look chalk"></td></tr>
 <tr><td><code>4hhb --look comic</code></td><td><code>4hhb --look hatch</code></td><td><code>4hhb --look blueprint</code></td><td><code>4hhb --look chalk</code></td></tr>
-<tr><td width="25%"><img src="gallery/look-neon.png" alt="4hhb --look neon"></td><td width="25%"><img src="gallery/look-sticker.png" alt="4hhb --look sticker"></td><td width="25%"><img src="gallery/look-silhouette.png" alt="4hhb --look silhouette"></td><td width="25%"><img src="gallery/look-pixel.png" alt="4hhb --look pixel"></td></tr>
-<tr><td><code>4hhb --look neon</code></td><td><code>4hhb --look sticker</code></td><td><code>4hhb --look silhouette</code></td><td><code>4hhb --look pixel</code></td></tr>
+<tr><td width="25%"><img src="gallery/look-neon.png" alt="4hhb --look neon"></td><td width="25%"><img src="gallery/look-cyber.png" alt="4hhb --look cyber"></td><td width="25%"><img src="gallery/look-sticker.png" alt="4hhb --look sticker"></td><td width="25%"><img src="gallery/look-silhouette.png" alt="4hhb --look silhouette"></td></tr>
+<tr><td><code>4hhb --look neon</code></td><td><code>4hhb --look cyber</code></td><td><code>4hhb --look sticker</code></td><td><code>4hhb --look silhouette</code></td></tr>
+<tr><td width="25%"><img src="gallery/look-pixel.png" alt="4hhb --look pixel"></td><td width="25%"></td><td width="25%"></td><td width="25%"></td></tr>
+<tr><td><code>4hhb --look pixel</code></td><td></td><td></td><td></td></tr>
 </table>
 
 ## Looks on other styles
@@ -45,6 +47,8 @@ A look goes with any style.
 <tr><td><code>1crn --style atoms --look comic</code></td><td><code>1igt --style surface --look hatch</code></td><td><code>1bna --style sticks --look neon</code></td><td><code>6vxx --style surface --look blueprint</code></td></tr>
 <tr><td width="25%"><img src="gallery/mix-residues-sticker.png" alt="1ubq --style residues --look sticker"></td><td width="25%"><img src="gallery/mix-backbone-chalk.png" alt="1aon --style backbone --look chalk"></td><td width="25%"><img src="gallery/mix-surface-soft.png" alt="1gfl --style surface --look soft"></td><td width="25%"><img src="gallery/mix-putty-sketch.png" alt="1mbn --style putty --look sketch"></td></tr>
 <tr><td><code>1ubq --style residues --look sticker</code></td><td><code>1aon --style backbone --look chalk</code></td><td><code>1gfl --style surface --look soft</code></td><td><code>1mbn --style putty --look sketch</code></td></tr>
+<tr><td width="25%"><img src="gallery/mix-sticks-cyber.png" alt="1hsg --style sticks --look cyber"></td><td width="25%"></td><td width="25%"></td><td width="25%"></td></tr>
+<tr><td><code>1hsg --style sticks --look cyber</code></td><td></td><td></td><td></td></tr>
 </table>
 
 ## Colour
