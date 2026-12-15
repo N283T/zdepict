@@ -1,8 +1,9 @@
 //! Pictures shown in a terminal, the best way it has: an image through the
 //! kitty graphics protocol, iTerm2's inline images or sixel, else the
-//! pixels as Unicode half blocks in colour, else the `ascii` look in ANSI
-//! colour. Which one a terminal has is told from its environment, as no
-//! terminal is asked; `--terminal` names one instead.
+//! picture as lines of Unicode Braille dots in colour (`braille.zig`), else
+//! the `ascii` look in ANSI colour; half blocks, the pixels two to a
+//! character, when asked for. Which one a terminal has is told from its
+//! environment, as no terminal is asked; `--terminal` names one instead.
 //!
 //! The protocols, as written here:
 //!
@@ -99,8 +100,18 @@ pub fn detect(environ: *const std.process.Environ.Map) Mode {
             (if (term) |t| std.mem.indexOf(u8, t, "sixel") != null else false)) return .sixel;
     }
     if (truecolor or eql(program, "iTerm.app") or eql(program, "WezTerm") or eql(program, "vscode") or
-        environ.get("WT_SESSION") != null or environ.get("KITTY_WINDOW_ID") != null) return .blocks;
+        environ.get("WT_SESSION") != null or environ.get("KITTY_WINDOW_ID") != null) return .braille;
     return .ascii;
+}
+
+/// Whether the terminal's background is dark, from `COLORFGBG` (as rxvt,
+/// Konsole and iTerm2 set it: the foreground and background colour
+/// numbers, such as `15;0`) where it is set, else dark, as most are.
+pub fn isDark(environ: *const std.process.Environ.Map) bool {
+    const text = environ.get("COLORFGBG") orelse return true;
+    const last = std.mem.lastIndexOfScalar(u8, text, ';') orelse return true;
+    const background = std.fmt.parseInt(u8, text[last + 1 ..], 10) catch return true;
+    return !(background == 7 or background >= 9);
 }
 
 /// The colour a terminal is written in: none where `NO_COLOR` is set or
@@ -335,8 +346,8 @@ test "the terminal is told from its environment" {
         .{ .kitty, &.{.{ "TERM", "xterm-ghostty" }} },
         .{ .iterm, &.{ .{ "TERM_PROGRAM", "iTerm.app" }, .{ "TERM", "xterm-256color" } } },
         .{ .sixel, &.{.{ "TERM", "foot" }} },
-        .{ .blocks, &.{ .{ "TERM", "xterm-256color" }, .{ "COLORTERM", "truecolor" } } },
-        .{ .blocks, &.{ .{ "KITTY_WINDOW_ID", "1" }, .{ "TMUX", "/tmp/x" } } },
+        .{ .braille, &.{ .{ "TERM", "xterm-256color" }, .{ "COLORTERM", "truecolor" } } },
+        .{ .braille, &.{ .{ "KITTY_WINDOW_ID", "1" }, .{ "TMUX", "/tmp/x" } } },
         .{ .ascii, &.{.{ "TERM", "xterm-256color" }} },
         .{ .ascii, &.{.{ "TERM", "dumb" }} },
     };
@@ -348,6 +359,18 @@ test "the terminal is told from its environment" {
     var plain = try testEnv(&.{ .{ "NO_COLOR", "1" }, .{ "COLORTERM", "truecolor" } });
     defer plain.deinit();
     try std.testing.expectEqual(TextColor.none, colorOf(&plain));
+}
+
+test "a light background is told from COLORFGBG" {
+    var env = try testEnv(&.{.{ "COLORFGBG", "0;15" }});
+    defer env.deinit();
+    try std.testing.expect(!isDark(&env));
+    var dark = try testEnv(&.{.{ "COLORFGBG", "15;default;0" }});
+    defer dark.deinit();
+    try std.testing.expect(isDark(&dark));
+    var unset = try testEnv(&.{});
+    defer unset.deinit();
+    try std.testing.expect(isDark(&unset));
 }
 
 test "kitty and iTerm2 escapes carry the PNG whole" {

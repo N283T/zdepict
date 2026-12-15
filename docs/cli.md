@@ -38,10 +38,12 @@ it. The options that say how to draw are where it starts from.
 
 zdepict show draws the input in the terminal, sized to it: as an image
 where the terminal shows images (kitty, Ghostty, iTerm2, WezTerm, or
-sixel), else in coloured half blocks, else in characters (--look
-ascii). An input that is no file but a PDB ID, such as 4hhb, is
-fetched from RCSB. Without --output, a picture written to a terminal
-is shown the same way.
+sixel), else as coloured lines of Braille dots, else in characters
+(--look ascii). An input that is no file but a PDB ID, such as 4hhb,
+is fetched from RCSB. Without --output, a picture written to a
+terminal is shown the same way. zdepict show -i draws it in Braille
+over the whole terminal, to turn with the arrow keys (or h j k l),
+roll with , and ., zoom with + and -, reset with r and quit with q.
 
 zdepict figure lays several pictures out as the panels of one figure,
 PNG or SVG, each with its letter: an input given alone is drawn with
@@ -94,10 +96,14 @@ Output:
                           paper for blueprint, chalk, neon, cyber,
                           hatch and ascii)
       --terminal <mode>   How show draws in the terminal: auto, kitty,
-                          iterm, sixel, blocks or ascii (default:
-                          auto, the best the terminal is known to
-                          have from TERM, TERM_PROGRAM and the like).
-                          NO_COLOR leaves ascii uncoloured.
+                          iterm, sixel, braille, blocks (half blocks)
+                          or ascii (default: auto, the best the
+                          terminal is known to have from TERM,
+                          TERM_PROGRAM and the like). NO_COLOR leaves
+                          ascii uncoloured; COLORFGBG tells braille a
+                          light background.
+  -i, --interactive       With show: turn and zoom the picture with
+                          keys until q (Braille, macOS and Linux)
 
 What to draw:
       --assembly <id>     Draw this biological assembly instead of the
@@ -2137,6 +2143,7 @@ of the `ascii` look.
 zdepict show 1crn.cif.gz
 zdepict show 4hhb
 zdepict show --style surface --terminal blocks 4hhb
+zdepict show -i 4hhb
 ```
 
 An input that is no file but a PDB ID, such as `4hhb`, is fetched from
@@ -2152,7 +2159,8 @@ It is shown the best way the terminal has, told from its environment:
 | `kitty` | A PNG through the kitty graphics protocol. | kitty (`KITTY_WINDOW_ID`, `TERM=xterm-kitty`), Ghostty, Konsole. |
 | `iterm` | A PNG as an inline image of iTerm2. | iTerm2 (`TERM_PROGRAM=iTerm.app`, `LC_TERMINAL=iTerm2`), WezTerm. |
 | `sixel` | The pixels as sixel. | foot, mlterm, contour, a `TERM` that names sixel. |
-| `blocks` | Unicode half blocks, two pixels to a character, in colour. | A terminal with 24-bit colour (`COLORTERM=truecolor`), and within tmux or screen, which an image would need passing through. |
+| `braille` | Lines of Unicode Braille dots, eight to a character, in colour: the chains along their middle, ligands as sticks, nearer things brighter. | A terminal with 24-bit colour (`COLORTERM=truecolor`), and within tmux or screen, which an image would need passing through. |
+| `blocks` | Unicode half blocks, two pixels to a character, in colour: the shaded picture, as for a surface. | Only when named. |
 | `ascii` | The `ascii` look in ANSI colour. | Any other terminal, and `--look ascii`. |
 
 The picture fills the width of the terminal and its height less two
@@ -2160,6 +2168,12 @@ lines, and is cut to what is drawn (`--trim`); the size is the terminal's
 own (TIOCGWINSZ), else `COLUMNS` and `LINES`, else 80 by 24. The image
 modes take the size of a character in pixels from the terminal where it
 says, else 10 by 20. Every option that says how to draw applies.
+
+`zdepict show -i` draws in Braille over the whole terminal and waits for
+keys: the arrow keys (or `h` `j` `k` `l`, `w` `a` `s` `d`) turn the
+structure 10 degrees, `,` and `.` roll it, `+` and `-` zoom, `r` goes
+back to the start and `q` (or Escape, or Ctrl-C) quits, leaving the
+terminal as it was. It runs on macOS and Linux.
 
 <details><summary>More on the terminal</summary>
 
@@ -2173,7 +2187,15 @@ says, else 10 by 20. Every option that says how to draw applies.
 - The kitty image is sent in chunks of 4096 characters of base64 with
   `a=T,f=100,q=2` and its width in columns (`c=`); iTerm2's is one
   `ESC ] 1337 ; File=inline=1` with its width in columns. Sixel leaves
-  the background where nothing is drawn, as half blocks do.
+  the background where nothing is drawn, as half blocks and Braille do.
+- Braille draws the scene of the SVG painter as lines one dot wide, with
+  a depth buffer, so what is nearer is kept where lines cross; a
+  character takes the colour of its nearest dot. Far things dim toward
+  the background; where `COLORFGBG` names a light background (such as
+  `0;15`) they fade toward white instead.
+- With `-i`, the picture keeps the scale of its first drawing as it
+  turns, so that it does not grow and shrink, until the terminal changes
+  size.
 - `NO_COLOR` turns the colour of `ascii` off, and `auto` then writes
   `ascii`.
 

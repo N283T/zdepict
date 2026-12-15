@@ -21,7 +21,7 @@ grep -q '46 of 46 residue pairs' "$out/two.txt" || { echo "a structure does not 
 "$bin" "$in" --label ':10=Ile10' --scale-bar 5 -o "$out/labels.svg"
 grep -q '>Ile10</text>' "$out/labels.svg" && grep -q '>5 Å</text>' "$out/labels.svg" || { echo "labels.svg has no labels" >&2; exit 1; }
 # The ascii look as pixels, as copyable SVG text and as text; shown in a
-# terminal as characters and as an image of the kitty protocol.
+# terminal as characters, as Braille and as an image of the kitty protocol.
 "$bin" "$in" --look ascii -o "$out/ascii.png"
 "$bin" "$in" --look ascii -o "$out/ascii.svg"
 "$bin" "$in" --ascii-columns 60 -o "$out/ascii.txt"
@@ -33,6 +33,8 @@ COLUMNS=80 LINES=24 "$bin" show "$in" --terminal ascii > "$out/show.txt"
 grep -q "$(printf '\033')\[38;" "$out/show.txt" || { echo "show --terminal ascii wrote no colour" >&2; exit 1; }
 COLUMNS=80 LINES=24 "$bin" show "$in" --terminal kitty > "$out/kitty.txt"
 head -c 12 "$out/kitty.txt" | grep -q "_Ga=T,f=100" || { echo "show --terminal kitty wrote no kitty image" >&2; exit 1; }
+COLUMNS=80 LINES=24 COLORTERM=truecolor "$bin" show "$in" --terminal braille > "$out/braille.txt"
+LC_ALL=C grep -q "$(printf '\342')[$(printf '\240-\243')]" "$out/braille.txt" || { echo "show --terminal braille wrote no Braille" >&2; exit 1; }
 "$bin" figure "$in" --panel "$in --look comic --rotate 0,90,0" --same-scale --size 85mm --dpi 300 -o "$out/figure.png"
 "$bin" figure "$in" --panel "$in --style surface" --letters '(a)' --size 85mm -o "$out/figure.svg"
 grep -q 'width="85.01mm"' "$out/figure.svg" && grep -q '<g id="panel-b">' "$out/figure.svg" && grep -q '>(b)</text>' "$out/figure.svg" || { echo "figure.svg has no panels" >&2; exit 1; }
