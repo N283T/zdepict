@@ -151,6 +151,7 @@ fn tuning(look: style.Look) Tuning {
         .blueprint => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 0.9 },
         .chalk => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.4 },
         .neon => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0 },
+        .cyber => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 0.9 },
         // No shade and no ink within a body: ink only where bodies meet.
         .silhouette => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 1e6, .ink_full = 2e6, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.2 },
         .sticker => .{ .ao_small = 0.25, .ao_large = 0.35, .ao_limit = 0.36, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.3 },
@@ -360,6 +361,7 @@ pub fn defaultBackground(look: style.Look) ?Rgb {
         .blueprint => .{ 0x1c, 0x4a, 0x86 },
         .chalk => .{ 0x26, 0x34, 0x2d },
         .neon => .{ 0x06, 0x07, 0x0f },
+        .cyber => cyber_paper,
         .hatch => .{ 0xf4, 0xef, 0xe3 },
         else => null,
     };
@@ -377,7 +379,45 @@ fn stickerBorder(cover: f32) f32 {
 }
 
 fn isDark(look: style.Look) bool {
-    return look == .blueprint or look == .chalk or look == .neon;
+    return look == .blueprint or look == .chalk or look == .neon or look == .cyber;
+}
+
+/// The looks whose ink glows.
+fn glows(look: style.Look) bool {
+    return look == .neon or look == .cyber;
+}
+
+/// The dark blue display `cyber` is shown on.
+pub const cyber_paper: Rgb = .{ 0x05, 0x0a, 0x16 };
+
+/// The colour of the grid, the corner marks and the rim light of `cyber`.
+const cyber_cyan: [3]f32 = .{ 0x2e, 0xe6, 0xff };
+
+/// The period of the scan lines of `cyber` in a picture this many pixels
+/// high, in pixels, before the floor a small picture has.
+pub const cyber_scan_share = 0.0045;
+
+/// How far `cyber` pulls red and blue apart, as a share of the picture's
+/// width, before the floor of one pixel.
+pub const cyber_fringe_share = 0.0013;
+
+/// How much of a row of `cyber` its scan line darkens, by where it lies
+/// in its period: the lower third of the period is dimmed.
+fn scanLine(y: f32, period: f32) f32 {
+    const at = phase(y, period);
+    return 1 - 0.42 * smoothstep(0.58, 0.68, at) * (1 - smoothstep(0.92, 1.0, at));
+}
+
+/// The corner marks of `cyber`'s frame, as a share of a pixel covered:
+/// an L at each corner of the picture, set in from its edges.
+fn cornerMark(x: f32, y: f32, w: f32, h: f32, line: f32) f32 {
+    const short = @min(w, h);
+    const inset = 0.035 * short;
+    const arm = 0.07 * short;
+    const dx = @min(x - inset, w - inset - x);
+    const dy = @min(y - inset, h - inset - y);
+    if (dx < 0 or dy < 0 or dx > arm or dy > arm) return 0;
+    return if (dx < line or dy < line) 1 else 0;
 }
 
 /// A repeatable value in 0..1 for a pixel: the grain of chalk.
@@ -648,6 +688,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const dot_cell = (options.dot_cell orelse @max(4.0, dot_cell_share * out_w_f)) * std.math.clamp(options.dot_scale, 0.2, 5) * ss_f;
     const hatch_gap = (options.hatch_gap orelse @max(3.5, hatch_gap_share * out_w_f)) * std.math.clamp(options.hatch_scale, 0.2, 5) * ss_f;
     const grid_minor = @max(8.0, @round(0.02 * out_w_f)) * ss_f;
+    const scan_period = @max(3.0, @round(cyber_scan_share * @as(f32, @floatFromInt(out_h))));
     const dot_turn = std.math.degreesToRadians(options.dot_angle);
     const dot_cos = @cos(dot_turn);
     const dot_sin = @sin(dot_turn);
@@ -706,6 +747,11 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                 .neon => for (0..3) |k| {
                     c[k] = src[k] + (255 - src[k]) * 0.30;
                 },
+                // Light the colour of what it outlines, leaning to cyan.
+                .cyber => for (0..3) |k| {
+                    const lit = src[k] + (255 - src[k]) * 0.40;
+                    c[k] = lit + (cyber_cyan[k] - lit) * 0.25;
+                },
                 .chalk => for (0..3) |k| {
                     c[k] = src[k] + (255 - src[k]) * 0.62;
                 },
@@ -717,10 +763,10 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
         }
     };
 
-    // Neon: the ink glows. The glow is the ink's own colour, blurred.
+    // Neon and cyber: the ink glows. The glow is the ink's own colour, blurred.
     var glow: [3][]f32 = .{ &.{}, &.{}, &.{} };
     defer for (glow) |channel| gpa.free(channel);
-    if (look == .neon and !empty and options.glow > 0) {
+    if (glows(look) and !empty and options.glow > 0) {
         const raw = try gpa.alloc(f32, n);
         defer gpa.free(raw);
         const radius = @max(2, @as(usize, @intFromFloat(0.006 * width_f * options.glow)));
@@ -921,12 +967,26 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 }
                             },
                             .neon => lit = @min((0.10 + 0.07 * smoothstep(0.24, 0.30, lambert) + 0.08 * smoothstep(0.66, 0.72, lambert)) * options.fill, 1),
+                            .cyber => {
+                                // A hologram: a dim fill, lit where the
+                                // surface turns away from the eye (its
+                                // rim), and crossed by the scan lines.
+                                const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
+                                for (0..3) |k| base[k] = std.math.clamp(grey + (base[k] - grey) * 1.35, 0, 255);
+                                const rim = std.math.pow(f32, 1 - std.math.clamp(normal[2], 0, 1), 2.5);
+                                lit = @min((0.11 + 0.06 * smoothstep(0.24, 0.30, lambert) + 0.08 * smoothstep(0.66, 0.72, lambert)) * options.fill, 1);
+                                lit *= scanLine(yf / ss_f, scan_period);
+                                // The rim's light is added after the
+                                // contrast, as the highlight is.
+                                highlight = 0.70 * rim;
+                                for (0..3) |k| base[k] += (cyber_cyan[k] - base[k]) * 0.15 * rim;
+                            },
                         }
                         lit = @max(1 - (1 - lit) * options.contrast, 0);
                         highlight = @min(highlight * options.gloss, 1);
                         // The contact shade of `hatch` is in its lines,
                         // and of `comic` mostly in its dots.
-                        const shaded: f32 = @max(if (look == .hatch or (look == .comic and options.dots_pure)) 1 else if (look == .comic) 1 - 0.5 * occlusion else if (dark and look != .neon) 1 - 0.5 * occlusion else 1 - occlusion, 0);
+                        const shaded: f32 = @max(if (look == .hatch or (look == .comic and options.dots_pure)) 1 else if (look == .comic) 1 - 0.5 * occlusion else if (dark and !glows(look)) 1 - 0.5 * occlusion else 1 - occlusion, 0);
                         // The lines of `hatch` take the colour of what
                         // they lie on, as an outline does.
                         const line_ink: [3]f32 = if (lines == 0)
@@ -947,7 +1007,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         const crease = if (look == .hatch and options.hatch_invert and options.ink == null and !fine) hatch_paper else ink_here;
                         for (0..3) |k| {
                             c[k] = base[k] * lit * shaded;
-                            c[k] += (255 - c[k]) * highlight;
+                            c[k] += ((if (look == .cyber) base[k] + (255 - base[k]) * 0.35 else 255) - c[k]) * highlight;
                             c[k] += (far[k] - c[k]) * fog;
                             if (lines > 0) c[k] += (line_ink[k] - c[k]) * lines;
                             const faded = crease[k] + (far[k] - crease[k]) * fog * 0.8;
@@ -971,6 +1031,9 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         }
                         if (background != null) {
                             var lift: f32 = 0;
+                            // What the lift brightens toward.
+                            var toward: [3]f32 = .{ 255, 255, 255 };
+                            var dim: f32 = 1;
                             if (look == .blueprint) {
                                 // Drafting grid: every fifth line is heavier.
                                 const gx = phase(xf, grid_minor) * grid_minor;
@@ -979,10 +1042,24 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 const mx = phase(xf, grid_minor * 5) * grid_minor * 5;
                                 const my = phase(yf, grid_minor * 5) * grid_minor * 5;
                                 if (mx < ss_f or my < ss_f) lift = 0.14;
+                            } else if (look == .cyber) {
+                                // A display's grid, its corner marks and
+                                // its scan lines.
+                                toward = cyber_cyan;
+                                const cell = grid_minor * 2;
+                                const gx = phase(xf, cell) * cell;
+                                const gy = phase(yf, cell) * cell;
+                                if (gx < ss_f or gy < ss_f) lift = 0.07;
+                                // A small cross in the middle of each cell.
+                                const cx = @abs(gx - cell * 0.5);
+                                const cy = @abs(gy - cell * 0.5);
+                                if ((cx < 0.5 * ss_f and cy < 2.5 * ss_f) or (cy < 0.5 * ss_f and cx < 2.5 * ss_f)) lift = 0.18;
+                                lift = @max(lift, 0.8 * cornerMark(xf, yf, @floatFromInt(w), @floatFromInt(h), 1.5 * ss_f));
+                                dim = scanLine(yf / ss_f, scan_period);
                             }
                             for (0..3) |k| {
-                                var c = paper[k] * (1 - shade);
-                                c += (255 - c) * @max(lift, border);
+                                var c = paper[k] * (1 - shade) * dim;
+                                c += (toward[k] - c) * @max(lift, border);
                                 rgb[k] = c + (ink_here[k] - c) * e;
                             }
                             alpha = 1;
@@ -1026,7 +1103,35 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
             out[o + 3] = @intFromFloat(std.math.clamp(@round(coverage * 255), 0, 255));
         }
     }
+    if (look == .cyber and !empty) try fringe(gpa, out, out_w, out_h);
     return out;
+}
+
+/// The colour fringes of `cyber`: red is moved right and blue left, as a
+/// display whose colours are out of register. Alpha is the most any of
+/// the three has, so that the fringes show over transparency too.
+fn fringe(gpa: Allocator, pixels: []u8, width: usize, height: usize) Allocator.Error!void {
+    const shift: usize = @intFromFloat(@max(1, @round(cyber_fringe_share * @as(f32, @floatFromInt(width)))));
+    if (shift >= width) return;
+    const row = try gpa.alloc(u8, width * 4);
+    defer gpa.free(row);
+    for (0..height) |y| {
+        const line = pixels[y * width * 4 ..][0 .. width * 4];
+        @memcpy(row, line);
+        for (0..width) |x| {
+            const from = [3]usize{ x -| shift, x, @min(x + shift, width - 1) };
+            var alpha: f32 = 0;
+            var premultiplied: [3]f32 = undefined;
+            for (0..3) |k| {
+                const at = from[k] * 4;
+                const a: f32 = @floatFromInt(row[at + 3]);
+                premultiplied[k] = @as(f32, @floatFromInt(row[at + k])) * a;
+                alpha = @max(alpha, a);
+            }
+            for (0..3) |k| line[x * 4 + k] = if (alpha > 0) @intFromFloat(std.math.clamp(@round(premultiplied[k] / alpha), 0, 255)) else 0;
+            line[x * 4 + 3] = @intFromFloat(alpha);
+        }
+    }
 }
 
 test "the comic look's dots are clear on lit faces and grow into the shadow" {
@@ -1323,4 +1428,29 @@ test "the comic look's dots cover as much of their cells as the tone says" {
     try std.testing.expect(comicRadius(0.9) > 0.5);
     try std.testing.expect(comicRadius(0.99) < std.math.sqrt1_2);
     try std.testing.expectApproxEqAbs(@as(f32, std.math.sqrt1_2), comicRadius(1), 1e-4);
+}
+
+test "cyber pulls red right and blue left, over transparency too" {
+    var pixels: [40]u8 = @splat(0);
+    @memset(pixels[5 * 4 ..][0..4], 255);
+    try fringe(std.testing.allocator, &pixels, 10, 1);
+    try std.testing.expectEqualSlices(u8, &.{ 0, 255, 0, 255 }, pixels[5 * 4 ..][0..4]);
+    try std.testing.expectEqualSlices(u8, &.{ 255, 0, 0, 255 }, pixels[6 * 4 ..][0..4]);
+    try std.testing.expectEqualSlices(u8, &.{ 0, 0, 255, 255 }, pixels[4 * 4 ..][0..4]);
+    try std.testing.expectEqual(@as(u8, 0), pixels[3 * 4 + 3]);
+}
+
+test "cyber marks the corners of its display and glows" {
+    var target = try Target.init(std.testing.allocator, 300, 300);
+    defer target.deinit(std.testing.allocator);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 12);
+    target.sphere(.{ 0, 0, 0 }, 1, .{ 200, 100, 50 }, 1);
+    const pixels = try finish(std.testing.allocator, &target, .{ .look = .cyber, .supersample = 3 });
+    defer std.testing.allocator.free(pixels);
+    const corner = pixels[(4 * 100 + 4) * 4 ..][0..4];
+    try std.testing.expect(corner[3] == 255);
+    try std.testing.expect(corner[2] > cyber_paper[2] + 80);
+    // The middle of the sphere is a dim fill, its rim lit.
+    const middle = pixels[(50 * 100 + 50) * 4 ..][0..4];
+    try std.testing.expect(@as(u32, middle[0]) + middle[1] + middle[2] < 3 * 120);
 }

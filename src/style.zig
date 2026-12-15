@@ -66,6 +66,9 @@ pub const Look = enum {
     chalk,
     /// Glowing outlines on black.
     neon,
+    /// A hologram on a display: glowing outlines and lit rims over dim
+    /// fills, scan lines, colour fringes and a grid on dark blue.
+    cyber,
     /// A die-cut sticker: bright cel shading and bold ink inside a white
     /// border that follows the silhouette and closes its small gaps.
     sticker,

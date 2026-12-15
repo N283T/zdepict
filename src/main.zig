@@ -67,7 +67,8 @@ const usage =
     \\      --background <hex>  Background colour such as '#ffffff', or
     \\                          'none' for a transparent one in every look
     \\                          (default: transparent, or the look's own
-    \\                          paper for blueprint, chalk, neon and hatch)
+    \\                          paper for blueprint, chalk, neon, cyber and
+    \\                          hatch)
     \\
     \\What to draw:
     \\      --assembly <id>     Draw this biological assembly instead of the
@@ -401,11 +402,12 @@ const usage =
     \\
     \\PNG only:
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
-    \\                          blueprint, chalk, neon, sticker, silhouette
-    \\                          or pixel (default: auto; toon for cartoons,
-    \\                          flat otherwise). sticker adds a white
-    \\                          border around the whole shape; silhouette
-    \\                          is flat shapes. These two apply to SVG too.
+    \\                          blueprint, chalk, neon, cyber, sticker,
+    \\                          silhouette or pixel (default: auto; toon for
+    \\                          cartoons, flat otherwise). sticker adds a
+    \\                          white border around the whole shape;
+    \\                          silhouette is flat shapes. These two apply
+    \\                          to SVG too.
     \\      --outline <px>      Ink width; 0 for none (default: the look's own,
     \\                          1.4 for most)
     \\      --outline-color <hex>
@@ -430,8 +432,8 @@ const usage =
     \\                          pixels wide, and widen it with the picture;
     \\                          the dots of comic and the lines of hatch
     \\                          grow with it
-    \\      --fill <0-8>        How heavily the chalk and neon looks fill
-    \\                          their shapes, as a multiple of their own
+    \\      --fill <0-8>        How heavily the chalk, neon and cyber looks
+    \\                          fill their shapes, as a multiple of their own
     \\                          (default: 1); 2 is clearly brighter
     \\      --dots <0.2-5>      Multiply the size of the dots of the comic
     \\                          look, apart from --contrast (default: 1)
@@ -464,8 +466,9 @@ const usage =
     \\                          Also by chain, as --chain-color names them,
     \\                          such as 'A=30,B=120' ('*' every chain not
     \\                          named)
-    \\      --glow <0-8>        Reach of the glow of the neon look, as a
-    \\                          multiple of its own; 0 is none (default: 1)
+    \\      --glow <0-8>        Reach of the glow of the neon and cyber looks,
+    \\                          as a multiple of their own; 0 is none
+    \\                          (default: 1)
     \\      --no-shadow         No drop shadow
     \\      --occlusion <0-3>   Contact shadows: darkens what lies behind its
     \\                          surroundings; 0 for none (default: 1)
