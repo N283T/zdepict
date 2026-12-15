@@ -90,6 +90,28 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addAnonymousImport("viewer.wasm.gz", .{ .root_source_file = zipped });
     b.installArtifact(exe);
 
+    // `zig build lib`: the program as a shared library with a C ABI
+    // (`capi.zig`), for the Python package. It runs the program's own code,
+    // options and all, so it needs what the program needs.
+    const lib = b.addLibrary(.{
+        .name = "zdepict",
+        .linkage = .dynamic,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/capi.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "zdepict", .module = mod },
+                .{ .name = "build_options", .module = options.createModule() },
+                .{ .name = "ztraj-io", .module = ztraj.module("ztraj-io") },
+                .{ .name = "zchem", .module = zchem.module("zchem") },
+            },
+        }),
+    });
+    lib.root_module.addAnonymousImport("viewer.wasm.gz", .{ .root_source_file = zipped });
+    const lib_step = b.step("lib", "Build the shared library for the Python package");
+    lib_step.dependOn(&b.addInstallArtifact(lib, .{}).step);
+
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
     b.step("run", "Run zdepict").dependOn(&run_cmd.step);
@@ -100,4 +122,7 @@ pub fn build(b: *std.Build) void {
     // The program's own tests.
     const exe_tests = b.addTest(.{ .root_module = exe.root_module });
     test_step.dependOn(&b.addRunArtifact(exe_tests).step);
+    // The shared library's, which runs the program in memory.
+    const lib_tests = b.addTest(.{ .root_module = lib.root_module });
+    test_step.dependOn(&b.addRunArtifact(lib_tests).step);
 }

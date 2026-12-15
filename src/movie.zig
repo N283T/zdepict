@@ -36,6 +36,7 @@
 const std = @import("std");
 const zdepict = @import("zdepict");
 const ztraj = @import("ztraj-io");
+const console = @import("console.zig");
 
 const Allocator = std.mem.Allocator;
 const structure = zdepict.structure;
@@ -608,7 +609,7 @@ const Sink = struct {
         if (request.output) |output| {
             try std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = output, .data = bytes });
         } else {
-            try std.Io.File.stdout().writeStreamingAll(self.io, bytes);
+            try console.out(self.io, bytes);
         }
     }
 

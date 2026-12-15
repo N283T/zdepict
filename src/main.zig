@@ -12,6 +12,7 @@ const terminal = @import("terminal.zig");
 const fetch = @import("fetch.zig");
 const figure = @import("figure.zig");
 const cli = @import("cli.zig");
+const console = @import("console.zig");
 const Args = cli.Args;
 const apply = cli.apply;
 const settle = cli.settle;
@@ -22,7 +23,7 @@ const badColor = cli.badColor;
 const one_color = cli.one_color;
 const color_lists = cli.color_lists;
 
-const usage =
+pub const usage =
     \\Usage: zdepict [options] <input>...
     \\       zdepict view [options] [<input>]
     \\       zdepict show [options] <input>
@@ -613,10 +614,10 @@ const usage =
     \\
 ;
 
-const Exit = struct {
-    const success: u8 = 0;
-    const failure: u8 = 1;
-    const usage_error: u8 = 2;
+pub const Exit = struct {
+    pub const success: u8 = 0;
+    pub const failure: u8 = 1;
+    pub const usage_error: u8 = 2;
 };
 
 /// What `-v` says of where the secondary structure came from.
@@ -630,7 +631,7 @@ fn ssWord(summary: zdepict.Summary) []const u8 {
 fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
     var buffer: [1024]u8 = undefined;
     const text = std.fmt.bufPrint(&buffer, "zdepict: " ++ format ++ "\n", args) catch "zdepict: error (the message was too long to print)\n";
-    std.Io.File.stderr().writeStreamingAll(io, text) catch {};
+    console.err(io, text);
 }
 
 /// The input's file name without its directory and without the extensions
@@ -1412,7 +1413,7 @@ pub fn main(init: std.process.Init) !u8 {
 }
 
 /// What the arguments ask for, once they are read.
-fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args, environ: *const std.process.Environ.Map) !u8 {
+pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args, environ: *const std.process.Environ.Map) !u8 {
     if (args.input_list) |list_path| {
         const text = std.Io.Dir.cwd().readFileAlloc(io, list_path, arena, .limited(1 << 30)) catch |err| {
             fail(io, "cannot read {s}: {s}", .{ list_path, @errorName(err) });
@@ -1529,7 +1530,7 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
         // A picture for a terminal is shown there, not written as bytes.
         const places = args.where != null or args.where_centroid != null or args.where_copies != null or args.where_b != null;
         if (args.output == null and args.format == null and args.views == null and !args.list and !places and
-            (std.Io.File.stdout().isTty(io) catch false)) return showInTerminal(io, gpa, args, others, environ);
+            console.isTty(io)) return showInTerminal(io, gpa, args, others, environ);
         return single(io, gpa, args, others);
     };
 
@@ -1798,7 +1799,7 @@ fn emit(io: std.Io, args: *const Args, bytes: []const u8) !u8 {
             return Exit.failure;
         };
     } else {
-        try std.Io.File.stdout().writeStreamingAll(io, bytes);
+        try console.out(io, bytes);
     }
     return Exit.success;
 }
@@ -1981,13 +1982,13 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
             return Exit.failure;
         };
     } else {
-        try std.Io.File.stdout().writeStreamingAll(io, out.written());
+        try console.out(io, out.written());
     }
     warnCut(io, stem(path), summary);
     warnCoords(io, stem(path), summary);
     warnLegend(io, stem(path), summary);
     if (args.verbose and args.views == null) report(io, stem(path), summary, out.written().len);
-    if (places.written().len > 0) try std.Io.File.stdout().writeStreamingAll(io, places.written());
+    if (places.written().len > 0) try console.out(io, places.written());
     return Exit.success;
 }
 

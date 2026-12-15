@@ -1,0 +1,5 @@
+# Built by hatch_build.py from the Zig sources.
+src/zdepict/libzdepict.*
+src/zdepict/zdepict.dll
+.venv/
+dist/
