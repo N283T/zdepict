@@ -313,6 +313,14 @@ const usage =
     \\                          (implies --upright)
     \\      --rotate <x,y,z>    Turn the automatic view by these degrees about
     \\                          the picture's x, y and z axes, in that order
+    \\      --camera <list>     Give the view outright instead of the automatic
+    \\                          one: 13 numbers, the rows of a rotation (the
+    \\                          picture's x, y and z axes in the structure's
+    \\                          coordinates), the point at the picture's
+    \\                          middle and the pixels per Angstrom, such as
+    \\                          1,0,0,0,1,0,0,0,1,10,5,20,8. The add-ons for
+    \\                          ChimeraX and PyMOL write it; --rotate, --zoom
+    \\                          and --pan apply after it (PNG)
     \\      --views <list>      Draw several views in one go, all at one
     \\                          scale: front, right, back, left, top,
     \\                          bottom or corner; six for the first six;

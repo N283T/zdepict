@@ -112,7 +112,7 @@ pub const valued = [_][]const u8{
     "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",     "--altloc",
     "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",    "--outline-color",
     "--center-on",    "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",        "--with",
-    "--label",        "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",
+    "--label",        "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",   "--camera",
 };
 
 /// The options whose value is one colour.
@@ -524,6 +524,17 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         }
         if (parts.next() != null) return false;
         o.turn = zdepict.turnFromDegrees(degrees);
+    } else if (eql(u8, name, "--camera")) {
+        var numbers: [13]f32 = undefined;
+        var parts = std.mem.splitScalar(u8, value, ',');
+        for (&numbers) |*n| {
+            const part = parts.next() orelse return false;
+            n.* = std.fmt.parseFloat(f32, std.mem.trim(u8, part, " ")) catch return false;
+        }
+        if (parts.next() != null) return false;
+        const camera = zdepict.Camera.fromNumbers(numbers) orelse return false;
+        if (camera.scale > 1000) return false;
+        o.camera = camera;
     } else if (eql(u8, name, "--views")) {
         if (!views.valid(value)) return false;
         args.views = value;
@@ -918,7 +929,7 @@ pub const not_in_viewer = [_][]const u8{
     "--width",       "--height",   "--hydrogens",     "--element-color", "--smooth",     "--lengthwise",  "--scale",
     "--keep-frame",  "--trim",     "--trim-margin",   "--models",        "--fps",        "--first",       "--last",
     "--stride",      "--no-align", "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
-    "--hatch-lines", "--glow",     "--supersample",   "--colors",        "--views",      "--columns",
+    "--hatch-lines", "--glow",     "--supersample",   "--colors",        "--views",      "--columns",     "--camera",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {
@@ -1070,6 +1081,19 @@ test "a link carries the labels, the legend and the scale bar to the page" {
     try std.json.Stringify.value(link.initial, .{}, &out.writer);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "\"scale_bar_at\":\"top-left\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "\"legend\":[0.1") != null);
+}
+
+test "--camera takes thirteen numbers and refuses a mirror" {
+    const args = try std.testing.allocator.create(Args);
+    defer std.testing.allocator.destroy(args);
+    args.* = .{};
+    try std.testing.expect(apply(args, "--camera", "1,0,0,0,1,0,0,0,1,10,5,20,8"));
+    const camera = args.options.camera.?;
+    try std.testing.expectEqual(@as(f32, 8), camera.scale);
+    try std.testing.expectEqual(@as(f32, 20), camera.center[2]);
+    try std.testing.expect(!apply(args, "--camera", "1,0,0,0,1,0,0,0,-1,10,5,20,8"));
+    try std.testing.expect(!apply(args, "--camera", "1,0,0,0,1,0,0,0,1,10,5,20"));
+    try std.testing.expect(!apply(args, "--camera", "1,0,0,0,1,0,0,0,1,10,5,20,8,1"));
 }
 
 test "a link with a bad value, an unknown option or an open quote is refused" {
