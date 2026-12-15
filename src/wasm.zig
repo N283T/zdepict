@@ -145,6 +145,9 @@ const Slot = enum(usize) {
     water_scale,
     /// Degrees; the page writes 45 for the usual angle.
     hatch_angle,
+    /// The width of a character of the ascii look, in pixels; 0 for its
+    /// own.
+    ascii_cell,
     zoom,
     pan_x,
     pan_y,
@@ -1072,6 +1075,7 @@ fn options(width: u32, height: u32) zdepict.Options {
         .height = height,
         .background = if (int(.has_background) != 0) rgbOf(bg) else null,
         .outline = float(.outline, 0),
+        .ascii_cell = if (float(.ascii_cell, 0) > 0) float(.ascii_cell, 0) else zdepict.ascii.default_cell,
         .shadow = int(.shadow) != 0,
         .fog = float(.fog, 0),
         .occlusion = float(.occlusion, 0),

@@ -6,20 +6,30 @@
 const std = @import("std");
 const font = @import("font_data.zig");
 
+/// The letters of Noto Sans Mono, each as wide as the others: the
+/// characters of the `ascii` look.
+pub const mono = @import("font_mono_data.zig");
+
 const Allocator = std.mem.Allocator;
 pub const Rgb = [3]u8;
 
 /// The letter for `code`, or `?` where the font has none.
 fn glyphOf(code: u21) *const font.Glyph {
+    return glyphIn(font, code);
+}
+
+/// The letter for `code` in `face` (`font_data` or `mono`), or `?` where
+/// it has none.
+fn glyphIn(comptime face: type, code: u21) *const face.Glyph {
     var low: usize = 0;
-    var high: usize = font.glyphs.len;
+    var high: usize = face.glyphs.len;
     while (low < high) {
         const mid = (low + high) / 2;
-        const g = &font.glyphs[mid];
+        const g = &face.glyphs[mid];
         if (g.code == code) return g;
         if (g.code < code) low = mid + 1 else high = mid;
     }
-    return glyphOf('?');
+    return glyphIn(face, '?');
 }
 
 /// The code points of `text`, read as UTF-8; a byte that is not one is
@@ -111,14 +121,24 @@ pub const Path = struct {
     /// The outlines of `text` set at `size`, its baseline starting at
     /// (`x`, `y`).
     pub fn text(self: *Path, gpa: Allocator, string: []const u8, x: f32, y: f32, size: f32) Allocator.Error!void {
-        const k = size / font.units_per_em;
+        return self.textIn(font, gpa, string, x, y, size);
+    }
+
+    /// The outlines of `text` set in Noto Sans Mono at `size`, as `text`
+    /// sets them in Noto Sans.
+    pub fn monoText(self: *Path, gpa: Allocator, string: []const u8, x: f32, y: f32, size: f32) Allocator.Error!void {
+        return self.textIn(mono, gpa, string, x, y, size);
+    }
+
+    fn textIn(self: *Path, comptime face: type, gpa: Allocator, string: []const u8, x: f32, y: f32, size: f32) Allocator.Error!void {
+        const k = size / face.units_per_em;
         // Curves are cut into pieces about a pixel long.
         const pieces: usize = std.math.clamp(@as(usize, @intFromFloat(size / 6)), 2, 12);
         var pen = x;
         var codes: Codes = .{ .bytes = string };
         while (codes.next()) |code| {
-            const g = glyphOf(code);
-            const ops = font.ops[g.start .. g.start + g.len];
+            const g = glyphIn(face, code);
+            const ops = face.ops[g.start .. g.start + g.len];
             var i: usize = 0;
             var last: [2]f32 = .{ 0, 0 };
             while (i < ops.len) {

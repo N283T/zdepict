@@ -1,11 +1,16 @@
-"""Writes src/font_data.zig, the outlines of the letters zdepict draws text
-with in a PNG, from Noto Sans (SIL Open Font License 1.1).
+"""Writes the outlines of the letters zdepict draws text with in a PNG, from
+Noto Sans and Noto Sans Mono (SIL Open Font License 1.1).
 
-    uv run --with fonttools scripts/font.py NotoSans-VariableFont_wdth,wght.ttf
+    uv run --with fonttools scripts/font.py NotoSans-VariableFont_wdth,wght.ttf \
+        NotoSansMono-VariableFont_wdth,wght.ttf
 
-The font is https://github.com/notofonts/latin-greek-cyrillic (version
-2.013), set at weight 500 and full width. Only the letters a label is likely
-to need are kept: printable ASCII, the Greek letters, and a few signs.
+The fonts are from https://github.com/notofonts/latin-greek-cyrillic (Noto
+Sans version 2.013, Noto Sans Mono version 2.014), set at weight 500 and
+full width. src/font_data.zig has Noto Sans, for labels: only the letters a
+label is likely to need are kept, printable ASCII, the Greek letters and a
+few signs. src/font_mono_data.zig has Noto Sans Mono, for the characters of
+the ascii look: printable ASCII alone. The second font may be left out, and
+then only the first file is written.
 """
 
 import subprocess
@@ -16,12 +21,13 @@ from fontTools.pens.basePen import BasePen
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
-TEXT = (
+SANS_TEXT = (
     "".join(chr(c) for c in range(0x20, 0x7F))
     + "Å°±×–—′″·…"
     + "".join(chr(c) for c in range(0x391, 0x3AA) if c != 0x3A2)
     + "".join(chr(c) for c in range(0x3B1, 0x3CA))
 )
+MONO_TEXT = "".join(chr(c) for c in range(0x20, 0x7F))
 
 MOVE, LINE, QUAD, CLOSE = 0, 1, 2, 3
 
@@ -49,16 +55,16 @@ class Recorder(BasePen):
         self.ops.append(CLOSE)
 
 
-def main() -> None:
+def write(font_path: str, text: str, out_name: str, header: list[str]) -> None:
     font = instancer.instantiateVariableFont(
-        TTFont(sys.argv[1]), {"wght": 500, "wdth": 100}
+        TTFont(font_path), {"wght": 500, "wdth": 100}
     )
     cmap = font.getBestCmap()
     glyph_set = font.getGlyphSet()
     metrics = font["hmtx"].metrics
     glyphs = []
     ops = []
-    for code in sorted({ord(c) for c in TEXT}):
+    for code in sorted({ord(c) for c in text}):
         name = cmap.get(code)
         if name is None:
             raise SystemExit(f"the font has no U+{code:04X}")
@@ -68,11 +74,7 @@ def main() -> None:
         ops += pen.ops
     head = font["head"]
     os2 = font["OS/2"]
-    out = [
-        "//! The letters of Noto Sans Medium that text is drawn with in a PNG.",
-        "//! Written by scripts/font.py; do not edit. Noto Sans is Copyright 2022",
-        "//! The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic),",
-        "//! under the SIL Open Font License 1.1 (see THIRD_PARTY_NOTICES.md).",
+    out = header + [
         "",
         f"pub const units_per_em = {head.unitsPerEm};",
         f"pub const ascent = {os2.sTypoAscender};",
@@ -99,10 +101,37 @@ def main() -> None:
     for i in range(0, len(ops), 20):
         out.append("    " + ", ".join(str(v) for v in ops[i : i + 20]) + ",")
     out += ["};", ""]
-    path = Path(__file__).resolve().parent.parent.joinpath("src/font_data.zig")
+    path = Path(__file__).resolve().parent.parent.joinpath("src", out_name)
     path.write_text("\n".join(out))
     # zig fmt lines the numbers up in columns.
     subprocess.run(["zig", "fmt", str(path)], check=True)
+
+
+def main() -> None:
+    write(
+        sys.argv[1],
+        SANS_TEXT,
+        "font_data.zig",
+        [
+            "//! The letters of Noto Sans Medium that text is drawn with in a PNG.",
+            "//! Written by scripts/font.py; do not edit. Noto Sans is Copyright 2022",
+            "//! The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic),",
+            "//! under the SIL Open Font License 1.1 (see THIRD_PARTY_NOTICES.md).",
+        ],
+    )
+    if len(sys.argv) > 2:
+        write(
+            sys.argv[2],
+            MONO_TEXT,
+            "font_mono_data.zig",
+            [
+                "//! The letters of Noto Sans Mono Medium that the ascii look is drawn",
+                "//! with in a PNG. Written by scripts/font.py; do not edit. Noto Sans Mono",
+                "//! is Copyright 2022 The Noto Project Authors",
+                "//! (https://github.com/notofonts/latin-greek-cyrillic), under the SIL Open",
+                "//! Font License 1.1 (see THIRD_PARTY_NOTICES.md).",
+            ],
+        )
 
 
 if __name__ == "__main__":

@@ -10,6 +10,22 @@ const Initial = @import("initial.zig").Initial;
 
 pub const max_chain_colors = 4096;
 
+/// How a picture is shown in a terminal (`--terminal`, see `terminal.zig`).
+pub const Terminal = enum {
+    /// The best the terminal has, told from its environment.
+    auto,
+    /// An image through the kitty graphics protocol.
+    kitty,
+    /// An inline image of iTerm2.
+    iterm,
+    /// An image as sixel.
+    sixel,
+    /// Unicode half blocks in colour.
+    blocks,
+    /// The `ascii` look in ANSI colour.
+    ascii,
+};
+
 pub const Args = struct {
     inputs: std.ArrayList([]const u8) = .empty,
     output: ?[]const u8 = null,
@@ -22,6 +38,10 @@ pub const Args = struct {
     view: bool = false,
     /// `zdepict mcp`: the viewer, driven by an AI assistant as well.
     mcp: bool = false,
+    /// `zdepict show`: the picture in the terminal.
+    show: bool = false,
+    /// How a picture is shown in the terminal; `null` is `auto`.
+    terminal: ?Terminal = null,
     verbose: bool = false,
     /// Write what the entry holds instead of a picture.
     list: bool = false,
@@ -98,21 +118,22 @@ pub const Args = struct {
 };
 
 pub const valued = [_][]const u8{
-    "-o",             "--output",          "--format",         "--width",            "--height",         "--background",     "--style",
-    "--color",        "--palette",         "--ligands",        "--links",            "--smooth",         "--look",           "--outline",
-    "--fog",          "--supersample",     "--assembly",       "--colors",           "--rotate",         "--zoom",           "--component",
-    "--pan",          "--out-dir",         "--inputs",         "-j",                 "--jobs",           "-t",               "--trajectory",
-    "--fps",          "--first",           "--last",           "--stride",           "--frames",         "--smooth-frames",  "--occlusion",
-    "--chain-color",  "--ligand-carbon",   "--helix",          "--nucleic",          "--chain-style",    "--chain-ids",      "--pocket",
-    "--sticks",       "--paint",           "--ink-tint",       "--detail",           "--contrast",       "--gloss",          "--glow",
-    "--saturation",   "--scale",           "--element-color",  "--see-through",      "--within",         "--fill",           "--glass",
-    "--hide-ligands", "--solid",           "--along",          "--upright-axis",     "--ligand-color",   "--ligand-scale",   "--over",
-    "--trim-margin",  "--where",           "--where-centroid", "--where-copies",     "--where-b",        "--glass-shade",    "--glass-rim",
-    "--glass-ink",    "--glass-rim-color", "--over-color",     "--over-scale",       "--backbone-scale", "--surface-smooth", "--dots",
-    "--hatch-lines",  "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",     "--altloc",
-    "--water-scale",  "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",    "--outline-color",
-    "--center-on",    "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",        "--with",
-    "--label",        "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",   "--camera",
+    "-o",              "--output",          "--format",         "--width",            "--height",         "--background",     "--style",
+    "--color",         "--palette",         "--ligands",        "--links",            "--smooth",         "--look",           "--outline",
+    "--fog",           "--supersample",     "--assembly",       "--colors",           "--rotate",         "--zoom",           "--component",
+    "--pan",           "--out-dir",         "--inputs",         "-j",                 "--jobs",           "-t",               "--trajectory",
+    "--fps",           "--first",           "--last",           "--stride",           "--frames",         "--smooth-frames",  "--occlusion",
+    "--chain-color",   "--ligand-carbon",   "--helix",          "--nucleic",          "--chain-style",    "--chain-ids",      "--pocket",
+    "--sticks",        "--paint",           "--ink-tint",       "--detail",           "--contrast",       "--gloss",          "--glow",
+    "--saturation",    "--scale",           "--element-color",  "--see-through",      "--within",         "--fill",           "--glass",
+    "--hide-ligands",  "--solid",           "--along",          "--upright-axis",     "--ligand-color",   "--ligand-scale",   "--over",
+    "--trim-margin",   "--where",           "--where-centroid", "--where-copies",     "--where-b",        "--glass-shade",    "--glass-rim",
+    "--glass-ink",     "--glass-rim-color", "--over-color",     "--over-scale",       "--backbone-scale", "--surface-smooth", "--dots",
+    "--hatch-lines",   "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",     "--altloc",
+    "--water-scale",   "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",    "--outline-color",
+    "--center-on",     "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",        "--with",
+    "--label",         "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",   "--camera",
+    "--ascii-columns", "--terminal",
 };
 
 /// The options whose value is one colour.
@@ -538,6 +559,12 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--views")) {
         if (!views.valid(value)) return false;
         args.views = value;
+    } else if (eql(u8, name, "--ascii-columns")) {
+        const n = std.fmt.parseInt(u32, value, 10) catch return false;
+        if (n < 8 or n > 2000) return false;
+        o.columns = n;
+    } else if (eql(u8, name, "--terminal")) {
+        args.terminal = std.meta.stringToEnum(Terminal, value) orelse return false;
     } else if (eql(u8, name, "--columns")) {
         const n = std.fmt.parseInt(usize, value, 10) catch return false;
         if (n < 1 or n > views.max_views) return false;
@@ -879,8 +906,10 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             }
         } else if (arg.len > 1 and arg[0] == '-') {
             return .{ .usage = try std.fmt.allocPrint(arena, "unknown option: {s}", .{arg}) };
-        } else if (!args.view and args.inputs.items.len == 0 and eql(u8, arg, "view")) {
+        } else if (!args.view and !args.show and args.inputs.items.len == 0 and eql(u8, arg, "view")) {
             args.view = true;
+        } else if (!args.view and !args.show and args.inputs.items.len == 0 and eql(u8, arg, "show")) {
+            args.show = true;
         } else if (at == 0 and eql(u8, arg, "mcp")) {
             args.mcp = true;
         } else {
@@ -921,15 +950,17 @@ pub const about_files = [_][]const u8{
     "--version",
     "-v",
     "--verbose",
+    "--terminal",
 };
 
 /// Options the viewer page does not take: a link leaves them out and says
 /// so.
 pub const not_in_viewer = [_][]const u8{
-    "--width",       "--height",   "--hydrogens",     "--element-color", "--smooth",     "--lengthwise",  "--scale",
-    "--keep-frame",  "--trim",     "--trim-margin",   "--models",        "--fps",        "--first",       "--last",
-    "--stride",      "--no-align", "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
-    "--hatch-lines", "--glow",     "--supersample",   "--colors",        "--views",      "--columns",     "--camera",
+    "--width",         "--height",   "--hydrogens",     "--element-color", "--smooth",     "--lengthwise",  "--scale",
+    "--keep-frame",    "--trim",     "--trim-margin",   "--models",        "--fps",        "--first",       "--last",
+    "--stride",        "--no-align", "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
+    "--hatch-lines",   "--glow",     "--supersample",   "--colors",        "--views",      "--columns",     "--camera",
+    "--ascii-columns",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {

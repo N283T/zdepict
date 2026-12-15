@@ -75,6 +75,11 @@ pub const Look = enum {
     /// Flat shapes: every body in its plain colour, with ink only around
     /// it. As SVG, a few smooth paths.
     silhouette,
+    /// Characters, as text art: tone from a ramp of characters, edges
+    /// drawn with `- _ / | \`, each in the colour of what it covers (see
+    /// `ascii.zig`). A PNG sets them in Noto Sans Mono, an SVG as rows of
+    /// text that can be copied, and the text format writes them as text.
+    ascii,
 };
 
 pub const ColorBy = enum {

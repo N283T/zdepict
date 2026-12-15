@@ -43,8 +43,11 @@ pub const annotate = @import("annotate.zig");
 pub const overlay = @import("overlay.zig");
 pub const lettering = @import("text.zig");
 pub const layout = @import("layout.zig");
+pub const ascii = @import("ascii.zig");
 
-pub const Format = enum { svg, png };
+/// What a picture is written as. `text` is the characters of the `ascii`
+/// look, whatever look is asked for.
+pub const Format = enum { svg, png, text };
 
 /// Where the secondary structure drawn comes from (`--ss`).
 pub const SsSource = enum {
@@ -263,6 +266,15 @@ pub const Options = struct {
     colors: u32 = 256,
     /// Labels, a legend and a scale bar drawn over the picture.
     annotations: annotate.Asked = .{},
+    /// Columns of characters of the `ascii` look; `null` is one for every
+    /// `ascii_cell` pixels of the width. The rows follow from the
+    /// height, a cell being twice as high as it is wide.
+    columns: ?u32 = null,
+    /// The width of a character of the `ascii` look, in pixels, where
+    /// `columns` is not given.
+    ascii_cell: f32 = ascii.default_cell,
+    /// How the `text` format writes colour.
+    text_color: ascii.TextColor = .none,
 };
 
 pub const Summary = struct {
@@ -1421,6 +1433,14 @@ fn outlineFor(options: Options, look: style.Look) f32 {
     return (options.outline orelse own) * grow;
 }
 
+/// The width of a character of the `ascii` look in pixels: with
+/// `scale_lines` that of a picture 800 pixels wide widened as the outline
+/// is.
+fn asciiCellFor(options: Options) f32 {
+    const grow: f32 = if (options.scale_lines) @as(f32, @floatFromInt(options.width)) / 800 else 1;
+    return options.ascii_cell * grow;
+}
+
 /// The cell of the dot screen of `comic` in pixels: the one asked for, with
 /// `scale_lines` that of a picture 800 pixels wide widened as the outline
 /// is, else (`null`) the look's own. The three differ where the picture is
@@ -1441,7 +1461,7 @@ fn hatchGapFor(options: Options) ?f32 {
 /// one that does not depend on the picture's width and the share of the
 /// width that does.
 fn roomOf(options: Options, look: style.Look, cell: u32) [2]f32 {
-    const shadow = options.shadow and look != .pixel;
+    const shadow = options.shadow and look != .pixel and look != .ascii;
     // A kept frame leaves the same room in every look, with a shadow or
     // without, and its lines to the margin: pictures in it lie one over
     // another.
@@ -1472,6 +1492,7 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
         out.outline = outlineFor(options, look);
         out.dot_cell = dotCellFor(options);
         out.hatch_gap = hatchGapFor(options);
+        out.ascii_cell = asciiCellFor(options);
         out.scale_lines = false;
     }
     out.trim = false;
@@ -1934,7 +1955,8 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
 
 /// Draws `loaded` as pixels.
 pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
-    if (options.see_through == null) return rasterizeOnce(gpa, loaded, options);
+    // Characters have no glass to see through.
+    if (options.see_through == null or options.draw.look == .ascii) return rasterizeOnce(gpa, loaded, options);
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const layers = try glassOf(arena_state.allocator(), loaded, options) orelse return rasterizeOnce(gpa, loaded, options);
@@ -2226,6 +2248,19 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
     const outline = outlineFor(options, look);
     const shadow = options.shadow and look != .pixel and !options.shadowless;
     const ss = std.math.clamp(options.supersample, 1, 4);
+    if (look == .ascii) {
+        // The characters, set on the paper.
+        var grid = try gridOf(gpa, target, options);
+        defer grid.deinit(gpa);
+        const pixels = try gpa.alloc(u8, @as(usize, width) * height * 4);
+        errdefer gpa.free(pixels);
+        const ground = paperOf(options, .ascii);
+        for (0..pixels.len / 4) |i| pixels[i * 4 ..][0..4].* = if (ground) |g| .{ g[0], g[1], g[2], 255 } else .{ 0, 0, 0, 0 };
+        try ascii.paintOver(gpa, pixels, &grid);
+        const drawn_scale = target.scale / @as(f32, @floatFromInt(ss));
+        const per_sample = 1 / @as(f32, @floatFromInt(ss));
+        return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale, .origin = .{ target.origin_x * per_sample, target.origin_y * per_sample }, .body = bodyOf(target, ss, 1) };
+    }
 
     const pixels = try paint.finish(gpa, target, .{
         .depth = depth,
@@ -2281,6 +2316,25 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
     return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body };
 }
 
+/// The characters of the `ascii` look of what `target` holds, drawn with
+/// `options`.
+fn gridOf(gpa: std.mem.Allocator, target: *const raster.Target, options: Options) std.mem.Allocator.Error!ascii.Grid {
+    return ascii.cells(gpa, target, options.width, options.height, .{
+        .columns = options.columns,
+        .cell = asciiCellFor(options),
+        .supersample = std.math.clamp(options.supersample, 1, 4),
+        .edges = (options.outline orelse 1) > 0,
+        .detail = options.detail,
+        .fog = options.fog,
+        .occlusion = std.math.clamp(options.occlusion, 0, 1),
+        .contrast = std.math.clamp(options.contrast, 0, 4),
+        .gloss = std.math.clamp(options.gloss, 0, 2),
+        .saturation = std.math.clamp(options.saturation, 0, 5),
+        .paper = paperOf(options, .ascii),
+        .ink = options.ink,
+    });
+}
+
 /// The pixels of the picture, `cell` to a sample block of `ss` samples a
 /// side, that the shapes in `target` cover: see `Image.body`.
 fn bodyOf(target: *const raster.Target, ss: u32, cell: u32) ?[4]u32 {
@@ -2330,7 +2384,40 @@ pub fn paperOf(options: Options, look: style.Look) ?style.Rgb {
 pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, given: Options) (std.mem.Allocator.Error || std.Io.Writer.Error)!Summary {
     const options = try centered(gpa, loaded, given);
     var summary = loaded.summary();
+    if (options.format == .text or (options.format == .svg and options.draw.look == .ascii)) {
+        // The characters of the ascii look.
+        var asked = sized(loaded, options);
+        asked.draw.look = .ascii;
+        var drawn = try drawOnce(gpa, loaded, asked);
+        defer drawn.deinit(gpa);
+        var grid = try gridOf(gpa, &drawn.target, asked);
+        defer grid.deinit(gpa);
+        summary.style = drawn.chosen;
+        summary.look = .ascii;
+        summary.width = asked.width;
+        summary.height = asked.height;
+        if (options.format == .text) {
+            try ascii.writeText(w, &grid, options.text_color);
+            return summary;
+        }
+        const ground = paperOf(asked, .ascii);
+        if (!options.annotations.any()) {
+            try ascii.writeSvg(w, &grid, ground);
+        } else {
+            var over: overlay.Overlay = .init(gpa);
+            defer over.deinit();
+            const k: f32 = @floatFromInt(std.math.clamp(asked.supersample, 1, 4));
+            summary.annotated = try annotate.build(gpa, pictureOf(loaded, asked, drawn.chosen, drawn.target.scale / k, .{ drawn.target.origin_x / k, drawn.target.origin_y / k }, asked.width, asked.height, ground), options.annotations, &over);
+            try writeOver(gpa, w, &over, struct {
+                fn draw(_: std.mem.Allocator, out: *std.Io.Writer, g: *const ascii.Grid, bg: ?style.Rgb) std.Io.Writer.Error!void {
+                    try ascii.writeSvg(out, g, bg);
+                }
+            }.draw, .{ &grid, ground });
+        }
+        return summary;
+    }
     switch (options.format) {
+        .text => unreachable,
         .svg => {
             const view = turned(loaded.view, turnOf(options));
             if (options.draw.look == .silhouette) {
@@ -4634,4 +4721,50 @@ test "a molecule drawn flat is not seen from behind" {
     var loaded = try load(std.testing.allocator, drawn, .{});
     defer loaded.deinit();
     try std.testing.expectEqual(vec.identity, loaded.view.rotation);
+}
+
+test "the ascii look as text, as SVG and as pixels" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    // Text: the characters alone, in as many columns as asked for at most.
+    var plain: std.Io.Writer.Allocating = .init(gpa);
+    defer plain.deinit();
+    const summary = try write(gpa, &loaded, &plain.writer, .{ .format = .text, .width = 400, .height = 300, .columns = 40 });
+    try std.testing.expectEqual(style.Look.ascii, summary.look);
+    var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, plain.written(), "\n"), '\n');
+    var count: usize = 0;
+    while (lines.next()) |line| {
+        try std.testing.expect(line.len <= 40);
+        for (line) |c| try std.testing.expect(c == ' ' or std.mem.indexOfScalar(u8, ascii.ramp ++ ascii.edge_chars, c) != null);
+        count += 1;
+    }
+    try std.testing.expect(count > 3 and count <= 15);
+    // In colour, the same characters with escapes between them.
+    var colored: std.Io.Writer.Allocating = .init(gpa);
+    defer colored.deinit();
+    _ = try write(gpa, &loaded, &colored.writer, .{ .format = .text, .width = 400, .height = 300, .columns = 40, .text_color = .truecolor });
+    try std.testing.expect(std.mem.indexOf(u8, colored.written(), "\x1b[38;2;") != null);
+
+    // SVG: rows of text on the look's paper.
+    var svg_out: std.Io.Writer.Allocating = .init(gpa);
+    defer svg_out.deinit();
+    _ = try write(gpa, &loaded, &svg_out.writer, .{ .format = .svg, .width = 400, .height = 300, .draw = .{ .look = .ascii } });
+    try std.testing.expect(std.mem.indexOf(u8, svg_out.written(), "<text x=") != null);
+    try std.testing.expect(std.mem.indexOf(u8, svg_out.written(), "fill=\"#121418\"") != null);
+
+    // Pixels: the paper, and characters on it in the colours of the chain.
+    var image = try rasterize(gpa, &loaded, .{ .width = 400, .height = 300, .draw = .{ .look = .ascii } });
+    defer image.deinit(gpa);
+    try std.testing.expectEqual(style.Look.ascii, image.look);
+    var paper: usize = 0;
+    var bright: usize = 0;
+    for (0..image.rgba.len / 4) |i| {
+        const p = image.rgba[i * 4 ..][0..4];
+        if (std.mem.eql(u8, p[0..3], &paint.ascii_paper)) paper += 1;
+        if (@as(u32, p[0]) + p[1] + p[2] > 300) bright += 1;
+        try std.testing.expectEqual(@as(u8, 255), p[3]);
+    }
+    try std.testing.expect(paper > image.rgba.len / 4 / 2);
+    try std.testing.expect(bright > 50);
 }
