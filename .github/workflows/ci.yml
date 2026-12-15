@@ -136,6 +136,9 @@ jobs:
 
       - name: Setup uv
         uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          # A Python that gemmi and biotite have wheels for.
+          python-version: '3.13'
 
       - name: Lint and type-check
         run: |
