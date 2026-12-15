@@ -330,6 +330,7 @@ cmd.auto_arg[0]["zdepict"] = [
             "look=sticker",
             "look=silhouette",
             "look=pixel",
+            "look=cyber",
         ]
     ),
     "look",
