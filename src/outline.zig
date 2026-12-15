@@ -52,6 +52,8 @@ pub const Options = struct {
     background: ?Rgb = null,
     /// Outline width in pixels; 0 for none.
     outline: f32 = 1.4,
+    /// See `svg.Options.dpi`.
+    dpi: ?f32 = null,
 };
 
 const Body = struct {
@@ -105,10 +107,7 @@ pub fn writeSilhouette(gpa: Allocator, w: *Writer, target: *const Target, option
     }
     std.mem.sort(Body, bodies.items, {}, Body.farFirst);
 
-    try w.print(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {d} {d}\" width=\"{d}\" height=\"{d}\">\n",
-        .{ options.width, options.height, options.width, options.height },
-    );
+    try @import("svg.zig").writeOpen(w, options.width, options.height, options.dpi);
     if (options.background) |bg| {
         try w.print("<rect width=\"100%\" height=\"100%\" fill=\"#{x:0>2}{x:0>2}{x:0>2}\"/>\n", .{ bg[0], bg[1], bg[2] });
     }

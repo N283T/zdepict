@@ -26,6 +26,92 @@ pub const Terminal = enum {
     ascii,
 };
 
+/// The most panels of a figure: one for each letter.
+pub const max_panels = 26;
+
+/// What a length on the page is given in: pixels of the picture, or a
+/// length that the resolution (`--dpi`) makes pixels of.
+pub const Unit = enum {
+    px,
+    pt,
+    mm,
+    cm,
+    in,
+
+    /// Inches in one, or `null` for pixels.
+    fn inches(self: Unit) ?f32 {
+        return switch (self) {
+            .px => null,
+            .pt => 1.0 / 72.0,
+            .mm => 1.0 / 25.4,
+            .cm => 1.0 / 2.54,
+            .in => 1,
+        };
+    }
+};
+
+/// A length such as `12`, `12px`, `8pt` or `85mm`.
+pub const Length = struct {
+    value: f32,
+    unit: Unit = .px,
+
+    /// Reads a number and a unit after it, pixels where there is none;
+    /// `null` where it is not one, or not more than 0.
+    pub fn parse(text: []const u8) ?Length {
+        const trimmed = std.mem.trim(u8, text, " ");
+        var end = trimmed.len;
+        while (end > 0 and std.ascii.isAlphabetic(trimmed[end - 1])) end -= 1;
+        const unit = if (end == trimmed.len) Unit.px else std.meta.stringToEnum(Unit, trimmed[end..]) orelse return null;
+        for (trimmed[0..end]) |c| {
+            if (!std.ascii.isDigit(c) and c != '.') return null;
+        }
+        const value = std.fmt.parseFloat(f32, trimmed[0..end]) catch return null;
+        if (!(value > 0 and value <= 1e6)) return null;
+        return .{ .value = value, .unit = unit };
+    }
+
+    /// In pixels at `dpi`; `null` for a length on paper and no `dpi`.
+    pub fn pixels(self: Length, dpi: ?f32) ?f32 {
+        const inches = self.unit.inches() orelse return self.value;
+        return self.value * inches * (dpi orelse return null);
+    }
+};
+
+/// `--size`: a width, and a height or none, in one unit.
+pub const Size = struct {
+    width: Length,
+    height: ?Length = null,
+
+    /// Reads `85mm`, `85x60mm`, `3.5in` or `1200x900`: the unit is
+    /// written once, after the last number.
+    pub fn parse(text: []const u8) ?Size {
+        const at = std.mem.indexOfScalar(u8, text, 'x') orelse return .{ .width = Length.parse(text) orelse return null };
+        const height = Length.parse(text[at + 1 ..]) orelse return null;
+        const width = Length.parse(text[0..at]) orelse return null;
+        if (width.unit != .px) return null;
+        return .{ .width = .{ .value = width.value, .unit = height.unit }, .height = height };
+    }
+
+    pub fn onPaper(self: Size) bool {
+        return self.width.unit != .px;
+    }
+};
+
+/// The resolution taken for a size on paper given without `--dpi`.
+pub const default_dpi = 300;
+
+/// The size of the labels' letters on paper where none is given, in
+/// points.
+pub const print_label_points = 7;
+
+/// One panel of a figure: an input with its options, as one argument
+/// (`--panel`), or an input alone.
+pub const Panel = struct {
+    text: []const u8,
+    /// `text` is an input and options, to be split as a shell would.
+    spec: bool,
+};
+
 pub const Args = struct {
     inputs: std.ArrayList([]const u8) = .empty,
     output: ?[]const u8 = null,
@@ -97,6 +183,31 @@ pub const Args = struct {
     /// The list of `--views`, as given (`views.parse`).
     views: ?[]const u8 = null,
     columns: ?usize = null,
+    /// `--size`, made pixels of in `settle`.
+    size: ?Size = null,
+    /// Pixels to the inch (`--dpi`); in `settle`, also the one a size on
+    /// paper is taken at where none is given.
+    dpi: ?f32 = null,
+    /// `--label-size` given as a length on paper, made pixels of in
+    /// `settle`.
+    label_length: ?Length = null,
+    /// Whether the width and the height were given, by `--width`,
+    /// `--height` or `--size`: those of a figure are then its own, else
+    /// its panels'.
+    sized: [2]bool = .{ false, false },
+    /// `zdepict figure`: one picture of several panels.
+    figure: bool = false,
+    panels: [max_panels]Panel = undefined,
+    panel_count: usize = 0,
+    /// The space between panels, and their letters (`--letters`): how
+    /// one is written, its size, its corner, and whether it is bold.
+    gap: ?Length = null,
+    letters: ?[]const u8 = null,
+    letter_size: ?Length = null,
+    letter_place: zdepict.annotate.Corner = .@"top-left",
+    letter_bold: bool = true,
+    /// Every panel at one scale, the largest at which each one fits.
+    same_scale: bool = false,
     models: bool = false,
     fps: f32 = 20,
     first: usize = 1,
@@ -133,7 +244,8 @@ pub const valued = [_][]const u8{
     "--water-scale",   "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",    "--outline-color",
     "--center-on",     "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",        "--with",
     "--label",         "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",   "--camera",
-    "--ascii-columns", "--terminal",
+    "--ascii-columns", "--terminal",        "--size",           "--dpi",              "--panel",          "--gap",            "--letters",
+    "--letter-size",   "--letter-place",    "--letter-style",
 };
 
 /// The options whose value is one colour.
@@ -276,8 +388,31 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         }
     } else if (eql(u8, name, "--width")) {
         o.width = parseSize(value) orelse return false;
+        args.sized[0] = true;
     } else if (eql(u8, name, "--height")) {
         o.height = parseSize(value) orelse return false;
+        args.sized[1] = true;
+    } else if (eql(u8, name, "--size")) {
+        args.size = Size.parse(value) orelse return false;
+    } else if (eql(u8, name, "--dpi")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 10 and v <= 10000)) return false;
+        args.dpi = v;
+    } else if (eql(u8, name, "--panel")) {
+        if (args.panel_count == max_panels or std.mem.trim(u8, value, " ").len == 0) return false;
+        args.panels[args.panel_count] = .{ .text = value, .spec = true };
+        args.panel_count += 1;
+    } else if (eql(u8, name, "--gap")) {
+        args.gap = Length.parse(value) orelse if (eql(u8, std.mem.trim(u8, value, " "), "0")) Length{ .value = 0 } else return false;
+    } else if (eql(u8, name, "--letters")) {
+        if (!lettersValid(value)) return false;
+        args.letters = value;
+    } else if (eql(u8, name, "--letter-size")) {
+        args.letter_size = Length.parse(value) orelse return false;
+    } else if (eql(u8, name, "--letter-place")) {
+        args.letter_place = zdepict.annotate.Corner.parse(value) orelse return false;
+    } else if (eql(u8, name, "--letter-style")) {
+        args.letter_bold = if (eql(u8, value, "bold")) true else if (eql(u8, value, "plain")) false else return false;
     } else if (eql(u8, name, "--background")) {
         if (eql(u8, value, "none")) {
             o.background = null;
@@ -355,9 +490,14 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         args.label_count += 1;
         o.annotations.labels = args.labels[0..args.label_count];
     } else if (eql(u8, name, "--label-size")) {
-        const size = std.fmt.parseFloat(f32, value) catch return false;
-        if (!(size >= 4 and size <= 400)) return false;
-        o.annotations.size = size;
+        const length = Length.parse(value) orelse return false;
+        if (length.unit != .px) {
+            args.label_length = length;
+        } else {
+            if (!(length.value >= 4 and length.value <= 400)) return false;
+            o.annotations.size = length.value;
+            args.label_length = null;
+        }
     } else if (eql(u8, name, "--label-color")) {
         o.annotations.color = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--legend")) {
@@ -815,6 +955,46 @@ pub fn parseAngle(text: []const u8) ?f32 {
     return if (v >= -360 and v <= 360) v else null;
 }
 
+/// Whether `form` writes panel letters: `none`, or text of up to 16
+/// characters with an `A` or an `a` in it, the first of which is the
+/// letter, such as `A`, `a` or `(a)`.
+pub fn lettersValid(form: []const u8) bool {
+    if (std.mem.eql(u8, form, "none")) return true;
+    return form.len > 0 and form.len <= 16 and std.mem.indexOfAny(u8, form, "Aa") != null;
+}
+
+/// Makes pixels of the lengths on paper: `--size` at `--dpi`, or at
+/// `default_dpi` where that is not given; and, at a known resolution, the
+/// labels at `print_label_points` and the lines widened with the picture
+/// (`scale_lines`), so that the picture prints alike at any resolution.
+/// The message that refuses them, or `null`.
+pub fn settlePrint(args: *Args) ?[]const u8 {
+    const o = &args.options;
+    if (args.size) |size| {
+        if (size.onPaper() and args.dpi == null) args.dpi = default_dpi;
+        const wide = size.width.pixels(args.dpi).?;
+        const high = if (size.height) |h| h.pixels(args.dpi).? else wide * 0.75;
+        if (!(wide >= 1 and wide <= 8192.5 and high >= 1 and high <= 8192.5)) return "--size is more than 8192 pixels at this --dpi";
+        o.width = @max(1, @as(u32, @intFromFloat(@round(wide))));
+        o.height = @max(1, @as(u32, @intFromFloat(@round(high))));
+        args.sized = .{ true, size.height != null };
+    }
+    if (args.label_length) |length| {
+        const px = length.pixels(args.dpi) orelse return "--label-size in pt, mm, cm or in needs --dpi, or a --size in mm, cm or in";
+        if (!(px >= 4 and px <= 400)) return "--label-size is under 4 or over 400 pixels at this --dpi";
+        o.annotations.size = px;
+    }
+    for ([_]?Length{ args.gap, args.letter_size }, [_][]const u8{ "--gap", "--letter-size" }) |given, name| {
+        const length = given orelse continue;
+        if (length.pixels(args.dpi) == null) return if (std.mem.eql(u8, name, "--gap")) "--gap in pt, mm, cm or in needs --dpi, or a --size in mm, cm or in" else "--letter-size in pt, mm, cm or in needs --dpi, or a --size in mm, cm or in";
+    }
+    const dpi = args.dpi orelse return null;
+    o.dpi = dpi;
+    o.scale_lines = true;
+    if (o.annotations.size == null) o.annotations.size = print_label_points * dpi / 72;
+    return null;
+}
+
 pub fn parseSize(text: []const u8) ?u32 {
     const value = std.fmt.parseInt(u32, text, 10) catch return null;
     if (value == 0 or value > 8192) return null;
@@ -872,6 +1052,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             args.options.trim = true;
         } else if (eql(u8, arg, "--scale-lines")) {
             args.options.scale_lines = true;
+        } else if (eql(u8, arg, "--same-scale")) {
+            args.same_scale = true;
         } else if (eql(u8, arg, "--dots-pure")) {
             args.options.dots_pure = true;
         } else if (eql(u8, arg, "--hatch-invert")) {
@@ -912,16 +1094,65 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             args.show = true;
         } else if (at == 0 and eql(u8, arg, "mcp")) {
             args.mcp = true;
+        } else if (at == 0 and eql(u8, arg, "figure")) {
+            args.figure = true;
+        } else if (args.figure) {
+            // An input alone is a panel drawn with the options all share.
+            if (args.panel_count == max_panels) return .{ .usage = std.fmt.comptimePrint("a figure has {d} panels at most", .{max_panels}) };
+            args.panels[args.panel_count] = .{ .text = arg, .spec = false };
+            args.panel_count += 1;
         } else {
             try args.inputs.append(arena, arg);
         }
     }
+    if (settlePrint(args)) |message| return .{ .usage = message };
     if (args.mcp and list.len > 1) return .{ .usage = "mcp takes no options and no input: the assistant opens the structures" };
     if (!settle(args)) return .{ .usage = "too many --chain-style entries" };
     if (args.options.along != null and args.options.along == args.options.upright_axis) {
         return .{ .usage = try std.fmt.allocPrint(arena, "--along {d} and --upright-axis {d} name one axis, which cannot both point at the viewer and stand up the picture: give one of them", .{ args.options.along.?, args.options.along.? }) };
     }
     return .go;
+}
+
+/// The options of a figure as a whole, which are not given to its panels.
+pub const figure_only = [_][]const u8{
+    "-o",           "--output", "--format",  "--size",    "--width",       "--height",       "--dpi",
+    "--panel",      "--gap",    "--columns", "--letters", "--letter-size", "--letter-place", "--letter-style",
+    "--same-scale", "-v",       "--verbose", "-j",        "--jobs",
+};
+
+/// Of `list`, the arguments of `zdepict figure`, the options that every
+/// panel is drawn with: all but `figure_only`, the inputs and `figure`.
+pub fn sharedOf(arena: std.mem.Allocator, list: []const []const u8) std.mem.Allocator.Error![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    var at: usize = 0;
+    while (at < list.len) : (at += 1) {
+        const arg = list[at];
+        const name = nameOf(arg);
+        if (isValued(arg) or isValued(name)) {
+            const own = among(&figure_only, name);
+            if (!own) try out.append(arena, arg);
+            if (name.len == arg.len and at + 1 < list.len) {
+                at += 1;
+                if (!own) try out.append(arena, list[at]);
+            }
+        } else if (arg.len > 1 and arg[0] == '-') {
+            if (!among(&figure_only, arg)) try out.append(arena, arg);
+        }
+    }
+    return out.items;
+}
+
+/// The first option of `figure_only` in `list`, a panel's arguments, or
+/// `null`.
+pub fn figureOnlyIn(list: []const []const u8) ?[]const u8 {
+    var at: usize = 0;
+    while (at < list.len) : (at += 1) {
+        const name = nameOf(list[at]);
+        if (among(&figure_only, name)) return name;
+        if ((isValued(list[at]) or isValued(name)) and name.len == list[at].len) at += 1;
+    }
+    return null;
 }
 
 /// What a link to the viewer page may not set: files, output, and what is
@@ -956,11 +1187,12 @@ pub const about_files = [_][]const u8{
 /// Options the viewer page does not take: a link leaves them out and says
 /// so.
 pub const not_in_viewer = [_][]const u8{
-    "--width",         "--height",   "--hydrogens",     "--element-color", "--smooth",     "--lengthwise",  "--scale",
-    "--keep-frame",    "--trim",     "--trim-margin",   "--models",        "--fps",        "--first",       "--last",
-    "--stride",        "--no-align", "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
-    "--hatch-lines",   "--glow",     "--supersample",   "--colors",        "--views",      "--columns",     "--camera",
-    "--ascii-columns",
+    "--width",         "--height",       "--hydrogens",     "--element-color", "--smooth",     "--lengthwise",  "--scale",
+    "--keep-frame",    "--trim",         "--trim-margin",   "--models",        "--fps",        "--first",       "--last",
+    "--stride",        "--no-align",     "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
+    "--hatch-lines",   "--glow",         "--supersample",   "--colors",        "--views",      "--columns",     "--camera",
+    "--ascii-columns", "--size",         "--dpi",           "--panel",         "--gap",        "--letters",     "--letter-size",
+    "--letter-place",  "--letter-style", "--same-scale",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {
@@ -1143,6 +1375,73 @@ test "a link with a bad value, an unknown option or an open quote is refused" {
         const link = try parseLink(args, arena, case[0]);
         try std.testing.expectEqualStrings(case[1], link.parsed.usage);
     }
+}
+
+test "lengths and sizes are read with their units" {
+    const mm = Size.parse("85mm").?;
+    try std.testing.expectEqual(Unit.mm, mm.width.unit);
+    try std.testing.expectEqual(@as(?Length, null), mm.height);
+    try std.testing.expectApproxEqAbs(@as(f32, 2007.87), mm.width.pixels(600).?, 0.01);
+    const both = Size.parse("85x60mm").?;
+    try std.testing.expectEqual(Unit.mm, both.width.unit);
+    try std.testing.expectEqual(@as(f32, 60), both.height.?.value);
+    try std.testing.expect(!Size.parse("1200x900").?.onPaper());
+    try std.testing.expectApproxEqAbs(@as(f32, 100), Length.parse("12pt").?.pixels(600).?, 0.01);
+    try std.testing.expectEqual(@as(?f32, null), Length.parse("12pt").?.pixels(null));
+    for ([_][]const u8{ "", "mm", "-3mm", "3 furlongs", "85mmx60", "85cmx60mm", "0", "1e3mm" }) |bad| {
+        try std.testing.expect(Size.parse(bad) == null);
+    }
+}
+
+test "a size on paper is made pixels at its resolution, with letters in points" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const args = try arena.create(Args);
+    args.reset();
+    try std.testing.expectEqual(Parsed.go, try parse(args, arena, &.{ "--size", "85mm", "--dpi", "600", "x.cif" }));
+    try std.testing.expectEqual(@as(u32, 2008), args.options.width);
+    try std.testing.expectEqual(@as(u32, 1506), args.options.height);
+    try std.testing.expect(args.options.scale_lines);
+    try std.testing.expectApproxEqAbs(@as(f32, 7.0 * 600.0 / 72.0), args.options.annotations.size.?, 0.01);
+    args.reset();
+    try std.testing.expectEqual(Parsed.go, try parse(args, arena, &.{ "--size=3.5x2in", "--label-size", "9pt", "x.cif" }));
+    try std.testing.expectEqual(@as(?f32, 300), args.options.dpi);
+    try std.testing.expectEqual(@as(u32, 1050), args.options.width);
+    try std.testing.expectEqual(@as(u32, 600), args.options.height);
+    try std.testing.expectApproxEqAbs(@as(f32, 37.5), args.options.annotations.size.?, 0.01);
+    args.reset();
+    try std.testing.expectEqual(Parsed.go, try parse(args, arena, &.{ "--size", "1000x500", "x.cif" }));
+    try std.testing.expectEqual(@as(?f32, null), args.options.dpi);
+    try std.testing.expect(!args.options.scale_lines);
+    args.reset();
+    try std.testing.expect(try parse(args, arena, &.{ "--label-size", "8pt", "x.cif" }) == .usage);
+    args.reset();
+    try std.testing.expect(try parse(args, arena, &.{ "--size", "1m", "x.cif" }) == .usage);
+    args.reset();
+    try std.testing.expect(try parse(args, arena, &.{ "--size", "500mm", "--dpi", "600", "x.cif" }) == .usage);
+}
+
+test "a figure's own options are kept from its panels" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const list = [_][]const u8{ "figure", "a.cif", "--style", "surface", "-o", "f.png", "--panel", "b.cif --look comic", "--size=85mm", "--same-scale", "--no-shadow", "--letters", "(a)" };
+    const shared = try sharedOf(arena, &list);
+    try std.testing.expectEqual(@as(usize, 3), shared.len);
+    try std.testing.expectEqualStrings("--style", shared[0]);
+    try std.testing.expectEqualStrings("surface", shared[1]);
+    try std.testing.expectEqualStrings("--no-shadow", shared[2]);
+    const args = try arena.create(Args);
+    args.reset();
+    try std.testing.expectEqual(Parsed.go, try parse(args, arena, &list));
+    try std.testing.expect(args.figure);
+    try std.testing.expectEqual(@as(usize, 2), args.panel_count);
+    try std.testing.expect(!args.panels[0].spec and args.panels[1].spec);
+    try std.testing.expectEqual(@as(usize, 0), args.inputs.items.len);
+    try std.testing.expectEqualStrings("--width", figureOnlyIn(&.{ "x.cif", "--rotate", "-o", "--width=3" }).?);
+    try std.testing.expectEqual(@as(?[]const u8, null), figureOnlyIn(&.{ "x.cif", "--label", "-o" }));
+    try std.testing.expect(lettersValid("(a)") and lettersValid("none") and !lettersValid("1") and !lettersValid(""));
 }
 
 test "split takes a command line's quoting" {

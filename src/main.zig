@@ -10,6 +10,7 @@ const input_source = @import("source.zig");
 const views = @import("views.zig");
 const terminal = @import("terminal.zig");
 const fetch = @import("fetch.zig");
+const figure = @import("figure.zig");
 const cli = @import("cli.zig");
 const Args = cli.Args;
 const apply = cli.apply;
@@ -25,6 +26,7 @@ const usage =
     \\Usage: zdepict [options] <input>...
     \\       zdepict view [options] [<input>]
     \\       zdepict show [options] <input>
+    \\       zdepict figure [options] [<input>]... [--panel '<input> [options]']...
     \\       zdepict mcp
     \\
     \\Draws biomolecular structures and small molecules as 2D images.
@@ -47,6 +49,11 @@ const usage =
     \\ascii). An input that is no file but a PDB ID, such as 4hhb, is
     \\fetched from RCSB. Without --output, a picture written to a terminal
     \\is shown the same way.
+    \\
+    \\zdepict figure lays several pictures out as the panels of one figure,
+    \\PNG or SVG, each with its letter: an input given alone is drawn with
+    \\the options given outside the panels, and --panel '<input> [options]'
+    \\with its own options as well (see Figures below).
     \\
     \\zdepict mcp is the same viewer shared with an AI assistant: a Model
     \\Context Protocol server for the assistant's program to start, which
@@ -77,6 +84,17 @@ const usage =
     \\                          gif, apng, mp4 and webm are movies (below).
     \\      --width <px>        Image width (default: 800)
     \\      --height <px>       Image height (default: 600)
+    \\      --size <size>       Width and height at once, for print: 85mm,
+    \\                          85x60mm, or the same in cm, in or px (the
+    \\                          default unit). Without a height, it is
+    \\                          three quarters of the width. In mm, cm or
+    \\                          in, the pixels are counted at --dpi
+    \\      --dpi <n>           Pixels to the inch (default with --size in
+    \\                          mm, cm or in: 300). A PNG records it and an
+    \\                          SVG is given its width and height in mm.
+    \\                          The labels are then 7 pt and the lines
+    \\                          widen with the picture (--scale-lines), so
+    \\                          that it prints alike at any resolution
     \\      --background <hex>  Background colour such as '#ffffff', or
     \\                          'none' for a transparent one in every look
     \\                          (default: transparent, or the look's own
@@ -349,8 +367,11 @@ const usage =
     \\                          --output puts them on one PNG, each
     \\                          --width by --height; --out-dir writes
     \\                          each to a file, such as 4hhb-front.png
-    \\      --columns <n>       Columns of that one PNG (default: what
-    \\                          leaves the fewest places empty)
+    \\      --columns <n>       Columns of that one PNG, or of the panels of
+    \\                          a figure (default: what leaves the fewest
+    \\                          places empty). --letters, --letter-size,
+    \\                          --letter-place, --letter-style and --gap
+    \\                          lay the views out as a figure's panels
     \\      --mirror            Flip the finished view left for right: a
     \\                          mirror image, of the wrong handedness
     \\      --zoom <factor>     Enlarge about the centre (default: 1)
@@ -399,11 +420,14 @@ const usage =
     \\                          down, else it goes where it covers least.
     \\                          May be given again, such as
     \\                          --label '/A:87=proximal His'
-    \\      --label-size <px>   Height of the letters (default: what fits
-    \\                          the picture, 18 in one 800 by 600)
-    \\      --label-color <hex> Colour of the labels, the legend and the
-    \\                          scale bar (default: dark, or light on a
-    \\                          dark background)
+    \\      --label-size <size> Size of the letters, in pixels or, with
+    \\                          --dpi, such as 8pt or 3mm (default: 7pt
+    \\                          with --dpi, else what fits the picture, 18
+    \\                          in one 800 by 600)
+    \\      --label-color <hex> Colour of the labels, the legend, the
+    \\                          scale bar and the letters of panels
+    \\                          (default: dark, or light on a dark
+    \\                          background)
     \\      --legend <corner>   What the colours stand for, in a corner:
     \\                          top-left, top-right, bottom-left or
     \\                          bottom-right; or x,y, each 0 to 1, for
@@ -414,6 +438,38 @@ const usage =
     \\      --scale-bar-at <corner>
     \\                          Where the scale bar goes: a corner, or x,y
     \\                          as for --legend (implies --scale-bar auto)
+    \\
+    \\Figures:
+    \\  In zdepict figure, --output, --format, --size, --width, --height,
+    \\  --dpi, --columns, --jobs, --verbose and the options below are of the
+    \\  figure as a whole; every other option is given to each panel. The
+    \\  panels share the figure's size; without one each is 800 by 600, and
+    \\  with a width alone three quarters as high as it is wide.
+    \\      --panel <input and options>
+    \\                          One panel: an input and the options it
+    \\                          alone is drawn with, in one argument, such
+    \\                          as --panel '1abc.cif --look comic'. May be
+    \\                          given again; an input given alone is a
+    \\                          panel too, in the order given
+    \\      --gap <size>        Space between the panels, in pixels or, with
+    \\                          --dpi, such as 2mm (default: 0)
+    \\      --letters <form>    How the panels are lettered: A, a, (a), A.
+    \\                          or other text whose first A or a counts
+    \\                          up; none for no letters (default: A)
+    \\      --letter-size <size>
+    \\                          Size of the letters, in pixels or, with
+    \\                          --dpi, such as 10pt (default: 10pt with
+    \\                          --dpi, else what fits a panel)
+    \\      --letter-place <corner>
+    \\                          top-left, top-right, bottom-left or
+    \\                          bottom-right (default: top-left). What a
+    \\                          panel draws keeps clear of its letter
+    \\      --letter-style <style>
+    \\                          bold or plain (default: bold)
+    \\      --same-scale        Draw every panel at one scale, the largest
+    \\                          at which each one fits, so that the panels
+    \\                          can be compared: one --scale-bar holds for
+    \\                          all. A panel's --zoom enlarges it past it
     \\
     \\Movies:
     \\  -t, --trajectory <file> Play this trajectory (.xtc, .trr, .dcd or
@@ -832,16 +888,28 @@ fn drawPicture(io: std.Io, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const list = (try views.parse(arena, text)).?;
-    const shots = try Shot.drawAll(gpa, arena, loaded, args.options, list, true, args.jobs orelse (std.Thread.getCpuCount() catch 1));
+    const letters = lettersOf(args, .{ args.options.width, args.options.height });
+    var options = args.options;
+    if (letters) |given| options.margin = @max(options.margin, given.clearance());
+    const shots = try Shot.drawAll(gpa, arena, loaded, options, list, true, args.jobs orelse (std.Thread.getCpuCount() catch 1));
     defer for (shots) |*shot| shot.deinit(gpa);
     const tiles = try arena.alloc(zdepict.Image, shots.len);
-    for (tiles, shots) |*tile, *shot| {
+    const papers = try arena.alloc(?zdepict.style.Rgb, shots.len);
+    var cell: [2]u32 = .{ 1, 1 };
+    for (tiles, papers, shots) |*tile, *paper, *shot| {
         if (shot.failure) |err| return err;
         tile.* = shot.image.?;
+        paper.* = zdepict.paperOf(args.options, tile.look);
+        cell = .{ @max(cell[0], tile.width), @max(cell[1], tile.height) };
     }
     const columns = @min(args.columns orelse views.columnsFor(tiles.len), tiles.len);
-    var sheet = try views.sheet(gpa, tiles, columns, zdepict.paperOf(args.options, tiles[0].look));
+    const rows = (tiles.len + columns - 1) / columns;
+    const gap = gapOf(args);
+    // The panels are as large as the largest picture.
+    const layout = figure.Layout.of(tiles.len, columns, .{ cell[0] * @as(u32, @intCast(columns)) + gap * @as(u32, @intCast(columns - 1)), cell[1] * @as(u32, @intCast(rows)) + gap * @as(u32, @intCast(rows - 1)) }, gap).?;
+    var sheet = try figure.compose(gpa, tiles, layout, papers[0], papers, letters);
     defer sheet.deinit(gpa);
+    sheet.dpi = args.options.dpi;
     try zdepict.writePng(gpa, w, &sheet, args.options.colors);
     if (args.verbose) {
         fail(io, "{s}: {d} views in {d} columns, {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ stem(args.inputs.items[0]), tiles.len, columns, sheet.width, sheet.height, sheet.scale });
@@ -850,6 +918,36 @@ fn drawPicture(io: std.Io, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded
     var summary = loaded.summary();
     summary.component = null;
     return summary;
+}
+
+/// The gap between the panels of a figure or the sheet of `--views`, in
+/// pixels.
+fn gapOf(args: *const Args) u32 {
+    const length = args.gap orelse return 0;
+    return @intFromFloat(@round(@min(length.pixels(args.dpi).?, 4096)));
+}
+
+/// The letters of the panels of a figure or the sheet of `--views`, each
+/// panel `cell` in size; `null` for none. A figure has them unless
+/// `--letters none`, a sheet only where `--letters` asks.
+fn lettersOf(args: *const Args, cell: [2]u32) ?figure.Letters {
+    const form = args.letters orelse if (args.figure) "A" else return null;
+    if (std.mem.eql(u8, form, "none")) return null;
+    const size = if (args.letter_size) |length| length.pixels(args.dpi).? else if (args.dpi) |dpi| letter_points * dpi / 72 else 1.6 * zdepict.annotate.sizeFor(cell[0], cell[1]);
+    return .{ .form = form, .size = std.math.clamp(size, 4, 1000), .place = args.letter_place, .bold = args.letter_bold, .color = args.options.annotations.color };
+}
+
+/// The size of the panels' letters on paper where none is given, in
+/// points.
+const letter_points = 10;
+
+/// What the options of figures cannot be given with, or `null`.
+fn figureRefused(args: *const Args) ?[]const u8 {
+    if (args.figure) return null;
+    if (args.panel_count > 0) return "--panel is a panel of a figure: zdepict figure --panel '<input> [options]'";
+    if (args.same_scale) return "--same-scale is of a figure: the views of --views are at one scale already";
+    if (args.views == null and (args.letters != null or args.gap != null or args.letter_size != null)) return "--letters, --letter-size and --gap are of a figure, or of the sheet of --views";
+    return null;
 }
 
 /// What `--views` cannot be given with, or `null`.
@@ -862,6 +960,231 @@ fn viewsRefused(args: *const Args) ?[]const u8 {
     if (args.where != null or args.where_centroid != null or args.where_copies != null or args.where_b != null) return "the --where options place atoms in one picture, not in the sheet of --views";
     if ((args.format orelse .png) == .svg or (args.output != null and std.ascii.endsWithIgnoreCase(args.output.?, ".svg"))) return "the sheet of --views is a PNG: with --out-dir, each view is an SVG of its own";
     return null;
+}
+
+/// One panel of a figure: what it draws, and what it came to.
+const Pane = struct {
+    /// Its letter, or for a figure without letters its number, for
+    /// messages.
+    name: []const u8,
+    /// Its input's stem.
+    stem: []const u8,
+    args: *Args,
+    options: zdepict.Options,
+    source: ?[]u8 = null,
+    loaded: ?zdepict.Loaded = null,
+    out: std.Io.Writer.Allocating,
+    image: ?zdepict.Image = null,
+    summary: zdepict.Summary = undefined,
+    failure: ?anyerror = null,
+
+    const Round = struct {
+        gpa: std.mem.Allocator,
+        panes: []Pane,
+        next: std.atomic.Value(usize) = .init(0),
+
+        fn work(self: *Round) void {
+            while (true) {
+                const index = self.next.fetchAdd(1, .monotonic);
+                if (index >= self.panes.len) return;
+                const pane = &self.panes[index];
+                pane.draw(self.gpa) catch |err| {
+                    pane.failure = err;
+                };
+            }
+        }
+    };
+
+    fn draw(self: *Pane, gpa: std.mem.Allocator) !void {
+        const loaded = &self.loaded.?;
+        switch (self.options.format) {
+            .png => {
+                const options = try zdepict.centered(gpa, loaded, self.options);
+                self.summary = loaded.summary();
+                self.image = try zdepict.rasterizeAnnotated(gpa, loaded, zdepict.sized(loaded, options), &self.summary.annotated);
+            },
+            .svg => self.summary = try zdepict.write(gpa, loaded, &self.out.writer, self.options),
+            .text => unreachable,
+        }
+    }
+
+    fn deinit(self: *Pane, gpa: std.mem.Allocator) void {
+        self.out.deinit();
+        if (self.image) |*image| image.deinit(gpa);
+        if (self.loaded) |*loaded| loaded.deinit();
+        if (self.source) |bytes| gpa.free(bytes);
+    }
+};
+
+/// `zdepict figure`: the panels, each drawn with the options all share
+/// and its own, laid out in one PNG or SVG. `list` is the arguments as
+/// given, for the options the panels share.
+fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args, list: []const []const u8) !u8 {
+    const count = args.panel_count;
+    const why: ?[]const u8 = if (count == 0)
+        "figure needs panels: give inputs, or --panel '<input> [options]' for each"
+    else if (args.out_dir != null or args.input_list != null)
+        "a figure is one picture: give it --output, not --out-dir or --inputs"
+    else if (args.views != null or args.movie != null or args.trajectory != null or args.models or args.list or args.html)
+        "a figure is made of pictures: not of --views, a movie, --trajectory, --models, --list or a viewer"
+    else if (args.where != null or args.where_centroid != null or args.where_copies != null or args.where_b != null)
+        "the --where options place atoms in one picture, not in a figure"
+    else if (args.with_count > 0)
+        "--with draws structures together in one panel: give it in that --panel"
+    else
+        null;
+    if (why) |text| {
+        fail(io, "{s}", .{text});
+        return Exit.usage_error;
+    }
+    if (args.format == null) if (args.output) |output| {
+        if (std.ascii.endsWithIgnoreCase(output, ".svg")) args.format = .svg;
+    };
+    const format = args.format orelse .png;
+    if (format == .text) {
+        fail(io, "a figure is a PNG or an SVG, not text", .{});
+        return Exit.usage_error;
+    }
+    const columns = @min(args.columns orelse views.columnsFor(count), count);
+    const gap = gapOf(args);
+    const given: [2]?u32 = .{ if (args.sized[0]) args.options.width else null, if (args.sized[1]) args.options.height else null };
+    const layout = figure.Layout.of(count, columns, given, gap) orelse {
+        fail(io, "the figure is too small for {d} panels in {d} columns, {d} pixels apart", .{ count, columns, gap });
+        return Exit.usage_error;
+    };
+    const letters = lettersOf(args, layout.cell);
+    const shared = try cli.sharedOf(arena, list);
+
+    const panes = try arena.alloc(Pane, count);
+    var made: usize = 0;
+    defer for (panes[0..made]) |*pane| pane.deinit(gpa);
+    for (panes, args.panels[0..count], 0..) |*pane, panel, i| {
+        var letter_buffer: [32]u8 = undefined;
+        const name = if (letters) |l| try arena.dupe(u8, l.of(&letter_buffer, i)) else try std.fmt.allocPrint(arena, "{d}", .{i + 1});
+        const own: []const []const u8 = if (panel.spec) (try cli.split(arena, panel.text) orelse {
+            fail(io, "panel {s}: a quote is left open in '{s}'", .{ name, panel.text });
+            return Exit.usage_error;
+        }) else try arena.dupe([]const u8, &.{panel.text});
+        if (cli.figureOnlyIn(own)) |option| {
+            fail(io, "panel {s}: {s} is of the whole figure: give it outside --panel", .{ name, option });
+            return Exit.usage_error;
+        }
+        const one = try arena.create(Args);
+        one.reset();
+        one.dpi = args.dpi;
+        const tokens = try std.mem.concat(arena, []const u8, &.{ shared, own });
+        switch (try cli.parse(one, arena, tokens)) {
+            .go => {},
+            .usage => |message| {
+                fail(io, "panel {s}: {s}", .{ name, message });
+                return Exit.usage_error;
+            },
+            .help, .version => {
+                fail(io, "panel {s}: -h and -V are not options of a panel", .{name});
+                return Exit.usage_error;
+            },
+        }
+        const refused: ?[]const u8 = if (one.inputs.items.len != 1)
+            "give one input in each panel"
+        else if (one.view or one.mcp or one.figure or one.views != null or one.movie != null or one.trajectory != null or one.models or one.list)
+            "a panel is one picture: not a viewer, --views, a movie, --trajectory, --models or --list"
+        else if (one.where != null or one.where_centroid != null or one.where_copies != null or one.where_b != null)
+            "the --where options place atoms in one picture, not in a figure"
+        else
+            null;
+        if (refused) |text| {
+            fail(io, "panel {s}: {s}", .{ name, text });
+            return Exit.usage_error;
+        }
+        var options = one.options;
+        options.format = format;
+        options.width = layout.cell[0];
+        options.height = layout.cell[1];
+        options.dpi = null;
+        if (letters) |l| options.margin = @max(options.margin, l.clearance());
+        pane.* = .{ .name = name, .stem = stem(one.inputs.items[0]), .args = one, .options = options, .out = .init(gpa) };
+        made += 1;
+    }
+
+    // Each panel's structure, read.
+    for (panes) |*pane| {
+        const path = pane.args.inputs.items[0];
+        const others = try Others.read(io, arena, pane.args) orelse return Exit.failure;
+        if (movie.isForeign(path)) {
+            pane.loaded = movie.loadStill(io, gpa, path, pane.options) catch |err| {
+                fail(io, "panel {s}: cannot draw {s}: {s}", .{ pane.name, path, @errorName(err) });
+                return Exit.failure;
+            };
+        } else {
+            pane.source = input_source.text(gpa, io, path) catch |err| {
+                cannotRead(io, path, err);
+                return Exit.failure;
+            };
+            pane.loaded = try others.load(io, gpa, path, pane.source.?, pane.options) orelse return Exit.failure;
+            others.report(io, pane.stem, &pane.loaded.?, pane.options.draw.chain_ids, args.verbose);
+        }
+        warnEmpty(io, gpa, pane.stem, &pane.loaded.?, pane.options, &.{});
+    }
+    if (args.same_scale) {
+        var least = std.math.inf(f32);
+        for (panes) |*pane| least = @min(least, zdepict.fittedScale(&pane.loaded.?, pane.options));
+        for (panes) |*pane| pane.options.scale = least;
+    }
+
+    var round: Pane.Round = .{ .gpa = gpa, .panes = panes };
+    const workers = @max(1, @min(args.jobs orelse (std.Thread.getCpuCount() catch 1), count));
+    const threads = try arena.alloc(std.Thread, workers - 1);
+    var started: usize = 0;
+    for (threads) |*thread| {
+        thread.* = std.Thread.spawn(.{}, Pane.Round.work, .{&round}) catch break;
+        started += 1;
+    }
+    round.work();
+    for (threads[0..started]) |thread| thread.join();
+    for (panes) |*pane| {
+        if (pane.failure) |err| {
+            fail(io, "panel {s}: cannot draw {s}: {s}", .{ pane.name, pane.stem, reason(err) });
+            return Exit.failure;
+        }
+        warnCoords(io, pane.stem, pane.summary);
+        warnLegend(io, pane.stem, pane.summary);
+    }
+
+    const papers = try arena.alloc(?zdepict.style.Rgb, count);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    switch (format) {
+        .png => {
+            const tiles = try arena.alloc(zdepict.Image, count);
+            for (tiles, papers, panes) |*tile, *paper, *pane| {
+                tile.* = pane.image.?;
+                paper.* = zdepict.paperOf(pane.options, tile.look);
+            }
+            var whole = try figure.compose(gpa, tiles, layout, figure.paperOf(papers), papers, letters);
+            defer whole.deinit(gpa);
+            whole.dpi = args.dpi;
+            try zdepict.writePng(gpa, &out.writer, &whole, args.options.colors);
+        },
+        .svg => {
+            const pictures = try arena.alloc([]const u8, count);
+            for (pictures, papers, panes) |*picture, *paper, *pane| {
+                picture.* = pane.out.written();
+                paper.* = pane.options.background;
+            }
+            try figure.writeSvg(&out.writer, pictures, layout, figure.paperOf(papers), papers, letters, args.dpi);
+        },
+        .text => unreachable,
+    }
+    const code = try emit(io, args, out.written());
+    if (code != Exit.success or !args.verbose) return code;
+    fail(io, "figure: {d} panels in {d} columns, {d} x {d} pixels", .{ count, columns, layout.width, layout.height });
+    if (args.dpi) |dpi| fail(io, "figure: {d:.1} x {d:.1} mm at {d} dpi", .{ @as(f32, @floatFromInt(layout.width)) * 25.4 / dpi, @as(f32, @floatFromInt(layout.height)) * 25.4 / dpi, dpi });
+    for (panes) |*pane| {
+        if (pane.image) |image| {
+            fail(io, "panel {s}: {s}, {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ pane.name, pane.stem, image.width, image.height, image.scale });
+        } else fail(io, "panel {s}: {s}", .{ pane.name, pane.stem });
+    }
+    return code;
 }
 
 /// Why an input could not be read or drawn, in words where the error's
@@ -1049,6 +1372,7 @@ pub fn main(init: std.process.Init) !u8 {
         },
     }
     if (args.mcp) return mcp.serve(io, gpa, init.environ_map);
+    if (args.figure) return drawFigure(io, gpa, arena, &args, list.items);
     // `view` writes the viewer to a page of its own and opens it.
     if (args.view) {
         if (args.output != null or args.out_dir != null or args.format != null) {
@@ -1117,7 +1441,7 @@ fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *Args
         fail(io, "--where, --where-centroid, --where-copies and --where-b write where atoms are in one PNG written with --output", .{});
         return Exit.usage_error;
     }
-    if (viewsRefused(args)) |why| {
+    if (figureRefused(args) orelse viewsRefused(args)) |why| {
         fail(io, "{s}", .{why});
         return Exit.usage_error;
     }
@@ -1802,4 +2126,5 @@ test {
     _ = views;
     _ = terminal;
     _ = fetch;
+    _ = figure;
 }

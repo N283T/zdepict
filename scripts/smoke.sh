@@ -33,12 +33,18 @@ COLUMNS=80 LINES=24 "$bin" show "$in" --terminal ascii > "$out/show.txt"
 grep -q "$(printf '\033')\[38;" "$out/show.txt" || { echo "show --terminal ascii wrote no colour" >&2; exit 1; }
 COLUMNS=80 LINES=24 "$bin" show "$in" --terminal kitty > "$out/kitty.txt"
 head -c 12 "$out/kitty.txt" | grep -q "_Ga=T,f=100" || { echo "show --terminal kitty wrote no kitty image" >&2; exit 1; }
+"$bin" figure "$in" --panel "$in --look comic --rotate 0,90,0" --same-scale --size 85mm --dpi 300 -o "$out/figure.png"
+"$bin" figure "$in" --panel "$in --style surface" --letters '(a)' --size 85mm -o "$out/figure.svg"
+grep -q 'width="85.01mm"' "$out/figure.svg" && grep -q '<g id="panel-b">' "$out/figure.svg" && grep -q '>(b)</text>' "$out/figure.svg" || { echo "figure.svg has no panels" >&2; exit 1; }
+grep -q 'pHYs' "$out/figure.png" || { echo "figure.png records no resolution" >&2; exit 1; }
+if "$bin" figure "$in" --panel "$in -o x.png" -o "$out/bad.png" 2> "$out/bad.txt"; then echo "a panel took --output" >&2; exit 1; fi
+grep -q 'panel B: -o is of the whole figure' "$out/bad.txt" || { echo "a panel's --output is refused without the reason" >&2; exit 1; }
 "$bin" 'smiles:CC(=O)Oc1ccccc1C(=O)O aspirin' -o "$out/smiles.png"
 "$bin" 'smiles2d:CC(=O)Oc1ccccc1C(=O)O' -o "$out/smiles2d.png"
 if "$bin" smiles:C1CC -o "$out/bad.png" 2> "$out/bad.txt"; then echo "an open ring was drawn" >&2; exit 1; fi
 grep -q 'unclosed ring' "$out/bad.txt" || { echo "a bad SMILES is refused without the reason" >&2; exit 1; }
 
-for f in a.png b.png views.png two.png labels.png smiles.png smiles2d.png ascii.png; do
+for f in a.png b.png views.png two.png labels.png figure.png smiles.png smiles2d.png ascii.png; do
     if [ "$(head -c 4 "$out/$f" | od -An -c | tr -d ' \n')" != '211PNG' ]; then
         echo "$f is not a PNG" >&2
         exit 1

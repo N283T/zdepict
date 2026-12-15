@@ -152,30 +152,6 @@ fn emptyOf(count: usize, columns: usize) usize {
     return (columns - count % columns) % columns;
 }
 
-/// Lays `tiles` out in rows of `columns`, each in the middle of its place,
-/// on `paper` or, without one, on nothing.
-pub fn sheet(gpa: std.mem.Allocator, tiles: []const zdepict.Image, columns: usize, paper: ?zdepict.style.Rgb) std.mem.Allocator.Error!zdepict.Image {
-    var wide: usize = 0;
-    var high: usize = 0;
-    for (tiles) |tile| {
-        wide = @max(wide, tile.width);
-        high = @max(high, tile.height);
-    }
-    const rows = (tiles.len + columns - 1) / columns;
-    const width = wide * columns;
-    const height = high * rows;
-    const rgba = try gpa.alloc(u8, width * height * 4);
-    const under: [4]u8 = if (paper) |p| .{ p[0], p[1], p[2], 255 } else .{ 0, 0, 0, 0 };
-    for (0..width * height) |i| rgba[4 * i ..][0..4].* = under;
-    for (tiles, 0..) |tile, i| {
-        const left = (i % columns) * wide + (wide - tile.width) / 2;
-        const top = (i / columns) * high + (high - tile.height) / 2;
-        const row = @as(usize, tile.width) * 4;
-        for (0..tile.height) |y| @memcpy(rgba[((top + y) * width + left) * 4 ..][0..row], tile.rgba[y * row ..][0..row]);
-    }
-    return .{ .width = @intCast(width), .height = @intCast(height), .rgba = rgba, .style = tiles[0].style, .look = tiles[0].look, .scale = tiles[0].scale, .lettering = tiles[0].lettering };
-}
-
 fn expectFront(text: []const u8, side: vec.Vec3) !void {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
@@ -215,20 +191,4 @@ test "a sheet has few empty places" {
     for ([_][2]usize{ .{ 1, 1 }, .{ 2, 2 }, .{ 3, 3 }, .{ 4, 2 }, .{ 5, 5 }, .{ 6, 3 }, .{ 7, 4 }, .{ 8, 4 }, .{ 9, 3 }, .{ 10, 5 }, .{ 12, 4 } }) |pair| {
         try std.testing.expectEqual(pair[1], columnsFor(pair[0]));
     }
-}
-
-test "pictures are laid out in rows, and the rest is paper" {
-    const gpa = std.testing.allocator;
-    var one = [_]u8{ 1, 1, 1, 255, 1, 1, 1, 255 };
-    var two = [_]u8{ 2, 2, 2, 255, 2, 2, 2, 255 };
-    const blank: zdepict.Image = .{ .width = 2, .height = 1, .rgba = &one, .style = .cartoon, .look = .toon };
-    var other = blank;
-    other.rgba = &two;
-    var out = try sheet(gpa, &.{ blank, other, other }, 2, .{ 9, 9, 9 });
-    defer out.deinit(gpa);
-    try std.testing.expectEqual(@as(u32, 4), out.width);
-    try std.testing.expectEqual(@as(u32, 2), out.height);
-    var first: [8]u8 = undefined;
-    for (&first, 0..) |*c, i| c.* = out.rgba[4 * i];
-    try std.testing.expectEqualSlices(u8, &.{ 1, 1, 2, 2, 2, 2, 9, 9 }, &first);
 }
