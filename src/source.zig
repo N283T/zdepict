@@ -4,6 +4,7 @@
 const std = @import("std");
 const zdepict = @import("zdepict");
 const molecule = @import("molecule.zig");
+const console = @import("console.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -30,7 +31,7 @@ fn make(gpa: Allocator, io: std.Io, one: molecule.Written) ![]u8 {
         if (one.smiles.len == 0) line.writeAll("zdepict: ") catch {} else line.print("zdepict: cannot make a molecule of {s}: ", .{one.smiles[0..@min(one.smiles.len, 500)]}) catch {};
         trouble.write(&line, err) catch {};
         line.writeByte('\n') catch {};
-        std.Io.File.stderr().writeStreamingAll(io, line.buffered()) catch {};
+        console.err(io, line.buffered());
         return error.Reported;
     };
 }

@@ -103,3 +103,61 @@ jobs:
       - name: Drive the viewer as an assistant does
         if: runner.os == 'Linux'
         run: python3 scripts/check_mcp.py zig-out/bin/zdepict
+
+  python:
+    name: Python (${{ matrix.name }})
+    needs: [fmt]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: Linux
+          - os: macos-latest
+            name: macOS
+          - os: windows-latest
+            name: Windows
+    defaults:
+      run:
+        shell: bash
+        working-directory: python
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+          cache-key: ${{ hashFiles('build.zig.zon') }}
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+
+      - name: Lint and type-check
+        run: |
+          uv sync --all-groups
+          uv run ruff format --check .
+          uv run ruff check .
+          uv run ty check
+
+      - name: Build the wheel
+        run: uv build --wheel
+
+      - name: The library links no C library
+        if: runner.os == 'Linux'
+        run: |
+          readelf -d src/zdepict/libzdepict.so
+          ! readelf -d src/zdepict/libzdepict.so | grep -q NEEDED
+
+      - name: Test the wheel
+        run: uv run --isolated --no-project --with dist/*.whl --with pytest --with gemmi --with biotite pytest tests -v
+
+      - name: Upload the wheel
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wheel-${{ matrix.name }}
+          path: python/dist/*.whl

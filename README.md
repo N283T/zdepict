@@ -105,6 +105,7 @@ viewer.
   Model Context Protocol.
 - [ChimeraX and PyMOL](docs/addons.md): add-ons that draw their view in
   zdepict's looks.
+- [Python](docs/python.md): pictures and the viewer in Jupyter and marimo.
 - [Notes](docs/notes.md): speed, how it draws, and the limits.
 
 ## License
