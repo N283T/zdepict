@@ -58,7 +58,19 @@ pub const Prim = struct {
     // the whole scene is known.
     base: Rgb = .{ 0, 0, 0 },
     shade: f32 = 1,
+    /// What the primitive is part of: a polymer chain or a hetero group,
+    /// as `bodyOf` numbers them. The SVG draws heavier lines between
+    /// bodies than within one.
+    body: u32 = 0,
 };
+
+/// The body of an atom: its chain for a polymer atom (the chain's
+/// ordinal plus one), its residue for a hetero atom.
+pub fn bodyOf(atom: structure.Atom) u32 {
+    return if (atom.hetero) hetero_body + atom.group else atom.chain + 1;
+}
+
+const hetero_body: u32 = 1 << 20;
 
 pub const Scene = struct {
     prims: []Prim,
@@ -90,6 +102,8 @@ const Builder = struct {
     scratch: Allocator,
     prims: std.ArrayList(Prim) = .empty,
     next_strip: u32 = 0,
+    /// The body of what is added next.
+    body: u32 = 1,
 
     fn strip(self: *Builder) u32 {
         defer self.next_strip += 1;
@@ -97,7 +111,9 @@ const Builder = struct {
     }
 
     fn add(self: *Builder, prim: Prim) Allocator.Error!void {
-        try self.prims.append(self.gpa, prim);
+        var stamped = prim;
+        stamped.body = self.body;
+        try self.prims.append(self.gpa, stamped);
     }
 
     fn ball(self: *Builder, p: Vec3, radius: f32, base: Rgb) Allocator.Error!void {
@@ -634,9 +650,11 @@ const PieceDrawer = struct {
     helix: style.Helix = .ribbon,
     /// The B-factors the `putty` style draws thinnest and thickest.
     putty: ?[2]f32 = null,
+    chains: []const structure.Chain = &.{},
 
     pub fn piece(self: PieceDrawer, p: Piece, residues: []const structure.Residue) Allocator.Error!void {
         const b = self.b;
+        b.body = if (p.chain < self.chains.len) self.chains[p.chain].ordinal + 1 else 1;
         if (p.kind == .nucleic) {
             for (residues, 0..) |residue, i| {
                 if (!p.owns(i)) continue;
@@ -909,6 +927,7 @@ fn drawPass(
         .cartoon, .backbone, .putty => {
             const drawer: PieceDrawer = .{
                 .b = b,
+                .chains = s.chains,
                 .view = view,
                 .params = params,
                 .width = if (chosen == .backbone) backbone_width else coil_width,
@@ -922,6 +941,7 @@ fn drawPass(
             if (skip.chain(chain_index)) continue;
             for (chain.residues, 0..) |residue, i| {
                 if (skip.residue(chain_index, i)) continue;
+                b.body = chain.ordinal + 1;
                 try b.ball(view.apply(residue.trace), if (residue.kind == .nucleic) 3.4 else 2.3, scheme.residue(chain, chain_index, i));
             }
         },
@@ -976,6 +996,7 @@ fn drawPass(
                     if (entry.value_ptr.chain != chain) entry.value_ptr.mixed = true;
                 }
                 if (!front) continue;
+                b.body = chain + 1;
                 var prim: Prim = .{
                     .kind = .face,
                     .z = z,
@@ -1015,6 +1036,7 @@ fn drawPass(
                     .sticks => 0.5 * stick_width,
                     else => ball_radius,
                 };
+                b.body = bodyOf(atom);
                 try b.ball(view.apply(atom.pos), radius, color.*);
             }
             if (!spheres) {
@@ -1024,7 +1046,9 @@ fn drawPass(
                     const from = view.apply(s.atoms[bond.a].pos);
                     const to = view.apply(s.atoms[bond.b].pos);
                     const mid = vec.lerp(from, to, 0.5);
+                    b.body = bodyOf(s.atoms[bond.a]);
                     try b.stick(from, mid, width, colors[bond.a]);
+                    b.body = bodyOf(s.atoms[bond.b]);
                     try b.stick(mid, to, width, colors[bond.b]);
                 }
             }
@@ -1068,6 +1092,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             const sides: SideColors = try .find(scratch, s, scheme, all.shown);
             for (all.shown, sides.colors) |index, color| {
                 if (passes.hides(s, index)) continue;
+                b.body = bodyOf(s.atoms[index]);
                 try b.ball(anchors.place(s, view, index), 0.3, color);
             }
             for (found, 0..) |bond, bond_index| {
@@ -1086,7 +1111,9 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
                     const mid = vec.lerp(from, to, 0.5);
+                    b.body = bodyOf(a);
                     try b.stick(from, mid, width, sides.of(scheme, s, bond.a));
+                    b.body = bodyOf(c);
                     try b.stick(mid, to, width, sides.of(scheme, s, bond.b));
                 }
             }
@@ -1097,6 +1124,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             // As sticks, a joint as wide as a single bond's stick.
             const ball: f32 = if (options.ligands == .sticks) 0.21 else 0.36;
             const radius = options.heteroScale(atom) * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) (if (structure.isWater(atom)) @as(f32, 0.5) else 1.15) else ball;
+            b.body = bodyOf(atom);
             try b.ball(view.apply(atom.pos), radius, scheme.ligand(atom));
         }
     }

@@ -17,7 +17,12 @@ const Allocator = std.mem.Allocator;
 const Prim = scene_mod.Prim;
 const Rgb = scene_mod.Rgb;
 const style = @import("style.zig");
+const paint = @import("paint.zig");
+const raster = @import("raster.zig");
+const outlines = @import("outline.zig");
 const Writer = std.Io.Writer;
+
+pub const Edge = outlines.Edge;
 
 pub const Options = struct {
     width: u32 = 800,
@@ -30,6 +35,11 @@ pub const Options = struct {
     /// behind everything, over its shadow when there is one.
     border: []const []const trace.Point = &.{},
     shadow: bool = true,
+    /// Where each chain or group meets another or the background, as
+    /// closed loops in pixels: drawn over everything in the heavier weight
+    /// of line, while the lines within a chain take the lighter one (see
+    /// `paint.outer_weight`). Without them every line has one weight.
+    edges: []const Edge = &.{},
     /// Pixels per Angstrom, in place of the scale that fits the picture.
     scale: ?f32 = null,
     /// Pixels to the inch: the picture's width and height are then given
@@ -86,10 +96,114 @@ pub fn transformOf(scene: *const scene_mod.Scene, options: Options) Transform {
     };
 }
 
+/// The width of the lines, in pixels, of a picture drawn at `t`.
+fn lineOf(t: Transform) f32 {
+    return std.math.clamp(t.scale * 0.14, 0.5, 1.5);
+}
+
+/// Where each body of `scene` (see `scene.Prim.body`) meets another or the
+/// background, as `write` will draw the scene with `options`: its shapes
+/// painted far to near into ids, `outline.samples` to the pixel, and
+/// traced. Loops are in pixels; all is allocated from `arena`.
+pub fn edgesOf(arena: Allocator, scene: *const scene_mod.Scene, options: Options) Allocator.Error![]const Edge {
+    const t = transformOf(scene, options);
+    const n: f32 = @floatFromInt(outlines.samples);
+    const outline = lineOf(t) * paint.inner_weight;
+    var target = try raster.Target.init(arena, options.width * outlines.samples, options.height * outlines.samples);
+    const order = try arena.dupe(Prim, scene.prims);
+    std.mem.sort(Prim, order, {}, farToNear);
+    var fill: Fill = .{ .target = &target };
+    for (order) |prim| {
+        fill.prim = prim;
+        const p = prim.points;
+        const at = struct {
+            fn f(tt: Transform, k: f32, v: [2]f32) [2]f32 {
+                return .{ tt.x(v[0]) * k, tt.y(v[1]) * k };
+            }
+        }.f;
+        switch (prim.kind) {
+            .ink => {},
+            .ribbon, .face => {
+                const q = [4][2]f32{ at(t, n, p[0]), at(t, n, p[1]), at(t, n, p[2]), at(t, n, p[3]) };
+                fill.triangle(q[0], q[1], q[2]);
+                fill.triangle(q[0], q[2], q[3]);
+            },
+            // A tube's ink is drawn `outline` wider than it on each side.
+            .tube => fill.capsule(at(t, n, p[0]), at(t, n, p[1]), (0.5 * prim.size * t.scale + outline) * n),
+            .ball => fill.capsule(at(t, n, p[0]), at(t, n, p[0]), (@max(prim.size * t.scale, 0.8) + 0.5 * outline) * n),
+        }
+    }
+    const edges = try outlines.edges(arena, &target);
+    for (edges) |edge| {
+        for (edge.loops) |loop| {
+            for (@constCast(loop)) |*point| point.* = .{ point[0] / n, point[1] / n };
+        }
+    }
+    return edges;
+}
+
+/// Paints shapes into a target's ids, each over what came before, with
+/// the depth and colour `outline.edges` orders and inks bodies by.
+const Fill = struct {
+    target: *raster.Target,
+    prim: Prim = undefined,
+
+    fn set(self: *Fill, x: usize, y: usize) void {
+        const i = y * self.target.width + x;
+        self.target.id[i] = self.prim.body;
+        self.target.depth[i] = self.prim.z;
+        self.target.albedo[i] = self.prim.color;
+    }
+
+    fn range(lo: f32, hi: f32, limit: usize) ?[2]usize {
+        const first = @max(@floor(lo), 0);
+        const last = @min(@ceil(hi), @as(f32, @floatFromInt(limit)) - 1);
+        if (!(first <= last)) return null;
+        return .{ @intFromFloat(first), @intFromFloat(last) };
+    }
+
+    fn triangle(self: *Fill, a: [2]f32, b: [2]f32, c: [2]f32) void {
+        const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if (area == 0) return;
+        const xs = range(@min(a[0], b[0], c[0]), @max(a[0], b[0], c[0]), self.target.width) orelse return;
+        const ys = range(@min(a[1], b[1], c[1]), @max(a[1], b[1], c[1]), self.target.height) orelse return;
+        for (ys[0]..ys[1] + 1) |y| {
+            const py = @as(f32, @floatFromInt(y)) + 0.5;
+            for (xs[0]..xs[1] + 1) |x| {
+                const px = @as(f32, @floatFromInt(x)) + 0.5;
+                const w0 = (b[0] - a[0]) * (py - a[1]) - (b[1] - a[1]) * (px - a[0]);
+                const w1 = (c[0] - b[0]) * (py - b[1]) - (c[1] - b[1]) * (px - b[0]);
+                const w2 = (a[0] - c[0]) * (py - c[1]) - (a[1] - c[1]) * (px - c[0]);
+                const inside = if (area > 0) w0 >= 0 and w1 >= 0 and w2 >= 0 else w0 <= 0 and w1 <= 0 and w2 <= 0;
+                if (inside) self.set(x, y);
+            }
+        }
+    }
+
+    /// The points within `r` of the segment from `a` to `b`.
+    fn capsule(self: *Fill, a: [2]f32, b: [2]f32, r: f32) void {
+        const xs = range(@min(a[0], b[0]) - r, @max(a[0], b[0]) + r, self.target.width) orelse return;
+        const ys = range(@min(a[1], b[1]) - r, @max(a[1], b[1]) + r, self.target.height) orelse return;
+        const d = [2]f32{ b[0] - a[0], b[1] - a[1] };
+        const len2 = d[0] * d[0] + d[1] * d[1];
+        for (ys[0]..ys[1] + 1) |y| {
+            const py = @as(f32, @floatFromInt(y)) + 0.5;
+            for (xs[0]..xs[1] + 1) |x| {
+                const px = @as(f32, @floatFromInt(x)) + 0.5;
+                const u = if (len2 > 0) std.math.clamp(((px - a[0]) * d[0] + (py - a[1]) * d[1]) / len2, 0, 1) else 0;
+                const ex = px - (a[0] + u * d[0]);
+                const ey = py - (a[1] + u * d[1]);
+                if (ex * ex + ey * ey <= r * r) self.set(x, y);
+            }
+        }
+    }
+};
+
 /// Sorts `scene.prims` in place and writes the picture.
 pub fn write(gpa: Allocator, w: *Writer, scene: *scene_mod.Scene, options: Options) (Allocator.Error || Writer.Error)!void {
     const t = transformOf(scene, options);
-    const outline = std.math.clamp(t.scale * 0.14, 0.5, 1.5);
+    const line = lineOf(t);
+    const outline = if (options.edges.len > 0) line * paint.inner_weight else line;
 
     try writeOpen(w, options.width, options.height, options.dpi);
     try w.print(
@@ -175,6 +289,16 @@ pub fn write(gpa: Allocator, w: *Writer, scene: *scene_mod.Scene, options: Optio
         }
     }
     if (open != null) try w.writeAll("\"/>\n");
+    if (options.edges.len > 0) {
+        // One group, for an editor to select, recolour or drop.
+        try w.print("<g id=\"edges\" fill=\"none\" stroke-linejoin=\"round\" stroke-width=\"{d:.2}\">\n", .{line * paint.outer_weight});
+        for (options.edges) |edge| {
+            try w.print("<path stroke=\"{f}\" d=\"", .{hex(edge.ink)});
+            for (edge.loops) |loop| try trace.writePath(w, loop, 1, .{ 0, 0 }, 2.5);
+            try w.writeAll("\"/>\n");
+        }
+        try w.writeAll("</g>\n");
+    }
     try w.writeAll("</svg>\n");
 }
 
@@ -430,4 +554,20 @@ const Hex = struct {
 
 fn hex(rgb: Rgb) Hex {
     return .{ .rgb = rgb };
+}
+
+test "edges are traced around each body, not each shape" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // Two overlapping balls of one chain and a ball of another, apart.
+    var prims = [_]Prim{
+        .{ .kind = .ball, .z = 0, .strip = 0, .index = 0, .points = .{ .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 } }, .size = 2, .body = 1 },
+        .{ .kind = .ball, .z = 1, .strip = 1, .index = 0, .points = .{ .{ 2, 0 }, .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 } }, .size = 2, .body = 1 },
+        .{ .kind = .ball, .z = 0, .strip = 2, .index = 0, .points = .{ .{ 10, 0 }, .{ 0, 0 }, .{ 0, 0 }, .{ 0, 0 } }, .size = 2, .body = 2 },
+    };
+    const scene: scene_mod.Scene = .{ .prims = &prims, .min = .{ -2, -2 }, .max = .{ 12, 2 }, .style = .atoms };
+    const edges = try edgesOf(arena, &scene, .{ .width = 200, .height = 60 });
+    try std.testing.expectEqual(@as(usize, 2), edges.len);
+    for (edges) |edge| try std.testing.expectEqual(@as(usize, 1), edge.loops.len);
 }
