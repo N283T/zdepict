@@ -28,6 +28,22 @@ zdepict executable ~/.local/bin/zdepict look toon
 
 It was made with ChimeraX 1.11.
 
+### The panel
+
+```
+zdepict panel
+```
+
+opens a window with the same choices, for those who would rather not type
+them: the look, the style (`as shown` follows what is shown), the width
+(`window` keeps the window's size), the colours, other options, and where
+zdepict is (left empty, it is found as for the command). Draw runs the same
+code as the command and shows the picture in the panel, scaled to fit;
+Save… writes it to a PNG file and Copy puts it on the clipboard. The
+zdepict command line is written to the log as for the command.
+
+<img src="gallery/addon-chimerax-panel.png" alt="The zdepict panel in ChimeraX, with haemoglobin (4hhb) drawn in the hatch look" width="330">
+
 ## PyMOL
 
 ```

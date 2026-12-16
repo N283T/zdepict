@@ -12,6 +12,9 @@ hidden residues left out), to a temporary mmCIF file, gives zdepict the
 camera of the main window, carries over the colours where it can, runs
 zdepict and shows the picture in the log. ``save`` also keeps it in a file.
 
+``zdepict panel`` opens a window with the same choices: pick a look, press
+Draw, and the picture shows in the panel, to save or copy.
+
 zdepict is found on PATH, or set with ``executable /path/to/zdepict`` (kept
 for the session) or the ZDEPICT environment variable.
 """
@@ -35,6 +38,7 @@ from chimerax.core.commands import (
     register,
 )
 from chimerax.core.errors import UserError
+from chimerax.core.tools import ToolInstance, get_singleton
 
 _executable = None
 
@@ -212,18 +216,22 @@ def _write_structure(session, structure, shown, path):
         atoms.selected = was
 
 
-def zdepict(
+def render(
     session,
+    out_path,
     look=None,
     style=None,
     width=None,
     height=None,
-    save=None,
     options=None,
     colors=True,
-    show=True,
     executable=None,
 ):
+    """Draw the structures shown into the PNG `out_path` with zdepict.
+
+    The command and the panel both draw through this. Returns the width
+    and height of the picture.
+    """
     exe = _find_executable(executable)
     structures = [m for m in session.models.list(type=AtomicStructure) if m.visible]
     if not structures:
@@ -247,56 +255,323 @@ def zdepict(
         pass
 
     folder = tempfile.mkdtemp(prefix="zdepict-chimerax-")
-    paths = []
-    for i, shown in enumerate(shown_all):
-        path = os.path.join(folder, f"model{i + 1}.cif")
-        _write_structure(session, shown.structure, shown, path)
-        paths.append(path)
-    out_path = os.path.expanduser(save) if save else os.path.join(folder, "picture.png")
+    try:
+        paths = []
+        for i, shown in enumerate(shown_all):
+            path = os.path.join(folder, f"model{i + 1}.cif")
+            _write_structure(session, shown.structure, shown, path)
+            paths.append(path)
 
-    args = [exe, paths[0]]
-    for path in paths[1:]:
-        args += ["--with", path]
-    args += ["-o", out_path, "--format", "png"]
-    args += ["--width", str(width), "--height", str(height)]
-    args += ["--camera", camera_numbers(view, width)]
-    args += ["--chain-ids", "auth"]
-    if any((s.residues.names == "HOH").any() for s in shown_all):
-        args += ["--waters"]
-    if style:
-        args += ["--style", style]
-    else:
-        args += _style_options(shown_all)
-    sticks = []
-    for model, shown in enumerate(shown_all, start=1):
-        painted = _color_options(shown, model, len(shown_all) > 1, sticks)
-        if colors:
-            args += painted
-    if sticks:
-        args += ["--sticks", " | ".join(sticks)]
-    if look:
-        args += ["--look", look]
-    if options:
-        args += shlex.split(options)
+        args = [exe, paths[0]]
+        for path in paths[1:]:
+            args += ["--with", path]
+        args += ["-o", out_path, "--format", "png"]
+        args += ["--width", str(width), "--height", str(height)]
+        args += ["--camera", camera_numbers(view, width)]
+        args += ["--chain-ids", "auth"]
+        if any((s.residues.names == "HOH").any() for s in shown_all):
+            args += ["--waters"]
+        if style:
+            args += ["--style", style]
+        else:
+            args += _style_options(shown_all)
+        sticks = []
+        for model, shown in enumerate(shown_all, start=1):
+            painted = _color_options(shown, model, len(shown_all) > 1, sticks)
+            if colors:
+                args += painted
+        if sticks:
+            args += ["--sticks", " | ".join(sticks)]
+        if look:
+            args += ["--look", look]
+        if options:
+            args += shlex.split(options)
 
-    session.logger.info("zdepict " + " ".join(shlex.quote(a) for a in args[1:]))
-    done = subprocess.run(args, check=False, capture_output=True, text=True)
+        session.logger.info("zdepict " + " ".join(shlex.quote(a) for a in args[1:]))
+        done = subprocess.run(args, check=False, capture_output=True, text=True)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
     if done.stderr.strip():
         session.logger.warning(done.stderr.strip())
     if done.returncode != 0:
         raise UserError(f"zdepict failed (exit {done.returncode})")
-    if show:
-        with open(out_path, "rb") as f:
-            data = base64.b64encode(f.read()).decode("ascii")
-        shown_width = min(width, 600)
-        session.logger.info(
-            f'<img src="data:image/png;base64,{data}" width="{shown_width}">',
-            is_html=True,
+    return width, height
+
+
+def zdepict(
+    session,
+    look=None,
+    style=None,
+    width=None,
+    height=None,
+    save=None,
+    options=None,
+    colors=True,
+    show=True,
+    executable=None,
+):
+    if save:
+        out_path = os.path.expanduser(save)
+    else:
+        handle, out_path = tempfile.mkstemp(prefix="zdepict-", suffix=".png")
+        os.close(handle)
+    try:
+        width, _ = render(
+            session,
+            out_path,
+            look=look,
+            style=style,
+            width=width,
+            height=height,
+            options=options,
+            colors=colors,
+            executable=executable,
         )
-    shutil.rmtree(folder, ignore_errors=True)
+        if show:
+            with open(out_path, "rb") as f:
+                data = base64.b64encode(f.read()).decode("ascii")
+            shown_width = min(width, 600)
+            session.logger.info(
+                f'<img src="data:image/png;base64,{data}" width="{shown_width}">',
+                is_html=True,
+            )
+    finally:
+        if not save and os.path.exists(out_path):
+            os.remove(out_path)
     if save:
         session.logger.info(f"zdepict picture saved to {out_path}")
     return out_path
+
+
+LOOKS = (
+    "auto",
+    "toon",
+    "flat",
+    "soft",
+    "sketch",
+    "comic",
+    "hatch",
+    "blueprint",
+    "chalk",
+    "neon",
+    "cyber",
+    "sticker",
+    "silhouette",
+    "pixel",
+    "ascii",
+)
+
+STYLES = (
+    "cartoon",
+    "backbone",
+    "putty",
+    "sticks",
+    "balls",
+    "atoms",
+    "residues",
+    "surface",
+)
+
+_AS_SHOWN = "as shown"
+
+
+class ZdepictPanel(ToolInstance):
+    """A window to pick a look, draw the view and keep the picture."""
+
+    SESSION_ENDURING = True
+    SESSION_SAVE = False
+
+    def __init__(self, session, tool_name="zdepict"):
+        super().__init__(session, tool_name)
+        from chimerax.ui import MainToolWindow
+        from Qt.QtCore import Qt
+        from Qt.QtWidgets import (
+            QCheckBox,
+            QComboBox,
+            QFormLayout,
+            QHBoxLayout,
+            QLabel,
+            QLineEdit,
+            QPushButton,
+            QSizePolicy,
+            QSpinBox,
+            QVBoxLayout,
+        )
+
+        self.picture = None  # PNG bytes of the last picture
+        self.tool_window = MainToolWindow(self)
+        area = self.tool_window.ui_area
+        layout = QVBoxLayout(area)
+        layout.setContentsMargins(6, 6, 6, 6)
+
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.look = QComboBox()
+        self.look.addItems(LOOKS)
+        self.look.setCurrentText("hatch")
+        form.addRow("Look", self.look)
+        self.style = QComboBox()
+        self.style.addItems((_AS_SHOWN, *STYLES))
+        form.addRow("Style", self.style)
+        self.width = QSpinBox()
+        self.width.setRange(0, 10000)
+        self.width.setSingleStep(100)
+        self.width.setSpecialValueText("window")
+        self.width.setSuffix(" px")
+        form.addRow("Width", self.width)
+        self.colors = QCheckBox("Carry over ChimeraX's colours")
+        self.colors.setChecked(True)
+        form.addRow("", self.colors)
+        self.options = QLineEdit()
+        self.options.setPlaceholderText("other zdepict options, e.g. --outline 3")
+        self.options.returnPressed.connect(self.draw)
+        form.addRow("Options", self.options)
+        self.executable = QLineEdit()
+        self.executable.setPlaceholderText("found on PATH")
+        form.addRow("zdepict", self.executable)
+        layout.addLayout(form)
+
+        buttons = QHBoxLayout()
+        draw = QPushButton("Draw")
+        draw.setDefault(True)
+        draw.clicked.connect(self.draw)
+        buttons.addWidget(draw)
+        self.save_button = QPushButton("Save\N{HORIZONTAL ELLIPSIS}")
+        self.save_button.clicked.connect(self.save)
+        buttons.addWidget(self.save_button)
+        self.copy_button = QPushButton("Copy")
+        self.copy_button.clicked.connect(self.copy)
+        buttons.addWidget(self.copy_button)
+        layout.addLayout(buttons)
+
+        self.preview = _preview_class()()
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored
+        )
+        self.preview.setMinimumSize(200, 150)
+        self.preview.setText("Press Draw to draw the view.")
+        layout.addWidget(self.preview, stretch=1)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        self._enable()
+
+        self.tool_window.manage(placement=None)
+
+    def _enable(self):
+        has = self.picture is not None
+        self.save_button.setEnabled(has)
+        self.copy_button.setEnabled(has)
+
+    def draw(self):
+        from Qt.QtCore import Qt
+        from Qt.QtGui import QPixmap
+        from Qt.QtWidgets import QApplication
+
+        style = self.style.currentText()
+        handle, path = tempfile.mkstemp(prefix="zdepict-", suffix=".png")
+        os.close(handle)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self.status.setText("Drawing\N{HORIZONTAL ELLIPSIS}")
+        QApplication.processEvents()
+        try:
+            width, height = render(
+                self.session,
+                path,
+                look=self.look.currentText(),
+                style=None if style == _AS_SHOWN else style,
+                width=self.width.value() or None,
+                options=self.options.text().strip() or None,
+                colors=self.colors.isChecked(),
+                executable=self.executable.text().strip() or None,
+            )
+            with open(path, "rb") as f:
+                data = f.read()
+        except UserError as e:
+            self.status.setText(str(e))
+            self.session.logger.error(str(e))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+            os.remove(path)
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(data, "PNG"):
+            self.status.setText("zdepict wrote no PNG picture")
+            return
+        self.picture = data
+        self.preview.set_pixmap(pixmap)
+        self.status.setText(
+            f"{width} \N{MULTIPLICATION SIGN} {height} px, {self.look.currentText()}"
+        )
+        self._enable()
+
+    def save(self):
+        from Qt.QtWidgets import QFileDialog
+
+        if self.picture is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self.tool_window.ui_area,
+            "Save zdepict picture",
+            os.path.expanduser(f"~/zdepict-{self.look.currentText()}.png"),
+            "PNG image (*.png)",
+        )
+        if not path:
+            return
+        with open(path, "wb") as f:
+            f.write(self.picture)
+        self.status.setText(f"Saved to {path}")
+        self.session.logger.info(f"zdepict picture saved to {path}")
+
+    def copy(self):
+        from Qt.QtGui import QImage
+        from Qt.QtWidgets import QApplication
+
+        if self.picture is None:
+            return
+        QApplication.clipboard().setImage(QImage.fromData(self.picture, "PNG"))
+        self.status.setText("Copied to the clipboard")
+
+
+def _preview_class():
+    from Qt.QtCore import Qt
+    from Qt.QtWidgets import QLabel
+
+    class Preview(QLabel):
+        """A label that shows a picture scaled to fit, as it is resized."""
+
+        def __init__(self):
+            super().__init__()
+            self._pixmap = None
+
+        def set_pixmap(self, pixmap):
+            self._pixmap = pixmap
+            self._fit()
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            self._fit()
+
+        def _fit(self):
+            if self._pixmap is None:
+                return
+            ratio = self.devicePixelRatioF()
+            scaled = self._pixmap.scaled(
+                self.size() * ratio,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            scaled.setDevicePixelRatio(ratio)
+            self.setPixmap(scaled)
+
+    return Preview
+
+
+def zdepict_panel(session):
+    if not session.ui.is_gui:
+        raise UserError("the zdepict panel needs ChimeraX's window")
+    get_singleton(session, ZdepictPanel, "zdepict", display=True)
 
 
 zdepict_desc = CmdDesc(
@@ -315,3 +590,9 @@ zdepict_desc = CmdDesc(
 )
 
 register("zdepict", zdepict_desc, zdepict, logger=session.logger)  # noqa: F821
+register(
+    "zdepict panel",
+    CmdDesc(synopsis="open the zdepict panel"),
+    zdepict_panel,
+    logger=session.logger,  # noqa: F821
+)
