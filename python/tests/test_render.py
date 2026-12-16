@@ -163,3 +163,43 @@ def test_biotite_atom_array() -> None:
     atoms = pdbx.get_structure(cif, model=1)
     picture = zdepict.render(atoms, width=200, height=150)
     assert picture.format == "png"
+
+
+needs_anywidget = pytest.mark.skipif(
+    importlib.util.find_spec("anywidget") is None, reason="anywidget is not installed"
+)
+
+
+@needs_anywidget
+def test_viewer_widget_holds_the_page() -> None:
+    viewer = zdepict.Viewer(CRAMBIN, look="hatch", height=400)
+    assert viewer.page.lstrip().lower().startswith("<!doctype html")
+    assert viewer.height == 400
+    assert viewer.command == ""
+    with pytest.raises(RuntimeError):
+        viewer.options()
+
+
+@needs_anywidget
+def test_viewer_widget_draws_what_the_page_shows() -> None:
+    viewer = zdepict.Viewer(CRAMBIN)
+    viewer.state = {
+        "command": "zdepict -o 1crn.png \\\n  --width 300 \\\n  --height 200 \\\n  --steady"
+        " \\\n  --look hatch \\\n  --label '/A:10 = a loop' \\\n  --with 1crn.cif.gz \\\n"
+        "  1crn.cif.gz"
+    }
+    assert viewer.options() == [
+        "--width", "300", "--height", "200", "--steady", "--look", "hatch",
+        "--label", "/A:10 = a loop",
+    ]  # fmt: skip
+    picture = viewer.render(width=120)
+    assert (picture.width, picture.height) == (120, 200)
+
+
+@needs_anywidget
+def test_viewer_widget_sends_commands() -> None:
+    viewer = zdepict.Viewer(CRAMBIN)
+    sent: list[object] = []
+    viewer.send = sent.append  # type: ignore[method-assign]
+    viewer.run("paint /A red", "turn 0,90,0")
+    assert sent == [{"kind": "run", "commands": ["paint /A red", "turn 0,90,0"]}]

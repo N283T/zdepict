@@ -16,12 +16,15 @@ classifiers = [
 ]
 dependencies = []
 
+[project.optional-dependencies]
+widget = ["anywidget>=0.9"]
+
 [project.urls]
 Homepage = "https://github.com/N283T/zdepict"
 Documentation = "https://github.com/N283T/zdepict/blob/main/docs/python.md"
 
 [dependency-groups]
-dev = ["hatchling>=1.27", "pytest>=8", "ruff>=0.8", "ty>=0.0.1a1"]
+dev = ["anywidget>=0.9", "hatchling>=1.27", "pytest>=8", "ruff>=0.8", "ty>=0.0.1a1"]
 adapters = ["gemmi>=0.7", "biotite>=1.0"]
 
 [build-system]
