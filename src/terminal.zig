@@ -49,24 +49,21 @@ pub const Size = struct {
 
 /// The size of the terminal standard output is: from the terminal itself
 /// (TIOCGWINSZ), else `COLUMNS` and `LINES`, else 80 by 24.
-pub fn sizeOf(io: std.Io, environ: *const std.process.Environ.Map) Size {
+pub fn sizeOf(environ: *const std.process.Environ.Map) Size {
     var size: Size = .{};
     if (environ.get("COLUMNS")) |text| size.columns = std.fmt.parseInt(u32, text, 10) catch size.columns;
     if (environ.get("LINES")) |text| size.rows = std.fmt.parseInt(u32, text, 10) catch size.rows;
     if (builtin.os.tag != .windows and builtin.os.tag != .wasi) {
+        // The system's ioctl itself: through `std.Io`'s `device_io_control`
+        // the call failed with ENOTTY from the second time on in `show -i`,
+        // which reads the size before each picture.
         var ws: std.posix.winsize = .{ .row = 0, .col = 0, .xpixel = 0, .ypixel = 0 };
-        const done = io.operate(.{ .device_io_control = .{
-            .file = std.Io.File.stdout(),
-            .code = std.posix.T.IOCGWINSZ,
-            .arg = &ws,
-        } }) catch null;
-        if (done) |result| {
-            if (result.device_io_control >= 0 and ws.col > 0 and ws.row > 0) {
-                size.columns = ws.col;
-                size.rows = ws.row;
-                size.cell_width = ws.xpixel / ws.col;
-                size.cell_height = ws.ypixel / ws.row;
-            }
+        const rc = std.posix.system.ioctl(std.Io.File.stdout().handle, @bitCast(@as(u32, @intCast(std.posix.T.IOCGWINSZ))), @intFromPtr(&ws));
+        if (std.posix.errno(rc) == .SUCCESS and ws.col > 0 and ws.row > 0) {
+            size.columns = ws.col;
+            size.rows = ws.row;
+            size.cell_width = ws.xpixel / ws.col;
+            size.cell_height = ws.ypixel / ws.row;
         }
     }
     size.columns = std.math.clamp(size.columns, 8, 1000);
