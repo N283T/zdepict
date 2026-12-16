@@ -140,8 +140,19 @@ v.render(size="85mm", dpi=600).save("4hhb.png")  # that view, for print
 | `height` | The frame's height in pixels. |
 
 The page does what `run` asks once it is shown, after the cell has ended,
-so `said` and `state` are read in a later cell. They follow the mouse too:
-turn the structure, or pick a residue, and `command` and `state` change.
+so `said` and `state` are read in a later cell. A viewer shown after `run`,
+or shown again, does the same commands. `said` and `state` follow the
+mouse too: turn the structure, or pick a residue, and `command` and
+`state` change.
+
+In marimo, wrap the widget so that cells which read it run again as it
+changes:
+
+```python
+w = mo.ui.anywidget(zdepict.Viewer("4hhb.cif"))
+w  # in one cell
+w.value["state"].get("command")  # in another, run again on each turn
+```
 
 ## Other calls
 
