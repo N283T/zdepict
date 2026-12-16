@@ -1892,7 +1892,7 @@ fn showInTerminal(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others:
         .ascii
     else
         terminal.detect(environ);
-    const size = terminal.sizeOf(io, environ);
+    const size = terminal.sizeOf(environ);
     // A line for the prompt after the picture, and one to spare.
     const rows = @max(size.rows -| 2, 4);
     var options = args.options;

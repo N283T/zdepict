@@ -142,7 +142,7 @@ pub fn run(
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
     while (true) {
-        const size = terminal.sizeOf(io, environ);
+        const size = terminal.sizeOf(environ);
         var now = options;
         now.turn = turn;
         var drawn = try zdepict.sceneOf(gpa, loaded, now);
