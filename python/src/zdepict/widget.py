@@ -65,14 +65,22 @@ function render({ model, el }) {
   const hello = setInterval(() => {
     if (ready) clearInterval(hello); else post({ zdepict: "hello" });
   }, 150);
-  model.on("msg:custom", msg => {
-    if (msg.kind !== "run") return;
-    job({ kind: "run", commands: msg.commands }, body => {
-      const failed = { command: msg.commands.join("; "), said: body.error || "", bad: true };
-      keep("said", body.said || [failed]);
-      ask();
-    });
-  });
+  // Every view does every command run() gave, in order, once its page
+  // listens: one shown after run(), or shown again, gets them too.
+  let ran = 0;
+  const catchUp = () => {
+    for (const one of model.get("_runs")) {
+      if (one.serial <= ran) continue;
+      ran = one.serial;
+      job({ kind: "run", commands: one.commands }, body => {
+        const failed = { command: one.commands.join("; "), said: body.error || "", bad: true };
+        keep("said", body.said || [failed]);
+        ask();
+      });
+    }
+  };
+  catchUp();
+  model.on("change:_runs", catchUp);
   model.on("change:height", size);
   return () => { clearInterval(hello); window.removeEventListener("message", heard); };
 }
@@ -97,6 +105,8 @@ class Viewer(anywidget.AnyWidget):
     state = traitlets.Dict().tag(sync=True)
     #: What the commands `run` sent last gave back: command, said and bad.
     said = traitlets.List().tag(sync=True)
+    # Every run(), in order, for each view to do: {serial, commands}.
+    _runs = traitlets.List().tag(sync=True)
 
     def __init__(
         self, structure: object = None, *arguments: str, height: int = 600, **options: Any
@@ -111,9 +121,11 @@ class Viewer(anywidget.AnyWidget):
         viewer's documentation).
 
         The page does them once it is shown, and after this cell: what
-        they said is in `said`, and `state` follows.
+        they said is in `said`, and `state` follows. A viewer shown
+        later, or shown again, does them too.
         """
-        self.send({"kind": "run", "commands": [str(one) for one in commands]})
+        given = {"serial": len(self._runs) + 1, "commands": [str(one) for one in commands]}
+        self._runs = [*self._runs, given]
 
     @property
     def command(self) -> str:

@@ -199,7 +199,9 @@ def test_viewer_widget_draws_what_the_page_shows() -> None:
 @needs_anywidget
 def test_viewer_widget_sends_commands() -> None:
     viewer = zdepict.Viewer(CRAMBIN)
-    sent: list[object] = []
-    viewer.send = sent.append  # type: ignore[method-assign]
     viewer.run("paint /A red", "turn 0,90,0")
-    assert sent == [{"kind": "run", "commands": ["paint /A red", "turn 0,90,0"]}]
+    viewer.run("label :HEM")
+    assert viewer._runs == [
+        {"serial": 1, "commands": ["paint /A red", "turn 0,90,0"]},
+        {"serial": 2, "commands": ["label :HEM"]},
+    ]
