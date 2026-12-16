@@ -118,6 +118,11 @@ pub const dot_cell_share = 0.011;
 /// pixels, before the floor a small picture has.
 pub const hatch_gap_share = 0.0062;
 
+/// How much wider than `outline` the silhouette and the lines between
+/// chains are drawn, and how much narrower the lines inside one.
+const outer_weight: f32 = 1.3;
+const inner_weight: f32 = 0.75;
+
 /// The outline width, in pixels, a look is drawn with unless another is
 /// asked for.
 pub fn outlineOf(look: style.Look) f32 {
@@ -589,8 +594,13 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     // and the picture would be all ink.
     const requested_px = options.outline * @as(f32, @floatFromInt(ss));
     const outline_px = if (requested_px > 0) @min(requested_px, @max(0.6 * target.scale, 1.0)) else 0;
+    // Lines have two weights: the silhouette and the edges between chains
+    // and groups are heavier than the folds inside one, so that a chain
+    // still reads as one body when the picture is small.
+    const inner_px = outline_px * inner_weight;
+    const outer_px = outline_px * outer_weight;
     if (outline_px > 0 and tune.ink_strength > 0 and !empty) {
-        const reach: isize = @intFromFloat(@ceil(outline_px));
+        const reach: isize = @intFromFloat(@ceil(outer_px + 0.5));
         // Likewise a depth step only counts as an edge if it is large for
         // the pixels it is seen through.
         const footprint = 1.2 * @as(f32, @floatFromInt(ss)) / target.scale;
@@ -602,8 +612,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
         // slope has no such pixel however steep it is, so it stays clean.
         const neighbours = [_][2]isize{ .{ 1, 0 }, .{ -1, 0 }, .{ 0, 1 }, .{ 0, -1 } };
         // The pixels an edge pixel inks, and how strongly: a disc of the
-        // outline's width with a soft rim.
-        const Tap = struct { dx: isize, dy: isize, weight: f32 };
+        // line's width with a soft rim, inner and outer.
+        const Tap = struct { dx: isize, dy: isize, inner: f32, outer: f32 };
         var taps: std.ArrayList(Tap) = .empty;
         defer taps.deinit(gpa);
         {
@@ -613,8 +623,9 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                 while (dx <= reach) : (dx += 1) {
                     if (dx == 0 and dy == 0) continue;
                     const distance = @sqrt(@as(f32, @floatFromInt(dx * dx + dy * dy)));
-                    const weight = std.math.clamp(outline_px + 0.5 - distance, 0, 1);
-                    if (weight > 0) try taps.append(gpa, .{ .dx = dx, .dy = dy, .weight = weight });
+                    const outer = std.math.clamp(outer_px + 0.5 - distance, 0, 1);
+                    const inner = std.math.clamp(inner_px + 0.5 - distance, 0, 1);
+                    if (outer > 0) try taps.append(gpa, .{ .dx = dx, .dy = dy, .inner = inner, .outer = outer });
                 }
             }
         }
@@ -625,16 +636,19 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                 if (source_id == raster.background) continue;
                 const source_depth = target.depth[i];
                 var is_edge = false;
+                var between = false;
                 for (neighbours) |d| {
                     const xx = @as(isize, @intCast(x)) + d[0];
                     const yy = @as(isize, @intCast(y)) + d[1];
                     if (xx < 0 or yy < 0 or xx >= w or yy >= h) continue;
                     const j = @as(usize, @intCast(yy)) * w + @as(usize, @intCast(xx));
                     const step = source_depth - target.depth[j];
-                    if (step > 0.6 * from or (target.id[j] != source_id and step > 0)) {
+                    if (target.id[j] != source_id and step > 0) {
                         is_edge = true;
+                        between = true;
                         break;
                     }
+                    if (step > 0.6 * from) is_edge = true;
                 }
                 if (!is_edge) continue;
 
@@ -650,7 +664,9 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         strength = smoothstep(from, full, step);
                         if (there_id != source_id and step > 0) strength = @max(strength, tune.id_ink);
                     }
-                    const amount = strength * tap.weight * tune.ink_strength;
+                    const weight = if (between) tap.outer else tap.inner;
+                    if (weight == 0) continue;
+                    const amount = strength * weight * tune.ink_strength;
                     if (amount > ink[j]) {
                         ink[j] = amount;
                         ink_source[j] = @intCast(i);
