@@ -7,12 +7,12 @@ Edge with the background seen, %:
 |---|---:|---:|---:|---:|---:|
 | chimerax-bychain | 98 | 86 | 90 | 75 | 79 |
 | chimerax | 93 | 72 | 79 | 56 | 61 |
-| zdepict-auto | 100 | 66 | 85 | 59 | 56 |
-| zdepict-comic | 98 | 59 | 70 | 52 | 48 |
-| zdepict-flat | 100 | 70 | 86 | 58 | 57 |
-| zdepict-hatch | 85 | 36 | 53 | 40 | 30 |
-| zdepict-sketch | 100 | 60 | 83 | 30 | 50 |
-| zdepict-soft | 99 | 88 | 89 | 79 | 80 |
+| zdepict-auto | 100 | 73 | 88 | 57 | 66 |
+| zdepict-comic | 98 | 74 | 71 | 55 | 54 |
+| zdepict-flat | 100 | 80 | 90 | 56 | 70 |
+| zdepict-hatch | 85 | 42 | 62 | 42 | 38 |
+| zdepict-sketch | 100 | 74 | 87 | 35 | 64 |
+| zdepict-soft | 98 | 86 | 87 | 75 | 77 |
 
 Edges between chains seen, %:
 
@@ -20,12 +20,12 @@ Edges between chains seen, %:
 |---|---:|---:|---:|---:|---:|
 | chimerax-bychain | 78 | 64 | 71 | 55 | 62 |
 | chimerax | 76 | 60 | 68 | 47 | 56 |
-| zdepict-auto | 89 | 52 | 66 | 39 | 35 |
-| zdepict-comic | 90 | 56 | 63 | 39 | 37 |
-| zdepict-flat | 91 | 72 | 76 | 58 | 39 |
-| zdepict-hatch | 81 | 45 | 51 | 36 | 27 |
-| zdepict-sketch | 90 | 64 | 72 | 41 | 36 |
-| zdepict-soft | 54 | 52 | 53 | 50 | 51 |
+| zdepict-auto | 87 | 62 | 67 | 52 | 48 |
+| zdepict-comic | 89 | 66 | 60 | 51 | 44 |
+| zdepict-flat | 90 | 75 | 77 | 64 | 55 |
+| zdepict-hatch | 80 | 53 | 54 | 42 | 32 |
+| zdepict-sketch | 89 | 73 | 74 | 50 | 48 |
+| zdepict-soft | 57 | 57 | 57 | 55 | 59 |
 
 Chains apart in grey (median difference of L*):
 
@@ -33,12 +33,12 @@ Chains apart in grey (median difference of L*):
 |---|---:|
 | chimerax-bychain | 12.3 |
 | chimerax | 7.2 |
-| zdepict-auto | 6.3 |
-| zdepict-comic | 9.9 |
-| zdepict-flat | 6.2 |
-| zdepict-hatch | 5.9 |
-| zdepict-sketch | 6.5 |
-| zdepict-soft | 6.3 |
+| zdepict-auto | 12.5 |
+| zdepict-comic | 12.8 |
+| zdepict-flat | 13.9 |
+| zdepict-hatch | 7.8 |
+| zdepict-sketch | 9.9 |
+| zdepict-soft | 9.5 |
 
 ### With PyMOL's view (5 entries)
 
@@ -47,12 +47,12 @@ Edge with the background seen, %:
 | Picture | drawn 1600 | shrunk 400 | drawn 400 | shrunk 200 | drawn 200 |
 |---|---:|---:|---:|---:|---:|
 | bychain | 97 | 78 | 79 | 61 | 61 |
-| zdepict-auto | 100 | 63 | 84 | 56 | 51 |
-| zdepict-comic | 96 | 57 | 72 | 52 | 40 |
-| zdepict-flat | 100 | 62 | 87 | 56 | 53 |
-| zdepict-hatch | 86 | 29 | 50 | 37 | 17 |
-| zdepict-sketch | 100 | 57 | 83 | 32 | 48 |
-| zdepict-soft | 98 | 84 | 85 | 74 | 77 |
+| zdepict-auto | 100 | 70 | 87 | 58 | 65 |
+| zdepict-comic | 94 | 72 | 70 | 57 | 53 |
+| zdepict-flat | 100 | 75 | 89 | 58 | 69 |
+| zdepict-hatch | 85 | 37 | 60 | 41 | 35 |
+| zdepict-sketch | 100 | 72 | 89 | 40 | 64 |
+| zdepict-soft | 97 | 84 | 85 | 74 | 76 |
 | pymol | 96 | 74 | 75 | 55 | 55 |
 
 Edges between chains seen, %:
@@ -60,12 +60,12 @@ Edges between chains seen, %:
 | Picture | drawn 1600 | shrunk 400 | drawn 400 | shrunk 200 | drawn 200 |
 |---|---:|---:|---:|---:|---:|
 | bychain | 87 | 67 | 68 | 55 | 57 |
-| zdepict-auto | 83 | 39 | 55 | 33 | 29 |
-| zdepict-comic | 88 | 50 | 56 | 36 | 25 |
-| zdepict-flat | 89 | 55 | 64 | 44 | 28 |
-| zdepict-hatch | 81 | 36 | 47 | 31 | 16 |
-| zdepict-sketch | 89 | 57 | 66 | 34 | 30 |
-| zdepict-soft | 48 | 45 | 48 | 44 | 49 |
+| zdepict-auto | 85 | 55 | 60 | 43 | 46 |
+| zdepict-comic | 87 | 67 | 55 | 50 | 41 |
+| zdepict-flat | 89 | 70 | 68 | 55 | 51 |
+| zdepict-hatch | 80 | 47 | 49 | 38 | 31 |
+| zdepict-sketch | 89 | 70 | 70 | 45 | 48 |
+| zdepict-soft | 49 | 48 | 50 | 48 | 52 |
 | pymol | 87 | 62 | 64 | 50 | 51 |
 
 Chains apart in grey (median difference of L*):
@@ -73,10 +73,10 @@ Chains apart in grey (median difference of L*):
 | Picture | L* |
 |---|---:|
 | bychain | 7.5 |
-| zdepict-auto | 6.5 |
-| zdepict-comic | 7.6 |
-| zdepict-flat | 7.7 |
-| zdepict-hatch | 3.9 |
-| zdepict-sketch | 5.0 |
-| zdepict-soft | 3.8 |
+| zdepict-auto | 11.4 |
+| zdepict-comic | 12.6 |
+| zdepict-flat | 12.4 |
+| zdepict-hatch | 6.4 |
+| zdepict-sketch | 9.4 |
+| zdepict-soft | 8.0 |
 | pymol | 5.1 |

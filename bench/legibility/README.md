@@ -49,20 +49,25 @@ Along each edge in the map it then measures:
 ## Results (5 entries, December 2026)
 
 From [results.md](results.md), with ChimeraX's view: the share of edges
-between chains seen in grey, in percent, and chains apart in L\*.
+between chains seen in grey, in percent, and chains apart in L\*. zdepict
+was measured twice: as first released (0.4.0), and after the two changes
+that the first measure called for (below).
 
 | Picture | drawn 1600 | drawn 400 | drawn 200 | shrunk 200 | apart |
 |---|---:|---:|---:|---:|---:|
 | ChimeraX, by chain | 78 | 71 | 62 | 55 | 12.3 |
-| zdepict auto (toon) | 89 | 66 | 35 | 39 | 6.3 |
-| zdepict flat | 91 | 76 | 39 | 58 | 6.2 |
-| zdepict soft | 54 | 53 | 51 | 50 | 6.3 |
+| zdepict 0.4.0 auto (toon) | 89 | 66 | 35 | 39 | 6.3 |
+| zdepict 0.4.0 flat | 91 | 76 | 39 | 58 | 6.2 |
+| zdepict 0.4.0 soft | 54 | 53 | 51 | 50 | 6.3 |
+| zdepict auto (toon) | 87 | 67 | 48 | 52 | 12.5 |
+| zdepict flat | 90 | 77 | 55 | 64 | 13.9 |
+| zdepict soft | 57 | 57 | 59 | 55 | 9.5 |
 
-![Four pictures of each of 4hhb, 1igt and 1aon, drawn 200 pixels wide and made grey: ChimeraX by chain, zdepict auto, flat and soft](grey-200.png)
+![Four pictures of each of 4hhb, 1igt and 1aon, drawn 200 pixels wide and made grey: ChimeraX by chain, zdepict 0.4.0 auto, and zdepict auto and flat now](grey-200.png)
 
 *Each row is one entry: 4hhb, 1igt, 1aon. From left to right: ChimeraX by
-chain, then zdepict auto, flat and soft, each drawn 200 pixels wide and made
-grey.*
+chain, zdepict 0.4.0 auto, then zdepict auto and flat now, each drawn 200
+pixels wide and made grey.*
 
 What it says:
 
@@ -71,18 +76,24 @@ What it says:
   The edge with the background is seen all round.
 - **Draw at the final size.** A zdepict picture shrunk from a large one
   loses its outlines, while one drawn at 400 pixels keeps them. At 400
-  pixels the edge with the background is seen 85% of the time when drawn
-  and 66% when shrunk (auto). Hence `--size` and `--dpi`.
-- **Grey print.** zdepict's chain colours are close in lightness, so in
-  grey its chains merge: 6 L\* apart, against 12 for ChimeraX by chain.
-  1aon shows it most (bottom row): ChimeraX's chains read in grey, and
-  zdepict's do not.
-- **Smallest size.** At 200 pixels, the outlines inside a chain are as
-  heavy as those between chains. The edges between chains then stand out
+  pixels the edge with the background is seen 88% of the time when drawn
+  and 73% when shrunk (auto). Hence `--size` and `--dpi`.
+- **Grey print.** In 0.4.0 zdepict's chain colours were close in lightness
+  (L\* 52–69), so in grey its chains merged: 6 L\* apart, against 12 for
+  ChimeraX by chain. 1aon showed it most (bottom row, second picture).
+- **Smallest size.** At 200 pixels, 0.4.0's outlines inside a chain were
+  as heavy as those between chains, and the edges between chains stood out
   less than ChimeraX's (35–39% against 62%).
 
-The last two are things to change in zdepict: chain colours that differ in
-lightness, and outlines between chains heavier than those within one.
+So two things changed:
+
+- **The default palette** keeps its hues but steps in lightness from one
+  chain to the next: mid, light, dark (L\* about 57, 77, 46). Chains are now
+  as far apart in grey as ChimeraX's (12.5 L\*), and 1aon reads in grey.
+- **Two weights of line.** The silhouette and the lines between chains and
+  groups are 1.3 times the outline width, the lines inside a chain 0.75
+  times. Drawn at 200 pixels, 48–55% of the edges between chains are now
+  seen, against 35–39%; ChimeraX's 62% is still ahead there.
 
 ## Caveats
 
