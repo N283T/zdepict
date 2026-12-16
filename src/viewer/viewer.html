@@ -1739,6 +1739,7 @@ let menu = "";
 function request(quality, then) {
   syncChoices();
   if (!hasModel) return;
+  if (quality === "settled") tellHost();
   askOverlay();
   const m = describe(quality);
   if (then) afterDraw.set(m.id, then);
@@ -4456,6 +4457,38 @@ async function stateNow() {
 }
 
 // ---------------------------------------------------------------------
+// A notebook's widget round the page (`python/src/zdepict/widget.py`). The
+// page is in a frame of that widget, which sends the jobs an assistant
+// would, by postMessage: { zdepict: "job", id, job }. The page answers
+// { zdepict: "done", id, body }, and says { zdepict: "changed" } when what
+// is on show has changed. Only the window the page is in is heard, and
+// only once it has said hello, so a page in another frame stays as it was.
+// ---------------------------------------------------------------------
+let host = null, hostTimer = 0, hostQueue = Promise.resolve();
+addEventListener("message", event => {
+  const m = event.data;
+  if (parent === window || event.source !== parent || !m || typeof m !== "object") return;
+  if (m.zdepict === "hello") {
+    host = event.source;
+    host.postMessage({ zdepict: "hello" }, "*");
+    tellHost();
+    return;
+  }
+  if (m.zdepict !== "job" || !host || !m.job || m.job.kind === "open") return;
+  hostQueue = hostQueue.then(async () => {
+    let body;
+    try { body = await serve(m.job); } catch (error) { body = { error: String(error && error.message || error) }; }
+    if (body instanceof Blob) body = { png: new Uint8Array(await body.arrayBuffer()) };
+    host.postMessage({ zdepict: "done", id: m.id, body }, "*");
+  });
+});
+function tellHost() {
+  if (!host) return;
+  clearTimeout(hostTimer);
+  hostTimer = setTimeout(() => host.postMessage({ zdepict: "changed" }, "*"), 300);
+}
+
+// ---------------------------------------------------------------------
 // A picture from the graphics processor while the view moves.
 //
 // The renderer above draws every picture that stays: the settled view, a
@@ -5904,6 +5937,7 @@ function answered(m) {
   } else if (m.kind === "picked") {
     picked = m.found;
     pickSerial++;
+    tellHost();
     const tag = document.getElementById("tag");
     hideRing();
     if (picked) {

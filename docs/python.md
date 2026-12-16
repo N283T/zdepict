@@ -107,6 +107,42 @@ Jupyter shows a picture through `_repr_png_`, `_repr_svg_` and
 pixels high; there the mouse wheel zooms the structure, so scroll the page
 with the wheel away from it.
 
+## The viewer as a widget
+
+`zdepict.viewer` shows the viewer in a frame that Python cannot reach
+again. `zdepict.Viewer` is the same viewer as a notebook widget, which
+Python can tell what to do and ask what it shows. It needs
+[anywidget](https://anywidget.dev) (`pip install "zdepict[widget]"`), and
+Jupyter, JupyterLab, VS Code, Colab and marimo show it.
+
+```python
+v = zdepict.Viewer("4hhb.cif", look="hatch", height=450)
+v  # the viewer, turned with the mouse
+```
+
+```python
+v.run("paint /A #d04a4a", "label :HEM", "turn 0,40,0")
+```
+
+```python
+v.command  # the command line that draws the view on show
+v.render(size="85mm", dpi=600).save("4hhb.png")  # that view, for print
+```
+
+| Member | What it is |
+|---|---|
+| `run(*commands)` | Types the [viewer's commands](viewer.md) into its command line. |
+| `said` | What the last commands of `run` gave back: `command`, `said` and `bad` for each. |
+| `state` | What the viewer shows now, as an assistant reads it: the view, what is picked, the labels, the command. |
+| `command` | The command line that draws the view on show, as the viewer's Command writes it. |
+| `options()` | That command's options, without the program, its output and the structures. |
+| `render(*arguments, **options)` | Draws the view on show with the library: the viewer's options, and then these, which win. |
+| `height` | The frame's height in pixels. |
+
+The page does what `run` asks once it is shown, after the cell has ended,
+so `said` and `state` are read in a later cell. They follow the mouse too:
+turn the structure, or pick a residue, and `command` and `state` change.
+
 ## Other calls
 
 - `zdepict.entry_list(structure)`: what the entry holds, as `--list`
