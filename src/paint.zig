@@ -120,8 +120,8 @@ pub const hatch_gap_share = 0.0062;
 
 /// How much wider than `outline` the silhouette and the lines between
 /// chains are drawn, and how much narrower the lines inside one.
-const outer_weight: f32 = 1.3;
-const inner_weight: f32 = 0.75;
+pub const outer_weight: f32 = 1.3;
+pub const inner_weight: f32 = 0.75;
 
 /// The outline width, in pixels, a look is drawn with unless another is
 /// asked for.

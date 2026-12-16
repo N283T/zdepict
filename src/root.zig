@@ -2534,6 +2534,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                 }
                 svg_options.border = loops;
             }
+            svg_options.edges = try svg.edgesOf(arena_state.allocator(), &drawn, svg_options);
             if (!options.annotations.any()) {
                 try svg.write(gpa, w, &drawn, svg_options);
             } else {

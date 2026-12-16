@@ -2129,7 +2129,12 @@ of the `ascii` look.
 
 <details><summary>More on PNG and SVG</summary>
 
-- For `4hhb` at 640x480 the PNG is about 70 kB and the SVG 437 kB.
+- For `4hhb` at 640x480 the PNG is about 70 kB and the SVG 610 kB.
+- Lines have two weights, as in a PNG: the edge of each chain or hetero
+  group, where it meets another or the background, is heavier than the
+  lines within it. The heavy lines are drawn last, one path per chain or
+  group, in a group of their own (`<g id="edges">`) that an editor can
+  select, recolour or delete.
 - `--scale` gives an SVG its scale as it gives a PNG one, and `--dpi` its
   size in mm (see [Print size](#print-size)).
 
