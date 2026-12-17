@@ -47,6 +47,14 @@ ARTWORK_WEB = WEB / "artwork-web"
 # Optional: the gallery's pictures drawn larger by scripts/gallery.sh with
 # GALLERY_LARGE (not in git; the Docs workflow fetches them).
 GALLERY_WEB = WEB / "gallery-web"
+# Gallery pictures that have no larger one on purpose: drawn large already,
+# or showing the lines at their small size.
+GALLERY_SMALL_ONLY = {
+    "addon-chimerax-hatch.png",
+    "addon-chimerax-panel.png",
+    "figure-same-scale.png",
+    "view-scale-lines.png",
+}
 GALLERY_IMG = re.compile(r'(<img\b[^>]*\bsrc="[^"]*docs/gallery/([^"/]+\.png)")')
 ARTWORK_ORIGINALS = (
     "https://github.com/N283T/zdepict/releases/download/artwork-originals"
@@ -249,6 +257,7 @@ class Site:
         # path they have there ("full/<name>.webp", "thumb/<name>.webp").
         self.artwork_web: set[str] = set()
         self.gallery_web: set[str] = set()
+        self.gallery_missing: set[str] = set()
 
     # ----- links -----
 
@@ -308,6 +317,8 @@ class Site:
         def larger(m: re.Match) -> str:
             name = m.group(2)
             if not (GALLERY_WEB / name).is_file():
+                if GALLERY_WEB.is_dir() and name not in GALLERY_SMALL_ONLY:
+                    self.gallery_missing.add(name)
                 return m.group(1)
             self.gallery_web.add(name)
             return f'{m.group(1)} data-large="{page.root}gallery-large/{quote(name)}"'
@@ -649,6 +660,14 @@ class Site:
         if self.gallery_web:
             print(
                 f"{len(self.gallery_web)} larger gallery pictures from website/gallery-web/"
+            )
+        if self.gallery_missing:
+            # The larger pictures are a release asset, redrawn by hand: say
+            # when the gallery has moved on without them (website/README.md).
+            print(
+                "::warning::no larger gallery picture for "
+                + ", ".join(sorted(self.gallery_missing))
+                + "; redraw zdepict-gallery-web.zip"
             )
         if self.artwork_web:
             print(f"{len(self.artwork_web)} artwork pictures from website/artwork-web/")

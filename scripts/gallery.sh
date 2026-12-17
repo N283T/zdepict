@@ -121,10 +121,18 @@ molecule() {
 # size, when GALLERY_LARGE asks for it. An SVG is sharp at any size already,
 # and the picture that shows --scale-lines off would no longer show it.
 large() {
+    large_at 1440 1080 "$@"
+}
+
+# large_at <width> <height> <file> <input> [options...]: as large, for a
+# picture drawn at a size of its own; give three times that size.
+large_at() {
     [ -n "${GALLERY_LARGE:-}" ] || return 0
-    file="$1"
-    input="$2"
-    shift 2
+    width="$1"
+    height="$2"
+    file="$3"
+    input="$4"
+    shift 4
     case "$file" in *.svg | view-scale-lines.png) return 0 ;; esac
     # Rebuild the options with any --scale tripled.
     n=$#
@@ -142,7 +150,7 @@ large() {
         n=$((n - 1))
     done
     mkdir -p "$GALLERY_LARGE"
-    "$bin" --width 1440 --height 1080 --scale-lines "$@" -o "$GALLERY_LARGE/$file" "$input"
+    "$bin" --width "$width" --height "$height" --scale-lines "$@" -o "$GALLERY_LARGE/$file" "$input"
 }
 
 rm -f "$out"/*.png "$out"/*.svg "$out"/*.gif
@@ -260,6 +268,7 @@ shot inside-neon.png 1hsg --style surface --look neon --fill 2
 # --where-centroid writes where the ligand is in the picture; its line goes
 # into the section's text.
 where=$("$bin" --width 480 --height 360 --where-centroid ':MK1' -o "$out/finer-where.png" "$(entry 1hsg)")
+large finer-where.png "$(entry 1hsg)"
 section "Finer control" "One option at a time. \`--glass\` gives the glass one colour and \`--ligands-over\` draws the ligands over it; \`--glass-rim 1\` clears the glass face-on and leaves it dense where it turns away, as glass does, with a light outline (\`--glass-ink\`) and a light edge (\`--glass-rim-color\`) over a dark background. \`--solid\` keeps a chain opaque under the glass of the others, and \`--over\` lifts any selection over the glass, here the chromophore of GFP in one colour (\`--over-color\`). \`--along 5\` looks down a five-fold axis, of a virus capsid or of a ring of five chains, and \`--ring-colors\` colours the chains of a ring in turn round it, of every copy of an assembly. \`--hide-ligands\` leaves out what crystallisation added, \`--ligand-color\` and \`--ligand-scale\` pick out one ligand, and \`--chain-color '*=...'\` colours every chain but those named. \`--backbone-scale 0.4\` thins the tube of the backbone style to filaments and \`--dots 2\` enlarges the comic look's dots, on atoms or on a surface. \`--waters-within 3.5\` keeps the waters that touch the protein and leaves out the rest of the solvent, \`--hatch-color\` engraves in a colour of its own, here with lines closer than the look's own (\`--hatch-lines 0.75\`), \`--hatch-invert\` lays light lines by the light on dark paper, as scraperboard does, \`--dots-pure\` prints the comic look in two tones, flat colour and solid ink, and \`--surface-smooth 4\` melts the atoms into rounder lobes. The AlphaFold model of calmodulin, coloured by its confidence, is from the [AlphaFold Protein Structure Database](https://alphafold.ebi.ac.uk) (CC BY 4.0), as RCSB carries it. \`--where-centroid ':MK1'\` writes where the inhibitor of the last picture is, in pixels from its top left corner:
 
 \`\`\`text
@@ -356,14 +365,17 @@ shot view-scale-lines.png 1gfl --outline 3 --scale-lines
 
 section "Several views" "\`--views\` draws a structure from several sides at once, at one scale, on one sheet or as a file each." 1
 "$bin" --width 320 --height 260 --views six -o "$out/views-six.png" "$(entry 4hhb)"
+large_at 960 780 views-six.png "$(entry 4hhb)" --views six
 cell views-six.png "4hhb --views six"
 "$bin" --width 240 --height 220 --views 8 --style surface --look hatch -o "$out/views-round.png" "$(entry 1ubq)"
+large_at 720 660 views-round.png "$(entry 1ubq)" --views 8 --style surface --look hatch
 cell views-round.png "1ubq --views 8 --style surface --look hatch"
 
 section "Figures" "\`zdepict figure\` lays several pictures out as lettered panels of one PNG or SVG, here all at one scale." 1
 "$bin" figure --width 1280 --same-scale "$(entry 1mbn)" "$(entry 4hhb)" --panel "$(entry 1gfl) --look comic" --panel "$(entry 1ubq) --label /A:48 --scale-bar auto" -o "$out/figure-same-scale.png"
 cell figure-same-scale.png "figure 1mbn 4hhb --panel '1gfl --look comic' --panel '1ubq --label /A:48 --scale-bar auto' --same-scale"
 "$bin" --width 320 --height 260 --views front,right,top --letters '(a)' --look soft -o "$out/figure-views.png" "$(entry 1gfl)"
+large_at 960 780 figure-views.png "$(entry 1gfl)" --views front,right,top --letters '(a)' --look soft
 cell figure-views.png "1gfl --views front,right,top --letters '(a)' --look soft"
 
 section "SVG" "Flat shapes that stay sharp at any size. The looks \`sticker\`, \`silhouette\` and \`ascii\` apply; the characters of \`ascii\` are text that can be copied."
