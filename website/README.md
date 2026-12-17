@@ -73,7 +73,9 @@ To make that archive again after adding artwork, unpack the release's
 
 `docs/gallery/` holds pictures 480 pixels wide. When `website/gallery-web/`
 exists (not in git), a gallery picture opened on the site shows the one drawn
-there, 1440 pixels wide. After `scripts/gallery.sh` changes the gallery:
+there, three times as wide. Redraw them whenever the gallery is redrawn, for
+a new picture or for a change in how zdepict draws; a picture with none falls
+back to the small one, and the build warns of it:
 
     GALLERY_LARGE=website/gallery-web scripts/gallery.sh
     (cd website/gallery-web && zip -r -0 ../../zdepict-gallery-web.zip .)
