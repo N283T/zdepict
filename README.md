@@ -130,3 +130,4 @@ What you draw keeps its own: the rights in a structure and any agreement it
 came under stay as they were. A viewer page written from a structure holds
 that structure's file, and the trajectory frames if one was given, so
 passing the page on passes the data on, which a picture does not.
+
