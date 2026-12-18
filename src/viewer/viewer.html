@@ -583,7 +583,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
       <option value="0">off</option><option value="3.5">3.5 Å</option><option value="4">4 Å</option>
       <option value="5">5 Å</option><option value="6">6 Å</option><option value="8">8 Å</option></select></label>
     <label class="field" title="Bonds between residues: glycans, disulfides, metals"><span>Links</span><select id="links"></select></label>
-    <label class="field" title="Chemical component ids of ligands not to draw, such as SO4,PEG"><span>Hide ligands</span><input id="hideLigands" type="text" spellcheck="false" placeholder="SO4,PEG"></label>
+    <label class="field" title="What not to draw, a selection such as :SO4,PEG or /A:1-20; the commands hide and show change it"><span>Hide</span><input id="hideSel" type="text" spellcheck="false" placeholder=":SO4,PEG"></label>
   </div></details>
   <details open data-part="waters"><summary><svg class="icon"><use href="#i-water"/></svg>Waters</summary><div class="body">
     <label class="field on" title="Draw the water of a crystal structure as small balls"><span>Waters</span><input id="waters" type="checkbox"></label>
@@ -860,7 +860,7 @@ function setSlots(m) {
   for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
-    m.ligandColors || [], m.hideLigands || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [],
+    m.ligandColors || [], m.hide || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [],
     m.styleWhere || [], m.hatchAngles || [], m.centerOn || "", m.labels || []]);
   if (tints === tinted) return;
   tinted = tints;
@@ -868,6 +868,7 @@ function setSlots(m) {
   wasm.zs_chain_styles_clear();
   wasm.zs_paints_clear();
   wasm.zs_style_where_clear();
+  wasm.zs_hide_clear();
   wasm.zs_ligand_colors_clear();
   wasm.zs_ring_colors_clear();
   for (const rgb of m.ringColors || []) wasm.zs_ring_color(rgb);
@@ -887,10 +888,10 @@ function setSlots(m) {
     }
   };
   each(m.paints, wasm.zs_paint);
-  // A style by its number, or -1 for hidden residues.
+  // A style by its number.
   each(m.styleWhere, wasm.zs_style_where);
   each([[m.sticks || "", 0]], wasm.zs_sticks);
-  each([[m.hideLigands || "", 0]], wasm.zs_hide_ligands);
+  if (m.hide) each([[m.hide, 0]], wasm.zs_hide);
   each([[m.over || "", 0]], wasm.zs_over);
   each([[m.solid || "", 0]], wasm.zs_solid);
   each(m.ligandColors, wasm.zs_ligand_color);
@@ -1173,8 +1174,8 @@ let chains = [], chainsFor = "";
 // Colours given to selections ([selection, 0xRRGGBB], a later one over an
 // earlier one) and the selection whose side chains are drawn.
 let paints = [], sticks = "";
-// Styles given to selections of residues ([selection, style name or
-// "hidden"], a later one over an earlier one).
+// Styles given to selections of residues ([selection, style name], a
+// later one over an earlier one).
 let styleWheres = [];
 // Labels ({ selection, text or null for the name, offset [x, y] in letter
 // heights or null to be placed }), their size (0 for what fits) and colour
@@ -1420,6 +1421,32 @@ function throughShow() {
   for (const id of ["within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overSel", "overColorOn", "overColor", "overScale", "solid"]) document.getElementById(id).disabled = !on;
 }
 // A list of ids as typed, such as "so4, PEG", as the command line has it.
+// What is left out: one selection, which hide and show widen and narrow.
+function hideText() { return document.getElementById("hideSel").value.trim(); }
+function hideWith(sum, selection, shown) {
+  if (shown) return sum && `(${sum}) & ~(${selection})`;
+  return sum ? `${sum} | ${selection}` : selection;
+}
+async function hideOrShow(rest, verb, shown) {
+  const field = document.getElementById("hideSel");
+  if (rest === "" || rest.toLowerCase() === "off" || (shown && rest.toLowerCase() === "all")) {
+    if (!shown && rest === "") return say("hide takes a selection: hide /A:1-20, hide :SO4,PEG", true);
+    field.value = "";
+    refresh();
+    return say("Everything is drawn again.");
+  }
+  if (!hasModel) return say("There is no structure yet.", true);
+  const count = await countSelected(rest);
+  if (count < 0) {
+    const ids = /^[A-Za-z0-9]{1,5}(,[A-Za-z0-9]{1,5})*$/.test(rest) ? `\nA ligand is named with a colon: ${verb} :${rest.toUpperCase()}` : "\nhelp shows how one is written.";
+    return say(`Not a selection: ${rest}${ids}`, true);
+  }
+  if (count === 0) return say(`Nothing matches ${rest}.`, true);
+  if (shown && !hideText()) return say("Nothing is hidden.");
+  field.value = hideWith(hideText(), rest, shown);
+  refresh();
+  return say(`${shown ? "Shown again" : "Hidden"}: ${rest}, ${count} atoms.`);
+}
 function idList(id) { return document.getElementById(id).value.split(/[\s,]+/).filter(Boolean).join(","); }
 function ligandScale() { return Number(document.getElementById("ligandScale").value); }
 function readouts() {
@@ -1478,10 +1505,10 @@ function describe(quality) {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
     ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, ringColors: ringColors(), copyColors: copyColors(),
-    ligandColors: [...ligandColors], hideLigands: idList("hideLigands").toUpperCase(),
+    ligandColors: [...ligandColors], hide: hideText(),
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
-    styleWhere: styleWheres.map(([selection, name]) => [selection, name === "hidden" ? -1 : names.style.indexOf(name)]),
+    styleWhere: styleWheres.map(([selection, name]) => [selection, names.style.indexOf(name)]),
     hatchAngles: hatchAngles.slice(), centerOn: centerOn(), labels: labels.map(labelValue),
     floats: {
       outline: Number(document.getElementById("outline").value) * (quality === "draft" ? 1 : devicePixelRatio),
@@ -2293,7 +2320,7 @@ function commandLine() {
   if (m.floats.hatch_angle !== 45) add("--hatch-angle", short(m.floats.hatch_angle));
   if (m.hatchAngles.length) add("--hatch-angle", m.hatchAngles.map(([id, angle]) => id + "=" + short(angle)).join(","));
   if (Math.abs(m.floats.surface_smooth - 1) > 1e-6) add("--surface-smooth", short(m.floats.surface_smooth));
-  if (m.hideLigands) add("--hide-ligands", m.hideLigands);
+  if (m.hide) add("--hide", m.hide);
   if (ligandColors.size) add("--ligand-color", [...ligandColors].map(([id, colour]) => id + "=#" + hex6(colour)).join(","));
   if (m.floats.pocket > 0) add("--pocket", short(m.floats.pocket));
   if (backHex()) add("--background", "#" + backHex());
@@ -2461,7 +2488,8 @@ link                         a link to this view: the ID, the options and the tu
 paint <selection> <colour>   colour residues: paint /A:10-20 orange
 sticks <selection>           side chains: sticks within 4 of ligand
 stylewhere <selection> <style> residues in a style: stylewhere b>=70 surface
-                             or not at all: stylewhere :1-20 hidden
+hide <selection>             leave residues out: hide /A:1-20, hide :SO4,PEG
+show <selection> · show      back again: hide all, show /A | :HEM · all back
 paint off · sticks off · stylewhere off · clear
 chaincolor <chain> <colour>  chaincolor A orange · chaincolor A off · chaincolor off
 chainstyle <chain> <style>   chainstyle B surface, or hidden · chainstyle B off
@@ -2619,7 +2647,8 @@ const VIEW_COMMANDS = {
     say(`Taken out: ${name}`);
   },
   show(rest, verb) {
-    const number = modelOf(rest, verb, `${verb} 2`);
+    if (!/^#\d+$/.test(rest)) return hideOrShow(rest, verb, true);
+    const number = modelOf(rest, verb, `${verb} #2`);
     if (number == null) return;
     showModel(number, true);
     say(`Shown: #${number} ${modelNames()[number - 1]}`);
@@ -2886,7 +2915,7 @@ const plainly = text => text.toLowerCase().replace(/colour/g, "color").replace(/
 const ALSO = {
   through: "seethrough transparency transparent opacity translucent", color: "colorby coloring", back: "backgroundcolor backdrop", waters: "solvent h2o", spin: "rotate turntable", palette: "colorblind", assembly: "biologicalunit symmetry oligomer", contrast: "lighting",
   shade: "contactshadow ambientocclusion", fog: "depthfade depthcue", outline: "outlinewidth linewidth thickness", snap: "screenshot", mode: "darkmode lightmode",
-  pdbId: "fetch pdbid smiles molecule", pdbAdd: "model overlay", superpose: "align superpose superimpose matchmaker overlay", help: "help shortcuts keys", centerOn: "center", ss: "secondarystructure", chain_ids: "chainids", hideLigands: "hide remove", overScale: "overscale",
+  pdbId: "fetch pdbid smiles molecule", pdbAdd: "model overlay", superpose: "align superpose superimpose matchmaker overlay", help: "help shortcuts keys", centerOn: "center", ss: "secondarystructure", chain_ids: "chainids", hideSel: "hide show remove", overScale: "overscale",
   backboneScale: "backbonescale", mirror: "flip handedness", saveGo: "savepicture savepng image export download", filmGo: "savemovie savegif savemp4 video animation export download", info: "info",
 };
 // Why a control may have nothing to act on.
@@ -3069,7 +3098,7 @@ function lacks(place) {
 const TYPED = [
   ["paint", "<selection> <colour>", "Colours residues: paint /A:10-20 orange", "highlight color mark residues"],
   ["sticks", "<selection>", "Draws side chains: sticks within 4 of ligand", "sidechains show residues atoms"],
-  ["stylewhere", "<selection> <style>", "Residues in a style of their own, or hidden: stylewhere b>=70 surface", "hide part region representation"],
+  ["stylewhere", "<selection> <style>", "Residues in a style of their own: stylewhere b>=70 surface", "part region representation"],
   ["residues", "<selection>", "Names the residues of a selection: residues within 4 of :HEM", "contacts neighbours neighbors near binding site pocket list"],
   ["list", "", "What the file holds: chains, ligands, assemblies", "contents"],
   ["focus", "<selection>", "Zooms to a selection: focus :HEM", "center closeup"],
@@ -3083,7 +3112,8 @@ const TYPED = [
   ["remove", "<n>", "Takes one of the structures drawn together out: remove 2", "close model delete"],
   ["hide", "#<n>", "Hides one of the structures drawn together: hide #2, show #2", "model toggle"],
   ["link", "", "Copies a link to this view", "share url address"],
-  ["hide", "<ids>", "Leaves ligands out: hide SO4,PEG", "remove ions"],
+  ["hide", "<selection>", "Leaves residues out, polymer or ligand: hide /A:1-20, hide :SO4,PEG", "remove ions invisible"],
+  ["show", "<selection>", "Brings back what hide left out, or all of it: show /A, show", "visible unhide"],
   ["ligandcolor", "<id> <colour>", "One ligand in a colour: ligandcolor HEM red", "heme"],
   ["label", "<selection>", "Names residues, chains or a structure in the picture: label /A:87 = proximal His", "annotate annotation name text caption tag"],
   ["unlabel", "", "Takes the labels off, or one: unlabel /A:87", "remove delete annotation"],
@@ -3202,8 +3232,9 @@ async function run(line) {
     paints = [];
     sticks = "";
     styleWheres = [];
+    document.getElementById("hideSel").value = "";
     refresh();
-    return say("Cleared the painted colours, the side chains and the residues' styles.");
+    return say("Cleared the painted colours, the side chains, the residues' styles and what was hidden.");
   }
   if (verb === "stylewhere") {
     if (rest.toLowerCase() === "off" || rest === "") {
@@ -3214,8 +3245,9 @@ async function run(line) {
     if (!hasModel || !names) return say("There is no structure yet.", true);
     const cut = rest.search(/\s\S+$/);
     const name = cut < 0 ? "" : rest.slice(cut).trim().toLowerCase();
-    if (name !== "hidden" && (name === "auto" || !names.style.includes(name))) {
-      return say(`stylewhere takes a selection and a style (${names.style.filter(one => one !== "auto").join(", ")} or hidden): stylewhere b>=70 surface`, true);
+    if (name === "hidden") return say("hide leaves residues out: hide " + rest.slice(0, cut).trim(), true);
+    if (name === "auto" || !names.style.includes(name)) {
+      return say(`stylewhere takes a selection and a style (${names.style.filter(one => one !== "auto").join(", ")}): stylewhere b>=70 surface`, true);
     }
     const selection = rest.slice(0, cut).trim();
     const count = await countSelected(selection);
@@ -3223,7 +3255,7 @@ async function run(line) {
     if (count === 0) return say(`Nothing matches ${selection}.`, true);
     styleWheres.push([selection, name]);
     refresh();
-    return say(`${name === "hidden" ? "Hid" : "Drew as " + name} the residues of ${selection}: ${count} atoms.`);
+    return say(`Drew as ${name} the residues of ${selection}: ${count} atoms.`);
   }
   if (verb === "paint" || verb === "sticks") {
     if (rest.toLowerCase() === "off" || rest === "") {
@@ -3492,18 +3524,18 @@ help shows how one is written.`, true);
     refresh();
     return say(`ligand size: ${range.value}`);
   }
-  if (control === "hide" && /^#/.test(rest)) {
+  if (control === "hide" && /^#\d+$/.test(rest)) {
     const number = modelOf(rest, verb, `${verb} #2`);
     if (number == null) return;
     showModel(number, false);
-    return say(`Hidden: #${number} ${modelNames()[number - 1]} (show ${number} has it back)`);
+    return say(`Hidden: #${number} ${modelNames()[number - 1]} (show #${number} has it back)`);
   }
-  if (control === "hide" || control === "solid") {
-    const field = document.getElementById(control === "hide" ? "hideLigands" : "solid");
+  if (control === "hide") return hideOrShow(rest, verb, false);
+  if (control === "solid") {
+    const field = document.getElementById("solid");
     field.value = rest.toLowerCase() === "off" ? "" : rest;
     refresh();
     const ids = idList(field.id);
-    if (control === "hide") return say(ids ? `Hidden ligands: ${ids}` : "Every ligand is drawn.");
     return say(ids ? `Solid chains: ${ids}${later}` : "No solid chains.");
   }
   if (control === "over") {
@@ -5573,7 +5605,7 @@ function gpuDraw(g) {
 function meshBase() {
   return [loadSerial, pickSerial, ...controls.map(name => document.getElementById(name).selectedIndex),
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
-    JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), idList("hideLigands"), JSON.stringify([...ligandColors]),
+    JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), hideText(), JSON.stringify([...ligandColors]),
     document.getElementById("backboneScale").value, document.getElementById("surfaceSmooth").value,
     waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles), mirrored(), centerOn(),
     // What the layers of glass are made of; how see-through it is and how
@@ -6159,7 +6191,7 @@ function wire() {
     document.getElementById("hatchAngle").value = startWith.hatch_angle != null ? startWith.hatch_angle : 45;
     hatchAngles = (startWith.hatch_angles || []).map(given => [given.id, given.angle]);
     document.getElementById("surfaceSmooth").value = startWith.surface_smooth > 0 ? startWith.surface_smooth : 1;
-    document.getElementById("hideLigands").value = (startWith.hidden_ligands || []).join(",");
+    document.getElementById("hideSel").value = (startWith.hide || []).reduce((sum, given) => hideWith(sum, given.selection, given.shown), "");
     ligandColors.clear();
     for (const given of startWith.ligand_colors || []) ligandColors.set(given.id.toUpperCase(), given.rgb);
     readouts();
@@ -6270,6 +6302,7 @@ function wire() {
     paints = [];
     sticks = "";
     styleWheres = [];
+    document.getElementById("hideSel").value = "";
     tints.clear();
     shows.clear();
     showChains();
@@ -6314,7 +6347,7 @@ function wire() {
     document.getElementById(check).addEventListener("change", interact);
     document.getElementById(field).addEventListener("input", () => { document.getElementById(check).checked = true; interact(); });
   }
-  document.getElementById("hideLigands").addEventListener("change", refresh);
+  document.getElementById("hideSel").addEventListener("change", refresh);
   document.getElementById("solid").addEventListener("change", refresh);
   document.getElementById("overSel").addEventListener("change", async event => {
     const given = event.target.value.trim();

@@ -213,12 +213,19 @@ pub const usage =
     \\                          named.
     \\      --style-where <selection>=<name>
     \\                          Draw the residues a selection names in a
-    \\                          style of their own, or not at all with
-    \\                          'hidden', over their chain's, such as
-    \\                          'b>=70=surface' or '/A:40-60=sticks'. A
-    \\                          chain's runs of one style meet where they
-    \\                          join. May be given several times; a later
-    \\                          one is over an earlier one.
+    \\                          style of their own, over their chain's,
+    \\                          such as 'b>=70=surface' or
+    \\                          '/A:40-60=sticks'. A chain's runs of one
+    \\                          style meet where they join. May be given
+    \\                          several times; a later one is over an
+    \\                          earlier one.
+    \\      --hide <selection>  Do not draw the residues a selection names,
+    \\                          polymer or ligand, such as '/A:1-50',
+    \\                          ':SO4,PEG' or '~(within 8 of :HEM)'
+    \\      --show <selection>  Draw again what an earlier --hide left out,
+    \\                          such as --hide all --show '/A | :HEM'.
+    \\                          --hide and --show may be given several
+    \\                          times; a later one is over an earlier one
     \\      --see-through <0..1>
     \\                          Draw the surface this opaque over the rest,
     \\                          so that what it hides shows through, such
@@ -321,9 +328,6 @@ pub const usage =
     \\                          other atoms (implies --waters; with
     \\                          --waters-within and --waters-where, a water
     \\                          must pass all)
-    \\      --hide-ligands <ids>
-    \\                          Do not draw the ligands with these chemical
-    \\                          component ids, such as 'OLA,PEG,SO4'
     \\      --links <name>      Bonds between residues, from struct_conn: all,
     \\                          covalent (no metal coordination) or none
     \\                          (default: all)
@@ -1247,7 +1251,8 @@ fn writeFolds(w: *std.Io.Writer, fold: u32, found: zdepict.orient.Folds, assembl
 
 /// Says on standard error, one line each, which of the selections the
 /// options give select nothing in `loaded`: those of `--paint`,
-/// `--style-where`, `--over` and `--sticks`, and `wheres`, those of the
+/// `--style-where`, `--hide`, `--show`, `--over` and `--sticks`, and
+/// `wheres`, those of the
 /// `--where` options. The exit status is not changed by it.
 fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *const zdepict.Loaded, options: zdepict.Options, wheres: []const struct { []const u8, ?[]const u8 }) void {
     const ids = options.draw.chain_ids;
@@ -1260,6 +1265,7 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     };
     for (options.draw.paints) |paint| Check.one(io, gpa, name, loaded, ids, "--paint", paint.selection);
     for (options.draw.style_where) |one| Check.one(io, gpa, name, loaded, ids, "--style-where", one.selection);
+    for (options.draw.hide) |one| Check.one(io, gpa, name, loaded, ids, if (one.shown) "--show" else "--hide", one.selection);
     Check.one(io, gpa, name, loaded, ids, "--over", options.over);
     Check.one(io, gpa, name, loaded, ids, "--center-on", options.center_on);
     Check.one(io, gpa, name, loaded, ids, "--waters-where", options.waters_where);
@@ -2105,7 +2111,7 @@ test "several chains may share one style or colour" {
 test "a style is given to a selection after its last equals sign, and a later one is over an earlier one" {
     var args: Args = .{};
     try std.testing.expect(apply(&args, "--style-where", "b>=70=surface"));
-    try std.testing.expect(apply(&args, "--style-where", "/A:40-60=hidden"));
+    try std.testing.expect(apply(&args, "--style-where", "/A:40-60=atoms"));
     const arg = "--style-where=:10-20 & @CA=sticks";
     try std.testing.expect(apply(&args, nameOf(arg), arg[nameOf(arg).len + 1 ..]));
     const given = args.options.draw.style_where;
@@ -2113,16 +2119,30 @@ test "a style is given to a selection after its last equals sign, and a later on
     try std.testing.expectEqualStrings("b>=70", given[0].selection);
     try std.testing.expectEqual(@as(?zdepict.style.Style, .surface), given[0].style);
     try std.testing.expectEqualStrings("/A:40-60", given[1].selection);
-    try std.testing.expectEqual(@as(?zdepict.style.Style, null), given[1].style);
+    try std.testing.expectEqual(@as(?zdepict.style.Style, .atoms), given[1].style);
     try std.testing.expectEqualStrings(":10-20 & @CA", given[2].selection);
     try std.testing.expectEqual(@as(?zdepict.style.Style, .sticks), given[2].style);
-    // No style, a style that is none, and a text that is not a selection
-    // are refused.
+    // No style, a style that is none, hidden (that is --hide), and a text
+    // that is not a selection are refused.
     try std.testing.expect(!apply(&args, "--style-where", "/A"));
+    try std.testing.expect(!apply(&args, "--style-where", "/A=hidden"));
     try std.testing.expect(!apply(&args, "--style-where", "/A=ribbons"));
     try std.testing.expect(!apply(&args, "--style-where", "/A:(=sticks"));
     try std.testing.expect(!apply(&args, "--style-where", "=sticks"));
     try std.testing.expectEqual(@as(usize, 3), args.options.draw.style_where.len);
+}
+
+test "--hide and --show keep their order, and take only a selection" {
+    var args: Args = .{};
+    try std.testing.expect(apply(&args, "--hide", "/A:1-50"));
+    try std.testing.expect(apply(&args, "--show", ":HEM"));
+    try std.testing.expect(apply(&args, "--hide", "within 5 of :HEM"));
+    try std.testing.expect(!apply(&args, "--hide", "/A:("));
+    try std.testing.expect(!apply(&args, "--show", ""));
+    const given = args.options.draw.hide;
+    try std.testing.expectEqual(@as(usize, 3), given.len);
+    try std.testing.expectEqualStrings("/A:1-50", given[0].selection);
+    try std.testing.expect(!given[0].shown and given[1].shown and !given[2].shown);
 }
 
 test "an option's value may follow it after an equals sign" {

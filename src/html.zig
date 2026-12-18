@@ -86,7 +86,7 @@ test "a page opens with the ligand and glass settings it was written with" {
     defer out.deinit();
     const colors = [_]style.LigandColor{.{ .id = "HEM", .rgb = .{ 0xff, 0x30, 0x30 } }};
     try write(&out.writer, "", &.{}, "", .{
-        .hidden_ligands = &.{ "SO4", "PEG" },
+        .hide = &.{ .{ .selection = ":SO4,PEG" }, .{ .selection = "/B", .shown = true } },
         .ligand_colors = &colors,
         .ligand_scale = 2,
         .over = ":CRO",
@@ -130,7 +130,7 @@ test "a page opens with the ligand and glass settings it was written with" {
     });
     const page = out.written();
     for ([_][]const u8{
-        "\"hidden_ligands\":[\"SO4\",\"PEG\"]",
+        "\"hide\":[{\"selection\":\":SO4,PEG\",\"shown\":false},{\"selection\":\"/B\",\"shown\":true}]",
         "\"ligand_colors\":[{\"id\":\"HEM\",\"rgb\":16724016}]",
         "\"ligand_scale\":2",
         "\"over\":\":CRO\"",

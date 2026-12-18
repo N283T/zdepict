@@ -285,15 +285,14 @@ pub const StyleWhere = struct {
     style: ?Style,
 
     /// Reads `<selection>=<style>`: the style is after the last `=`, as a
-    /// selection may hold one (`b>=70`); `hidden` for none. `null` where
-    /// the text is not one; whether the selection is one is for the
-    /// caller to check.
+    /// selection may hold one (`b>=70`). Not `hidden`: that is `--hide`.
+    /// `null` where the text is not one; whether the selection is one is
+    /// for the caller to check.
     pub fn parse(text: []const u8) ?StyleWhere {
         const at = std.mem.lastIndexOfScalar(u8, text, '=') orelse return null;
         const selection = std.mem.trim(u8, text[0..at], " ");
         if (selection.len == 0) return null;
         const name = std.mem.trim(u8, text[at + 1 ..], " ");
-        if (std.mem.eql(u8, name, "hidden")) return .{ .selection = selection, .style = null };
         const chosen = std.meta.stringToEnum(Style, name) orelse return null;
         return .{ .selection = selection, .style = chosen };
     }
@@ -306,6 +305,23 @@ pub const StyleWhere = struct {
         try json.write(self.selection);
         try json.objectField("style");
         try json.write(if (self.style) |chosen| @tagName(chosen) else "hidden");
+        try json.endObject();
+    }
+};
+
+/// Residues a selection names left out of the picture (`--hide`), or
+/// brought back (`--show`), whatever draws them: a later one is over an
+/// earlier one. `--show` brings back only what a `--hide` left out.
+pub const Hide = struct {
+    selection: []const u8,
+    shown: bool = false,
+
+    pub fn jsonStringify(self: Hide, json: anytype) !void {
+        try json.beginObject();
+        try json.objectField("selection");
+        try json.write(self.selection);
+        try json.objectField("shown");
+        try json.write(self.shown);
         try json.endObject();
     }
 };
@@ -407,9 +423,9 @@ pub const Options = struct {
     /// Which id `chain_colors`, `chain_styles` and selections name chains
     /// by.
     chain_ids: structure.ChainIds = .label,
-    /// Chemical component ids, such as `OLA`, whose ligands are not drawn.
-    /// Letter case does not matter.
-    hidden_ligands: []const []const u8 = &.{},
+    /// Residues left out, polymer and hetero alike, or brought back (see
+    /// `Hide`).
+    hide: []const Hide = &.{},
     /// A selection (see `select.zig`): where given, only the residues it
     /// names are drawn, of the atoms drawn one by one and of the ligands;
     /// cartoons, surfaces and residue spheres are not drawn at all.
@@ -518,12 +534,10 @@ pub const Options = struct {
         };
     }
 
-    /// Whether the ligands of the component with this id are left out.
-    pub fn hidesLigand(self: Options, comp: []const u8) bool {
-        for (self.hidden_ligands) |id| {
-            if (std.ascii.eqlIgnoreCase(id, comp)) return true;
-        }
-        return false;
+    /// Whether residues are styled or hidden one by one, past their
+    /// chains: then a picture finds them with `scene.Passes`.
+    pub fn byResidue(self: Options) bool {
+        return self.style_where.len > 0 or self.hide.len > 0;
     }
 
     /// Whether the chains with this id in copy `copy` are hidden together

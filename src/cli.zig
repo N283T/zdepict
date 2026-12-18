@@ -174,8 +174,9 @@ pub const Args = struct {
     label_count: usize = 0,
     ligand_colors: [256]zdepict.style.LigandColor = undefined,
     ligand_color_count: usize = 0,
-    hidden_ligands: [256][]const u8 = undefined,
-    hidden_ligand_count: usize = 0,
+    /// What `options.draw.hide` points into.
+    hide: [256]zdepict.style.Hide = undefined,
+    hide_count: usize = 0,
     /// What `options.solid` points into.
     solid: [max_chain_colors][]const u8 = undefined,
     solid_count: usize = 0,
@@ -241,7 +242,7 @@ pub const valued = [_][]const u8{
     "--chain-color",   "--ligand-carbon",   "--helix",          "--nucleic",          "--chain-style",    "--chain-ids",      "--pocket",
     "--sticks",        "--paint",           "--ink-tint",       "--detail",           "--contrast",       "--gloss",          "--glow",
     "--saturation",    "--scale",           "--element-color",  "--see-through",      "--within",         "--fill",           "--glass",
-    "--hide-ligands",  "--solid",           "--along",          "--upright-axis",     "--ligand-color",   "--ligand-scale",   "--over",
+    "--hide",          "--solid",           "--along",          "--upright-axis",     "--ligand-color",   "--ligand-scale",   "--over",
     "--trim-margin",   "--where",           "--where-centroid", "--where-copies",     "--where-b",        "--glass-shade",    "--glass-rim",
     "--glass-ink",     "--glass-rim-color", "--over-color",     "--over-scale",       "--backbone-scale", "--surface-smooth", "--dots",
     "--hatch-lines",   "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",     "--altloc",
@@ -249,7 +250,7 @@ pub const valued = [_][]const u8{
     "--center-on",     "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",        "--with",
     "--label",         "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",   "--camera",
     "--ascii-columns", "--terminal",        "--size",           "--dpi",              "--panel",          "--gap",            "--letters",
-    "--letter-size",   "--letter-place",    "--letter-style",
+    "--letter-size",   "--letter-place",    "--letter-style",   "--show",
 };
 
 /// The options whose value is one colour.
@@ -632,14 +633,12 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.draw.backbone_scale = v;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
-    } else if (eql(u8, name, "--hide-ligands")) {
-        var ids = std.mem.tokenizeScalar(u8, value, ',');
-        while (ids.next()) |id| {
-            if (args.hidden_ligand_count == args.hidden_ligands.len) return false;
-            args.hidden_ligands[args.hidden_ligand_count] = id;
-            args.hidden_ligand_count += 1;
-        }
-        o.draw.hidden_ligands = args.hidden_ligands[0..args.hidden_ligand_count];
+    } else if (eql(u8, name, "--hide") or eql(u8, name, "--show")) {
+        const selection = std.mem.trim(u8, value, " ");
+        if (args.hide_count == args.hide.len or !isSelection(selection)) return false;
+        args.hide[args.hide_count] = .{ .selection = selection, .shown = eql(u8, name, "--show") };
+        args.hide_count += 1;
+        o.draw.hide = args.hide[0..args.hide_count];
     } else if (eql(u8, name, "--colors")) {
         const n = std.fmt.parseInt(u32, value, 10) catch return false;
         if (n == 1 or n > 256) return false;
@@ -925,7 +924,7 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .ligand_carbon = if (options.draw.ligand_carbon) |rgb| zdepict.style.pack(rgb) else null,
         .ligand_colors = options.draw.ligand_colors,
         .ligand_scale = options.draw.ligand_scale,
-        .hidden_ligands = options.draw.hidden_ligands,
+        .hide = options.draw.hide,
         .labels = options.annotations.labels,
         .label_size = options.annotations.size,
         .label_color = if (options.annotations.color) |rgb| zdepict.style.pack(rgb) else null,

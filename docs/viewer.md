@@ -140,8 +140,8 @@ does so for every setting and leaves the view.
   `--over-color` and `--over-scale`. The moving view draws the glass too,
   but for the sticker look, which moves as a draft.
 - **Ligands**: how they are drawn, Ligand size `--ligand-scale`, Pocket
-  `--pocket`, Links `--links`, Hide ligands `--hide-ligands` (such as
-  `SO4,PEG`).
+  `--pocket`, Links `--links`, Hide `--hide`: a selection, such as
+  `:SO4,PEG`, that the commands `hide` and `show` widen and narrow.
 - **Waters** `--waters`, and once they are on, Water size `--water-scale`
   (empty for the ligands' size), Waters within `--waters-within`, Waters
   where `--waters-where`, Buried waters only `--waters-buried`.
@@ -195,7 +195,8 @@ control's name and a value set it (`look sticker`, `pocket 5`, `gloss
 | `stylewhere b>=70 surface`, `stylewhere off` (a later one is over an earlier one) | `--style-where` |
 | `ligandcolor HEM <colour>`, `ligandcolor HEM off`, `ligandcolor off` | `--ligand-color` |
 | `ligandsize`, `watersize 0.5` (`off`), `tubesize 0.4`, `oversize 2`, `dots 2`, `smoothness 2` | `--ligand-scale`, `--water-scale`, `--backbone-scale`, `--over-scale`, `--dots`, `--surface-smooth` |
-| `hide <ids>`, `over <selection>`, `solid <chains>` | `--hide-ligands`, `--over`, `--solid` |
+| `hide <selection>`, `show <selection>`, `show` (all back) | `--hide` |
+| `over <selection>`, `solid <chains>` | `--over`, `--solid` |
 | `glass white` (`off`), `glassshade 0`, `glassrim 1`, `glassink white` (`off`), `glassrimcolor white` (`off`), `overcolor #ff20c0` (`off`) | `--glass`, `--glass-shade`, `--glass-rim`, `--glass-ink`, `--glass-rim-color`, `--over-color` |
 | `upright on`, `waters on` (`off`), `waterswithin 3.5`, `watersburied on` (`off`), `waterswhere within 5 of :HEM` (`off`) | `--upright`, `--waters`, `--waters-within`, `--waters-buried`, `--waters-where` |
 | `centeron :HEM` (`off`), `uprightaxis 8` (`off`), `uprightend thick` (`thin`, `off`), `along 5` (`off`), `mirror on` (`off`) | `--center-on`, `--upright-axis`, `--upright-end`, `--along`, `--mirror` |

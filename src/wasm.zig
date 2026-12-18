@@ -647,6 +647,26 @@ export fn zs_style_where(ptr: [*]const u8, len: usize, chosen: i32) u32 {
     return 1;
 }
 
+/// What the page left out and brought back. The texts are copies.
+var hide: std.ArrayList(zdepict.style.Hide) = .empty;
+
+export fn zs_hide_clear() void {
+    for (hide.items) |one| gpa.free(one.selection);
+    hide.clearRetainingCapacity();
+}
+
+/// Leaves out the residues of the selection in the pictures that follow,
+/// or (`shown` 1) brings back what an earlier one left out. Returns 1 on
+/// success.
+export fn zs_hide(ptr: [*]const u8, len: usize, shown: u32) u32 {
+    const text = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    hide.append(gpa, .{ .selection = text, .shown = shown != 0 }) catch {
+        gpa.free(text);
+        return 0;
+    };
+    return 1;
+}
+
 /// Colours the page gave to selections, and the selection whose side
 /// chains are drawn. The texts are copies.
 var paints: std.ArrayList(zdepict.style.Paint) = .empty;
@@ -745,18 +765,10 @@ const IdList = struct {
     }
 };
 
-/// Component ids of the ligands left out, and ids of the chains whose
-/// surface stays opaque under the glass.
-var hidden_ligands: IdList = .{};
+/// Ids of the chains whose surface stays opaque under the glass.
 var solid_chains: IdList = .{};
 /// The selection drawn over the glass.
 var over: []u8 = &.{};
-
-/// Leaves out the ligands with these component ids, such as "SO4,PEG", in
-/// the pictures that follow; empty for none. Returns 1 on success.
-export fn zs_hide_ligands(ptr: [*]const u8, len: usize) u32 {
-    return hidden_ligands.set(ptr[0..len]);
-}
 
 /// With see-through: keeps the surface of these chains, such as "A,B",
 /// opaque under the glass of the others; empty for none. Returns 1 on
@@ -1059,7 +1071,7 @@ fn options(width: u32, height: u32) zdepict.Options {
             .ligand_colors = ligand_colors.items,
             // A block the page has not written yet holds 0.
             .ligand_scale = if (float(.ligand_scale, 0) > 0) std.math.clamp(float(.ligand_scale, 0), 0.2, 5) else 1,
-            .hidden_ligands = hidden_ligands.ids.items,
+            .hide = hide.items,
             .backbone_scale = if (float(.backbone_scale, 0) > 0) std.math.clamp(float(.backbone_scale, 0), 0.2, 5) else 1,
             .surface_smooth = if (float(.surface_smooth, 0) > 0) std.math.clamp(float(.surface_smooth, 0), 0.5, 6) else 1,
             .water_scale = if (float(.water_scale, 0) > 0) std.math.clamp(float(.water_scale, 0), 0.2, 5) else null,

@@ -183,8 +183,8 @@ pub fn heteroHiddenBy(s: *const structure.Structure, options: style.Options, def
 /// picture's own style. A hetero atom is hidden when its own chain id is,
 /// and with the hidden chain whose author id it shares: the chain a ligand
 /// was deposited with. A chain may be hidden with its ligands left drawn
-/// (`style.ChainStyle.ligands`). A hetero atom is hidden too when its
-/// component is one of `style.Options.hidden_ligands`.
+/// (`style.ChainStyle.ligands`). Any residue, polymer or hetero, is hidden
+/// too where `style.Options.hide` leaves it out.
 ///
 /// Residues may have styles of their own (`style.Options.style_where`):
 /// then a pass draws the runs of a chain's residues in its style, each as
@@ -198,8 +198,9 @@ pub const Passes = struct {
     /// modulo the length: whether the hetero atoms that carry it are
     /// hidden.
     hetero_hidden: []bool = &.{},
-    /// `comp_key` of the components whose hetero atoms are hidden.
-    hidden_comps: []const u32 = &.{},
+    /// By atom, whether `style.Options.hide` leaves it out; empty where it
+    /// names nothing.
+    left_out: []const bool = &.{},
     /// Where residues have styles of their own: by atom, the style of each
     /// polymer atom's residue (`null` for hidden; for a hetero atom,
     /// unused). Empty where chains are drawn whole.
@@ -220,14 +221,19 @@ pub const Passes = struct {
                 hidden.* = heteroHiddenBy(s, options, default, @intCast(ordinal));
             }
         }
-        var hidden_comps: std.ArrayList(u32) = .empty;
-        if (options.hidden_ligands.len > 0) {
-            for (s.components) |component| {
-                if (options.hidesLigand(component.id)) try hidden_comps.append(scratch, component.key);
+        var left_out: []bool = &.{};
+        if (options.hide.len > 0) {
+            left_out = try scratch.alloc(bool, s.atoms.len);
+            @memset(left_out, false);
+            for (options.hide) |one| {
+                const mask = try select.lenient(scratch, s, one.selection, options.chain_ids);
+                for (mask, left_out) |chosen, *out| {
+                    if (chosen) out.* = !one.shown;
+                }
             }
         }
-        var passes: Passes = .{ .default = default, .per_chain = per_chain, .hetero_hidden = hetero_hidden, .hidden_comps = hidden_comps.items };
-        if (options.style_where.len > 0) try passes.resolveResidues(scratch, s, options);
+        var passes: Passes = .{ .default = default, .per_chain = per_chain, .hetero_hidden = hetero_hidden, .left_out = left_out };
+        if (options.byResidue()) try passes.resolveResidues(scratch, s, options);
         return passes;
     }
 
@@ -245,6 +251,11 @@ pub const Passes = struct {
             const given: ?style.Style = if (one.style) |named| (if (named == .auto) self.default else named) else null;
             for (s.atoms, mask, own) |atom, chosen, *to| {
                 if (chosen and !atom.hetero) to.* = given;
+            }
+        }
+        if (self.left_out.len > 0) {
+            for (self.left_out, own) |out, *to| {
+                if (out) to.* = null;
             }
         }
         for (s.atoms, own) |atom, *chosen| {
@@ -272,8 +283,8 @@ pub const Passes = struct {
         self.residue_styles = by_residue;
     }
 
-    fn heteroHidden(self: Passes, atom: structure.Atom) bool {
-        if (std.mem.indexOfScalar(u32, self.hidden_comps, atom.comp_key) != null) return true;
+    fn heteroHidden(self: Passes, atom: structure.Atom, index: usize) bool {
+        if (self.left_out.len > 0 and self.left_out[index]) return true;
         if (self.hetero_hidden.len == 0) return false;
         return self.hetero_hidden[atom.chain % self.hetero_hidden.len];
     }
@@ -291,7 +302,7 @@ pub const Passes = struct {
     /// Whether the pass for `chosen` draws atom `index`.
     pub fn covers(self: Passes, chosen: style.Style, s: *const structure.Structure, index: usize, chain_index: ?usize) bool {
         const atom = s.atoms[index];
-        if (atom.hetero) return chosen == self.default and !self.heteroHidden(atom);
+        if (atom.hetero) return chosen == self.default and !self.heteroHidden(atom, index);
         if (self.atom_styles.len > 0) {
             const one = self.atom_styles[index] orelse return false;
             return one == chosen;
@@ -312,7 +323,7 @@ pub const Passes = struct {
     pub fn hiddenAtoms(self: Passes, scratch: Allocator, s: *const structure.Structure) Allocator.Error![]const bool {
         const chain_hidden = std.mem.indexOfScalar(?style.Style, self.per_chain, null) != null;
         const residue_hidden = std.mem.indexOfScalar(?style.Style, self.atom_styles, null) != null;
-        if (!(self.hetero_hidden.len > 0 or self.hidden_comps.len > 0 or chain_hidden or residue_hidden)) return &.{};
+        if (!(self.hetero_hidden.len > 0 or self.left_out.len > 0 or chain_hidden or residue_hidden)) return &.{};
         const out = try scratch.alloc(bool, s.atoms.len);
         for (out, 0..) |*hidden, index| hidden.* = self.hides(s, index);
         return out;
@@ -322,7 +333,7 @@ pub const Passes = struct {
     /// ligand left out.
     pub fn hides(self: Passes, s: *const structure.Structure, index: usize) bool {
         const atom = s.atoms[index];
-        if (atom.hetero) return self.heteroHidden(atom);
+        if (atom.hetero) return self.heteroHidden(atom, index);
         if (self.atom_styles.len > 0) return self.atom_styles[index] == null;
         const chain = chainIndexOf(s, atom.chain) orelse return false;
         return self.per_chain[chain] == null;

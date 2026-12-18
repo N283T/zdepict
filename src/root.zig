@@ -1416,7 +1416,7 @@ fn framed(options: Options) style.Options {
     if (options.keep_frame) {
         draw.chain_styles = &.{};
         draw.style_where = &.{};
-        draw.hidden_ligands = &.{};
+        draw.hide = &.{};
         draw.ligand_scale = 1;
         if (draw.ligands == .none) draw.ligands = .auto;
         // Which waters are read is a choice of what to show, too.
@@ -1696,15 +1696,14 @@ pub fn pickOn(loaded: *const Loaded, options: Options, geometry: *const mesh.Mes
     // memory to find them, they are.
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
-    const own: ?scene.Passes = if (options.draw.style_where.len > 0)
+    const own: ?scene.Passes = if (options.draw.byResidue())
         scene.Passes.init(arena_state.allocator(), model, options.draw, chosen) catch null
     else
         null;
     for (model.atoms, 0..) |atom, index| {
         if (atom.hetero and options.draw.ligands == .none and chosen != .atoms) continue;
-        if (atom.hetero and options.draw.hidesLigand(model.componentId(atom.comp_key))) continue;
         if (own) |passes| {
-            if (!atom.hetero and passes.hides(model, index)) continue;
+            if (passes.hides(model, index)) continue;
         } else if (!atom.hetero and options.draw.chain_styles.len > 0 and
             options.draw.chainStyle(model.chainId(atom.chain, options.draw.chain_ids), model.copyOf(atom.chain), chosen) == null) continue;
         const d = vec.sub(view.apply(atom.pos), spot);
@@ -2844,23 +2843,23 @@ test "hiding a chain hides the hetero atoms that carry its id" {
     try std.testing.expect(covered[1] > 0 and covered[1] < covered[0]);
 }
 
-test "ligands hidden by component id are not drawn and not fitted to" {
+test "ligands hidden by selection are not drawn and not fitted to, and shown again" {
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, tiny, .{});
     defer loaded.deinit();
     const box: solid.Box = .{ .min = .{ -8, -8 }, .max = .{ 8, 8 } };
-    // Letter case does not matter, and an id the entry lacks does nothing.
-    const ids = [_][]const u8{ "OLA", "zn" };
+    // An id the entry lacks does nothing.
+    const ids = [_]style.Hide{.{ .selection = ":OLA,ZN" }};
     for ([_]style.Style{ .cartoon, .sticks, .atoms, .surface }) |chosen| {
         var with = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .box = box, .draw = .{ .style = chosen } });
         defer with.deinit(gpa);
-        var without = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .box = box, .draw = .{ .style = chosen, .hidden_ligands = &ids } });
+        var without = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .box = box, .draw = .{ .style = chosen, .hide = &ids } });
         defer without.deinit(gpa);
         try std.testing.expect(opaqueCount(&without) > 0 and opaqueCount(&without) < opaqueCount(&with));
     }
     const whole = extent(&loaded, .{});
-    const fitted = extent(&loaded, .{ .draw = .{ .hidden_ligands = &ids } });
-    const kept = extent(&loaded, .{ .keep_frame = true, .draw = .{ .hidden_ligands = &ids } });
+    const fitted = extent(&loaded, .{ .draw = .{ .hide = &ids } });
+    const kept = extent(&loaded, .{ .keep_frame = true, .draw = .{ .hide = &ids } });
     try std.testing.expect(fitted.max[1] - fitted.min[1] < whole.max[1] - whole.min[1]);
     try std.testing.expectEqual(extent(&loaded, .{ .keep_frame = true }).max, kept.max);
 
@@ -2869,8 +2868,18 @@ test "ligands hidden by component id are not drawn and not fitted to" {
     _ = try render(gpa, tiny, &plain.writer, .{ .format = .svg });
     var bare: std.Io.Writer.Allocating = .init(gpa);
     defer bare.deinit();
-    _ = try render(gpa, tiny, &bare.writer, .{ .format = .svg, .draw = .{ .hidden_ligands = &ids } });
+    _ = try render(gpa, tiny, &bare.writer, .{ .format = .svg, .draw = .{ .hide = &ids } });
     try std.testing.expect(std.mem.count(u8, bare.written(), "<circle") < std.mem.count(u8, plain.written(), "<circle"));
+
+    // A later --show brings back what an earlier --hide left out.
+    const back = [_]style.Hide{ .{ .selection = "all" }, .{ .selection = ":OLA,ZN", .shown = true } };
+    var again: std.Io.Writer.Allocating = .init(gpa);
+    defer again.deinit();
+    _ = try render(gpa, tiny, &again.writer, .{ .format = .svg, .draw = .{ .style = .sticks, .hide = &back } });
+    var only: std.Io.Writer.Allocating = .init(gpa);
+    defer only.deinit();
+    _ = try render(gpa, tiny, &only.writer, .{ .format = .svg, .draw = .{ .style = .sticks, .hide = &.{.{ .selection = "~(:OLA,ZN)" }} } });
+    try std.testing.expectEqualStrings(only.written(), again.written());
 }
 
 test "ligands drawn larger cover more and are fitted to" {
@@ -4713,10 +4722,10 @@ test "residues a selection names take its style over their chain's, a later one 
     const arena = arena_state.allocator();
     const given = [_]style.StyleWhere{
         .{ .selection = "b>=70", .style = .surface },
-        .{ .selection = ":8", .style = null },
         .{ .selection = ":5", .style = .sticks },
     };
-    const passes = try scene.Passes.init(arena, model, .{ .style_where = &given }, .backbone);
+    const hide = [_]style.Hide{.{ .selection = ":8" }};
+    const passes = try scene.Passes.init(arena, model, .{ .style_where = &given, .hide = &hide }, .backbone);
     const wanted = [_]?style.Style{ .backbone, .backbone, .surface, .surface, .sticks, .surface, .backbone, null };
     try std.testing.expectEqualSlices(?style.Style, &wanted, passes.residue_styles[0]);
     try std.testing.expect(passes.has(.surface) and passes.has(.sticks) and passes.has(.backbone));
@@ -4726,10 +4735,10 @@ test "residues a selection names take its style over their chain's, a later one 
 
     // Under the glass of `--see-through`, the residues of the surface are
     // drawn as `--within` asks; in the glass, they alone.
-    const under = try scene.Passes.init(arena, model, .{ .style_where = &given, .layer = .under, .layer_within = .cartoon }, .backbone);
+    const under = try scene.Passes.init(arena, model, .{ .style_where = &given, .hide = &hide, .layer = .under, .layer_within = .cartoon }, .backbone);
     try std.testing.expectEqual(@as(?style.Style, .cartoon), under.residue_styles[0][2]);
     try std.testing.expectEqual(@as(?style.Style, .sticks), under.residue_styles[0][4]);
-    const over = try scene.Passes.init(arena, model, .{ .style_where = &given, .layer = .over }, .backbone);
+    const over = try scene.Passes.init(arena, model, .{ .style_where = &given, .hide = &hide, .layer = .over }, .backbone);
     try std.testing.expectEqual(@as(?style.Style, .surface), over.residue_styles[0][2]);
     try std.testing.expectEqual(@as(?style.Style, null), over.residue_styles[0][0]);
 
@@ -4743,7 +4752,7 @@ test "residues a selection names take its style over their chain's, a later one 
     for ([_]Format{ .png, .svg }) |format| {
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        _ = try render(gpa, eight, &out.writer, .{ .width = 160, .height = 120, .format = format, .see_through = 0.4, .draw = .{ .style = .backbone, .style_where = &given } });
+        _ = try render(gpa, eight, &out.writer, .{ .width = 160, .height = 120, .format = format, .see_through = 0.4, .draw = .{ .style = .backbone, .style_where = &given, .hide = &hide } });
         try std.testing.expect(out.written().len > 0);
     }
 }

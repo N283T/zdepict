@@ -94,8 +94,8 @@ pub const Initial = struct {
     waters_within: f32 = 0,
     /// With `waters`: keep only the buried ones.
     waters_buried: bool = false,
-    /// Component ids of the ligands not drawn.
-    hidden_ligands: []const []const u8 = &.{},
+    /// Residues left out, or brought back (`--hide`, `--show`).
+    hide: []const style.Hide = &.{},
     /// Multiplies the radius of the waters' balls; 0 for the ligands'.
     water_scale: f32 = 0,
     /// The alternate location drawn, or empty for the first.
