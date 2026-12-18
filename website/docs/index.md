@@ -76,11 +76,11 @@ file on it or type a PDB ID.
 
 ## Where next
 
-- [Command line](cli.md): every option, with the styles, selections,
+- {{icon terminal}} [Command line](cli.md): every option, with the styles, selections,
   colours and looks.
-- [With an AI assistant](mcp.md): the viewer shared with one, over MCP.
-- [Python](python.md): pictures and the viewer in Jupyter and marimo.
-- [Viewer](viewer.md): the panels, the typed commands, and links that open
+- {{icon assistant}} [With an AI assistant](mcp.md): the viewer shared with one, over MCP.
+- {{icon package}} [Python](python.md): pictures and the viewer in Jupyter and marimo.
+- {{icon window}} [Viewer](viewer.md): the panels, the typed commands, and links that open
   a view.
-- [Gallery](gallery.md): what each option does, in pictures.
-- [Notes](notes.md): speed, how it draws, and the limits.
+- {{icon picture}} [Gallery](gallery.md): what each option does, in pictures.
+- {{icon info}} [Notes](notes.md): speed, how it draws, and the limits.
