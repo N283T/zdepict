@@ -1127,6 +1127,30 @@ fn options(width: u32, height: u32) zdepict.Options {
     return zdepict.centered(gpa, subject, asked) catch asked;
 }
 
+/// The characters of the ascii look for cells `cell_width` pixels wide,
+/// as the graphics processor draws them: four numbers (the slot's side, the
+/// baseline origin in a slot, x then y, and how far below a cell's middle
+/// its baseline lies; the last a float, the rest integers), then the slots'
+/// coverage, one byte a pixel, `zs_ascii_chars` slots side by side. Valid
+/// until the next call.
+var ascii_bytes: []u8 = &.{};
+export fn zs_ascii_glyphs(cell_width: f32) ?[*]const u8 {
+    gpa.free(ascii_bytes);
+    ascii_bytes = &.{};
+    var made = zdepict.ascii.atlas(gpa, @max(cell_width, 1)) catch return null;
+    defer made.deinit(gpa);
+    ascii_bytes = gpa.alloc(u8, 16 + made.cover.len) catch return null;
+    std.mem.writeInt(u32, ascii_bytes[0..4], made.slot, .little);
+    std.mem.writeInt(i32, ascii_bytes[4..8], made.origin[0], .little);
+    std.mem.writeInt(i32, ascii_bytes[8..12], made.origin[1], .little);
+    std.mem.writeInt(u32, ascii_bytes[12..16], @bitCast(made.baseline), .little);
+    @memcpy(ascii_bytes[16..], made.cover);
+    return ascii_bytes.ptr;
+}
+export fn zs_ascii_chars() usize {
+    return zdepict.ascii.chars.len;
+}
+
 export fn zs_alloc(len: usize) ?[*]u8 {
     const bytes = gpa.alloc(u8, len) catch return null;
     return bytes.ptr;

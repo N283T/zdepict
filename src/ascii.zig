@@ -507,6 +507,54 @@ fn baselineOf(grid: *const Grid, row: usize) f32 {
     return middle + 0.5 * @as(f32, text.mono.cap_height) * size / text.mono.units_per_em;
 }
 
+/// The characters of the look, each at a small atlas's slot: the ramp,
+/// then the edges. A cell's character is drawn as the slot it has here.
+pub const chars = ramp ++ edge_chars;
+
+/// Each character of `chars` filled as `paintOver` fills it, for a grid
+/// whose cells are `cell_width` pixels wide: a square slot each, side by
+/// side, its baseline origin at `origin` in its slot. `baseline` is how far
+/// below the middle of its cell a row's baseline lies.
+pub const Atlas = struct {
+    slot: u32,
+    origin: [2]i32,
+    baseline: f32,
+    /// Coverage, 0 to 255, `chars.len` slots wide and one high.
+    cover: []u8,
+
+    pub fn deinit(self: *Atlas, gpa: Allocator) void {
+        gpa.free(self.cover);
+    }
+};
+
+pub fn atlas(gpa: Allocator, cell_width: f32) Allocator.Error!Atlas {
+    const size = cell_width * text.mono.units_per_em / mono_advance;
+    const slot: u32 = @intFromFloat(@ceil(2.2 * size) + 4);
+    const origin: [2]i32 = .{ @intFromFloat(@ceil(0.4 * size) + 2), @intFromFloat(@ceil(1.4 * size) + 2) };
+    const width = slot * chars.len;
+    const cover = try gpa.alloc(u8, @as(usize, width) * slot);
+    errdefer gpa.free(cover);
+    @memset(cover, 0);
+    for (chars, 0..) |char, k| {
+        var path: text.Path = .{};
+        defer path.deinit(gpa);
+        try path.monoText(gpa, &.{char}, 0, 0, size);
+        var mask = try text.Mask.fill(gpa, &path);
+        defer mask.deinit(gpa);
+        for (0..mask.h) |my| {
+            const y = origin[1] + mask.y + @as(i32, @intCast(my));
+            if (y < 0 or y >= slot) continue;
+            for (0..mask.w) |mx| {
+                const x = origin[0] + mask.x + @as(i32, @intCast(mx));
+                if (x < 0 or x >= slot) continue;
+                const at = @as(usize, @intCast(y)) * width + k * slot + @as(usize, @intCast(x));
+                cover[at] = @intFromFloat(std.math.clamp(mask.cover[my * mask.w + mx] * 255 + 0.5, 0, 255));
+            }
+        }
+    }
+    return .{ .slot = slot, .origin = origin, .baseline = 0.5 * @as(f32, text.mono.cap_height) * size / text.mono.units_per_em, .cover = cover };
+}
+
 /// Paints the grid's characters in Noto Sans Mono over `rgba` (straight
 /// alpha, the grid's size), which holds the paper.
 pub fn paintOver(gpa: Allocator, rgba: []u8, grid: *const Grid) Allocator.Error!void {
@@ -603,4 +651,25 @@ test "a disc is a ring of edges round a filled middle" {
     out.clearRetainingCapacity();
     try writeSvg(&out.writer, &grid, paper);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "<tspan fill=\"#") != null);
+}
+
+test "the atlas holds every character whole in its slot" {
+    const gpa = std.testing.allocator;
+    for ([_]f32{ 4, 8, 16, 24 }) |cell| {
+        var made = try atlas(gpa, cell);
+        defer made.deinit(gpa);
+        const width = made.slot * chars.len;
+        for (0..chars.len) |k| {
+            var sum: usize = 0;
+            for (0..made.slot) |y| {
+                for (0..made.slot) |x| {
+                    const v = made.cover[y * width + k * made.slot + x];
+                    sum += v;
+                    // Nothing at the slot's border: the character is whole.
+                    if (x == 0 or y == 0 or x == made.slot - 1 or y == made.slot - 1) try std.testing.expectEqual(@as(u8, 0), v);
+                }
+            }
+            try std.testing.expect(sum > 0);
+        }
+    }
 }
