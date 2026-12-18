@@ -1070,9 +1070,21 @@ const handle = async event => {
     // Where the picture is centred, in the mesh's space, or null.
     reply.center = head[7] ? [...new Float32Array(wasm.memory.buffer, at + 32, 3)] : null;
     reply.radius = new Float32Array(wasm.memory.buffer, at + 24, 1)[0];
+    const transfer = [reply.vertices, reply.spheres];
+    if (reply.look === "ascii") {
+      // The characters, as the renderer fills them, for cells this wide.
+      const glyphs = wasm.zs_ascii_glyphs(m.floats.ascii_cell) >>> 0;
+      if (glyphs) {
+        const head4 = new DataView(wasm.memory.buffer, glyphs, 16);
+        const slot = head4.getUint32(0, true), count = wasm.zs_ascii_chars();
+        const cover = new Uint8Array(wasm.memory.buffer, glyphs + 16, slot * count * slot).slice();
+        reply.glyphs = { slot, count, origin: [head4.getInt32(4, true), head4.getInt32(8, true)], baseline: head4.getFloat32(12, true), cell: m.floats.ascii_cell, cover };
+        transfer.push(cover.buffer);
+      }
+    }
     // The renderer keeps its geometry: a pick asks it what is seen.
     built = m.base + "|" + m.frame;
-    postMessage(reply, [reply.vertices, reply.spheres]);
+    postMessage(reply, transfer);
   } else if (m.kind === "film") {
     // The pictures of a film, handed over one at a time for the page to encode.
     let failed = "";
@@ -4530,7 +4542,9 @@ function tellHost() {
 // drop shadow are blurred as wide as the renderer blurs them, on a reduced
 // copy as it does, and so is the glow of the neon and cyber looks, though
 // that starts from the edges and not from the ink drawn over them. The
-// pixel and ascii looks and a browser without WebGL 2 keep the small draft.
+// pixel look, ascii under glass and a browser without WebGL 2 keep the
+// small draft. The ascii look's characters are chosen cell by cell as
+// ascii.zig chooses them, and set from the renderer's own glyphs.
 // ---------------------------------------------------------------------
 const glCanvas = document.getElementById("gl");
 let gpu = null, gpuOff = false, gpuSamples = 0, gpuPace = 0, gpuFence = null, gpuFenceAt = 0;
@@ -4556,6 +4570,8 @@ const TUNING = {
   cyber: { ao: [0.30, 0.45, 0.45], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 0.9 },
   sticker: { ao: [0.25, 0.35, 0.36], from: 0.7, full: 1.5, idInk: 1, strength: 1, width: 1.3 },
   silhouette: { ao: [0, 0, 0], from: 1e6, full: 2e6, idInk: 1, strength: 1, width: 1.2 },
+  // Reads its light from the soft look, as ascii.zig does.
+  ascii: { ao: [0.40, 0.55, 0.55], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
 };
 const LOOKS = ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "chalk", "neon", "sticker", "silhouette", "cyber"];
 const PAPER = { blueprint: [0x1c, 0x4a, 0x86], chalk: [0x26, 0x34, 0x2d], neon: [0x06, 0x07, 0x0f], cyber: [0x05, 0x0a, 0x16], hatch: [0xf4, 0xef, 0xe3], ascii: [0x12, 0x14, 0x18] };
@@ -4811,6 +4827,160 @@ void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec4 left = pixel(p.x - uShift, p.y), mid = pixel(p.x, p.y), right = pixel(p.x + uShift, p.y);
   oColor = vec4(left.r, mid.g, right.b, max(left.a, max(mid.a, right.a)));
+}`,
+  // The ascii look, as `cells` in ascii.zig: for each cell of the grid,
+  // its character (alpha, as an index into the atlas plus one; 0 for none)
+  // and its colour.
+  asciiCellFragment: `#version 300 es
+precision highp float;
+uniform sampler2D uEdge;     // edge, depth, id, covered
+uniform sampler2D uNormal;
+uniform sampler2D uAlbedo;
+uniform sampler2D uSmall;
+uniform sampler2D uLarge;
+uniform sampler2D uRange;
+uniform vec2 uSize;          // samples
+uniform float uSamples;
+uniform vec3 uGrid;          // cell width, cell height, top: in picture pixels
+uniform int uRows;
+uniform float uStep;         // a step in depth this large is an edge
+uniform float uEdges;
+uniform vec3 uOcclusion;     // of the soft look, which reads the light
+uniform float uScale;
+uniform float uGloss;
+uniform float uContrast;
+uniform float uFog;
+uniform float uDark;
+uniform vec3 uPaper;
+uniform vec4 uInk;           // w is 1 for an ink given to the edges
+out vec4 oCell;
+const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
+const float RAMP = 9.0;
+vec4 at(int x, int yTop) { return texelFetch(uEdge, ivec2(x, int(uSize.y) - 1 - yTop), 0); }
+void main() {
+  int column = int(gl_FragCoord.x), row = uRows - 1 - int(gl_FragCoord.y);
+  int tw = int(uSize.x), th = int(uSize.y);
+  float ss = uSamples;
+  float y0f = (uGrid.z + float(row) * uGrid.y) * ss;
+  int y0 = int(max(floor(y0f + 0.5), 0.0));
+  int y1 = min(int(max(floor(y0f + uGrid.y * ss + 0.5), 0.0)), th);
+  float x0f = float(column) * uGrid.x * ss;
+  int x0 = int(floor(x0f + 0.5));
+  int x1 = min(int(floor(x0f + uGrid.x * ss + 0.5)), tw);
+  oCell = vec4(0.0);
+  vec2 range = texelFetch(uRange, ivec2(0), 0).rg;
+  if (x1 <= x0 || y1 <= y0 || range.r > range.g) return;
+  float zMin = range.r, zMax = range.g, zRange = max(zMax - zMin, 1e-3);
+  float smallReach = max(1.6 * uScale, 0.004 * uSize.x);
+  float largeReach = max(6.0 * uScale, 0.022 * uSize.x);
+  float covered = 0.0, depth = 0.0, lightSum = 0.0;
+  vec3 color = vec3(0.0);
+  float jxx = 0.0, jyy = 0.0, jxy = 0.0, edgeCount = 0.0, edgeY = 0.0;
+  for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+    vec4 here = at(x, y);
+    if (here.a < 0.5) continue;
+    ivec2 q = ivec2(x, th - 1 - y);
+    covered += 1.0;
+    color += texelFetch(uAlbedo, q, 0).rgb;
+    float d = here.g;
+    depth += d;
+    // The light on grey, as the soft look paints it.
+    vec3 normal = texelFetch(uNormal, q, 0).xyz;
+    vec2 uv = (vec2(q) + 0.5) / uSize;
+    float occlusion = min(
+      uOcclusion.x * max(texture(uSmall, uv).r + zMin - d, 0.0) / (smallReach / uScale) +
+      uOcclusion.y * max(texture(uLarge, uv).r + zMin - d, 0.0) / (largeReach / uScale), uOcclusion.z);
+    float lit = 0.40 + 0.60 * max(dot(normal, light), 0.0);
+    float highlight = min(0.45 * pow(max(dot(normal, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0), 48.0) * uGloss, 1.0);
+    float c = 180.0 / 255.0 * lit * max(1.0 - occlusion, 0.0);
+    c += (1.0 - c) * highlight;
+    lightSum += c * 255.0 / 180.0;
+    if (uEdges < 0.5) continue;
+    // The normal of an edge points to its other side: the neighbours that
+    // are background or nearer by a step.
+    vec2 n = vec2(0.0);
+    for (int k = 0; k < 8; k++) {
+      ivec2 o = k == 0 ? ivec2(1, 0) : k == 1 ? ivec2(-1, 0) : k == 2 ? ivec2(0, 1) : k == 3 ? ivec2(0, -1)
+        : k == 4 ? ivec2(1, 1) : k == 5 ? ivec2(-1, -1) : k == 6 ? ivec2(1, -1) : ivec2(-1, 1);
+      int xx = x + o.x, yy = y + o.y;
+      if (xx < 0 || yy < 0 || xx >= tw || yy >= th) continue;
+      vec4 there = at(xx, yy);
+      if (there.a < 0.5 || there.g - d > uStep) n += vec2(o);
+    }
+    float length_ = length(n);
+    if (length_ < 1e-3) continue;
+    n /= length_;
+    jxx += n.x * n.x; jyy += n.y * n.y; jxy += n.x * n.y;
+    edgeCount += 1.0;
+    edgeY += (float(y) + 0.5 - y0f) / (uGrid.y * ss);
+  }
+  float share = covered / float((x1 - x0) * (y1 - y0));
+  if (share < 0.12) return;
+  color /= covered;
+  depth /= covered;
+  float tone = clamp((lightSum / covered - 0.25) / 0.75, 0.0, 1.0);
+  tone = clamp(0.5 + (tone - 0.5) * uContrast, 0.0, 1.0);
+  float far = (zMax - depth) / zRange * clamp(uFog, 0.0, 1.0);
+  tone *= 1.0 - far;
+  float sum = jxx + jyy;
+  float oneWay = sum > 0.0 ? sqrt((jxx - jyy) * (jxx - jyy) + 4.0 * jxy * jxy) / sum : 0.0;
+  bool partial = share < 0.8;
+  bool enough = edgeCount >= (partial ? 0.25 : 0.6) * uGrid.x * ss;
+  float index;
+  bool edge = enough && oneWay > (partial ? 0.3 : 0.5);
+  if (edge) {
+    float normal = 0.5 * atan(2.0 * jxy, jxx - jyy);
+    float angle = mod(degrees(-(normal + 1.5707963)), 180.0);
+    // - _ / | \\ after the ramp
+    index = angle < 25.0 || angle >= 155.0 ? (edgeY / edgeCount > 0.62 ? RAMP + 1.0 : RAMP) : angle < 72.0 ? RAMP + 2.0 : angle < 108.0 ? RAMP + 3.0 : RAMP + 4.0;
+  } else {
+    float amount = uDark > 0.5 ? tone : 1.0 - tone;
+    index = min(floor(amount * min(share / 0.6, 1.0) * (RAMP - 1.0) + 0.5), RAMP - 1.0);
+  }
+  vec3 rgb;
+  if (edge && uInk.w > 0.5) rgb = uInk.rgb;
+  else {
+    rgb = color * (uDark > 0.5 ? (edge ? 1.0 : 0.62 + 0.38 * tone) : (edge ? 0.45 : 0.55 + 0.25 * tone));
+    rgb += (uPaper - rgb) * far * 0.6;
+  }
+  oCell = vec4(rgb, (index + 1.0) / 255.0);
+}`,
+  // The characters of the ascii look set on the paper, as `paintOver` lays
+  // them: each over what is under it, row by row and column by column. A
+  // character may reach past its cell, so the cells round this one are
+  // looked at too.
+  asciiGlyphFragment: `#version 300 es
+precision highp float;
+uniform sampler2D uCells;
+uniform sampler2D uGlyphs;
+uniform int uSlot;
+uniform ivec2 uOrigin;
+uniform float uBaseline;
+uniform vec3 uGrid;          // cell width, cell height, top
+uniform ivec2 uCount;        // columns, rows
+uniform float uHeight;
+uniform vec4 uPaper;         // w is 1 where there is paper
+out vec4 oColor;
+void main() {
+  ivec2 p = ivec2(int(gl_FragCoord.x), int(uHeight) - 1 - int(gl_FragCoord.y));
+  int column = int(floor(float(p.x) / uGrid.x)), row = int(floor((float(p.y) - uGrid.z) / uGrid.y));
+  vec3 rgb = uPaper.rgb;
+  float alpha = uPaper.w;
+  for (int r = row - 1; r <= row + 1; r++) for (int c = column - 1; c <= column + 1; c++) {
+    if (r < 0 || c < 0 || r >= uCount.y || c >= uCount.x) continue;
+    vec4 cell = texelFetch(uCells, ivec2(c, uCount.y - 1 - r), 0);
+    int code = int(floor(cell.a * 255.0 + 0.5));
+    if (code == 0) continue;
+    ivec2 at = ivec2(int(floor(float(c) * uGrid.x + 0.5)), int(floor(uGrid.z + (float(r) + 0.5) * uGrid.y + uBaseline + 0.5)));
+    ivec2 local = p - at + uOrigin;
+    if (local.x < 0 || local.y < 0 || local.x >= uSlot || local.y >= uSlot) continue;
+    float a = texelFetch(uGlyphs, ivec2((code - 1) * uSlot + local.x, local.y), 0).r;
+    if (a <= 0.0) continue;
+    float out_ = a + alpha * (1.0 - a);
+    rgb = (cell.rgb * a + rgb * alpha * (1.0 - a)) / out_;
+    alpha = out_;
+  }
+  oColor = vec4(rgb * alpha, alpha);
 }`,
   paintFragment: `#version 300 es
 precision highp float;
@@ -5251,6 +5421,8 @@ function gpuStart() {
   g.blur = compile(GLSL.screenVertex, GLSL.blurFragment);
   g.union = compile(GLSL.screenVertex, GLSL.unionFragment);
   g.fringe = compile(GLSL.screenVertex, GLSL.fringeFragment);
+  g.asciiCell = compile(GLSL.screenVertex, GLSL.asciiCellFragment);
+  g.asciiGlyph = compile(GLSL.screenVertex, GLSL.asciiGlyphFragment);
   g.blurs = {};
 
   // Both kinds of element are 24 bytes: three or four floats, then bytes.
@@ -5629,9 +5801,99 @@ function gpuDraw(g) {
     gl.disable(gl.BLEND);
   };
 
+  // The ascii look: the characters of each cell, then the characters set.
+  const letter = range => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, g.edgeFrame);
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(g.edge.program);
+    bind(0, g.albedo, g.edge.uniforms.uAlbedo);
+    bind(1, g.id, g.edge.uniforms.uId);
+    bind(2, g.depthTexture, g.edge.uniforms.uDepth);
+    gl.uniform1f(g.edge.uniforms.uFrom, inkFrom);
+    gl.uniform1f(g.edge.uniforms.uGlow, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const smallBlur = gpuBlur(g, "small", blurSigma(Math.max(1.6 * scale, 0.004 * width) / 2), width, height, bind, null, range);
+    const largeBlur = gpuBlur(g, "large", blurSigma(Math.max(6 * scale, 0.022 * width) / 2), width, height, bind, null, range);
+    const glyphs = mesh.glyphs;
+    // As columnsOf and rowsOf in ascii.zig.
+    const columns = Math.max(1, Math.floor(outWidth / Math.max(glyphs.cell, 1)));
+    const cellWidth = outWidth / columns, cellHeight = 2 * cellWidth;
+    const rows = Math.max(1, Math.floor(outHeight / cellHeight));
+    const top = (outHeight - cellHeight * rows) / 2;
+    if (!g.cells || g.cellsSize[0] !== columns || g.cellsSize[1] !== rows) {
+      if (g.cells) { gl.deleteTexture(g.cells); gl.deleteFramebuffer(g.cellsFrame); }
+      g.cells = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, g.cells);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, columns, rows);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      g.cellsFrame = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, g.cellsFrame);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, g.cells, 0);
+      g.cellsSize = [columns, rows];
+    }
+    if (g.glyphsFrom !== glyphs) {
+      if (g.glyphs) gl.deleteTexture(g.glyphs);
+      g.glyphs = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, g.glyphs);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, glyphs.slot * glyphs.count, glyphs.slot, 0, gl.RED, gl.UNSIGNED_BYTE, glyphs.cover);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      g.glyphsFrom = glyphs;
+    }
+    const ground = paper || PAPER.ascii;
+    const dark = (0.2126 * ground[0] + 0.7152 * ground[1] + 0.0722 * ground[2]) / 255 < 0.5;
+    let u = g.asciiCell.uniforms;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, g.cellsFrame);
+    gl.viewport(0, 0, columns, rows);
+    gl.useProgram(g.asciiCell.program);
+    bind(0, g.edgeTexture, u.uEdge);
+    bind(1, g.normal, u.uNormal);
+    bind(2, g.albedo, u.uAlbedo);
+    bind(3, smallBlur, u.uSmall);
+    bind(4, largeBlur, u.uLarge);
+    bind(5, range, u.uRange);
+    gl.uniform2f(u.uSize, width, height);
+    gl.uniform1f(u.uSamples, samples);
+    gl.uniform3f(u.uGrid, cellWidth, cellHeight, top);
+    gl.uniform1i(u.uRows, rows);
+    gl.uniform1f(u.uStep, 3 / Math.max(slider("detail"), 0.05));
+    gl.uniform1f(u.uEdges, Number(document.getElementById("outline").value) > 0 ? 1 : 0);
+    const occlusion = Math.min(1, Math.max(0, slider("shade")));
+    gl.uniform3f(u.uOcclusion, occlusion * tune.ao[0], occlusion * tune.ao[1], occlusion * tune.ao[2]);
+    gl.uniform1f(u.uScale, scale);
+    gl.uniform1f(u.uGloss, Math.min(2, Math.max(0, slider("gloss"))));
+    gl.uniform1f(u.uContrast, Math.min(4, Math.max(0, slider("contrast"))));
+    gl.uniform1f(u.uFog, Number(document.getElementById("fog").value));
+    gl.uniform1f(u.uDark, dark ? 1 : 0);
+    gl.uniform3f(u.uPaper, ...ground.map(v => v / 255));
+    gl.uniform4f(u.uInk, ...(ownInk ? hexRgb("outlineColor").map(v => v / 255) : [0, 0, 0]), ownInk ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    u = g.asciiGlyph.uniforms;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, outWidth, outHeight);
+    gl.useProgram(g.asciiGlyph.program);
+    bind(0, g.cells, u.uCells);
+    bind(1, g.glyphs, u.uGlyphs);
+    gl.uniform1i(u.uSlot, glyphs.slot);
+    gl.uniform2i(u.uOrigin, glyphs.origin[0], glyphs.origin[1]);
+    gl.uniform1f(u.uBaseline, glyphs.baseline);
+    gl.uniform3f(u.uGrid, cellWidth, cellHeight, top);
+    gl.uniform2i(u.uCount, columns, rows);
+    gl.uniform1f(u.uHeight, outHeight);
+    gl.uniform4f(u.uPaper, ...(paper ? paper.map(v => v / 255) : [0, 0, 0]), paper ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+
   const fringed = look === "cyber";
-  const out = samples > 1 || fringed ? g.outFrame : null;
-  if (!mesh.layers) {
+  const lettered = look === "ascii";
+  const out = !lettered && (samples > 1 || fringed) ? g.outFrame : null;
+  if (lettered) {
+    geometry(null);
+    letter(depthRange());
+  } else if (!mesh.layers) {
     geometry(null);
     paint(out, depthRange(), {});
   } else {
@@ -5661,7 +5923,9 @@ function gpuDraw(g) {
       paint(out, range, { over: true, transparent: true, shadowless: true });
     }
   }
-  if (fringed) {
+  if (lettered) {
+    // Set straight onto the page.
+  } else if (fringed) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, outWidth, outHeight);
     gl.useProgram(g.fringe.program);
@@ -5762,9 +6026,9 @@ function gpuReady() {
   }
   // Glass is laid over what is under it as the renderer lays it, but for
   // the sticker's, whose border is cut out of what is under it: that one
-  // moves as drafts. So do the pixel and ascii looks, which the renderer
-  // alone draws.
-  return mesh !== null && mesh.base === base && mesh.look !== "pixel" && mesh.look !== "ascii" && !(mesh.layers && mesh.look === "sticker");
+  // moves as drafts. So does the pixel look, which the renderer alone
+  // draws, and ascii under glass.
+  return mesh !== null && mesh.base === base && mesh.look !== "pixel" && !(mesh.look === "ascii" && (mesh.layers || !mesh.glyphs)) && !(mesh.layers && mesh.look === "sticker");
 }
 
 function takeMesh(m) {
@@ -5786,7 +6050,7 @@ function takeMesh(m) {
   // A mesh of glass is in layers; one without is all one picture.
   const glass = m.layers && m.layers.vertices[0] + m.layers.spheres[0] === 0 && m.layers.vertices[2] + m.layers.spheres[2] > 0;
   const auto = document.getElementById("style").value === "auto" && m.base === meshBase() ? m.style : mesh && mesh.auto;
-  mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, auto, radius: m.radius, mirror: m.mirror, center: m.center, layers: glass ? m.layers : null };
+  mesh = { base: m.base, frame: m.frame, turn: m.turn, look: m.look, auto, radius: m.radius, mirror: m.mirror, center: m.center, layers: glass ? m.layers : null, glyphs: m.glyphs || null };
   idleSliders();
   arrange();
   if (glUp || spinning() || playing) scheduleGl();

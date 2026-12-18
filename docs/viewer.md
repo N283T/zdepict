@@ -273,10 +273,12 @@ with several models gets a player.
 <details><summary>More on moving and playing</summary>
 
 - The moving picture is drawn with WebGL 2, at full size and in the same
-  look. The two agree but for the glow of `neon`, which is close. The
-  pixel and cyber looks, glass in the sticker look, `chalk` and `neon`
-  with Fill below full, and a browser without WebGL 2 get a small
-  stretched draft instead. The Drop shadow box turns off the drop shadow and the contact
+  look. The two agree but for the glow of `neon` and `cyber`, which is
+  close. The `ascii` look picks each cell's character on the graphics
+  processor as the renderer does, and sets it in the renderer's own
+  glyphs. The pixel look, glass in the sticker and ascii looks, `chalk`
+  and `neon` with Fill below full, and a browser without WebGL 2 get a
+  small stretched draft instead. The Drop shadow box turns off the drop shadow and the contact
   shadows alike.
 - A click on a residue or ligand names it (`LYS 139 · chain C`) and
   highlights it; a click on nothing clears that. What is seen at that
