@@ -68,14 +68,6 @@ GITHUB = "https://github.com/N283T/zdepict"
 # The viewer page, checked in by the program (`zdepict --format html`), is
 # served at viewer/.
 VIEWER = REPO_DOCS / "viewer.html"
-# Logo files used on the site, copied from logos/ as they are.
-LOGOS = [
-    "logo-inline-on-dark.svg",
-    "logo-inline-on-light.svg",
-    "logo-inline-frame-on-dark.svg",
-    "logo-inline-frame-on-light.svg",
-    "icon-accent.svg",
-]
 
 # Sidebar: (group label, [doc id, ...]). A doc id names docs/<id>.md, or
 # website/docs/<id>.md; "index" is the docs landing page.
@@ -616,8 +608,6 @@ class Site:
             shutil.rmtree(DIST)
         shutil.copytree(STATIC, DIST)
         shutil.copytree(SRC / "assets", DIST / "assets", dirs_exist_ok=True)
-        for name in LOGOS:
-            shutil.copyfile(REPO / "logos" / name, DIST / "img" / name)
         (DIST / "viewer").mkdir()
         shutil.copyfile(VIEWER, DIST / "viewer" / "index.html")
 
