@@ -204,12 +204,19 @@ Drawing:
                           named.
       --style-where <selection>=<name>
                           Draw the residues a selection names in a
-                          style of their own, or not at all with
-                          'hidden', over their chain's, such as
-                          'b>=70=surface' or '/A:40-60=sticks'. A
-                          chain's runs of one style meet where they
-                          join. May be given several times; a later
-                          one is over an earlier one.
+                          style of their own, over their chain's,
+                          such as 'b>=70=surface' or
+                          '/A:40-60=sticks'. A chain's runs of one
+                          style meet where they join. May be given
+                          several times; a later one is over an
+                          earlier one.
+      --hide <selection>  Do not draw the residues a selection names,
+                          polymer or ligand, such as '/A:1-50',
+                          ':SO4,PEG' or '~(within 8 of :HEM)'
+      --show <selection>  Draw again what an earlier --hide left out,
+                          such as --hide all --show '/A | :HEM'.
+                          --hide and --show may be given several
+                          times; a later one is over an earlier one
       --see-through <0..1>
                           Draw the surface this opaque over the rest,
                           so that what it hides shows through, such
@@ -312,9 +319,6 @@ Drawing:
                           other atoms (implies --waters; with
                           --waters-within and --waters-where, a water
                           must pass all)
-      --hide-ligands <ids>
-                          Do not draw the ligands with these chemical
-                          component ids, such as 'OLA,PEG,SO4'
       --links <name>      Bonds between residues, from struct_conn: all,
                           covalent (no metal coordination) or none
                           (default: all)
@@ -860,15 +864,14 @@ hides a chain but not its ligands, and `*` is every chain not named.
 </details>
 
 **Residues.** `--style-where '<selection>=<style>'` draws the residues a
-selection names (see Selections) in a style of their own, or hides them.
-It may be given several times, a later one over an earlier one.
+selection names (see Selections) in a style of their own. It may be given
+several times, a later one over an earlier one.
 
 ```sh
 # an AlphaFold model: the confident core as a surface, the tails as thread
 --style backbone --backbone-scale 0.35 --style-where 'b>=70=surface'
 # one stretch atom by atom; one stretch cut out of a surface
 --style cartoon --style-where '/A:40-60=sticks'
---style surface --style-where ':100-140=hidden'
 # three residues as sticks, with the ligands, and nothing else
 --style hidden --style-where ':94,96,119=sticks'
 ```
@@ -882,18 +885,47 @@ It may be given several times, a later one over an earlier one.
   --chain-style A=cartoon` is chain A alone), and `--ligands none` leaves
   the named residues alone. The picture is fitted to what is drawn.
 - A selection names whole residues: a residue with any atom selected
-  takes the style. Only polymer residues do; ligands go with `--style`,
-  `--hide-ligands` and `--chain-style`.
+  takes the style. Only polymer residues do; ligands go with `--style`
+  and `--chain-style`, and `--hide` leaves them out.
 - Each run of residues of one style is drawn as a chain of its own, in the
   whole chain's colours (`--color chain`, the rainbow, `--chain-color`,
   `--paint`, B-factors) and its secondary structure. Runs along the trace
   (cartoon, backbone, putty) are carried on to the next residue's trace
   atom, so they meet what follows with no gap. A chain's runs drawn as a
   surface are one surface.
-- A hidden residue is not drawn, not fitted to (`--upright`,
-  `--lengthwise` and the frame go by what is drawn) and not written by
-  `--where`.
 - Under `--see-through` the residues drawn as a surface are the glass.
+
+</details>
+
+**Hiding.** `--hide '<selection>'` leaves out what a selection names,
+polymer residues and ligands alike, and `--show '<selection>'` brings back
+what an earlier `--hide` left out. Both may be given several times, a
+later one over an earlier one.
+
+```sh
+# a stretch cut out of a surface; the ligands of crystallisation left out
+--style surface --hide ':100-140'
+--hide ':SO4,PEG,GOL'
+# one chain and the haem, and nothing else
+--hide all --show '/A | :HEM'
+# only what lies near the haem
+--style sticks --hide '~(within 5 of :HEM)'
+```
+
+<details><summary>More on --hide</summary>
+
+- A selection names whole residues, as in `--style-where`.
+- `--show` brings back only what `--hide` left out: a chain hidden by
+  `--chain-style A=hidden` stays hidden.
+- A chain is named by its `label_asym_id` unless `--chain-ids auth`, and a
+  ligand has a chain of its own there, so `--hide /A` leaves the ligands
+  of chain A drawn; `--chain-style A=hidden` hides them with it.
+- What is hidden is not drawn, not fitted to (`--upright`, `--lengthwise`
+  and the frame go by what is drawn, not with `--keep-frame`) and not
+  written by `--where`. A link to it is not drawn either, nor the side
+  chain it would bring, and a hidden ligand brings no `--pocket` side
+  chains.
+- With `--waters`, a water is `:HOH`.
 
 </details>
 
@@ -903,7 +935,7 @@ It may be given several times, a later one over an earlier one.
 | Option | Effect |
 |---|---|
 | `--ligand-scale 2.5` | Ligands' sticks and spheres this many times as thick, 0.2 to 5. |
-| `--hide-ligands OLA,PEG,SO4` | Leaves out every ligand with these component ids. |
+| `--hide ':OLA,PEG,SO4'` | Leaves out every ligand with these component ids (see Hiding). |
 | `--pocket 4` | Adds the side chains within 4 A of a ligand, as sticks. |
 
 <details><summary>More on ligands</summary>
@@ -915,9 +947,8 @@ It may be given several times, a later one over an earlier one.
 - A double bond keeps its spacing, so its two sticks merge when thick. The
   side chains drawn with the ligands (`--pocket`, `--sticks`, links) keep
   their own size.
-- `--hide-ligands` acts in any chain, and letter case does not matter.
 - The picture is fitted to what is drawn: larger ligands, and what is left
-  after `--hide-ligands` (not with `--keep-frame`).
+  after `--hide` (not with `--keep-frame`).
 - A link to a ligand that is not drawn (hidden, or in a hidden chain) is
   not drawn either, nor the side chain it would bring, and a hidden ligand
   brings no `--pocket` side chains.
@@ -962,7 +993,7 @@ shows the line of waters in the pore of an aquaporin.
   water is warned of only where it selects nothing at all.
 - A water is a ligand of one atom: it follows `--ligands`,
   `--ligand-scale` (or `--water-scale`, 0.2 to 5, where given),
-  `--hide-ligands HOH` and `--ligands-over`, and `--element-color
+  `--hide :HOH` and `--ligands-over`, and `--element-color
   'O=#40c0ff'` recolours it in every style. In a selection it is `:HOH`,
   and one of the `ion`s.
 - The view is chosen without the waters, so `--waters` does not turn the

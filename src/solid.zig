@@ -440,7 +440,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
     // without the memory for that, every residue counts by its atoms.
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
-    const own: ?scene.Passes = if (options.style_where.len > 0)
+    const own: ?scene.Passes = if (options.byResidue())
         scene.Passes.init(arena_state.allocator(), s, options, chosen) catch null
     else
         null;
@@ -457,7 +457,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
         }
     }.f;
     // Each chain in its own style: by its atoms, or along its trace.
-    var any_atomic = chosen.atomic() or (options.style_where.len > 0 and own == null);
+    var any_atomic = chosen.atomic() or (options.byResidue() and own == null);
     for (s.chains, 0..) |chain, chain_index| {
         const whole = options.chainStyle(chain.id(options.chain_ids), s.copyOf(chain.ordinal), chosen);
         if (own == null and whole == null) continue;
@@ -484,10 +484,10 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
                 if (options.unframed_waters and structure.isWater(atom)) continue;
                 if (!chosen.atomic() and ligands == .none) continue;
                 if (some_hidden and scene.heteroHiddenBy(s, options, chosen, atom.chain)) continue;
-                if (options.hidden_ligands.len > 0 and options.hidesLigand(s.componentId(atom.comp_key))) continue;
+                if (own) |passes| if (passes.hides(s, index)) continue;
             } else if (own) |passes| {
                 style_of = passes.atom_styles[index] orelse continue;
-            } else if (options.style_where.len > 0) {
+            } else if (options.byResidue()) {
                 style_of = .atoms;
             } else if (cursor.chainOf(s, atom)) |chain| {
                 style_of = options.chainStyle(s.chains[chain].id(options.chain_ids), s.copyOf(s.chains[chain].ordinal), chosen) orelse continue;

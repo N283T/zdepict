@@ -397,7 +397,7 @@ const tools = .{
         .description =
         \\Runs commands of the viewer in order, as if typed on its command line, and returns what each one said. Common ones:
         \\  style cartoon | surface | backbone | atoms, look toon | soft | hatch | sticker, color chain | element | plddt (a wrong value is answered with the list of right ones)
-        \\  paint /A:10-20 orange, sticks within 4 of :HEM, stylewhere /B surface, chaincolor A #4a7cd0, chainstyle B hidden, through 0.4 (see-through surface), background white
+        \\  paint /A:10-20 orange, sticks within 4 of :HEM, stylewhere /B surface, hide /A:1-20 (or :SO4,PEG; show /A brings it back, show alone all), chaincolor A #4a7cd0, chainstyle B hidden, through 0.4 (see-through surface), background white
         \\  focus :HEM (centre and enlarge; of several copies name one by its chain, /E), focus off, turn 0,90,0 (degrees, as seen), zoom 2, reset, defaults, clear
         \\  add 1hho (another structure together with what is open), align (each laid over the first, with the RMSD), hide #2, show #2, remove 2, chaincolor *#2 red; in a selection #2/A is chain A of the second
         \\  residues within 4 of :HEM (names them), list (chains, ligands, assemblies), assembly 1, frame 10, spin on
