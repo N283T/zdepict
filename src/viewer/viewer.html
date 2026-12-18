@@ -4528,9 +4528,9 @@ function tellHost() {
 // geometry (`zs_mesh`) is drawn with WebGL instead, and lit, shaded and
 // inked by shaders that follow `paint.zig` step for step. The depth and the
 // drop shadow are blurred as wide as the renderer blurs them, on a reduced
-// copy as it does, and so is the glow of the neon look, though that starts
-// from the edges and not from the ink drawn over them. The pixel look and a
-// browser without WebGL 2 keep the small draft.
+// copy as it does, and so is the glow of the neon and cyber looks, though
+// that starts from the edges and not from the ink drawn over them. The
+// pixel and ascii looks and a browser without WebGL 2 keep the small draft.
 // ---------------------------------------------------------------------
 const glCanvas = document.getElementById("gl");
 let gpu = null, gpuOff = false, gpuSamples = 0, gpuPace = 0, gpuFence = null, gpuFenceAt = 0;
@@ -4553,11 +4553,12 @@ const TUNING = {
   blueprint: { ao: [0.30, 0.45, 0.45], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 0.9 },
   chalk: { ao: [0.30, 0.45, 0.45], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 1.4 },
   neon: { ao: [0.30, 0.45, 0.45], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 1 },
+  cyber: { ao: [0.30, 0.45, 0.45], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 0.9 },
   sticker: { ao: [0.25, 0.35, 0.36], from: 0.7, full: 1.5, idInk: 1, strength: 1, width: 1.3 },
   silhouette: { ao: [0, 0, 0], from: 1e6, full: 2e6, idInk: 1, strength: 1, width: 1.2 },
 };
-const LOOKS = ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "chalk", "neon", "sticker", "silhouette"];
-const PAPER = { blueprint: [0x1c, 0x4a, 0x86], chalk: [0x26, 0x34, 0x2d], neon: [0x06, 0x07, 0x0f], hatch: [0xf4, 0xef, 0xe3], ascii: [0x12, 0x14, 0x18] };
+const LOOKS = ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "chalk", "neon", "sticker", "silhouette", "cyber"];
+const PAPER = { blueprint: [0x1c, 0x4a, 0x86], chalk: [0x26, 0x34, 0x2d], neon: [0x06, 0x07, 0x0f], cyber: [0x05, 0x0a, 0x16], hatch: [0xf4, 0xef, 0xe3], ascii: [0x12, 0x14, 0x18] };
 // The colour behind the molecule: the one chosen, else the look's own.
 // Without either the picture is clear there and the page shows through.
 function paperOf(look) {
@@ -4768,9 +4769,12 @@ void main() {
     }
   }
   oEdge = vec4(edge, depth, id, covered);
-  // Neon: the light the ink gives off, blurred later through the mips.
+  // Neon (uGlow 1) and cyber (2): the light the ink gives off, in the
+  // ink's colour, blurred later through the mips.
   vec3 source = texelFetch(uAlbedo, p, 0).rgb;
-  oGlow = vec4(uGlow * edge * (source + (1.0 - source) * 0.30), 1.0);
+  vec3 lit = source + (1.0 - source) * (uGlow > 1.5 ? 0.40 : 0.30);
+  if (uGlow > 1.5) lit += (vec3(0.180, 0.902, 1.0) - lit) * 0.25;
+  oGlow = vec4(min(uGlow, 1.0) * edge * lit, 1.0);
 }`,
   // Which blocks of four by four samples hold an edge at all: the ink
   // looks there first, and most blocks hold none.
@@ -4787,6 +4791,26 @@ void main() {
     if (q.x < size.x && q.y < size.y) any = max(any, texelFetch(uEdge, q, 0).r);
   }
   oAny = vec4(any, 0.0, 0.0, 1.0);
+}`,
+  // The colour fringes of cyber, as `fringe` in paint.zig: red from the
+  // left, blue from the right, each pixel the average of its samples.
+  fringeFragment: `#version 300 es
+precision highp float;
+uniform sampler2D uPicture;  // premultiplied, uSamples a pixel each way
+uniform int uSamples;
+uniform int uShift;          // in pixels
+out vec4 oColor;
+vec4 pixel(int x, int y) {
+  ivec2 size = textureSize(uPicture, 0) / uSamples;
+  x = clamp(x, 0, size.x - 1);
+  vec4 sum = vec4(0.0);
+  for (int j = 0; j < uSamples; j++) for (int i = 0; i < uSamples; i++) sum += texelFetch(uPicture, ivec2(x * uSamples + i, y * uSamples + j), 0);
+  return sum / float(uSamples * uSamples);
+}
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 left = pixel(p.x - uShift, p.y), mid = pixel(p.x, p.y), right = pixel(p.x + uShift, p.y);
+  oColor = vec4(left.r, mid.g, right.b, max(left.a, max(mid.a, right.a)));
 }`,
   paintFragment: `#version 300 es
 precision highp float;
@@ -4831,7 +4855,9 @@ uniform vec4 uRimColor;      // the colour the glass turns to at its rim; w is 1
 out vec4 oColor;
 
 const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
-const int TOON = 0, FLAT = 1, SOFT = 2, SKETCH = 3, COMIC = 4, HATCH = 5, BLUEPRINT = 6, CHALK = 7, NEON = 8, STICKER = 9, SILHOUETTE = 10;
+const int TOON = 0, FLAT = 1, SOFT = 2, SKETCH = 3, COMIC = 4, HATCH = 5, BLUEPRINT = 6, CHALK = 7, NEON = 8, STICKER = 9, SILHOUETTE = 10, CYBER = 11;
+// The grid, the corner marks and the rim light of cyber.
+const vec3 cyan = vec3(0.180, 0.902, 1.0);
 
 float smooth_(float lo, float hi, float x) {
   if (hi <= lo) return x >= hi ? 1.0 : 0.0;
@@ -4844,6 +4870,20 @@ float grain(uint x, uint y) {
   return float(h & 0xffffu) / 65535.0;
 }
 float phase(float x, float period) { return fract(x / period); }
+// How much of a row of cyber its scan line leaves lit: the lower third of
+// the period is dimmed.
+float scanLine(float y, float period) {
+  float at = phase(y, period);
+  return 1.0 - 0.42 * smooth_(0.58, 0.68, at) * (1.0 - smooth_(0.92, 1.0, at));
+}
+// The corner marks of cyber's frame: an L at each corner, set in.
+float cornerMark(float x, float y, float w, float h, float line) {
+  float short_ = min(w, h);
+  float inset = 0.035 * short_, arm = 0.07 * short_;
+  float dx = min(x - inset, w - inset - x), dy = min(y - inset, h - inset - y);
+  if (dx < 0.0 || dy < 0.0 || dx > arm || dy > arm) return 0.0;
+  return dx < line || dy < line ? 1.0 : 0.0;
+}
 uint tagAt(ivec2 q) { return uint(floor(texelFetch(uId, q, 0).a * 255.0 + 0.5)); }
 // The comic look's tone: clear where the light falls face-on, rising
 // evenly to solid where it grazes past the far side, and with the contact
@@ -4886,6 +4926,10 @@ bool hatchLine(float at, float gap, float width) { return width > 0.0 && abs(pha
 
 vec3 inkColour(vec3 source, bool tinted) {
   if (uLook == NEON) return source + (1.0 - source) * 0.30;
+  if (uLook == CYBER) {
+    vec3 lit = source + (1.0 - source) * 0.40;
+    return lit + (cyan - lit) * 0.25;
+  }
   if (uLook == CHALK) return source + (1.0 - source) * 0.62;
   vec3 c = uPlainInk;
   if (tinted && uInkTint > 0.0) c += (0.30 * source - c) * uInkTint;
@@ -4905,7 +4949,10 @@ void main() {
   bool empty = range.r > range.g;
   float zMin = empty ? 0.0 : range.r;
   float zRange = empty ? 1.0 : max(range.g - range.r, 1e-3);
-  bool dark = uLook == BLUEPRINT || uLook == CHALK || uLook == NEON;
+  bool glows = uLook == NEON || uLook == CYBER;
+  bool dark = uLook == BLUEPRINT || uLook == CHALK || glows;
+  // The period of cyber's scan lines, in picture pixels.
+  float scanPeriod = max(3.0, floor(0.0045 * uSize.y / uSamples + 0.5));
   vec3 paper = uHasPaper > 0.5 ? uPaper : vec3(1.0);
   vec3 far = dark ? paper : vec3(1.0);
 
@@ -5062,14 +5109,23 @@ void main() {
         (0.50 + 0.50 * grain(gx + 7919u, gy));
       vec3 pastel = base + (1.0 - base) * 0.45;
       base = paper + (pastel - paper) * amount;
+    } else if (uLook == CYBER) {
+      // A hologram: a dim fill, lit where the surface turns away from the
+      // eye (its rim), and crossed by the scan lines.
+      float grey = dot(base, vec3(0.30, 0.59, 0.11));
+      base = clamp(grey + (base - grey) * 1.35, 0.0, 1.0);
+      float rim = pow(1.0 - clamp(normal.z, 0.0, 1.0), 2.5);
+      lit = (0.11 + 0.06 * smooth_(0.24, 0.30, lambert) + 0.08 * smooth_(0.66, 0.72, lambert)) * scanLine(yf / uSamples, scanPeriod);
+      highlight = 0.70 * rim;
+      base += (cyan - base) * 0.15 * rim;
     } else {
       lit = 0.10 + 0.07 * smooth_(0.24, 0.30, lambert) + 0.08 * smooth_(0.66, 0.72, lambert);
     }
     lit = max(1.0 - (1.0 - lit) * uContrast, 0.0);
     highlight = min(highlight * uGloss, 1.0);
-    float shaded = max(uLook == HATCH || (uLook == COMIC && uDotsPure > 0.5) ? 1.0 : ((dark && uLook != NEON) || uLook == COMIC) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion, 0.0);
+    float shaded = max(uLook == HATCH || (uLook == COMIC && uDotsPure > 0.5) ? 1.0 : ((dark && !glows) || uLook == COMIC) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion, 0.0);
     vec3 c = base * lit * shaded;
-    c += (1.0 - c) * highlight;
+    c += ((uLook == CYBER ? base + (1.0 - base) * 0.35 : vec3(1.0)) - c) * highlight;
     c += (far - c) * fog;
     // The lines of hatch take the colour of what they lie on.
     if (lines > 0.0) c += ((uHatchInk.w > 0.5 ? uHatchInk.rgb : inkColour(texelFetch(uAlbedo, p, 0).rgb, tinted)) - c) * lines;
@@ -5094,14 +5150,26 @@ void main() {
       shade = uLook == STICKER ? 0.30 * smooth_(0.0, 0.10, cover) : 0.26 * cover;
     }
     if (uHasPaper > 0.5 && uTransparent < 0.5) {
-      float lift = 0.0;
+      float lift = 0.0, dim = 1.0;
+      vec3 toward = vec3(1.0);
+      float minor = max(8.0, floor(0.02 * uSize.x / uSamples + 0.5)) * uSamples;
       if (uLook == BLUEPRINT) {
-        float minor = max(8.0, floor(0.02 * uSize.x / uSamples + 0.5)) * uSamples;
         if (phase(xf, minor) * minor < uSamples || phase(yf, minor) * minor < uSamples) lift = 0.06;
         if (phase(xf, minor * 5.0) * minor * 5.0 < uSamples || phase(yf, minor * 5.0) * minor * 5.0 < uSamples) lift = 0.14;
+      } else if (uLook == CYBER) {
+        // A display's grid, a small cross in each cell, its corner marks
+        // and its scan lines.
+        toward = cyan;
+        float cell = minor * 2.0;
+        float gxf = phase(xf, cell) * cell, gyf = phase(yf, cell) * cell;
+        if (gxf < uSamples || gyf < uSamples) lift = 0.07;
+        float cx = abs(gxf - cell * 0.5), cy = abs(gyf - cell * 0.5);
+        if ((cx < 0.5 * uSamples && cy < 2.5 * uSamples) || (cy < 0.5 * uSamples && cx < 2.5 * uSamples)) lift = 0.18;
+        lift = max(lift, 0.8 * cornerMark(xf, yf, uSize.x, uSize.y, 1.5 * uSamples));
+        dim = scanLine(yf / uSamples, scanPeriod);
       }
-      vec3 c = paper * (1.0 - shade);
-      c += (1.0 - c) * max(lift, border);
+      vec3 c = paper * (1.0 - shade) * dim;
+      c += (toward - c) * max(lift, border);
       rgb = c + (inkHere - c) * e;
       alpha = 1.0;
     } else {
@@ -5110,7 +5178,7 @@ void main() {
       rgb = alpha > 0.0 ? (inkHere * e + border * (1.0 - e)) / alpha : vec3(0.0);
     }
   }
-  if (uLook == NEON && uInk.x > 0.0) {
+  if (glows && uInk.x > 0.0) {
     vec3 shine = uGlowGain * texture(uGlow, uv).rgb;
     if (alpha < 1.0) {
       // Nothing behind to brighten: the shine itself is what shows, as
@@ -5182,6 +5250,7 @@ function gpuStart() {
   g.paint = compile(GLSL.screenVertex, GLSL.paintFragment);
   g.blur = compile(GLSL.screenVertex, GLSL.blurFragment);
   g.union = compile(GLSL.screenVertex, GLSL.unionFragment);
+  g.fringe = compile(GLSL.screenVertex, GLSL.fringeFragment);
   g.blurs = {};
 
   // Both kinds of element are 24 bytes: three or four floats, then bytes.
@@ -5260,7 +5329,10 @@ function gpuResize(g, width, height, samples) {
   }
   // Depth ranges kept while another is found, for the pictures of glass.
   g.held = [0, 1].map(() => { const made = texture(gl.RGBA32F, 1, 1, false); return { texture: made, frame: frame(made) }; });
-  if (samples > 1) g.outFrame = frame(texture(gl.RGBA8, width, height, false));
+  // The picture before it is shown: to average the samples, and for the
+  // fringes of cyber.
+  g.outTexture = texture(gl.RGBA8, width, height, false);
+  g.outFrame = frame(g.outTexture);
   g.texture = texture;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   g.width = width; g.height = height;
@@ -5355,8 +5427,9 @@ function gpuDraw(g) {
   const samples = gpuSamples;
   const width = outWidth * samples, height = outHeight * samples;
   gpuResize(g, width, height, samples);
-  if (look === "neon" && !g.glow) {
-    // Only the neon look pays for the buffer its glow is blurred in.
+  const glowing = look === "neon" || look === "cyber";
+  if (glowing && !g.glow) {
+    // Only the looks that glow pay for the buffer the glow is blurred in.
     g.glow = g.texture(gl.RGBA16F, width, height, true);
     gl.bindFramebuffer(gl.FRAMEBUFFER, g.edgeFrame);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, g.glow, 0);
@@ -5466,7 +5539,7 @@ function gpuDraw(g) {
   const ownInk = document.getElementById("outlineColorOn").checked;
   const pureInk = look === "comic" && document.getElementById("dotsPure").checked && document.getElementById("dotsColorOn").checked;
   const plain = ownInk ? hexRgb("outlineColor") : pureInk ? hexRgb("dotsColor") : PLAIN_INK[look] || [0x22, 0x22, 0x28];
-  const dark = look === "blueprint" || look === "chalk" || look === "neon";
+  const dark = look === "blueprint" || look === "chalk" || glowing;
   const inkOf = (check, field) => [...[1, 3, 5].map(at => parseInt(document.getElementById(field).value.slice(at, at + 2), 16) / 255), document.getElementById(check).checked ? 1 : 0];
   const classes = new Float32Array(128);
   hatchAngles.forEach(([, angle], at) => { classes[at + 1] = angle; });
@@ -5486,9 +5559,9 @@ function gpuDraw(g) {
     bind(1, g.id, g.edge.uniforms.uId);
     bind(2, g.depthTexture, g.edge.uniforms.uDepth);
     gl.uniform1f(g.edge.uniforms.uFrom, inkFrom);
-    gl.uniform1f(g.edge.uniforms.uGlow, look === "neon" ? 1 : 0);
+    gl.uniform1f(g.edge.uniforms.uGlow, look === "neon" ? 1 : look === "cyber" ? 2 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-    if (look === "neon") { gl.bindTexture(gl.TEXTURE_2D, g.glow); gl.generateMipmap(gl.TEXTURE_2D); }
+    if (glowing) { gl.bindTexture(gl.TEXTURE_2D, g.glow); gl.generateMipmap(gl.TEXTURE_2D); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, g.coarseFrame);
     gl.viewport(0, 0, Math.ceil(width / 4), Math.ceil(height / 4));
     gl.useProgram(g.coarse.program);
@@ -5505,7 +5578,7 @@ function gpuDraw(g) {
     // The glow of the neon look: the edges' light, blurred as the renderer
     // blurs its ink's, and a little wider for the width the ink has there.
     const glowSigma = Math.hypot(blurSigma(Math.max(2, 0.006 * width)), 0.5 * inkWidth);
-    const glowBlur = look === "neon" ? gpuBlur(g, "glow", glowSigma, width, height, bind, g.glow, range) : g.albedo;
+    const glowBlur = glowing ? gpuBlur(g, "glow", glowSigma, width, height, bind, g.glow, range) : g.albedo;
     const u = g.paint.uniforms;
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
     gl.viewport(0, 0, width, height);
@@ -5556,7 +5629,8 @@ function gpuDraw(g) {
     gl.disable(gl.BLEND);
   };
 
-  const out = samples > 1 ? g.outFrame : null;
+  const fringed = look === "cyber";
+  const out = samples > 1 || fringed ? g.outFrame : null;
   if (!mesh.layers) {
     geometry(null);
     paint(out, depthRange(), {});
@@ -5587,7 +5661,15 @@ function gpuDraw(g) {
       paint(out, range, { over: true, transparent: true, shadowless: true });
     }
   }
-  if (samples > 1) {
+  if (fringed) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, outWidth, outHeight);
+    gl.useProgram(g.fringe.program);
+    bind(0, g.outTexture, g.fringe.uniforms.uPicture);
+    gl.uniform1i(g.fringe.uniforms.uSamples, samples);
+    gl.uniform1i(g.fringe.uniforms.uShift, Math.max(1, Math.round(0.0013 * outWidth)));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  } else if (samples > 1) {
     // Averages the samples of each pixel.
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, g.outFrame);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
@@ -5680,9 +5762,9 @@ function gpuReady() {
   }
   // Glass is laid over what is under it as the renderer lays it, but for
   // the sticker's, whose border is cut out of what is under it: that one
-  // moves as drafts. So do the pixel, cyber and ascii looks, which the
-  // renderer alone draws.
-  return mesh !== null && mesh.base === base && mesh.look !== "pixel" && mesh.look !== "cyber" && mesh.look !== "ascii" && !(mesh.layers && mesh.look === "sticker");
+  // moves as drafts. So do the pixel and ascii looks, which the renderer
+  // alone draws.
+  return mesh !== null && mesh.base === base && mesh.look !== "pixel" && mesh.look !== "ascii" && !(mesh.layers && mesh.look === "sticker");
 }
 
 function takeMesh(m) {
