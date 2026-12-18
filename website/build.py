@@ -96,6 +96,9 @@ PLACEHOLDER = re.compile(r"\{\{([\w:/.#-]+)\}\}")
 VIEW = re.compile(r"\{\{view ([^|}]+)\|([^}]*)\}\}")
 URL_ATTR = re.compile(r'\b(src|href)="([^"]*)"')
 IMG_TAG = re.compile(r"<img\b(?![^>]*\bloading=)")
+# {{icon NAME}} in a page of website/docs: a ZBioKit line icon from the sprite
+# that the shell sync copies to static/img/zbiokit/icons.svg.
+ICON = re.compile(r"\{\{icon ([\w-]+)\}\}")
 
 
 @dataclass
@@ -358,6 +361,11 @@ class Site:
 
         body = self.md.renderer.render(tokens, self.md.options, {})
         page.body = self.rewrite_urls(body, page)
+        page.body = ICON.sub(
+            lambda m: '<svg class="zb-icon" aria-hidden="true"><use href="'
+            f'{page.root}img/zbiokit/icons.svg#zb-{m.group(1)}"/></svg>',
+            page.body,
+        )
         page.anchors |= set(re.findall(r'\bid="([^"]+)"', page.body))
 
         if m := re.search(r"^title:\s*[\"']?(.+?)[\"']?\s*$", meta, re.MULTILINE):

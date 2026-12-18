@@ -148,8 +148,8 @@ zdepict -o 1bl8.png --width 1200 --height 1200 --assembly 1 --along 4 1bl8.cif.g
     </div>
     <div class="strip label">
       <div class="wrap">
-        <span>PNG · SVG</span><span>GIF · APNG · MP4 · WebM</span><span>HTML viewer</span>
-        <span>mmCIF · BinaryCIF · PDB · GRO</span><span>CCD · SDF · MOL2 · XYZ</span>
+        <span><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-picture"/></svg>PNG · SVG</span><span><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-trajectory"/></svg>GIF · APNG · MP4 · WebM</span><span><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-window"/></svg>HTML viewer</span>
+        <span><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-structure"/></svg>mmCIF · BinaryCIF · PDB · GRO</span><span><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-molecule"/></svg>CCD · SDF · MOL2 · XYZ</span>
       </div>
     </div>
   </section>
@@ -268,7 +268,7 @@ zdepict --inputs ab.txt --out-dir thumbs --width 256 --height 256
       <div class="uses">
         <article class="use">
           <a class="use__fig" href="{{view 1iep|--assembly 1 --style surface --see-through 0.4 --within cartoon --ligands-over --ligand-carbon #f7a41d --center-on :STI --zoom 1.6}}"><img src="{{root}}img/home/1iep.webp" width="600" height="600" loading="lazy" alt="Imatinib, orange, in the Abl kinase domain, seen through the protein's surface drawn as glass over its cartoon."></a>
-          <span class="tag">Ligands</span>
+          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-pocket"/></svg>Ligands</span>
           <h3>A drug in its pocket</h3>
           <p>Imatinib in the Abl kinase domain (1IEP): the surface as glass over the cartoon, the ligand drawn over both, the picture centred on it.</p>
 <!--code:bash-->
@@ -277,7 +277,7 @@ zdepict -o 1iep.png --width 600 --height 600 --assembly 1 --style surface --see-
         </article>
         <article class="use">
           <a class="use__fig" href="{{view 7ahl|--upright-axis 7}}"><img src="{{root}}img/home/7ahl.webp" width="600" height="600" loading="lazy" alt="The alpha-hemolysin pore, seven chains in seven colours, stood with its seven-fold axis upright."></a>
-          <span class="tag">Assemblies</span>
+          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-structure"/></svg>Assemblies</span>
           <h3>A pore on its axis</h3>
           <p>&alpha;-Hemolysin (7AHL), seven chains, stood on its seven-fold axis. <code>--along</code> looks down an axis instead, as at the top of this page; <code>--assembly</code> draws a biological assembly.</p>
 <!--code:bash-->
@@ -286,7 +286,7 @@ zdepict -o 7ahl.png --width 600 --height 600 --upright-axis 7 7ahl.cif.gz
         </article>
         <article class="use">
           <a class="use__fig" href="{{view afdb:P04637|--color plddt}}"><img src="{{root}}img/home/AF-P04637.webp" width="600" height="600" loading="lazy" alt="The AlphaFold model of human p53: a folded core in blue and long loops in yellow and orange."></a>
-          <span class="tag">Predicted models</span>
+          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-protein"/></svg>Predicted models</span>
           <h3>Coloured by confidence</h3>
           <p>The AlphaFold model of human p53 (AF-P04637-F1, AlphaFold DB, CC BY 4.0), coloured by pLDDT: the folded core in blue, the tails the model is unsure of in yellow and orange.</p>
 <!--code:bash-->
@@ -295,7 +295,7 @@ zdepict -o AF-P04637.png --width 600 --height 600 --color plddt AF-P04637-F1-mod
         </article>
         <article class="use">
           <a class="use__fig" href="{{view ccd:HEM|}}"><img src="{{root}}img/home/HEM.webp" width="600" height="600" loading="lazy" alt="Haem as balls and sticks, the iron in the middle of the porphyrin ring."></a>
-          <span class="tag">Small molecules</span>
+          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-molecule"/></svg>Small molecules</span>
           <h3>From the Chemical Component Dictionary</h3>
           <p>Haem (HEM), drawn from its ideal coordinates in the dictionary. <code>--component all --out-dir</code> draws every component of the file; SDF, MOL2 and XYZ files are read too.</p>
 <!--code:bash-->
@@ -304,7 +304,7 @@ zdepict -o HEM.png --width 600 --height 600 --component HEM components.cif.gz
         </article>
         <article class="use">
           <a class="use__fig use__fig--paper" href="{{view 2k39|}}"><video data-autoplay muted loop playsinline preload="none" poster="{{root}}img/home/2k39-poster.webp" width="480" height="480" aria-label="Ubiquitin moving as the 116 models of an NMR ensemble play one after another."><source src="{{root}}img/home/2k39.mp4" type="video/mp4"></video></a>
-          <span class="tag">Movies</span>
+          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-trajectory"/></svg>Movies</span>
           <h3>An ensemble played</h3>
           <p>The 116 models of a ubiquitin ensemble (2K39) played as a movie. With <code>-t</code> a trajectory (XTC, TRR, DCD, AMBER NetCDF) plays the same way; with neither, the structure turns once around. GIF and APNG are written by zdepict, MP4 and WebM with <code>ffmpeg</code>.</p>
 <!--code:bash-->
@@ -313,7 +313,7 @@ zdepict -o 2k39.mp4 --models --width 480 --height 480 --background '#f5f5f2' 2k3
         </article>
         <article class="use">
           <a class="use__fig" href="{{view 1ehz|}}"><img src="{{root}}img/home/1ehz.svg" width="600" height="600" loading="lazy" alt="Yeast phenylalanine transfer RNA as an SVG drawing, coloured from one end of the chain to the other."></a>
-          <span class="tag">Vector</span>
+          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-picture"/></svg>Vector</span>
           <h3>SVG</h3>
           <p>A transfer RNA (1EHZ) as SVG: shapes that scale and can be edited, 101&nbsp;kB as written. SVG has flat colours, without the shading and shadows of a PNG.</p>
 <!--code:bash-->
@@ -356,10 +356,10 @@ zdepict -o 4hhb.html 4hhb.cif.gz
           with options, as every picture above does:
         </p>
         <ul class="links">
-          <li><a href="{{view 4hhb|}}"><code>viewer/#id=4hhb</code></a><span>A PDB entry</span></li>
-          <li><a href="{{view ccd:ATP|}}"><code>viewer/#id=ccd:ATP</code></a><span>A chemical component</span></li>
-          <li><a href="{{view afdb:P69905|}}"><code>viewer/#id=afdb:P69905</code></a><span>An AlphaFold model, by UniProt accession</span></li>
-          <li><a href="{{view 1ema|--look hatch --rotate 30,-20,0}}"><code>viewer/#id=1ema&amp;args=--look%20hatch%20…</code></a><span>With options, written as on the command line</span></li>
+          <li><a href="{{view 4hhb|}}"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-structure"/></svg><code>viewer/#id=4hhb</code></a><span>A PDB entry</span></li>
+          <li><a href="{{view ccd:ATP|}}"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-molecule"/></svg><code>viewer/#id=ccd:ATP</code></a><span>A chemical component</span></li>
+          <li><a href="{{view afdb:P69905|}}"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-protein"/></svg><code>viewer/#id=afdb:P69905</code></a><span>An AlphaFold model, by UniProt accession</span></li>
+          <li><a href="{{view 1ema|--look hatch --rotate 30,-20,0}}"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-settings"/></svg><code>viewer/#id=1ema&amp;args=--look%20hatch%20…</code></a><span>With options, written as on the command line</span></li>
         </ul>
         <a class="more" href="{{doc:viewer#links}}">How links work →</a>
       </div>

@@ -716,3 +716,52 @@
 .prose details > summary + * {
   margin-top: 12px;
 }
+
+/* ZBioKit line icons next to labels: the hero strip, the use tags, the
+   viewer links and the Getting started list. */
+.strip span:has(> .zb-icon)::before {
+  content: none;
+}
+
+.strip .zb-icon,
+.use .tag .zb-icon {
+  margin-right: 8px;
+  color: var(--accent-ink);
+}
+
+.use .tag {
+  display: inline-flex;
+  align-items: center;
+}
+
+.use .tag .zb-icon {
+  vertical-align: 0;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.links .zb-icon {
+  color: var(--ink-3);
+}
+
+.links a:hover .zb-icon {
+  color: var(--accent-ink);
+}
+
+/* A list whose items start with an icon: the icon takes the bullet's place,
+   and a wrapped line lines up with the text. */
+.prose ul:has(> li > .zb-icon:first-child) {
+  padding-left: 1.75em;
+  list-style: none;
+}
+
+.prose li > .zb-icon:first-child {
+  margin-left: -1.75em;
+  margin-right: 0.3em;
+  color: var(--accent-ink);
+}

@@ -37,6 +37,8 @@ The build fails on broken links, missing pictures and missing heading anchors in
 
 The docs are written for GitHub and read the same on the site. Their relative links are resolved from `docs/`: a link to another `.md` page becomes the site's page, a picture under `docs/` is copied to the site, `viewer.html` becomes the hosted viewer, and a link to anything else in the repository (`../scripts/gallery.sh`, `../logos`) goes to GitHub.
 
+A page in `website/docs/` (only the site shows it) may write `{{icon NAME}}` for a ZBioKit line icon from `static/img/zbiokit/icons.svg`, which `brand/site/sync.py` in zbiokit-projects copies in; a list whose items start with one shows the icons in place of the bullets.
+
 ## Home page
 
 `{{view ID|options}}` in `src/index.html` writes a link that opens the hosted viewer on an entry with options, in the viewer's link format (`docs/viewer.md`, Links), so every picture on the page opens on the same view.
