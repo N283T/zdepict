@@ -917,9 +917,8 @@ later one over an earlier one.
 - A selection names whole residues, as in `--style-where`.
 - `--show` brings back only what `--hide` left out: a chain hidden by
   `--chain-style A=hidden` stays hidden.
-- A chain is named by its `label_asym_id` unless `--chain-ids auth`, and a
-  ligand has a chain of its own there, so `--hide /A` leaves the ligands
-  of chain A drawn; `--chain-style A=hidden` hides them with it.
+- `--hide /A` hides chain A with the ligands and waters deposited with
+  it, as `--chain-style A=hidden` does (see Selections).
 - What is hidden is not drawn, not fitted to (`--upright`, `--lengthwise`
   and the frame go by what is drawn, not with `--keep-frame`) and not
   written by `--where`. A link to it is not drawn either, nor the side
@@ -1249,9 +1248,12 @@ zdepict 4hhb.cif --chain-ids auth \
   Residue numbers are the author's `auth_seq_id`, the one papers use, or
   `label_seq_id` where there is no other, whichever ids name the chains.
   So `/A:30-280` is, by default, the chain whose `label_asym_id` is A,
-  residues 30 to 280 as the authors number them. In mmCIF a ligand has a
-  `label_asym_id` of its own, so `/A:HEM` finds chain A's haem only with
-  `--chain-ids auth`.
+  residues 30 to 280 as the authors number them.
+- In mmCIF a ligand has a `label_asym_id` of its own. A polymer chain
+  brings the ligands and waters deposited with it, those that share its
+  `auth_asym_id`, so `/A:HEM` is chain A's haem by either ids, and `/A &
+  protein` is the chain alone. A ligand's own `label_asym_id` (`/E`) names
+  it alone.
 - Wildcards work in atom and residue names alike, and `*` matches none
   too. Names match whole and ignore letter case: `@O*` is `O`, `OG`,
   `OD1`, `O1A`; `:H?M` any three-letter name from H to M. `element O` (or

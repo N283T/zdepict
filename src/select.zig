@@ -5,7 +5,9 @@
 //! - `#2` or `#1,3`: of several structures drawn together, the one with this
 //!   number; of an assembly, the copy.
 //! - `/A` or `/A,B`: chains, by the ids the options choose (`ChainIds`):
-//!   the file's own `label_asym_id` unless `--chain-ids auth`.
+//!   the file's own `label_asym_id` unless `--chain-ids auth`. A polymer
+//!   chain brings the ligands and waters deposited with it, those that
+//!   share its `auth_asym_id`, as they do by that id.
 //! - `:10`, `:10-20`, `:10,15,20-30`: residues by number, the one people know
 //!   them by (`auth_seq_id`, or `label_seq_id` where there is no other),
 //!   whichever ids name the chains.
@@ -379,6 +381,17 @@ const Parser = struct {
                 for (s.atoms, keep) |atom, *k| {
                     if (std.mem.eql(u8, s.chainId(atom.chain, self.ids), id)) k.* = true;
                 }
+                // By the file's own ids a ligand has a chain of its own:
+                // it comes with the polymer chain it was deposited with,
+                // the one whose author id it shares.
+                if (self.ids == .label) {
+                    for (s.chains) |chain| {
+                        if (chain.auth.len == 0 or !std.mem.eql(u8, chain.asym, id)) continue;
+                        for (s.atoms, keep) |atom, *k| {
+                            if (atom.hetero and std.mem.eql(u8, s.chainId(atom.chain, .auth), chain.auth)) k.* = true;
+                        }
+                    }
+                }
                 if (!self.comma()) break;
             }
             for (out, keep) |*a, k| a.* = a.* and k;
@@ -552,9 +565,12 @@ test "selections name chains, residues, atoms and kinds" {
     defer s.deinit();
     try expectSelected(&s, "", .label, "0000000000");
     try expectSelected(&s, "all", .label, "1111111111");
-    try expectSelected(&s, "/A", .label, "1111100000");
+    // The ligand of chain C was deposited with chain A (author id H).
+    try expectSelected(&s, "/A", .label, "1111100110");
+    try expectSelected(&s, "/C", .label, "0000000110");
+    try expectSelected(&s, "/A & protein", .label, "1111100000");
     try expectSelected(&s, "/H", .auth, "1111100110");
-    try expectSelected(&s, "/A,B", .label, "1111111000");
+    try expectSelected(&s, "/A,B", .label, "1111111111");
     try expectSelected(&s, ":12-13", .label, "0001100000");
     try expectSelected(&s, ":11,13", .label, "1110100000");
     try expectSelected(&s, ":ala,LIG", .label, "1110000110");
