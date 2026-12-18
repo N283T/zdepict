@@ -32,6 +32,11 @@
 //!   laid on the background colour, white unless given. APNG keeps the
 //!   transparent background. MP4 and WebM are encoded by `ffmpeg`, which
 //!   has to be on the PATH; GIF and APNG are written here.
+//! - A spin (`Kind.spin`) is a turntable for a web page: its frames as
+//!   numbered WebP images with their transparency, encoded by `ffmpeg`,
+//!   the `<zdepict-spin>` element that plays them (`spin/zdepict-spin.js`)
+//!   and a page that shows how to put it on one. It turns a still
+//!   structure only.
 
 const std = @import("std");
 const zdepict = @import("zdepict");
@@ -42,7 +47,10 @@ const Allocator = std.mem.Allocator;
 const structure = zdepict.structure;
 const vec = zdepict.vec;
 
-pub const Kind = enum { gif, apng, mp4, webm, frames };
+pub const Kind = enum { gif, apng, mp4, webm, spin, frames };
+
+/// The player of `Kind.spin`.
+pub const spin_script = @embedFile("spin/zdepict-spin.js");
 
 pub const Request = struct {
     input: []const u8,
@@ -53,8 +61,10 @@ pub const Request = struct {
     models: bool = false,
     /// The movie file; `null` writes GIF or APNG to standard output.
     output: ?[]const u8 = null,
-    /// Where numbered frame images go (`Kind.frames`).
+    /// Where numbered frame images go (`Kind.frames`, `Kind.spin`).
     out_dir: ?std.Io.Dir = null,
+    /// The path of `out_dir`, for `ffmpeg` (`Kind.spin`).
+    out_path: ?[]const u8 = null,
     /// What numbered frames are called.
     name: []const u8 = "frame",
     kind: Kind,
@@ -493,6 +503,11 @@ const Studio = struct {
             shot.bytes = try zdepict.png.packFrame(gpa, image.width, image.height, image.rgba);
             return;
         }
+        if (self.kind == .spin) {
+            shot.bytes = image.rgba;
+            image.rgba = &.{};
+            return;
+        }
         zdepict.flatten(image.rgba, options.background orelse .{ 255, 255, 255 });
         if (self.kind == .gif) {
             const reduced = try zdepict.quantize.reduce(gpa, image.rgba, 256);
@@ -539,6 +554,24 @@ const Sink = struct {
             .gif => self.gif = try .begin(&self.out.writer, self.width, self.height, request.frames_per_second),
             .apng => self.apng = .{ .gpa = self.gpa, .width = self.width, .height = self.height },
             .frames => {},
+            .spin => {
+                var size: [32]u8 = undefined;
+                var pattern: [600]u8 = undefined;
+                // As many digits as the last frame's number has.
+                var digits: usize = 1;
+                var n = @max(request.turn_frames, 1);
+                while (n >= 10) : (n /= 10) digits += 1;
+                const name = try std.fmt.bufPrint(&pattern, "{s}/{s}-%0{d}d.webp", .{ request.out_path.?, request.name, digits });
+                self.child = try std.process.spawn(self.io, .{ .argv = &.{
+                    "ffmpeg",        "-loglevel",                                                          "error",              "-y",
+                    "-f",            "rawvideo",                                                           "-pix_fmt",           "rgba",
+                    "-s",            try std.fmt.bufPrint(&size, "{d}x{d}", .{ self.width, self.height }), "-i",                 "-",
+                    "-c:v",          "libwebp",                                                            "-pix_fmt",           "yuva420p",
+                    "-quality",      "80",                                                                 "-compression_level", "4",
+                    "-start_number", "1",                                                                  "-f",                 "image2",
+                    name,
+                }, .stdin = .pipe });
+            },
             .mp4, .webm => {
                 var size: [32]u8 = undefined;
                 var rate: [32]u8 = undefined;
@@ -571,7 +604,7 @@ const Sink = struct {
                 try self.apng.?.addPacked(shot.bytes);
                 shot.bytes = &.{};
             },
-            .mp4, .webm => try self.child.?.stdin.?.writeStreamingAll(self.io, shot.bytes),
+            .mp4, .webm, .spin => try self.child.?.stdin.?.writeStreamingAll(self.io, shot.bytes),
             .frames => {
                 var name: [512]u8 = undefined;
                 const file_name = try std.fmt.bufPrint(&name, "{s}-{d:0>5}.{s}", .{ self.request.name, self.frames, @tagName(self.request.options.format) });
@@ -590,6 +623,22 @@ const Sink = struct {
                 try self.apng.?.finish(&self.out.writer, 100, hundredths);
             },
             .frames => return,
+            .spin => {
+                var child = &self.child.?;
+                child.stdin.?.close(self.io);
+                child.stdin = null;
+                const term = try child.wait(self.io);
+                self.child = null;
+                if (term != .exited or term.exited != 0) return error.FfmpegFailed;
+                const dir = request.out_dir.?;
+                try dir.writeFile(self.io, .{ .sub_path = "zdepict-spin.js", .data = spin_script });
+                var page: std.Io.Writer.Allocating = .init(self.gpa);
+                defer page.deinit();
+                try spinPage(&page.writer, request.name, request.turn_frames, self.width);
+                var file_name: [300]u8 = undefined;
+                try dir.writeFile(self.io, .{ .sub_path = try std.fmt.bufPrint(&file_name, "{s}.html", .{request.name}), .data = page.written() });
+                return;
+            },
             .mp4, .webm => {
                 var child = &self.child.?;
                 child.stdin.?.close(self.io);
@@ -619,6 +668,40 @@ const Sink = struct {
         self.out.deinit();
     }
 };
+
+/// The page written with a spin: the frames played, and how to do so.
+fn spinPage(w: *std.Io.Writer, name: []const u8, count: usize, width: u32) std.Io.Writer.Error!void {
+    var digits: usize = 1;
+    var n = @max(count, 1);
+    while (n >= 10) : (n /= 10) digits += 1;
+    var hashes: [20]u8 = @splat('#');
+    const src = hashes[0..@min(digits, hashes.len)];
+    try w.print(
+        \\<!DOCTYPE html>
+        \\<html lang="en">
+        \\<head>
+        \\<meta charset="utf-8">
+        \\<meta name="viewport" content="width=device-width, initial-scale=1">
+        \\<title>{[name]s}</title>
+        \\<script src="zdepict-spin.js" defer></script>
+        \\<style>
+        \\  body {{ margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1rem; box-sizing: border-box; background: #111; color: #ccc; font: 14px/1.6 system-ui, sans-serif; }}
+        \\  p {{ max-width: 60ch; margin: 0; }}
+        \\  zdepict-spin {{ width: min(90vw, 80vh, {[width]d}px); }}
+        \\  code {{ color: #fff; }}
+        \\</style>
+        \\</head>
+        \\<body>
+        \\<zdepict-spin src="{[name]s}-{[src]s}.webp" count="{[count]d}" alt="{[name]s}, drawn by zdepict"></zdepict-spin>
+        \\<p>Drag to turn it. On a page of your own:
+        \\<code>&lt;script src="zdepict-spin.js" defer&gt;&lt;/script&gt;</code> and
+        \\<code>&lt;zdepict-spin src="{[name]s}-{[src]s}.webp" count="{[count]d}"&gt;&lt;/zdepict-spin&gt;</code>.
+        \\The comment at the top of zdepict-spin.js lists its attributes.</p>
+        \\</body>
+        \\</html>
+        \\
+    , .{ .name = name, .src = src, .count = count, .width = width });
+}
 
 pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
     var options = request.options;
@@ -845,4 +928,15 @@ test "pack gives the viewer every model of an ensemble, gzipped" {
     defer result.deinit(gpa);
     try std.testing.expectEqual(@as(usize, 3), result.count);
     try std.testing.expectEqualSlices(u8, &.{ 0x1f, 0x8b }, result.frames[0..2]);
+}
+
+test "a spin's page plays its frames with the script written beside it" {
+    var buffer: [4096]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    try spinPage(&w, "4hhb", 120, 720);
+    const page = w.buffered();
+    try std.testing.expect(std.mem.indexOf(u8, page, "<script src=\"zdepict-spin.js\" defer></script>") != null);
+    // Three digits for 120 frames, as ffmpeg numbers them.
+    try std.testing.expect(std.mem.indexOf(u8, page, "<zdepict-spin src=\"4hhb-###.webp\" count=\"120\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, spin_script, "customElements.define(\"zdepict-spin\"") != null);
 }

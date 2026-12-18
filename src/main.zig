@@ -77,7 +77,8 @@ pub const usage =
     \\                          line
     \\  -j, --jobs <n>          Draw this many images at once (default: one per
     \\                          processor)
-    \\      --format <name>     png, svg, text, html, gif, apng, mp4 or webm
+    \\      --format <name>     png, svg, text, html, gif, apng, mp4, webm or
+    \\                          spin
     \\                          (default: from the output file's extension,
     \\                          .txt for text, else png). text is the
     \\                          characters of --look ascii, in colour when
@@ -85,7 +86,8 @@ pub const usage =
     \\                          self-contained viewer: drag to turn, change
     \\                          style and look, save PNG. Without an input
     \\                          it is an empty viewer to drop files on.
-    \\                          gif, apng, mp4 and webm are movies (below).
+    \\                          gif, apng, mp4 and webm are movies, and spin
+    \\                          a turntable for a web page (below).
     \\      --width <px>        Image width (default: 800)
     \\      --height <px>       Image height (default: 600)
     \\      --size <size>       Width and height at once, for print: 85mm,
@@ -503,6 +505,12 @@ pub const usage =
     \\                          n frames in all (an odd number), to calm a
     \\                          jittery simulation (default: 1, none)
     \\      --frames <n>        Frames of a full turn (default: 72)
+    \\
+    \\  --format spin --out-dir <dir> writes a turntable for a web page: the
+    \\  frames as WebP with a transparent background (made by ffmpeg),
+    \\  zdepict-spin.js, which plays them as a <zdepict-spin> element that
+    \\  rocks, turns toward the pointer and turns when dragged, and a page
+    \\  that shows it.
     \\
     \\PNG only:
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
@@ -1677,7 +1685,12 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
     }
     var out_dir: ?std.Io.Dir = null;
     defer if (out_dir) |*dir| dir.close(io);
-    if (request.kind == .frames) {
+    if (request.kind == .spin and (args.trajectory != null or args.models)) {
+        fail(io, "--format spin turns a still structure, not --trajectory or --models", .{});
+        return Exit.usage_error;
+    }
+    if (request.kind == .frames or (request.kind == .spin and args.out_dir != null)) {
+        request.out_path = args.out_dir;
         const dir_path = args.out_dir orelse {
             fail(io, "a trajectory needs a movie output (.gif, .apng, .mp4, .webm) or --out-dir for numbered frames", .{});
             return Exit.usage_error;
@@ -1697,6 +1710,10 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
             fail(io, "a movie is one file: use --output, not --out-dir", .{});
             return Exit.usage_error;
         }
+        if (request.kind == .spin) {
+            fail(io, "--format spin writes a folder: use --out-dir", .{});
+            return Exit.usage_error;
+        }
         if ((request.kind == .mp4 or request.kind == .webm) and args.output == null) {
             fail(io, "{s} needs --output", .{@tagName(request.kind)});
             return Exit.usage_error;
@@ -1706,7 +1723,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
         switch (err) {
             error.AtomCountMismatch => fail(io, "{s} and its trajectory do not have the same number of atoms", .{inputs[0]}),
             error.OneModel => fail(io, "{s} has one model only", .{inputs[0]}),
-            error.FileNotFound => fail(io, "cannot make the movie: FileNotFound (the input, the trajectory, or ffmpeg for mp4 and webm)", .{}),
+            error.FileNotFound => fail(io, "cannot make the movie: FileNotFound (the input, the trajectory, or ffmpeg for mp4, webm and spin)", .{}),
             error.Reported => {},
             error.NoSymmetryAxis => if (input_source.text(gpa, io, inputs[0])) |text| {
                 defer gpa.free(text);

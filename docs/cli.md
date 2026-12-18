@@ -68,7 +68,8 @@ Output:
                           line
   -j, --jobs <n>          Draw this many images at once (default: one per
                           processor)
-      --format <name>     png, svg, text, html, gif, apng, mp4 or webm
+      --format <name>     png, svg, text, html, gif, apng, mp4, webm or
+                          spin
                           (default: from the output file's extension,
                           .txt for text, else png). text is the
                           characters of --look ascii, in colour when
@@ -76,7 +77,8 @@ Output:
                           self-contained viewer: drag to turn, change
                           style and look, save PNG. Without an input
                           it is an empty viewer to drop files on.
-                          gif, apng, mp4 and webm are movies (below).
+                          gif, apng, mp4 and webm are movies, and spin
+                          a turntable for a web page (below).
       --width <px>        Image width (default: 800)
       --height <px>       Image height (default: 600)
       --size <size>       Width and height at once, for print: 85mm,
@@ -494,6 +496,12 @@ Movies:
                           n frames in all (an odd number), to calm a
                           jittery simulation (default: 1, none)
       --frames <n>        Frames of a full turn (default: 72)
+
+  --format spin --out-dir <dir> writes a turntable for a web page: the
+  frames as WebP with a transparent background (made by ffmpeg),
+  zdepict-spin.js, which plays them as a <zdepict-spin> element that
+  rocks, turns toward the pointer and turns when dragged, and a page
+  that shows it.
 
 PNG only:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
@@ -2149,6 +2157,58 @@ MP4 and WebM need `ffmpeg` on the `PATH`.
   instead, for your own encoder.
 - `-o md.html -t md.xtc md.pdb` writes a viewer that plays the trajectory
   (below).
+
+</details>
+
+## On a web page
+
+```bash
+zdepict 4hhb.cif.gz --format spin --out-dir hero --width 720 --height 720
+```
+
+`--format spin` writes a turntable for a web page into the folder: the
+frames of one turn as WebP with a transparent background
+(`4hhb-01.webp` ... `4hhb-72.webp`), `zdepict-spin.js`, and `4hhb.html`, a
+page that shows them. The frames are encoded by `ffmpeg`, which has to be
+on the `PATH` with libwebp. On a page of your own:
+
+```html
+<script src="hero/zdepict-spin.js" defer></script>
+<zdepict-spin src="hero/4hhb-##.webp" count="72" alt="Haemoglobin"></zdepict-spin>
+```
+
+The structure turns in 3D but is drawn as zdepict draws it: the element
+plays the frames. By itself it rocks to either side; with a mouse over it,
+it turns toward the pointer; a drag turns it and lets it coast. Its size is
+the element's: give it a CSS `width`.
+
+| Attribute | Effect |
+|---|---|
+| `src` | The frames; the run of `#` is the frame number, padded with zeros to that many digits. |
+| `count` | How many frames there are (`--frames`). |
+| `idle="rock"` | What it does by itself: `rock`, `turn` or `still`. |
+| `swing="30"` | Degrees to either side that it rocks. |
+| `period="9"` | Seconds of one rock (of one turn: 40). |
+| `follow="40"` | Degrees it turns toward the pointer; `0` for none. |
+| `drag="off"` | A drag does not turn it. |
+| `alt` | What it shows, for a screen reader. |
+
+<details><summary>More on spins</summary>
+
+- Frame 1 is the view the other options give (`--rotate`, `--upright`, ...);
+  the frames turn about the picture's vertical axis, all at the scale
+  that holds the whole turn. Every drawing option applies, looks
+  included; the background stays transparent unless `--background` is
+  given.
+- Neighbouring frames dissolve into each other in the middle of each
+  step, so a slow turn does not step. More frames (`--frames 120`) turn
+  more smoothly and weigh more.
+- Frame 1 is fetched first and the rest once the element is in sight,
+  nearest to frame 1 first. It stops while out of sight, and rests on
+  frame 1 for those who ask for reduced motion.
+- For 4HHB at 720x720 the 72 frames are about 7 MB; at 480x480 about half
+  that.
+- A spin turns a still structure: not with `--trajectory` or `--models`.
 
 </details>
 
