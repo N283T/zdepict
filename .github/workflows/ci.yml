@@ -1,25 +1,33 @@
 name: CI
 
+# Documentation only (Markdown, docs/, examples, logos, the website) runs no
+# CI; docs.yml checks the site. docs/cli.md is the exception: the build job
+# compares its help block with `zdepict --help`.
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '*.md'
-      - '.gitignore'
-      - 'docs/**'
-      - 'examples/**'
-      - 'logos/**'
-      - 'website/**'
-      - 'LICENSE'
+    paths:
+      - '**'
+      - '!**.md'
+      - '!.gitignore'
+      - '!docs/**'
+      - '!examples/**'
+      - '!logos/**'
+      - '!website/**'
+      - '!LICENSE'
+      - 'docs/cli.md'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - '*.md'
-      - '.gitignore'
-      - 'examples/**'
-      - 'logos/**'
-      - 'website/**'
-      - 'LICENSE'
+    paths:
+      - '**'
+      - '!**.md'
+      - '!.gitignore'
+      - '!docs/**'
+      - '!examples/**'
+      - '!logos/**'
+      - '!website/**'
+      - '!LICENSE'
+      - 'docs/cli.md'
   workflow_dispatch:
 
 concurrency:
