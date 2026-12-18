@@ -221,6 +221,7 @@ pub const Args = struct {
     superpose: bool = true,
     smooth_frames: usize = 1,
     turn_frames: usize = 72,
+    spin_fine: u32 = 45,
 
     /// Sets `args` as `.{}` would, field by field, leaving the arrays
     /// undefined: `.{}` copies the whole default, arrays and all, which
@@ -234,23 +235,23 @@ pub const Args = struct {
 };
 
 pub const valued = [_][]const u8{
-    "-o",              "--output",          "--format",         "--width",            "--height",         "--background",     "--style",
-    "--color",         "--palette",         "--ligands",        "--links",            "--smooth",         "--look",           "--outline",
-    "--fog",           "--supersample",     "--assembly",       "--colors",           "--rotate",         "--zoom",           "--component",
-    "--pan",           "--out-dir",         "--inputs",         "-j",                 "--jobs",           "-t",               "--trajectory",
-    "--fps",           "--first",           "--last",           "--stride",           "--frames",         "--smooth-frames",  "--occlusion",
-    "--chain-color",   "--ligand-carbon",   "--helix",          "--nucleic",          "--chain-style",    "--chain-ids",      "--pocket",
-    "--sticks",        "--paint",           "--ink-tint",       "--detail",           "--contrast",       "--gloss",          "--glow",
-    "--saturation",    "--scale",           "--element-color",  "--see-through",      "--within",         "--fill",           "--glass",
-    "--hide",          "--solid",           "--along",          "--upright-axis",     "--ligand-color",   "--ligand-scale",   "--over",
-    "--trim-margin",   "--where",           "--where-centroid", "--where-copies",     "--where-b",        "--glass-shade",    "--glass-rim",
-    "--glass-ink",     "--glass-rim-color", "--over-color",     "--over-scale",       "--backbone-scale", "--surface-smooth", "--dots",
-    "--hatch-lines",   "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",     "--altloc",
-    "--water-scale",   "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",    "--outline-color",
-    "--center-on",     "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",        "--with",
-    "--label",         "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",   "--camera",
-    "--ascii-columns", "--terminal",        "--size",           "--dpi",              "--panel",          "--gap",            "--letters",
-    "--letter-size",   "--letter-place",    "--letter-style",   "--show",
+    "-o",              "--output",        "--format",          "--width",          "--height",           "--background",     "--style",
+    "--color",         "--palette",       "--ligands",         "--links",          "--smooth",           "--look",           "--outline",
+    "--fog",           "--supersample",   "--assembly",        "--colors",         "--rotate",           "--zoom",           "--component",
+    "--pan",           "--out-dir",       "--inputs",          "-j",               "--jobs",             "-t",               "--trajectory",
+    "--fps",           "--first",         "--last",            "--stride",         "--frames",           "--smooth-frames",  "--occlusion",
+    "--spin-fine",     "--chain-color",   "--ligand-carbon",   "--helix",          "--nucleic",          "--chain-style",    "--chain-ids",
+    "--pocket",        "--sticks",        "--paint",           "--ink-tint",       "--detail",           "--contrast",       "--gloss",
+    "--glow",          "--saturation",    "--scale",           "--element-color",  "--see-through",      "--within",         "--fill",
+    "--glass",         "--hide",          "--solid",           "--along",          "--upright-axis",     "--ligand-color",   "--ligand-scale",
+    "--over",          "--trim-margin",   "--where",           "--where-centroid", "--where-copies",     "--where-b",        "--glass-shade",
+    "--glass-rim",     "--glass-ink",     "--glass-rim-color", "--over-color",     "--over-scale",       "--backbone-scale", "--surface-smooth",
+    "--dots",          "--hatch-lines",   "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",
+    "--altloc",        "--water-scale",   "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",
+    "--outline-color", "--center-on",     "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",
+    "--with",          "--label",         "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",
+    "--camera",        "--ascii-columns", "--terminal",        "--size",           "--dpi",              "--panel",          "--gap",
+    "--letters",       "--letter-size",   "--letter-place",    "--letter-style",   "--show",
 };
 
 /// The options whose value is one colour.
@@ -375,6 +376,10 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const n = std.fmt.parseInt(usize, value, 10) catch return false;
         if (n == 0 or n > 1001) return false;
         args.smooth_frames = n;
+    } else if (eql(u8, name, "--spin-fine")) {
+        const n = std.fmt.parseInt(u32, value, 10) catch return false;
+        if (n > 180) return false;
+        args.spin_fine = n;
     } else if (eql(u8, name, "--first") or eql(u8, name, "--last") or eql(u8, name, "--stride") or eql(u8, name, "--frames")) {
         const n = std.fmt.parseInt(usize, value, 10) catch return false;
         if (n == 0) return false;
@@ -1199,7 +1204,7 @@ pub const not_in_viewer = [_][]const u8{
     "--stride",        "--no-align",     "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
     "--hatch-lines",   "--glow",         "--supersample",   "--colors",        "--views",      "--columns",     "--camera",
     "--ascii-columns", "--size",         "--dpi",           "--panel",         "--gap",        "--letters",     "--letter-size",
-    "--letter-place",  "--letter-style", "--same-scale",
+    "--letter-place",  "--letter-style", "--same-scale",    "--spin-fine",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {

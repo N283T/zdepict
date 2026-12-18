@@ -496,6 +496,9 @@ Movies:
                           n frames in all (an odd number), to calm a
                           jittery simulation (default: 1, none)
       --frames <n>        Frames of a full turn (default: 72)
+      --spin-fine <deg>   With --format spin, draw a frame for every
+                          degree this far to either side of the first
+                          view (default: 45; 180 for all the turn)
 
   --format spin --out-dir <dir> writes a turntable for a web page: the
   frames as WebP with a transparent background (made by ffmpeg),
@@ -2167,14 +2170,14 @@ zdepict 4hhb.cif.gz --format spin --out-dir hero --width 720 --height 720
 ```
 
 `--format spin` writes a turntable for a web page into the folder: the
-frames of one turn as WebP with a transparent background
-(`4hhb-01.webp` ... `4hhb-72.webp`), `zdepict-spin.js`, and `4hhb.html`, a
-page that shows them. The frames are encoded by `ffmpeg`, which has to be
+frames of one turn as WebP with a transparent background, each named
+after its angle in degrees (`4hhb-000.webp` ... `4hhb-355.webp`),
+`zdepict-spin.js`, and `4hhb.html`, a page that shows them. The frames are encoded by `ffmpeg`, which has to be
 on the `PATH` with libwebp. On a page of your own:
 
 ```html
 <script src="hero/zdepict-spin.js" defer></script>
-<zdepict-spin src="hero/4hhb-##.webp" count="72" alt="Haemoglobin"></zdepict-spin>
+<zdepict-spin src="hero/4hhb-###.webp" step="5" fine="45" alt="Haemoglobin"></zdepict-spin>
 ```
 
 The structure turns in 3D but is drawn as zdepict draws it: the element
@@ -2184,10 +2187,11 @@ the element's: give it a CSS `width`.
 
 | Attribute | Effect |
 |---|---|
-| `src` | The frames; the run of `#` is the frame number, padded with zeros to that many digits. |
-| `count` | How many frames there are (`--frames`). |
+| `src` | The frames; the run of `#` is the angle, padded with zeros to that many digits. |
+| `step="5"` | Degrees between frames: 360 / `--frames`. |
+| `fine="0"` | Degrees to either side of the first view with a frame for every degree (`--spin-fine`). |
 | `idle="rock"` | What it does by itself: `rock`, `turn` or `still`. |
-| `swing="30"` | Degrees to either side that it rocks. |
+| `swing="30"` | Degrees to either side that it rocks; keep it within `fine`. |
 | `period="9"` | Seconds of one rock (of one turn: 40). |
 | `follow="40"` | Degrees it turns toward the pointer; `0` for none. |
 | `drag="off"` | A drag does not turn it. |
@@ -2200,14 +2204,19 @@ the element's: give it a CSS `width`.
   that holds the whole turn. Every drawing option applies, looks
   included; the background stays transparent unless `--background` is
   given.
-- Neighbouring frames dissolve into each other in the middle of each
-  step, so a slow turn does not step. More frames (`--frames 120`) turn
-  more smoothly and weigh more.
+- A slow turn shows steps of 5 degrees, even with the frames faded into
+  each other, so the element rocks and follows the pointer within
+  `--spin-fine` (45 degrees), where there is a frame for every degree.
+  The rest of the turn, seen only while it is dragged round, has a frame
+  every 5 degrees (`--frames 72`); `--spin-fine 180` makes it all fine.
+  `--frames` has to divide 360, since frames are named after whole
+  degrees.
 - Frame 1 is fetched first and the rest once the element is in sight,
   nearest to frame 1 first. It stops while out of sight, and rests on
   frame 1 for those who ask for reduced motion.
-- For 4HHB at 720x720 the 72 frames are about 7 MB; at 480x480 about half
-  that.
+- For 4HHB at 640x640 the 144 frames (`--spin-fine 45`) are about 13 MB,
+  and at 480x480 about 8 MB. The 91 frames within 45 degrees come
+  first.
 - A spin turns a still structure: not with `--trajectory` or `--models`.
 
 </details>

@@ -58,11 +58,13 @@ grep -qi '<html' "$out/a.html" || { echo "a.html has no <html" >&2; exit 1; }
 "$bin" "$in" --list | grep -q 'chain' || { echo "--list names no chain" >&2; exit 1; }
 # A spin for a web page: a folder, never one file.
 if "$bin" "$in" --format spin -o "$out/spin.webp" 2> /dev/null; then echo "--format spin wrote one file" >&2; exit 1; fi
+if "$bin" "$in" --format spin --frames 7 --out-dir "$out/spin7" 2> /dev/null; then echo "--format spin took frames that do not divide 360" >&2; exit 1; fi
 if command -v ffmpeg > /dev/null && ffmpeg -hide_banner -encoders 2> /dev/null | grep -q libwebp; then
-    "$bin" "$in" --format spin --frames 12 --width 120 --height 120 --out-dir "$out/spin"
-    [ -s "$out/spin/1crn-01.webp" ] && [ -s "$out/spin/1crn-12.webp" ] && [ ! -e "$out/spin/1crn-13.webp" ] || { echo "--format spin wrote the wrong frames" >&2; exit 1; }
+    "$bin" "$in" --format spin --frames 12 --spin-fine 2 --width 120 --height 120 --out-dir "$out/spin"
+    [ -s "$out/spin/1crn-000.webp" ] && [ -s "$out/spin/1crn-002.webp" ] && [ -s "$out/spin/1crn-330.webp" ] && [ -s "$out/spin/1crn-358.webp" ] \
+        && [ ! -e "$out/spin/1crn-003.webp" ] && [ "$(ls "$out/spin" | grep -c '\.webp$')" = 16 ] || { echo "--format spin wrote the wrong frames" >&2; exit 1; }
     grep -q 'customElements.define("zdepict-spin"' "$out/spin/zdepict-spin.js" || { echo "spin has no player" >&2; exit 1; }
-    grep -q 'src="1crn-##.webp" count="12"' "$out/spin/1crn.html" || { echo "spin page plays no frames" >&2; exit 1; }
+    grep -q 'src="1crn-###.webp" step="30" fine="2"' "$out/spin/1crn.html" || { echo "spin page plays no frames" >&2; exit 1; }
 fi
 # The assistant's server, as far as it goes without a browser.
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}}' \

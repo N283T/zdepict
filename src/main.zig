@@ -505,6 +505,9 @@ pub const usage =
     \\                          n frames in all (an odd number), to calm a
     \\                          jittery simulation (default: 1, none)
     \\      --frames <n>        Frames of a full turn (default: 72)
+    \\      --spin-fine <deg>   With --format spin, draw a frame for every
+    \\                          degree this far to either side of the first
+    \\                          view (default: 45; 180 for all the turn)
     \\
     \\  --format spin --out-dir <dir> writes a turntable for a web page: the
     \\  frames as WebP with a transparent background (made by ffmpeg),
@@ -1663,6 +1666,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
         .superpose = args.superpose,
         .smooth = args.smooth_frames,
         .turn_frames = args.turn_frames,
+        .spin_fine = args.spin_fine,
         .workers = args.jobs orelse (std.Thread.getCpuCount() catch 1),
     };
     if (args.html) {
@@ -1687,6 +1691,10 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
     defer if (out_dir) |*dir| dir.close(io);
     if (request.kind == .spin and (args.trajectory != null or args.models)) {
         fail(io, "--format spin turns a still structure, not --trajectory or --models", .{});
+        return Exit.usage_error;
+    }
+    if (request.kind == .spin and 360 % args.turn_frames != 0) {
+        fail(io, "--format spin names its frames after whole degrees: --frames has to divide 360", .{});
         return Exit.usage_error;
     }
     if (request.kind == .frames or (request.kind == .spin and args.out_dir != null)) {
