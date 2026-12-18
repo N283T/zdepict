@@ -121,65 +121,15 @@
     if (first !== undefined) show(first);
   }
 
-  // Docs: a picture opens larger over the page instead of leaving it. zdepict's own version
-  // of the shell's zoom (linked pictures, a larger file, a link to the viewer), so its dialog
-  // has its own id and the shell's simpler one leaves it alone.
-  const zoom = document.getElementById("picture-zoom");
-  if (zoom && zoom.showModal) {
-    const isPicture = (url) => /\.(png|jpe?g|webp|svg|gif)$/i.test(url.split(/[?#]/)[0]);
-    // A picture inside a link to something else (a page, the viewer) keeps its link.
-    const shots = [...document.querySelectorAll(".prose img")].filter((img) => {
-      const a = img.closest("a");
-      return !a || isPicture(a.getAttribute("href") || "");
-    });
-    const big = zoom.querySelector("[data-zoom-img]");
-    const cap = zoom.querySelector("[data-zoom-cap]");
-    const sizeNote = zoom.querySelector("[data-zoom-size]");
-    const view = zoom.querySelector("[data-zoom-view]");
-    let at = 0;
-    const open = (i) => {
-      at = (i + shots.length) % shots.length;
-      const img = shots[at];
-      const a = img.closest("a");
-      const small = a ? a.href : img.currentSrc || img.src;
-      const large = img.dataset.large;
-      // The page's own picture at once, the larger one when it has loaded.
-      big.src = small;
-      if (large) {
-        const next = new Image();
-        next.onload = () => {
-          if (shots[at] === img) big.src = large;
-        };
-        next.src = large;
-      }
-      sizeNote.hidden = !large;
-      big.classList.toggle("zoom--large", Boolean(large));
-      big.alt = img.alt;
-      cap.textContent = img.alt;
-      // A caption that is an entry and its options opens in the viewer.
+  // Docs: a picture whose caption is an entry and its options opens in the viewer. The shell's
+  // picture zoom (zbiokit.js) shows data-view as "Open in the viewer".
+  const home = document.querySelector(".nav__viewer");
+  if (home) {
+    for (const img of document.querySelectorAll(".prose img")) {
       const m = /^(?:([0-9][a-z0-9]{3})|([A-Za-z0-9]{1,3}|[A-Za-z0-9]{5})\.cif)(?: (.+))?$/.exec(img.alt);
-      const home = document.querySelector(".nav__viewer");
-      view.hidden = !(m && home) || /(^| )-[ot] /.test(` ${m[3] || ""}`);
-      if (!view.hidden) {
-        const id = m[1] || `ccd:${m[2]}`;
-        view.href = `${home.href}#id=${id}${m[3] ? `&args=${encodeURIComponent(m[3])}` : ""}`;
-      }
-      if (!zoom.open) zoom.showModal();
-    };
-    shots.forEach((img, i) => {
-      img.classList.add("zoomable");
-      (img.closest("a") || img).addEventListener("click", (e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-        e.preventDefault();
-        open(i);
-      });
-    });
-    zoom.addEventListener("click", (e) => {
-      if (e.target !== big && !e.target.closest("figcaption")) zoom.close();
-    });
-    zoom.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowLeft") open(at - 1);
-      if (e.key === "ArrowRight") open(at + 1);
-    });
+      if (!m || /(^| )-[ot] /.test(` ${m[3] || ""}`)) continue;
+      const id = m[1] || `ccd:${m[2]}`;
+      img.dataset.view = `${home.href}#id=${id}${m[3] ? `&args=${encodeURIComponent(m[3])}` : ""}`;
+    }
   }
 })();
