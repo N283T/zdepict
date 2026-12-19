@@ -237,7 +237,7 @@ says what is going on: a file being read, a picture being made.
 
 </details>
 
-**Settings**, under the gear beside them, hold the theme, light or dark
+**Settings**, under the sliders beside them, hold the theme, light or dark
 mode, what Snapshot saves, the mouse buttons, and which archive IDs are
 fetched from. The browser remembers them.
 
