@@ -13,9 +13,7 @@
         <span class="tag">// Molecular depiction · Zig · v{{version}}</span>
         <h1><span>One line in.</span><span class="y">A picture</span><span class="o">out.</span></h1>
         <p class="hero__lede">
-          zdepict draws biomolecular structures and small molecules: a PNG or SVG picture, a movie of
-          the molecule turning or a trajectory playing, or a self-contained HTML viewer.
-          The pictures are for looking at, not for measuring.
+          Give it a structure file. Get a figure you'd put on a cover.
         </p>
         <div class="hero__cta">
           <a class="cut" href="#install">Install <span class="arrow">→</span></a>
@@ -168,11 +166,7 @@ zdepict -o 1bl8.png --width 1200 --height 1200 --assembly 1 --along 4 1bl8.cif.g
       <header class="sec__head">
         <span class="tag">// 01 · Looks</span>
         <h2>Twelve looks, one structure.</h2>
-        <p>
-          Green fluorescent protein (1EMA) in each look zdepict has. A look is how the picture is
-          inked, lit and papered; <code>toon</code> is the default for a cartoon.
-          Each picture opens in the viewer in the same look.
-        </p>
+        <p>Pick the one that suits the page. Click any of them to turn it yourself.</p>
         <a class="more" href="{{doc:gallery}}">Gallery →</a><br>
         <a class="more" href="{{doc:cli#looks-png}}" style="margin-top:8px">Looks in the reference →</a>
       </header>
@@ -202,15 +196,7 @@ zdepict -o 1ema-sketch.png --width 400 --height 400 --look sketch 1ema.cif.gz
     <div class="wrap sec__grid">
       <header class="sec__head">
         <span class="tag">// 02 · Many files</span>
-        <h2>A picture of every entry.</h2>
-        <p>
-          With <code>--out-dir</code> each input becomes its own picture, drawn on all processors;
-          <code>--inputs</code> reads the list from a file. An input that fails is reported and the rest go on.
-        </p>
-        <p>
-          Below are the first 24 of 247 thumbnails: every entry in one directory (<code>ab/</code>)
-          of a local copy of the PDB archive, in file-name order.
-        </p>
+        <h2>247 entries, 1.4 seconds.</h2>
         <a class="more" href="{{doc:cli#many-files}}">Many files →</a>
       </header>
       <div>
@@ -244,11 +230,7 @@ zdepict --inputs ab.txt --out-dir thumbs --width 256 --height 256
           <li><a href="{{view 1abv|}}"><img src="{{root}}img/home/thumbs/1abv.webp" width="256" height="256" loading="lazy" alt="1ABV"></a><span>1abv</span></li>
           <li><a href="{{view 1abw|}}"><img src="{{root}}img/home/thumbs/1abw.webp" width="256" height="256" loading="lazy" alt="1ABW"></a><span>1abw</span></li>
         </ul>
-        <p class="figcap">
-          All 247 at 256x256: 1.32 to 1.39&nbsp;s wall time in four runs (about 14&nbsp;s of processor time).
-          Apple M2 Max, 12 cores, macOS; ReleaseFast build of zdepict 0.1.0; files on a local disk;
-          other programs running (load average 1.5 to 4). Measured on 2026-12-10.
-        </p>
+        <p class="figcap">The first 24 of 247, at 256 × 256. Apple M2 Max, 12 cores, zdepict 0.1.0. <a href="{{doc:cli#many-files}}">How it was timed</a></p>
       </div>
     </div>
   </section>
@@ -258,11 +240,7 @@ zdepict --inputs ab.txt --out-dir thumbs --width 256 --height 256
       <header class="sec__head">
         <span class="tag">// 03 · Uses</span>
         <h2>From a pocket to a movie.</h2>
-        <p>
-          Each picture is one command, shown under it, and opens in the viewer on the same view.
-          The inputs are files from the PDB archive, the AlphaFold Protein Structure Database and the
-          Chemical Component Dictionary.
-        </p>
+        <p>Find the picture you want, copy its command, swap in your file.</p>
         <a class="more" href="{{doc:cli}}">Command line →</a>
       </header>
       <div class="uses">
@@ -270,7 +248,7 @@ zdepict --inputs ab.txt --out-dir thumbs --width 256 --height 256
           <a class="use__fig" href="{{view 1iep|--assembly 1 --style surface --see-through 0.4 --within cartoon --ligands-over --ligand-carbon #f7a41d --center-on :STI --zoom 1.6}}"><img src="{{root}}img/home/1iep.webp" width="600" height="600" loading="lazy" alt="Imatinib, orange, in the Abl kinase domain, seen through the protein's surface drawn as glass over its cartoon."></a>
           <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-pocket"/></svg>Ligands</span>
           <h3>A drug in its pocket</h3>
-          <p>Imatinib in the Abl kinase domain (1IEP): the surface as glass over the cartoon, the ligand drawn over both, the picture centred on it.</p>
+          <p>Imatinib in the Abl kinase (1IEP), seen through the surface.</p>
 <!--code:bash-->
 zdepict -o 1iep.png --width 600 --height 600 --assembly 1 --style surface --see-through 0.4 --within cartoon --ligands-over --ligand-carbon '#f7a41d' --center-on :STI --zoom 1.6 1iep.cif.gz
 <!--/code-->
@@ -279,7 +257,7 @@ zdepict -o 1iep.png --width 600 --height 600 --assembly 1 --style surface --see-
           <a class="use__fig" href="{{view 7ahl|--upright-axis 7}}"><img src="{{root}}img/home/7ahl.webp" width="600" height="600" loading="lazy" alt="The alpha-hemolysin pore, seven chains in seven colours, stood with its seven-fold axis upright."></a>
           <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-structure"/></svg>Assemblies</span>
           <h3>A pore on its axis</h3>
-          <p>&alpha;-Hemolysin (7AHL), seven chains, stood on its seven-fold axis. <code>--along</code> looks down an axis instead, as at the top of this page; <code>--assembly</code> draws a biological assembly.</p>
+          <p>&alpha;-Hemolysin (7AHL), stood upright on its seven-fold axis.</p>
 <!--code:bash-->
 zdepict -o 7ahl.png --width 600 --height 600 --upright-axis 7 7ahl.cif.gz
 <!--/code-->
@@ -288,7 +266,7 @@ zdepict -o 7ahl.png --width 600 --height 600 --upright-axis 7 7ahl.cif.gz
           <a class="use__fig" href="{{view afdb:P04637|--color plddt}}"><img src="{{root}}img/home/AF-P04637.webp" width="600" height="600" loading="lazy" alt="The AlphaFold model of human p53: a folded core in blue and long loops in yellow and orange."></a>
           <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-protein"/></svg>Predicted models</span>
           <h3>Coloured by confidence</h3>
-          <p>The AlphaFold model of human p53 (AF-P04637-F1, AlphaFold DB, CC BY 4.0), coloured by pLDDT: the folded core in blue, the tails the model is unsure of in yellow and orange.</p>
+          <p>Human p53: blue where the model is sure, orange where it is not. AlphaFold DB, CC BY 4.0.</p>
 <!--code:bash-->
 zdepict -o AF-P04637.png --width 600 --height 600 --color plddt AF-P04637-F1-model_v6.cif.gz
 <!--/code-->
@@ -296,8 +274,8 @@ zdepict -o AF-P04637.png --width 600 --height 600 --color plddt AF-P04637-F1-mod
         <article class="use">
           <a class="use__fig" href="{{view ccd:HEM|}}"><img src="{{root}}img/home/HEM.webp" width="600" height="600" loading="lazy" alt="Haem as balls and sticks, the iron in the middle of the porphyrin ring."></a>
           <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-molecule"/></svg>Small molecules</span>
-          <h3>From the Chemical Component Dictionary</h3>
-          <p>Haem (HEM), drawn from its ideal coordinates in the dictionary. <code>--component all --out-dir</code> draws every component of the file; SDF, MOL2 and XYZ files are read too.</p>
+          <h3>A ligand by its ID</h3>
+          <p>Haem, straight from the Chemical Component Dictionary. SDF, MOL2 and XYZ files work too.</p>
 <!--code:bash-->
 zdepict -o HEM.png --width 600 --height 600 --component HEM components.cif.gz
 <!--/code-->
@@ -305,8 +283,8 @@ zdepict -o HEM.png --width 600 --height 600 --component HEM components.cif.gz
         <article class="use">
           <a class="use__fig use__fig--paper" href="{{view 2k39|}}"><video data-autoplay muted loop playsinline preload="none" poster="{{root}}img/home/2k39-poster.webp" width="480" height="480" aria-label="Ubiquitin moving as the 116 models of an NMR ensemble play one after another."><source src="{{root}}img/home/2k39.mp4" type="video/mp4"></video></a>
           <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-trajectory"/></svg>Movies</span>
-          <h3>An ensemble played</h3>
-          <p>The 116 models of a ubiquitin ensemble (2K39) played as a movie. With <code>-t</code> a trajectory (XTC, TRR, DCD, AMBER NetCDF) plays the same way; with neither, the structure turns once around. GIF and APNG are written by zdepict, MP4 and WebM with <code>ffmpeg</code>.</p>
+          <h3>An ensemble in motion</h3>
+          <p>The 116 models of a ubiquitin ensemble (2K39). A trajectory plays the same way.</p>
 <!--code:bash-->
 zdepict -o 2k39.mp4 --models --width 480 --height 480 --background '#f5f5f2' 2k39.cif.gz
 <!--/code-->
@@ -314,17 +292,13 @@ zdepict -o 2k39.mp4 --models --width 480 --height 480 --background '#f5f5f2' 2k3
         <article class="use">
           <a class="use__fig" href="{{view 1ehz|}}"><img src="{{root}}img/home/1ehz.svg" width="600" height="600" loading="lazy" alt="Yeast phenylalanine transfer RNA as an SVG drawing, coloured from one end of the chain to the other."></a>
           <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-picture"/></svg>Vector</span>
-          <h3>SVG</h3>
-          <p>A transfer RNA (1EHZ) as SVG: shapes that scale and can be edited, 101&nbsp;kB as written. SVG has flat colours, without the shading and shadows of a PNG.</p>
+          <h3>Sharp at any size</h3>
+          <p>A transfer RNA (1EHZ) as SVG shapes you can edit.</p>
 <!--code:bash-->
 zdepict -o 1ehz.svg --width 600 --height 600 1ehz.cif.gz
 <!--/code-->
         </article>
-        <p class="figcap uses__note">
-          zdepict writes these as PNG and MP4; this page serves the same pictures as WebP and the movie
-          re-encoded at a lower bit rate. The commands, with the conversions, are in
-          <a href="https://github.com/N283T/zdepict/blob/main/website/scripts/pictures.sh">website/scripts/pictures.sh</a>.
-        </p>
+        <p class="figcap uses__note">Shown here as WebP and a re-encoded movie. <a href="https://github.com/N283T/zdepict/blob/main/website/scripts/pictures.sh">How they were made</a></p>
       </div>
     </div>
   </section>
@@ -334,12 +308,7 @@ zdepict -o 1ehz.svg --width 600 --height 600 1ehz.cif.gz
       <header class="sec__head">
         <span class="tag">// 04 · Viewer</span>
         <h2>Turn it in the browser.</h2>
-        <p>
-          <code>zdepict view</code> opens a structure in the viewer; <code>-o</code> with <code>.html</code> writes the
-          viewer as one file: the page, a WebAssembly build of the same renderer, and the structure.
-          It needs no server. Its Save panel writes pictures, movies, and the <code>zdepict</code> command
-          for what is on show.
-        </p>
+        <p>Send a colleague one HTML file. They can turn the molecule without installing anything.</p>
         <a class="more" href="{{doc:viewer}}">Viewer guide →</a>
       </header>
       <div>
@@ -348,13 +317,7 @@ zdepict view 4hhb.cif.gz
 zdepict -o 4hhb.html 4hhb.cif.gz
 <!--/code-->
         <span class="sub label">The viewer on this site</span>
-        <p class="lede">
-          The <a href="{{root}}viewer/">copy hosted here</a> starts empty: drop a file on it, or type an ID.
-          A file opened from your computer stays in the browser. An ID is fetched by the browser:
-          a PDB entry from RCSB (or PDBe or PDBj, as the viewer's Settings say), a component from RCSB,
-          a UniProt accession's model from the AlphaFold database. A link can name an ID together
-          with options, as every picture above does:
-        </p>
+        <p class="lede">Or <a href="{{root}}viewer/">open the one here</a>: drop in a file or type an ID. Your files stay in your browser.</p>
         <ul class="links">
           <li><a href="{{view 4hhb|}}"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-structure"/></svg><code>viewer/#id=4hhb</code></a><span>A PDB entry</span></li>
           <li><a href="{{view ccd:ATP|}}"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-molecule"/></svg><code>viewer/#id=ccd:ATP</code></a><span>A chemical component</span></li>
@@ -371,11 +334,7 @@ zdepict -o 4hhb.html 4hhb.cif.gz
       <header class="sec__head">
         <span class="tag">// 05 · Install</span>
         <h2>One binary.</h2>
-        <p>
-          Release binaries for Linux (x86_64, aarch64), macOS (x86_64, aarch64) and Windows (x86_64).
-          On Linux and macOS the script installs the one for your machine in <code>~/.local/bin</code>
-          and checks its SHA-256. Or build from source with Zig 0.17.1. MP4 and WebM output needs <code>ffmpeg</code>.
-        </p>
+        <p>Install it and draw. Only MP4 and WebM ask for <code>ffmpeg</code>.</p>
         <a class="more" href="{{doc:index}}">Getting started →</a>
       </header>
       <div>
@@ -414,7 +373,7 @@ zdepict -o 4hhb.gif 4hhb.cif.gz
 # One picture per file
 zdepict --out-dir pictures *.cif.gz
 <!--/code-->
-        <p class="figcap">The same input and options always give the same bytes.</p>
+        <p class="figcap">Same input, same options, same bytes.</p>
       </div>
     </div>
   </section>
@@ -424,10 +383,7 @@ zdepict --out-dir pictures *.cif.gz
       <header class="sec__head">
         <span class="tag">// 06 · Artwork</span>
         <h2>Pictures to make things with.</h2>
-        <p>
-          Posters, covers, plates and sticker sheets laid out around zdepict pictures shot on a clear
-          background. The molecules are zdepict's; the paper, type and decoration are HTML and CSS.
-        </p>
+        <p>Posters, plates and covers that started as a zdepict picture.</p>
         <a class="more" href="{{doc:artwork}}">Artwork →</a><br>
         <a class="more" href="{{doc:art}}" style="margin-top:8px">Posters →</a>
       </header>
@@ -444,7 +400,7 @@ zdepict --out-dir pictures *.cif.gz
       <header class="sec__head">
         <span class="tag">// 07 · Feedback</span>
         <h2>Something off? Say so.</h2>
-        <p>Bugs and requests are GitHub issues. For a picture that looks wrong, the command and the entry are what it takes to see it again.</p>
+        <p>The command and the entry ID are enough to draw it again.</p>
         <a class="more ext" href="https://github.com/N283T/zdepict/issues">Open issues</a>
       </header>
       <ul class="integ">
