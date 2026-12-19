@@ -32,6 +32,14 @@
 //!   laid on the background colour, white unless given. APNG keeps the
 //!   transparent background. MP4 and WebM are encoded by `ffmpeg`, which
 //!   has to be on the PATH; GIF and APNG are written here.
+//! - A spin (`Kind.spin`) is a turntable for a web page: its frames as
+//!   WebP images with their transparency, encoded by `ffmpeg`, the
+//!   `<zdepict-spin>` element that plays them (`spin/zdepict-spin.js`)
+//!   and a page that shows how to put it on one. It turns a still
+//!   structure only. A frame is named after its angle in degrees: one
+//!   every `360 / turn_frames` degrees, and one every degree within
+//!   `spin_fine` of the first view, where the element rocks and looks
+//!   toward the pointer and a step would show (`spinAngles`).
 
 const std = @import("std");
 const zdepict = @import("zdepict");
@@ -42,7 +50,23 @@ const Allocator = std.mem.Allocator;
 const structure = zdepict.structure;
 const vec = zdepict.vec;
 
-pub const Kind = enum { gif, apng, mp4, webm, frames };
+pub const Kind = enum { gif, apng, mp4, webm, spin, frames };
+
+/// The player of `Kind.spin`.
+pub const spin_script = @embedFile("spin/zdepict-spin.js");
+
+/// The angles of a spin's frames, ascending: every `step` degrees, and
+/// every degree within `fine` of 0.
+pub fn spinAngles(step: u32, fine: u32, out: *[360]u16) []u16 {
+    var n: usize = 0;
+    for (0..360) |d| {
+        if (d % @max(step, 1) == 0 or @min(d, 360 - d) <= fine) {
+            out[n] = @intCast(d);
+            n += 1;
+        }
+    }
+    return out[0..n];
+}
 
 pub const Request = struct {
     input: []const u8,
@@ -53,8 +77,10 @@ pub const Request = struct {
     models: bool = false,
     /// The movie file; `null` writes GIF or APNG to standard output.
     output: ?[]const u8 = null,
-    /// Where numbered frame images go (`Kind.frames`).
+    /// Where numbered frame images go (`Kind.frames`, `Kind.spin`).
     out_dir: ?std.Io.Dir = null,
+    /// The path of `out_dir`, for `ffmpeg` (`Kind.spin`).
+    out_path: ?[]const u8 = null,
     /// What numbered frames are called.
     name: []const u8 = "frame",
     kind: Kind,
@@ -69,6 +95,9 @@ pub const Request = struct {
     /// number counts as the next odd one); 1 for none. Takes the jitter out of a simulation.
     smooth: usize = 1,
     turn_frames: usize = 72,
+    /// Degrees to either side of the first view drawn at every degree
+    /// (`Kind.spin`).
+    spin_fine: u32 = 45,
     workers: usize = 1,
 };
 
@@ -493,6 +522,11 @@ const Studio = struct {
             shot.bytes = try zdepict.png.packFrame(gpa, image.width, image.height, image.rgba);
             return;
         }
+        if (self.kind == .spin) {
+            shot.bytes = image.rgba;
+            image.rgba = &.{};
+            return;
+        }
         zdepict.flatten(image.rgba, options.background orelse .{ 255, 255, 255 });
         if (self.kind == .gif) {
             const reduced = try zdepict.quantize.reduce(gpa, image.rgba, 256);
@@ -532,6 +566,8 @@ const Sink = struct {
     child: ?std.process.Child = null,
     frames: usize = 0,
     bytes: usize = 0,
+    /// The angle of each frame of a spin, in the order drawn.
+    angles: []const u16 = &.{},
 
     fn begin(self: *Sink) !void {
         const request = self.request;
@@ -539,6 +575,21 @@ const Sink = struct {
             .gif => self.gif = try .begin(&self.out.writer, self.width, self.height, request.frames_per_second),
             .apng => self.apng = .{ .gpa = self.gpa, .width = self.width, .height = self.height },
             .frames => {},
+            .spin => {
+                var size: [32]u8 = undefined;
+                var pattern: [600]u8 = undefined;
+                // Numbered in turn, and named after their angles at the end.
+                const name = try std.fmt.bufPrint(&pattern, "{s}/.{s}-spin-%03d.webp", .{ request.out_path.?, request.name });
+                self.child = try std.process.spawn(self.io, .{ .argv = &.{
+                    "ffmpeg",        "-loglevel",                                                          "error",              "-y",
+                    "-f",            "rawvideo",                                                           "-pix_fmt",           "rgba",
+                    "-s",            try std.fmt.bufPrint(&size, "{d}x{d}", .{ self.width, self.height }), "-i",                 "-",
+                    "-c:v",          "libwebp",                                                            "-pix_fmt",           "yuva420p",
+                    "-quality",      "80",                                                                 "-compression_level", "4",
+                    "-start_number", "0",                                                                  "-f",                 "image2",
+                    name,
+                }, .stdin = .pipe });
+            },
             .mp4, .webm => {
                 var size: [32]u8 = undefined;
                 var rate: [32]u8 = undefined;
@@ -571,7 +622,7 @@ const Sink = struct {
                 try self.apng.?.addPacked(shot.bytes);
                 shot.bytes = &.{};
             },
-            .mp4, .webm => try self.child.?.stdin.?.writeStreamingAll(self.io, shot.bytes),
+            .mp4, .webm, .spin => try self.child.?.stdin.?.writeStreamingAll(self.io, shot.bytes),
             .frames => {
                 var name: [512]u8 = undefined;
                 const file_name = try std.fmt.bufPrint(&name, "{s}-{d:0>5}.{s}", .{ self.request.name, self.frames, @tagName(self.request.options.format) });
@@ -590,6 +641,33 @@ const Sink = struct {
                 try self.apng.?.finish(&self.out.writer, 100, hundredths);
             },
             .frames => return,
+            .spin => {
+                var child = &self.child.?;
+                child.stdin.?.close(self.io);
+                child.stdin = null;
+                const term = try child.wait(self.io);
+                self.child = null;
+                if (term != .exited or term.exited != 0) return error.FfmpegFailed;
+                const dir = request.out_dir.?;
+                for (self.angles, 0..) |angle, i| {
+                    var from: [300]u8 = undefined;
+                    var to: [300]u8 = undefined;
+                    try std.Io.Dir.rename(
+                        dir,
+                        try std.fmt.bufPrint(&from, ".{s}-spin-{d:0>3}.webp", .{ request.name, i }),
+                        dir,
+                        try std.fmt.bufPrint(&to, "{s}-{d:0>3}.webp", .{ request.name, angle }),
+                        self.io,
+                    );
+                }
+                try dir.writeFile(self.io, .{ .sub_path = "zdepict-spin.js", .data = spin_script });
+                var page: std.Io.Writer.Allocating = .init(self.gpa);
+                defer page.deinit();
+                try spinPage(&page.writer, request.name, spinStep(request), request.spin_fine, self.width);
+                var file_name: [300]u8 = undefined;
+                try dir.writeFile(self.io, .{ .sub_path = try std.fmt.bufPrint(&file_name, "{s}.html", .{request.name}), .data = page.written() });
+                return;
+            },
             .mp4, .webm => {
                 var child = &self.child.?;
                 child.stdin.?.close(self.io);
@@ -619,6 +697,40 @@ const Sink = struct {
         self.out.deinit();
     }
 };
+
+/// Degrees between a spin's frames outside its fine range.
+fn spinStep(request: *const Request) u32 {
+    return @intCast(@max(360 / @max(request.turn_frames, 1), 1));
+}
+
+/// The page written with a spin: the frames played, and how to do so.
+fn spinPage(w: *std.Io.Writer, name: []const u8, step: u32, fine: u32, width: u32) std.Io.Writer.Error!void {
+    try w.print(
+        \\<!DOCTYPE html>
+        \\<html lang="en">
+        \\<head>
+        \\<meta charset="utf-8">
+        \\<meta name="viewport" content="width=device-width, initial-scale=1">
+        \\<title>{[name]s}</title>
+        \\<script src="zdepict-spin.js" defer></script>
+        \\<style>
+        \\  body {{ margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 1rem; box-sizing: border-box; background: #111; color: #ccc; font: 14px/1.6 system-ui, sans-serif; }}
+        \\  p {{ max-width: 60ch; margin: 0; }}
+        \\  zdepict-spin {{ width: min(90vw, 80vh, {[width]d}px); }}
+        \\  code {{ color: #fff; }}
+        \\</style>
+        \\</head>
+        \\<body>
+        \\<zdepict-spin src="{[name]s}-###.webp" step="{[step]d}" fine="{[fine]d}" alt="{[name]s}, drawn by zdepict"></zdepict-spin>
+        \\<p>Drag to turn it. On a page of your own:
+        \\<code>&lt;script src="zdepict-spin.js" defer&gt;&lt;/script&gt;</code> and
+        \\<code>&lt;zdepict-spin src="{[name]s}-###.webp" step="{[step]d}" fine="{[fine]d}"&gt;&lt;/zdepict-spin&gt;</code>.
+        \\The comment at the top of zdepict-spin.js lists its attributes.</p>
+        \\</body>
+        \\</html>
+        \\
+    , .{ .name = name, .step = step, .fine = fine, .width = width });
+}
 
 pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
     var options = request.options;
@@ -664,13 +776,20 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
         }
         options.box = sweep;
         var studio: Studio = .{ .gpa = gpa, .kind = request.kind, .options = options, .topology = null, .reference = &loaded };
+        // A spin's frames are at whole degrees (`spinAngles`); a movie's
+        // go evenly once around.
+        var spin_buffer: [360]u16 = undefined;
+        if (request.kind == .spin) sink.angles = spinAngles(spinStep(request), request.spin_fine, &spin_buffer);
         try sink.begin();
-        const count = @max(request.turn_frames, 1);
+        const count = if (request.kind == .spin) sink.angles.len else @max(request.turn_frames, 1);
         var done: usize = 0;
         while (done < count) {
             const n = @min(batch, count - done);
             for (0..n) |k| {
-                const angle = 360.0 * @as(f32, @floatFromInt(done + k)) / @as(f32, @floatFromInt(count));
+                const angle: f32 = if (request.kind == .spin)
+                    @floatFromInt(sink.angles[done + k])
+                else
+                    360.0 * @as(f32, @floatFromInt(done + k)) / @as(f32, @floatFromInt(count));
                 try shots.append(gpa, .{ .still = true, .turn = vec.product(zdepict.turnFromDegrees(.{ 0, angle, 0 }), request.options.turn) });
             }
             studio.develop(shots.items, workers, threads);
@@ -845,4 +964,24 @@ test "pack gives the viewer every model of an ensemble, gzipped" {
     defer result.deinit(gpa);
     try std.testing.expectEqual(@as(usize, 3), result.count);
     try std.testing.expectEqualSlices(u8, &.{ 0x1f, 0x8b }, result.frames[0..2]);
+}
+
+test "a spin's page plays its frames with the script written beside it" {
+    var buffer: [4096]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    try spinPage(&w, "4hhb", 5, 45, 720);
+    const page = w.buffered();
+    try std.testing.expect(std.mem.indexOf(u8, page, "<script src=\"zdepict-spin.js\" defer></script>") != null);
+    try std.testing.expect(std.mem.indexOf(u8, page, "<zdepict-spin src=\"4hhb-###.webp\" step=\"5\" fine=\"45\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, spin_script, "customElements.define(\"zdepict-spin\"") != null);
+}
+
+test "a spin has a frame every step, and every degree near the first view" {
+    var buffer: [360]u16 = undefined;
+    const angles = spinAngles(5, 2, &buffer);
+    try std.testing.expectEqualSlices(u16, &.{ 0, 1, 2, 5 }, angles[0..4]);
+    try std.testing.expectEqualSlices(u16, &.{ 355, 358, 359 }, angles[angles.len - 3 ..]);
+    try std.testing.expectEqual(@as(usize, 72 + 4), angles.len);
+    try std.testing.expectEqual(@as(usize, 360), spinAngles(5, 180, &buffer).len);
+    try std.testing.expectEqual(@as(usize, 72), spinAngles(5, 0, &buffer).len);
 }

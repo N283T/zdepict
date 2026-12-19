@@ -68,7 +68,8 @@ Output:
                           line
   -j, --jobs <n>          Draw this many images at once (default: one per
                           processor)
-      --format <name>     png, svg, text, html, gif, apng, mp4 or webm
+      --format <name>     png, svg, text, html, gif, apng, mp4, webm or
+                          spin
                           (default: from the output file's extension,
                           .txt for text, else png). text is the
                           characters of --look ascii, in colour when
@@ -76,7 +77,8 @@ Output:
                           self-contained viewer: drag to turn, change
                           style and look, save PNG. Without an input
                           it is an empty viewer to drop files on.
-                          gif, apng, mp4 and webm are movies (below).
+                          gif, apng, mp4 and webm are movies, and spin
+                          a turntable for a web page (below).
       --width <px>        Image width (default: 800)
       --height <px>       Image height (default: 600)
       --size <size>       Width and height at once, for print: 85mm,
@@ -494,6 +496,15 @@ Movies:
                           n frames in all (an odd number), to calm a
                           jittery simulation (default: 1, none)
       --frames <n>        Frames of a full turn (default: 72)
+      --spin-fine <deg>   With --format spin, draw a frame for every
+                          degree this far to either side of the first
+                          view (default: 45; 180 for all the turn)
+
+  --format spin --out-dir <dir> writes a turntable for a web page: the
+  frames as WebP with a transparent background (made by ffmpeg),
+  zdepict-spin.js, which plays them as a <zdepict-spin> element that
+  rocks, turns toward the pointer and turns when dragged, and a page
+  that shows it.
 
 PNG only:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
@@ -2155,6 +2166,64 @@ MP4 and WebM need `ffmpeg` on the `PATH`.
   instead, for your own encoder.
 - `-o md.html -t md.xtc md.pdb` writes a viewer that plays the trajectory
   (below).
+
+</details>
+
+## On a web page
+
+```bash
+zdepict 4hhb.cif.gz --format spin --out-dir hero --width 720 --height 720
+```
+
+`--format spin` writes a turntable for a web page into the folder: the
+frames of one turn as WebP with a transparent background, each named
+after its angle in degrees (`4hhb-000.webp` ... `4hhb-355.webp`),
+`zdepict-spin.js`, and `4hhb.html`, a page that shows them. The frames are encoded by `ffmpeg`, which has to be
+on the `PATH` with libwebp. On a page of your own:
+
+```html
+<script src="hero/zdepict-spin.js" defer></script>
+<zdepict-spin src="hero/4hhb-###.webp" step="5" fine="45" alt="Haemoglobin"></zdepict-spin>
+```
+
+The structure turns in 3D but is drawn as zdepict draws it: the element
+plays the frames. By itself it rocks to either side; with a mouse over it,
+it turns toward the pointer; a drag turns it and lets it coast. Its size is
+the element's: give it a CSS `width`.
+
+| Attribute | Effect |
+|---|---|
+| `src` | The frames; the run of `#` is the angle, padded with zeros to that many digits. |
+| `step="5"` | Degrees between frames: 360 / `--frames`. |
+| `fine="0"` | Degrees to either side of the first view with a frame for every degree (`--spin-fine`). |
+| `idle="rock"` | What it does by itself: `rock`, `turn` or `still`. |
+| `swing="30"` | Degrees to either side that it rocks; keep it within `fine`. |
+| `period="9"` | Seconds of one rock (of one turn: 40). |
+| `follow="40"` | Degrees it turns toward the pointer; `0` for none. |
+| `drag="off"` | A drag does not turn it. |
+| `alt` | What it shows, for a screen reader. |
+
+<details><summary>More on spins</summary>
+
+- Frame 1 is the view the other options give (`--rotate`, `--upright`, ...);
+  the frames turn about the picture's vertical axis, all at the scale
+  that holds the whole turn. Every drawing option applies, looks
+  included; the background stays transparent unless `--background` is
+  given.
+- A slow turn shows steps of 5 degrees, even with the frames faded into
+  each other, so the element rocks and follows the pointer within
+  `--spin-fine` (45 degrees), where there is a frame for every degree.
+  The rest of the turn, seen only while it is dragged round, has a frame
+  every 5 degrees (`--frames 72`); `--spin-fine 180` makes it all fine.
+  `--frames` has to divide 360, since frames are named after whole
+  degrees.
+- Frame 1 is fetched first and the rest once the element is in sight,
+  nearest to frame 1 first. It stops while out of sight, and rests on
+  frame 1 for those who ask for reduced motion.
+- For 4HHB at 640x640 the 144 frames (`--spin-fine 45`) are about 13 MB,
+  and at 480x480 about 8 MB. The 91 frames within 45 degrees come
+  first.
+- A spin turns a still structure: not with `--trajectory` or `--models`.
 
 </details>
 
