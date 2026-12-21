@@ -20,7 +20,7 @@ const std = @import("std");
 const zdepict = @import("zdepict");
 const cli = @import("cli.zig");
 const molecule = @import("molecule.zig");
-const ztraj = @import("ztraj-io");
+const ztraj = @import("zbiokit_traj");
 
 const gpa = @import("pages.zig").allocator;
 
