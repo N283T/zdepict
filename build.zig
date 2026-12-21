@@ -6,10 +6,15 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    const commons = b.dependency("zbiokit_commons", .{ .target = target, .optimize = optimize });
+
     const mod = b.addModule("zdepict", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zbiokit_bcif", .module = commons.module("bcif") },
+        },
     });
 
     const options = b.addOptions();
@@ -26,13 +31,17 @@ pub fn build(b: *std.Build) void {
     });
     // The library for the viewer, and the command line's options (`cli.zig`)
     // read with it, as the program reads them.
+    const wasm_commons = b.dependency("zbiokit_commons", .{ .target = wasm_target });
     const wasm_lib = b.createModule(.{
         .root_source_file = b.path("src/root.zig"),
         .target = wasm_target,
         .optimize = .ReleaseFast,
         .strip = true,
+        .imports = &.{
+            .{ .name = "zbiokit_bcif", .module = wasm_commons.module("bcif") },
+        },
     });
-    const wasm_traj = b.dependency("zbiokit_commons", .{ .target = wasm_target }).module("traj");
+    const wasm_traj = wasm_commons.module("traj");
     // Makes molecules of SMILES. It runs once for each, so it is built
     // small: every page carries it.
     const wasm_zchem = b.dependency("zchem", .{ .target = wasm_target, .optimize = .ReleaseSmall }).module("zchem");
@@ -56,9 +65,7 @@ pub fn build(b: *std.Build) void {
     wasm.entry = .disabled;
     wasm.rdynamic = true;
 
-    // Trajectory readers, for the program's movies and for the viewer.
-    // The library itself has no dependencies.
-    const commons = b.dependency("zbiokit_commons", .{ .target = target, .optimize = optimize });
+    // zchem for SMILES 2D/3D molecules.
 
     const zchem = b.dependency("zchem", .{ .target = target, .optimize = optimize });
 
