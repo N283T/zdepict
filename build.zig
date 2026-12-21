@@ -32,7 +32,7 @@ pub fn build(b: *std.Build) void {
         .optimize = .ReleaseFast,
         .strip = true,
     });
-    const wasm_ztraj = b.dependency("ztraj", .{ .target = wasm_target, .io_only = true }).module("ztraj-io");
+    const wasm_traj = b.dependency("zbiokit_commons", .{ .target = wasm_target }).module("traj");
     // Makes molecules of SMILES. It runs once for each, so it is built
     // small: every page carries it.
     const wasm_zchem = b.dependency("zchem", .{ .target = wasm_target, .optimize = .ReleaseSmall }).module("zchem");
@@ -47,7 +47,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 // The viewer reads dropped trajectory files from memory
                 // with the same readers as the program.
-                .{ .name = "ztraj-io", .module = wasm_ztraj },
+                .{ .name = "zbiokit_traj", .module = wasm_traj },
                 .{ .name = "zdepict", .module = wasm_lib },
                 .{ .name = "zchem", .module = wasm_zchem },
             },
@@ -58,7 +58,7 @@ pub fn build(b: *std.Build) void {
 
     // Trajectory readers, for the program's movies and for the viewer.
     // The library itself has no dependencies.
-    const ztraj = b.dependency("ztraj", .{ .target = target, .io_only = true });
+    const commons = b.dependency("zbiokit_commons", .{ .target = target, .optimize = optimize });
 
     const zchem = b.dependency("zchem", .{ .target = target, .optimize = optimize });
 
@@ -71,7 +71,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "zdepict", .module = mod },
                 .{ .name = "build_options", .module = options.createModule() },
-                .{ .name = "ztraj-io", .module = ztraj.module("ztraj-io") },
+                .{ .name = "zbiokit_traj", .module = commons.module("traj") },
                 .{ .name = "zchem", .module = zchem.module("zchem") },
             },
         }),
@@ -103,7 +103,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "zdepict", .module = mod },
                 .{ .name = "build_options", .module = options.createModule() },
-                .{ .name = "ztraj-io", .module = ztraj.module("ztraj-io") },
+                .{ .name = "zbiokit_traj", .module = commons.module("traj") },
                 .{ .name = "zchem", .module = zchem.module("zchem") },
             },
         }),

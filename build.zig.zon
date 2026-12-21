@@ -4,13 +4,13 @@
     .fingerprint = 0x22423818ec7032f2,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
-        .ztraj = .{
-            .url = "git+https://github.com/N283T/ztraj#a85b009d9e2c8934ba63aaafadaabe216764d4bf",
-            .hash = "ztraj-0.10.0-gW3cDAz_DwDsEXAg5SBv4cba9-36EtIpwyjAhN8wayjC",
-        },
         .zchem = .{
             .url = "git+https://github.com/N283T/zchem#570c9ceeb80938d2a703f2d831080af2ce1cb532",
             .hash = "zchem-0.2.0-QmKyItWxyADeukKgX-9fhrv9w_0nHPKSlnRicLuqin4x",
+        },
+        .zbiokit_commons = .{
+            .url = "git+https://github.com/N283T/zbiokit-commons.git?ref=v0.2.1#97beaae307af3d1dc1b18726b6126d8e0ab9b735",
+            .hash = "zbiokit_commons-0.2.1-lQwT3sfRBwCDIBSD7Iy15mL3ouvLNE1BlYNLImzQmo6j",
         },
     },
     .paths = .{

@@ -43,7 +43,7 @@
 
 const std = @import("std");
 const zdepict = @import("zdepict");
-const ztraj = @import("ztraj-io");
+const ztraj = @import("zbiokit_traj");
 const console = @import("console.zig");
 
 const Allocator = std.mem.Allocator;
