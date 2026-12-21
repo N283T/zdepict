@@ -19,10 +19,9 @@ and laid out as the lettered panels of a figure. The pictures are for
 looking at, not for measuring: shapes are simplified where that makes them
 read better.
 
-zdepict is part of ZBioKit and is written in Zig. The library has no
-dependencies; the command-line program uses
-[ztraj](https://github.com/N283T/ztraj) to read trajectories and
-[zchem](https://github.com/N283T/zchem) to give SMILES a shape.
+zdepict is part of ZBioKit and is written in Zig. It uses
+[zbiokit-commons](https://github.com/N283T/zbiokit-commons) for BinaryCIF and
+trajectory I/O and [zchem](https://github.com/N283T/zchem) to give SMILES a shape.
 
 | | | |
 |---|---|---|
