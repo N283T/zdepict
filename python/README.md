@@ -3,6 +3,12 @@
 Pictures of biomolecular structures and small molecules, drawn by
 [zdepict](https://github.com/N283T/zdepict) and shown in Jupyter and marimo.
 
+```bash
+pip install zdepict
+# With interactive notebook widget support:
+pip install "zdepict[widget]"
+```
+
 ```python
 import zdepict
 

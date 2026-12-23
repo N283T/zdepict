@@ -1,13 +1,15 @@
 name: Release
 
-# A tag push builds the binaries and publishes a GitHub Release.
-# workflow_dispatch is a rehearsal unless `publish` is set: it builds and
-# checks the commit it is started from as `release_tag` and publishes nothing.
+# A tag push builds the binaries and Python wheels, publishes wheels to PyPI,
+# and creates a GitHub Release with CLI binaries and SHA256SUMS.
+# workflow_dispatch is a rehearsal unless `publish` / `pypi_target` are set.
 #
-#   prepare   check the tag against build.zig.zon
-#     +- build     one binary per target, each drawn with once
-#          +- assets    exactly the expected files, and SHA256SUMS
-#               +- publish   GitHub Release (only step that cannot be undone)
+#   prepare   check the tag against build.zig.zon, build.zig, python/pyproject.toml
+#     +- build     one CLI binary per target, each drawn with once
+#     |    +- assets        exactly the expected CLI files, and SHA256SUMS
+#     +- wheels    one Python wheel per platform, each tested in isolation
+#          +- publish_pypi  PyPI / TestPyPI via Trusted Publishing
+#               +- publish  GitHub Release (only step that cannot be undone)
 
 on:
   push:
@@ -24,9 +26,21 @@ on:
         required: true
         default: false
         type: boolean
+      pypi_target:
+        description: "PyPI publish target for workflow_dispatch"
+        required: true
+        default: "none"
+        type: choice
+        options:
+          - none
+          - testpypi
+          - pypi
 
 permissions:
   contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 concurrency:
   group: release-${{ inputs.release_tag || github.ref_name }}
@@ -42,6 +56,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       ref: ${{ steps.version.outputs.ref }}
       publish: ${{ steps.version.outputs.publish }}
+      pypi_target: ${{ steps.version.outputs.pypi_target }}
 
     steps:
       - name: Checkout
@@ -54,13 +69,16 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.release_tag }}
           INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_PYPI_TARGET: ${{ inputs.pypi_target }}
         run: |
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
             TAG="${INPUT_TAG}"
             PUBLISH="${INPUT_PUBLISH}"
+            PYPI_TARGET="${INPUT_PYPI_TARGET}"
           else
             TAG="${GITHUB_REF_NAME}"
             PUBLISH=true
+            PYPI_TARGET=pypi
           fi
           if ! printf '%s' "${TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "release_tag must be exactly vX.Y.Z, got '${TAG}'" >&2
@@ -68,12 +86,8 @@ jobs:
           fi
           VERSION="${TAG#v}"
 
-          # A published release is built from the tag; a rehearsal from the
-          # commit the run was started from.
           if [ "${PUBLISH}" = "true" ]; then
             REF="refs/tags/${TAG}"
-            # Forced: on a tag push the checkout has already made this ref,
-            # pointing at the commit, and an annotated tag would not replace it.
             git fetch --quiet --force origin "+${REF}:${REF}" || { echo "tag ${TAG} does not exist" >&2; exit 1; }
             git checkout --quiet "${REF}"
           else
@@ -85,14 +99,25 @@ jobs:
             echo "build.zig.zon says ${ZON_VERSION}, the tag says ${VERSION}" >&2
             exit 1
           fi
+          BUILD_VERSION="$(sed -n 's/^const version = "\([^"]*\)";$/\1/p' build.zig)"
+          if [ "${BUILD_VERSION}" != "${VERSION}" ]; then
+            echo "build.zig says ${BUILD_VERSION}, the tag says ${VERSION}" >&2
+            exit 1
+          fi
+          PY_VERSION="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' python/pyproject.toml | head -n 1)"
+          if [ "${PY_VERSION}" != "${VERSION}" ]; then
+            echo "python/pyproject.toml says ${PY_VERSION}, the tag says ${VERSION}" >&2
+            exit 1
+          fi
 
           {
             echo "tag=${TAG}"
             echo "version=${VERSION}"
             echo "ref=${REF}"
             echo "publish=${PUBLISH}"
+            echo "pypi_target=${PYPI_TARGET}"
           } >> "$GITHUB_OUTPUT"
-          echo "Release ${TAG} (version ${VERSION}), ref ${REF}, publish=${PUBLISH}"
+          echo "Release ${TAG} (version ${VERSION}), ref ${REF}, publish=${PUBLISH}, pypi=${PYPI_TARGET}"
 
   build:
     name: CLI (${{ matrix.target }})
@@ -102,11 +127,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # zig_args pins what each binary is built for. Without it Zig targets
-        # the runner's own CPU and OS version, so the result would depend on
-        # the machine GitHub happened to assign. x86-64 is built for x86_64_v3
-        # (AVX2, FMA; 2013 and later), arm64 for the baseline, and macOS for
-        # 11.0 and later.
         include:
           - os: ubuntu-latest
             target: linux-x86_64
@@ -185,6 +205,109 @@ jobs:
           path: dist/zdepict-*
           if-no-files-found: error
 
+  wheels:
+    name: Wheel (${{ matrix.target }})
+    needs: [prepare]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+            zig_cpu: x86_64_v3
+          - os: ubuntu-24.04-arm
+            target: linux-aarch64
+            zig_cpu: baseline
+          - os: macos-15-intel
+            target: macos-x86_64
+            zig_cpu: x86_64_v3
+          - os: macos-latest
+            target: macos-aarch64
+            zig_cpu: baseline
+          - os: windows-latest
+            target: windows-x86_64
+            zig_cpu: x86_64_v3
+    defaults:
+      run:
+        shell: bash
+        working-directory: python
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+          cache-key: ${{ hashFiles('build.zig.zon') }}
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          python-version: "3.13"
+
+      - name: Build the wheel
+        env:
+          ZDEPICT_ZIG_CPU: ${{ matrix.zig_cpu }}
+        run: uv build --wheel
+
+      - name: The library links no C library
+        if: runner.os == 'Linux'
+        run: |
+          readelf -d src/zdepict/libzdepict.so
+          ! readelf -d src/zdepict/libzdepict.so | grep -q NEEDED
+
+      - name: Test the wheel
+        run: uv run --isolated --no-project --with dist/*.whl --with pytest --with anywidget pytest tests -v
+
+      - name: Upload the wheel
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wheel-${{ matrix.target }}
+          path: python/dist/*.whl
+          if-no-files-found: error
+
+  publish_pypi:
+    name: Publish to PyPI
+    needs: [prepare, wheels]
+    if: needs.prepare.outputs.pypi_target != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    environment:
+      name: ${{ needs.prepare.outputs.pypi_target }}
+      url: ${{ needs.prepare.outputs.pypi_target == 'pypi' && 'https://pypi.org/p/zdepict' || 'https://test.pypi.org/p/zdepict' }}
+
+    steps:
+      - name: Download wheel artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: List distributions
+        run: ls -la dist/
+
+      - name: Publish to PyPI
+        if: needs.prepare.outputs.pypi_target == 'pypi'
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: dist/
+
+      - name: Publish to TestPyPI
+        if: needs.prepare.outputs.pypi_target == 'testpypi'
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          packages-dir: dist/
+          repository-url: https://test.pypi.org/legacy/
+
   assets:
     name: Check assets and checksums
     needs: [prepare, build]
@@ -206,7 +329,6 @@ jobs:
           cd dist
           ls -la
 
-          # Exactly these five files, none missing or empty and nothing else.
           ASSETS=(
             "zdepict-${VERSION}-linux-aarch64"
             "zdepict-${VERSION}-linux-x86_64"
@@ -238,8 +360,8 @@ jobs:
 
   publish:
     name: GitHub Release
-    needs: [prepare, assets]
-    if: needs.prepare.outputs.publish == 'true'
+    needs: [prepare, assets, publish_pypi]
+    if: always() && needs.prepare.outputs.publish == 'true' && needs.assets.result == 'success' && (needs.publish_pypi.result == 'success' || needs.publish_pypi.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
