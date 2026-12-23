@@ -1,15 +1,20 @@
 name: Release
 
-# A tag push builds the binaries and Python wheels, publishes wheels to PyPI,
-# and creates a GitHub Release with CLI binaries and SHA256SUMS.
-# workflow_dispatch is a rehearsal unless `publish` / `pypi_target` are set.
+# Job graph. A tag push runs everything; workflow_dispatch runs the jobs chosen
+# with `jobs` and publishes according to `target` (see the plan step in `prepare`).
 #
-#   prepare   check the tag against build.zig.zon, build.zig, python/pyproject.toml
-#     +- build     one CLI binary per target, each drawn with once
-#     |    +- assets        exactly the expected CLI files, and SHA256SUMS
-#     +- wheels    one Python wheel per platform, each tested in isolation
-#          +- publish_pypi  PyPI / TestPyPI via Trusted Publishing
-#               +- publish  GitHub Release (only step that cannot be undone)
+#   prepare               resolve the tag, check it against the sources and main,
+#     |                   decide which jobs run and which commit they build
+#     +- build            \  one CLI binary per target, each drawn with once
+#     |    +- assets       |  exact 5 CLI files and SHA256SUMS
+#     +- wheels            |  one Python wheel per platform, each tested in isolation
+#          +- check_dists  |  verify all 5 wheels and run twine check
+#     |
+#   gate                  fails unless every selected job above succeeded
+#     +- publish_pypi     PyPI / TestPyPI via Trusted Publishing
+#     +- publish          GitHub Release
+#
+# Nothing irreversible runs before `gate` has succeeded.
 
 on:
   push:
@@ -18,23 +23,27 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (must match vX.Y.Z and the version in build.zig.zon)"
+        description: "Release tag to build/publish (must match vX.Y.Z)"
         required: true
         type: string
-      publish:
-        description: "Publish the GitHub Release (the tag must exist). Off = rehearsal"
+      target:
+        description: "Publish target: pypi = production release; testpypi = upload to TestPyPI only; none = rehearsal on this branch (tag need not exist)"
         required: true
-        default: false
-        type: boolean
-      pypi_target:
-        description: "PyPI publish target for workflow_dispatch"
-        required: true
-        default: "none"
+        default: "testpypi"
         type: choice
         options:
-          - none
           - testpypi
           - pypi
+          - none
+      jobs:
+        description: "Jobs to run (tag push always runs all; use pypi or github-release for isolated recovery)"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - pypi
+          - github-release
 
 permissions:
   contents: read
@@ -42,6 +51,7 @@ permissions:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# One release run per tag at a time; never cancel an in-progress publish.
 concurrency:
   group: release-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
@@ -54,74 +64,151 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
-      ref: ${{ steps.version.outputs.ref }}
-      publish: ${{ steps.version.outputs.publish }}
-      pypi_target: ${{ steps.version.outputs.pypi_target }}
+      ref: ${{ steps.plan.outputs.ref }}
+      python: ${{ steps.plan.outputs.python }}
+      cli: ${{ steps.plan.outputs.cli }}
+      publish_pypi: ${{ steps.plan.outputs.publish_pypi }}
+      publish_release: ${{ steps.plan.outputs.publish_release }}
+      pypi_env: ${{ steps.plan.outputs.pypi_env }}
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-
       - name: Resolve and validate release tag
         id: version
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.release_tag }}
-          INPUT_PUBLISH: ${{ inputs.publish }}
-          INPUT_PYPI_TARGET: ${{ inputs.pypi_target }}
         run: |
           if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
             TAG="${INPUT_TAG}"
-            PUBLISH="${INPUT_PUBLISH}"
-            PYPI_TARGET="${INPUT_PYPI_TARGET}"
           else
             TAG="${GITHUB_REF_NAME}"
-            PUBLISH=true
-            PYPI_TARGET=pypi
           fi
           if ! printf '%s' "${TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "release_tag must be exactly vX.Y.Z, got '${TAG}'" >&2
             exit 1
           fi
           VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Using release tag ${TAG} (version ${VERSION})"
 
-          if [ "${PUBLISH}" = "true" ]; then
-            REF="refs/tags/${TAG}"
-            git fetch --quiet --force origin "+${REF}:${REF}" || { echo "tag ${TAG} does not exist" >&2; exit 1; }
-            git checkout --quiet "${REF}"
+      - name: Decide what to build and publish
+        id: plan
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_JOBS: ${{ inputs.jobs }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          if [ "${EVENT_NAME}" = "push" ]; then
+            JOBS=all
+            TARGET=pypi
+          elif [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            JOBS="${INPUT_JOBS}"
+            TARGET="${INPUT_TARGET}"
           else
+            echo "unexpected event '${EVENT_NAME}'" >&2
+            exit 1
+          fi
+
+          case "${JOBS}" in
+            all | pypi | github-release) ;;
+            *) echo "unknown jobs '${JOBS}'" >&2; exit 1 ;;
+          esac
+          case "${TARGET}" in
+            pypi | testpypi | none) ;;
+            *) echo "unknown target '${TARGET}'" >&2; exit 1 ;;
+          esac
+
+          selected() { [ "${JOBS}" = all ] || [ "${JOBS}" = "$1" ]; }
+
+          PYTHON=false
+          CLI=false
+          PUBLISH_PYPI=false
+          PUBLISH_RELEASE=false
+
+          if selected pypi; then
+            PYTHON=true
+            if [ "${TARGET}" != none ]; then PUBLISH_PYPI=true; fi
+          fi
+          if selected github-release; then
+            CLI=true
+            if [ "${TARGET}" = pypi ]; then PUBLISH_RELEASE=true; fi
+          fi
+
+          REHEARSAL=false
+          REF="refs/tags/${TAG}"
+          if [ "${TARGET}" = none ]; then
+            REHEARSAL=true
             REF="${GITHUB_SHA}"
           fi
 
-          ZON_VERSION="$(sed -n 's/^ *\.version = "\([^"]*\)",$/\1/p' build.zig.zon)"
-          if [ "${ZON_VERSION}" != "${VERSION}" ]; then
-            echo "build.zig.zon says ${ZON_VERSION}, the tag says ${VERSION}" >&2
-            exit 1
-          fi
-          BUILD_VERSION="$(sed -n 's/^const version = "\([^"]*\)";$/\1/p' build.zig)"
-          if [ "${BUILD_VERSION}" != "${VERSION}" ]; then
-            echo "build.zig says ${BUILD_VERSION}, the tag says ${VERSION}" >&2
-            exit 1
-          fi
-          PY_VERSION="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' python/pyproject.toml | head -n 1)"
-          if [ "${PY_VERSION}" != "${VERSION}" ]; then
-            echo "python/pyproject.toml says ${PY_VERSION}, the tag says ${VERSION}" >&2
-            exit 1
+          PYPI_ENV="pypi"
+          if [ "${TARGET}" = testpypi ]; then
+            PYPI_ENV="testpypi"
           fi
 
           {
-            echo "tag=${TAG}"
-            echo "version=${VERSION}"
+            echo "rehearsal=${REHEARSAL}"
             echo "ref=${REF}"
-            echo "publish=${PUBLISH}"
-            echo "pypi_target=${PYPI_TARGET}"
-          } >> "$GITHUB_OUTPUT"
-          echo "Release ${TAG} (version ${VERSION}), ref ${REF}, publish=${PUBLISH}, pypi=${PYPI_TARGET}"
+            echo "python=${PYTHON}"
+            echo "cli=${CLI}"
+            echo "publish_pypi=${PUBLISH_PYPI}"
+            echo "publish_release=${PUBLISH_RELEASE}"
+            echo "pypi_env=${PYPI_ENV}"
+          } | tee -a "$GITHUB_OUTPUT"
+          echo "event=${EVENT_NAME} jobs=${JOBS} target=${TARGET}"
+
+      - name: Checkout the commit to build
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ steps.plan.outputs.ref }}
+          fetch-depth: 0
+
+      - name: Check the tag matches the versions in the sources
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          check() {
+            local file="$1" got="$2"
+            if [ "${got}" != "${VERSION}" ]; then
+              echo "::error::${file} says '${got}', expected '${VERSION}'"
+              exit 1
+            fi
+            echo "ok: ${file} == ${VERSION}"
+          }
+          check "build.zig.zon" "$(sed -n 's/^ *\.version = "\([^"]*\)",$/\1/p' build.zig.zon)"
+          check "build.zig" "$(sed -n 's/^const version = "\([^"]*\)";$/\1/p' build.zig)"
+          check "CITATION.cff" "$(sed -n 's/^version: "\([^"]*\)"$/\1/p' CITATION.cff)"
+          check "python/pyproject.toml" "$(sed -n 's/^version = "\([^"]*\)"$/\1/p' python/pyproject.toml | head -n 1)"
+
+      - name: Check the tagged commit is on main
+        if: steps.plan.outputs.rehearsal != 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          SHA=$(git rev-parse HEAD)
+          if ! git merge-base --is-ancestor "${SHA}" origin/main; then
+            echo "::error::${TAG} (${SHA}) is not on main; refusing to publish an unmerged commit"
+            exit 1
+          fi
+          echo "ok: ${TAG} (${SHA}) is on main"
+
+  # ---------- Phase 1: Build and check everything (no publishing) ----------
 
   build:
     name: CLI (${{ matrix.target }})
     needs: [prepare]
+    if: needs.prepare.outputs.cli == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -205,9 +292,66 @@ jobs:
           path: dist/zdepict-*
           if-no-files-found: error
 
+  assets:
+    name: Check assets and checksums
+    needs: [prepare, build]
+    if: needs.prepare.outputs.cli == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Download CLI artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: cli-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -la
+
+          ASSETS=(
+            "zdepict-${VERSION}-linux-aarch64"
+            "zdepict-${VERSION}-linux-x86_64"
+            "zdepict-${VERSION}-macos-aarch64"
+            "zdepict-${VERSION}-macos-x86_64"
+            "zdepict-${VERSION}-windows-x86_64.exe"
+          )
+          for asset in "${ASSETS[@]}"; do
+            if [ ! -s "${asset}" ]; then
+              echo "::error::missing or empty release asset: ${asset}"
+              exit 1
+            fi
+          done
+          FILES=(*)
+          if [ "${#FILES[@]}" -ne "${#ASSETS[@]}" ]; then
+            echo "::error::unexpected files next to the release assets:"
+            printf '%s\n' "${FILES[@]}" >&2
+            exit 1
+          fi
+          sha256sum "${ASSETS[@]}" > SHA256SUMS
+          if [ "$(wc -l < SHA256SUMS)" -ne "${#ASSETS[@]}" ]; then
+            echo "::error::SHA256SUMS does not have one line per asset"
+            exit 1
+          fi
+          cat SHA256SUMS
+
+      - name: Upload release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error
+
   wheels:
     name: Wheel (${{ matrix.target }})
     needs: [prepare]
+    if: needs.prepare.outputs.python == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -272,17 +416,105 @@ jobs:
           path: python/dist/*.whl
           if-no-files-found: error
 
+  check_dists:
+    name: Check distribution metadata
+    needs: [prepare, wheels]
+    if: needs.prepare.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Download wheel artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify expected 5 wheels and run twine check
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          python -m pip install "twine>=6.1"
+          ls -la dist/
+          EXPECTED=(
+            "dist/zdepict-${VERSION}-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+            "dist/zdepict-${VERSION}-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl"
+            "dist/zdepict-${VERSION}-py3-none-macosx_11_0_x86_64.whl"
+            "dist/zdepict-${VERSION}-py3-none-macosx_11_0_arm64.whl"
+            "dist/zdepict-${VERSION}-py3-none-win_amd64.whl"
+          )
+          for whl in "${EXPECTED[@]}"; do
+            if [ ! -s "${whl}" ]; then
+              echo "::error::missing or empty wheel: ${whl}"
+              exit 1
+            fi
+          done
+          twine check dist/*.whl
+
+  # ---------- Gate: nothing irreversible runs unless everything above succeeded ----------
+
+  gate:
+    name: Release gate
+    needs: [prepare, build, assets, wheels, check_dists]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Require every selected build and check to have succeeded
+        shell: bash
+        env:
+          PREPARE: ${{ needs.prepare.result }}
+          PYTHON: ${{ needs.prepare.outputs.python }}
+          CLI: ${{ needs.prepare.outputs.cli }}
+          CLI_RESULT: ${{ needs.build.result }}
+          ASSETS_RESULT: ${{ needs.assets.result }}
+          WHEELS_RESULT: ${{ needs.wheels.result }}
+          DISTS_RESULT: ${{ needs.check_dists.result }}
+        run: |
+          if [ "${PREPARE}" != success ]; then
+            echo "::error::prepare is '${PREPARE}', expected 'success'"
+            exit 1
+          fi
+
+          status=0
+          expect() {
+            local want=skipped
+            if [ "$3" = true ]; then want=success; fi
+            if [ "$2" = "${want}" ]; then
+              echo "ok: $1 is ${want}"
+            else
+              echo "::error::$1 is '$2', expected '${want}'"
+              status=1
+            fi
+          }
+
+          expect "CLI builds" "${CLI_RESULT}" "${CLI}"
+          expect "CLI assets and checksums" "${ASSETS_RESULT}" "${CLI}"
+          expect "wheels" "${WHEELS_RESULT}" "${PYTHON}"
+          expect "distribution metadata" "${DISTS_RESULT}" "${PYTHON}"
+          exit "${status}"
+
+  # ---------- Phase 2: Publish (only after the gate) ----------
+
   publish_pypi:
     name: Publish to PyPI
-    needs: [prepare, wheels]
-    if: needs.prepare.outputs.pypi_target != 'none'
+    needs: [prepare, gate]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.prepare.outputs.publish_pypi == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       id-token: write
     environment:
-      name: ${{ needs.prepare.outputs.pypi_target }}
-      url: ${{ needs.prepare.outputs.pypi_target == 'pypi' && 'https://pypi.org/p/zdepict' || 'https://test.pypi.org/p/zdepict' }}
+      name: ${{ needs.prepare.outputs.pypi_env }}
+      url: ${{ needs.prepare.outputs.pypi_env == 'pypi' && 'https://pypi.org/p/zdepict' || 'https://test.pypi.org/p/zdepict' }}
 
     steps:
       - name: Download wheel artifacts
@@ -293,75 +525,28 @@ jobs:
           merge-multiple: true
 
       - name: List distributions
-        run: ls -la dist/
+        run: |
+          set -euo pipefail
+          ls -la dist/
+          ls dist/*.whl > /dev/null
 
       - name: Publish to PyPI
-        if: needs.prepare.outputs.pypi_target == 'pypi'
+        if: needs.prepare.outputs.pypi_env == 'pypi'
         uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           packages-dir: dist/
 
       - name: Publish to TestPyPI
-        if: needs.prepare.outputs.pypi_target == 'testpypi'
+        if: needs.prepare.outputs.pypi_env == 'testpypi'
         uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           packages-dir: dist/
           repository-url: https://test.pypi.org/legacy/
 
-  assets:
-    name: Check assets and checksums
-    needs: [prepare, build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-
-    steps:
-      - name: Download CLI artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          pattern: cli-*
-          path: dist
-          merge-multiple: true
-
-      - name: Generate checksums
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          cd dist
-          ls -la
-
-          ASSETS=(
-            "zdepict-${VERSION}-linux-aarch64"
-            "zdepict-${VERSION}-linux-x86_64"
-            "zdepict-${VERSION}-macos-aarch64"
-            "zdepict-${VERSION}-macos-x86_64"
-            "zdepict-${VERSION}-windows-x86_64.exe"
-          )
-          for asset in "${ASSETS[@]}"; do
-            if [ ! -s "${asset}" ]; then
-              echo "missing or empty release asset: ${asset}" >&2
-              exit 1
-            fi
-          done
-          FILES=(*)
-          if [ "${#FILES[@]}" -ne "${#ASSETS[@]}" ]; then
-            echo "unexpected files next to the release assets:" >&2
-            printf '%s\n' "${FILES[@]}" >&2
-            exit 1
-          fi
-          sha256sum "${ASSETS[@]}" > SHA256SUMS
-          cat SHA256SUMS
-
-      - name: Upload release files
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: release-files
-          path: dist/
-          if-no-files-found: error
-
   publish:
     name: GitHub Release
-    needs: [prepare, assets, publish_pypi]
-    if: always() && needs.prepare.outputs.publish == 'true' && needs.assets.result == 'success' && (needs.publish_pypi.result == 'success' || needs.publish_pypi.result == 'skipped')
+    needs: [prepare, gate]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.prepare.outputs.publish_release == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
