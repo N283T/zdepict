@@ -66,9 +66,11 @@ class CustomBuildHook(BuildHookInterface):
         build_data["tag"] = f"py3-none-{tag}"
         if version != "editable":
             build_data["force_include"][str(library)] = f"zdepict/{library.name}"
-            notice = Path(self.root).parent / "LICENSE"
-            if notice.exists():
-                build_data["force_include"][str(notice)] = "zdepict/LICENSE"
+            repo = Path(self.root).parent
+            for filename in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+                notice = repo / filename
+                if notice.exists():
+                    build_data["force_include"][str(notice)] = f"zdepict/{filename}"
 
     def build_library(self, target: str | None, library: Path) -> None:
         repository = Path(self.root).parent
@@ -83,6 +85,8 @@ class CustomBuildHook(BuildHookInterface):
             command = [zig, "build", "lib", "-Doptimize=ReleaseFast", "--prefix", prefix]
             if target:
                 command.append(f"-Dtarget={target}")
+            if cpu := os.environ.get("ZDEPICT_ZIG_CPU"):
+                command.append(f"-Dcpu={cpu}")
             subprocess.run(command, cwd=repository, check=True)
             # Windows puts a DLL with the programs, elsewhere with the libraries.
             folder = "bin" if library.suffix == ".dll" else "lib"
