@@ -31,7 +31,8 @@
 // Between two frames the nearer one fades into the other, so a slow turn
 // does not step; shapes and meshes are drawn at the very angle. It rests on
 // angle 0 for those who ask for reduced motion, and stops while it is out of
-// sight. A mesh is drawn with WebGL 2 by zdepict-spin-3d.js, which is loaded
+// sight. Taken out of the page it lets go of all it holds, and starts anew if
+// it is put back. A mesh is drawn with WebGL 2 by zdepict-spin-3d.js, which is loaded
 // from beside this script when there is one to draw.
 (() => {
   if (customElements.get("zdepict-spin")) return;
@@ -78,6 +79,7 @@
       return img;
     };
     const back = layer("1"), front = layer("0");
+    let over = false;
 
     // Frames are fetched nearest to the first view first, once in sight.
     const images = new Map();
@@ -98,6 +100,7 @@
       const order = [...angles].sort((a, b) => Math.min(a, 360 - a) - Math.min(b, 360 - b));
       let k = 0;
       const next = () => {
+        if (over) return;
         for (let n = 0; n < 6 && k < order.length; n++) {
           const img = load(order[k++]);
           if (img) img.addEventListener("load", next, { once: true }), img.addEventListener("error", next, { once: true });
@@ -131,14 +134,21 @@
         front.style.opacity = t.toFixed(3);
       } else front.style.opacity = "0";
     };
-    return { show, ready: loadAll, rest: () => {} };
+    const gone = () => {
+      over = true;
+      back.remove();
+      front.remove();
+    };
+    return { show, ready: loadAll, rest: () => {}, gone };
   };
 
   // The shapes or the mesh of `el`, drawn as they are read: from the script
   // `inside` it, or else from its `src`.
   const drawn = (el, inside, angleNow) => {
-    let made = null, seen = false;
+    let made = null, seen = false, over = false;
     const show = (deg) => { if (made) made.show(deg); };
+    // Also at its new size, though nothing turns it.
+    const resized = new ResizeObserver(() => { if (seen) show(angleNow()); });
     const read = async () => {
       if (inside && inside.type === "application/json") return shapes(el, JSON.parse(inside.textContent));
       let bytes;
@@ -161,16 +171,24 @@
       return shapes(el, JSON.parse(new TextDecoder().decode(bytes)));
     };
     read().then((one) => {
+      // Taken out of the page while it was read.
+      if (over) return one.gone();
       made = one;
       if (!el.style.aspectRatio) el.style.aspectRatio = `${one.size[0]} / ${one.size[1]}`;
-      // Also at its new size, though nothing turns it.
-      new ResizeObserver(() => { if (seen) show(angleNow()); }).observe(el);
+      resized.observe(el);
       if (seen) show(angleNow());
     }).catch((error) => console.error("zdepict-spin:", error));
     return {
       show,
       ready: () => { seen = true; },
       rest: () => { seen = false; if (made && made.rest) made.rest(); },
+      gone: () => {
+        over = true;
+        seen = false;
+        resized.disconnect();
+        if (made) made.gone();
+        made = null;
+      },
     };
   };
 
@@ -182,7 +200,7 @@
     const canvas = document.createElement("canvas");
     Object.assign(canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
     el.append(canvas);
-    return { size: file.size, show: painter(canvas, canvas.getContext("2d"), file) };
+    return { size: file.size, show: painter(canvas, canvas.getContext("2d"), file), gone: () => canvas.remove() };
   };
 
   const RIBBON = 0, TUBE = 1, INK = 2, BALL = 3;
@@ -342,17 +360,19 @@
 
   class ZdepictSpin extends HTMLElement {
     connectedCallback() {
-      if (this._ready) return;
-      this._ready = true;
+      // Only moved within the page: it goes on as it was.
+      if (this._leave) return;
+      // Ends every listener below when it leaves the page.
+      const leaving = new AbortController(), { signal } = leaving;
       this.setAttribute("role", "img");
       if (this.hasAttribute("alt")) this.setAttribute("aria-label", this.getAttribute("alt"));
       Object.assign(this.style, { position: "relative", display: this.style.display || "block", touchAction: "pan-y", userSelect: "none" });
       let angle = 0;
-      // What draws: `show(degrees)`, `ready()` when it comes in sight and
-      // `rest()` when it goes out of it.
+      // What draws: `show(degrees)`, `ready()` when it comes in sight,
+      // `rest()` when it goes out of it and `gone()` when it is over.
       const inside = this.querySelector('script[type="application/json"], script[type="application/octet-stream"]');
       const shaped = inside || !(this.getAttribute("src") || "").includes("#");
-      const { show, ready, rest } = shaped ? drawn(this, inside, () => angle) : frames(this);
+      const { show, ready, rest, gone } = shaped ? drawn(this, inside, () => angle) : frames(this);
 
       const still = matchMedia("(prefers-reduced-motion: reduce)");
       const idle = this.getAttribute("idle") || "rock";
@@ -377,8 +397,8 @@
         drag.x = e.clientX;
         drag.t = e.timeStamp;
         wake();
-      });
-      this.addEventListener("pointerleave", () => { pointer = null; });
+      }, { signal });
+      this.addEventListener("pointerleave", () => { pointer = null; }, { signal });
       if (canDrag) {
         this.style.cursor = "grab";
         this.addEventListener("pointerdown", (e) => {
@@ -386,10 +406,10 @@
           velocity = 0;
           this.style.cursor = "grabbing";
           this.setPointerCapture(e.pointerId);
-        });
+        }, { signal });
         const release = () => { drag = null; this.style.cursor = "grab"; };
-        this.addEventListener("pointerup", release);
-        this.addEventListener("pointercancel", release);
+        this.addEventListener("pointerup", release, { signal });
+        this.addEventListener("pointercancel", release, { signal });
       }
 
       const tick = (now) => {
@@ -417,13 +437,27 @@
       const wake = () => {
         if (!frame && seen) frame = requestAnimationFrame(tick);
       };
-      this.addEventListener("pointerenter", wake);
-      still.addEventListener?.("change", wake);
-      document.addEventListener("visibilitychange", () => { last = 0; wake(); });
-      new IntersectionObserver((entries) => {
+      this.addEventListener("pointerenter", wake, { signal });
+      still.addEventListener?.("change", wake, { signal });
+      document.addEventListener("visibilitychange", () => { last = 0; wake(); }, { signal });
+      const sight = new IntersectionObserver((entries) => {
         seen = entries.some((e) => e.isIntersecting);
         if (seen) { ready(); last = 0; wake(); } else rest();
-      }).observe(this);
+      });
+      sight.observe(this);
+      this._leave = () => {
+        this._leave = null;
+        seen = false;
+        cancelAnimationFrame(frame);
+        leaving.abort();
+        sight.disconnect();
+        gone();
+      };
+    }
+
+    disconnectedCallback() {
+      // An element that is moved is put back at once.
+      queueMicrotask(() => { if (!this.isConnected && this._leave) this._leave(); });
     }
   }
   customElements.define("zdepict-spin", ZdepictSpin);
