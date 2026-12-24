@@ -1,0 +1,3 @@
+# Compiled into the program, which reads the rows by their line feeds.
+src/dictionary_common.txt text eol=lf
+src/dictionary.bin binary
