@@ -49,7 +49,7 @@ const ball_stick_radius: f32 = 0.15;
 const ball_radius: f32 = 0.42;
 /// Radius of a single bond's stick among the ligands.
 const ligand_stick_radius: f32 = 0.22;
-const tube_sides = 12;
+pub const tube_sides = 12;
 
 const Ring = struct {
     center: Vec3,

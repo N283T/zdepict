@@ -68,8 +68,8 @@ Output:
                           line
   -j, --jobs <n>          Draw this many images at once (default: one per
                           processor)
-      --format <name>     png, svg, text, html, gif, apng, mp4, webm or
-                          spin
+      --format <name>     png, svg, text, html, gif, apng, mp4, webm,
+                          spin, spin-svg or spin-3d
                           (default: from the output file's extension,
                           .txt for text, else png). text is the
                           characters of --look ascii, in colour when
@@ -77,8 +77,9 @@ Output:
                           self-contained viewer: drag to turn, change
                           style and look, save PNG. Without an input
                           it is an empty viewer to drop files on.
-                          gif, apng, mp4 and webm are movies, and spin
-                          a turntable for a web page (below).
+                          gif, apng, mp4 and webm are movies, and
+                          spin, spin-svg and spin-3d turntables for a
+                          web page (below).
       --width <px>        Image width (default: 800)
       --height <px>       Image height (default: 600)
       --size <size>       Width and height at once, for print: 85mm,
@@ -504,7 +505,13 @@ Movies:
   frames as WebP with a transparent background (made by ffmpeg),
   zdepict-spin.js, which plays them as a <zdepict-spin> element that
   rocks, turns toward the pointer and turns when dragged, and a page
-  that shows it.
+  that shows it. --format spin-svg writes the shapes of an SVG in place
+  of the frames, for the element to paint: a far smaller file, sharp at
+  any size and without steps, that looks as an SVG does. It has no
+  looks, surfaces or labels, and needs no ffmpeg. --format spin-3d writes
+  the solid geometry, which the element draws with WebGL as the HTML
+  viewer draws its moving view: shaded, in every look but pixel and
+  ascii, surfaces and glass included.
 
 PNG only:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
@@ -2206,7 +2213,7 @@ the element's: give it a CSS `width`.
 
 | Attribute | Effect |
 |---|---|
-| `src` | The frames; the run of `#` is the angle, padded with zeros to that many digits. |
+| `src` | The frames; the run of `#` is the angle, padded with zeros to that many digits. Without a `#`, the file of shapes or the mesh (below). |
 | `step="5"` | Degrees between frames: 360 / `--frames`. |
 | `fine="0"` | Degrees to either side of the first view with a frame for every degree (`--spin-fine`). |
 | `idle="rock"` | What it does by itself: `rock`, `turn` or `still`. |
@@ -2215,6 +2222,56 @@ the element's: give it a CSS `width`.
 | `follow="40"` | Degrees it turns toward the pointer; `0` for none. |
 | `drag="off"` | A drag does not turn it. |
 | `alt` | What it shows, for a screen reader. |
+
+### As sharp as an SVG
+
+```bash
+zdepict 4hhb.cif.gz --format spin-svg --out-dir hero --width 720 --height 720
+```
+
+`--format spin-svg` writes no frames but the shapes an SVG is painted from,
+in 3D, as `4hhb.json`; the same element paints them at whatever angle it is
+at:
+
+```html
+<script src="hero/zdepict-spin.js" defer></script>
+<zdepict-spin src="hero/4hhb.json" alt="Haemoglobin"></zdepict-spin>
+```
+
+It is sharp at any size and on any screen, turns without steps, and is
+small: for 4HHB about 80 kB as a web server sends it (gzip), where the
+frames are 13 MB. `ffmpeg` is not needed. It looks as `--format svg` does:
+flat ribbons, no shading or shadows. For those, a look, a surface or
+see-through glass use `--format spin-3d`. `step` and `fine` do nothing
+here, nor do `--frames` and `--spin-fine`.
+
+### As solid as the viewer
+
+```bash
+zdepict 4hhb.cif.gz --format spin-3d --out-dir hero --width 720 --height 720
+```
+
+`--format spin-3d` writes the geometry itself, as `4hhb.mesh`, and the same
+element draws it with WebGL, with the painter the [HTML viewer](viewer.md)
+moves with, but without the viewer, its controls or its WebAssembly:
+
+```html
+<script src="hero/zdepict-spin.js" defer></script>
+<zdepict-spin src="hero/4hhb.mesh" alt="Haemoglobin"></zdepict-spin>
+```
+
+It has the thickness, shading, shadows and outlines of a PNG, in the look
+asked for, turns without steps and is sharp at any size. Surfaces and
+`--see-through` work too. `zdepict-spin.js` loads `zdepict-spin-3d.js` from
+beside itself when there is a mesh to draw: keep the two together.
+
+| | `spin` | `spin-svg` | `spin-3d` |
+|---|---|---|---|
+| Looks like | the PNG, exactly | the SVG | the PNG, nearly |
+| 4HHB, as sent | 13 MB | 80 kB | 320 kB |
+| 1CRN, as sent | | 6 kB | 35 kB |
+| Script, as sent | 7 kB | 7 kB | 29 kB |
+| Needs | `ffmpeg`, to write it | | WebGL 2 in the browser |
 
 <details><summary>More on spins</summary>
 
@@ -2237,6 +2294,26 @@ the element's: give it a CSS `width`.
   and at 480x480 about 8 MB. The 91 frames within 45 degrees come
   first.
 - A spin turns a still structure: not with `--trajectory` or `--models`.
+- The page written with a `spin-svg` holds a copy of the shapes, so that it
+  shows them when opened as a file: a browser loads no JSON there. On a
+  page of your own they can be inside the element too, in a
+  `<script type="application/json">`, in place of `src`.
+- The shapes of a `spin-svg` are painted anew for every picture. The more
+  there are the more work that is: atoms as `--style atoms`, `sticks` or
+  `balls` are thousands even for a small protein.
+- A `spin-3d` has no `pixel` and `ascii` looks, no glass in the `sticker`
+  look, and not `--fill`, `--glow`, `--saturation`, `--dots-angle` and
+  `--hatch-lines`: zdepict says so and writes nothing.
+- The mesh is gzipped already, so a web server need not be. A surface is
+  larger than a cartoon: that of 4HHB is 660 kB, and as glass over a
+  cartoon 1 MB. Its page holds a copy, as that of a `spin-svg` does: on a
+  page of your own, base64 in a `<script type="application/octet-stream">`.
+- Where the graphics processor cannot keep up, a `spin-3d` takes fewer
+  samples and then fewer pixels. Six of them at most keep their WebGL
+  context; past that, those out of sight give theirs up and are set up
+  again when they come back.
+- A `spin-svg` draws the heavier outline around the whole, where an SVG
+  draws it around each chain.
 
 </details>
 

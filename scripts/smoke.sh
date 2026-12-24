@@ -66,6 +66,23 @@ if command -v ffmpeg > /dev/null && ffmpeg -hide_banner -encoders 2> /dev/null |
     grep -q 'customElements.define("zdepict-spin"' "$out/spin/zdepict-spin.js" || { echo "spin has no player" >&2; exit 1; }
     grep -q 'src="1crn-###.webp" step="30" fine="2"' "$out/spin/1crn.html" || { echo "spin page plays no frames" >&2; exit 1; }
 fi
+# The same from the shapes of an SVG, which needs no ffmpeg.
+"$bin" "$in" --format spin-svg --width 120 --height 120 --out-dir "$out/vector"
+grep -q '^{"zdepict":1,"size":\[120,120\]' "$out/vector/1crn.json" || { echo "--format spin-svg wrote no shapes" >&2; exit 1; }
+grep -q '<script type="application/json">' "$out/vector/1crn.html" && [ -s "$out/vector/zdepict-spin.js" ] || { echo "spin-svg has no page" >&2; exit 1; }
+"$bin" "$in" --format spin-svg --width 120 --height 120 --out-dir "$out/vector2"
+cmp "$out/vector/1crn.html" "$out/vector2/1crn.html" || { echo "--format spin-svg is not deterministic" >&2; exit 1; }
+if "$bin" "$in" --format spin-svg --style surface --out-dir "$out/vector3" 2> /dev/null; then echo "--format spin-svg took a surface" >&2; exit 1; fi
+if "$bin" "$in" --format spin-svg --look sticker --out-dir "$out/vector3" 2> /dev/null; then echo "--format spin-svg took a look" >&2; exit 1; fi
+# And from the solid geometry, drawn with WebGL.
+"$bin" "$in" --format spin-3d --width 120 --height 120 --out-dir "$out/solid"
+gzip -dc "$out/solid/1crn.mesh" | head -n 1 | grep -q '^{"zdepict":1,"solid":1,"size":\[120,120\]' || { echo "--format spin-3d wrote no mesh" >&2; exit 1; }
+grep -q '<script type="application/octet-stream">' "$out/solid/1crn.html" && grep -q 'zdepictSolid = ' "$out/solid/zdepict-spin-3d.js" && [ -s "$out/solid/zdepict-spin.js" ] || { echo "spin-3d has no page" >&2; exit 1; }
+"$bin" "$in" --format spin-3d --width 120 --height 120 --out-dir "$out/solid2"
+cmp "$out/solid/1crn.html" "$out/solid2/1crn.html" || { echo "--format spin-3d is not deterministic" >&2; exit 1; }
+"$bin" "$in" --format spin-3d --style surface --see-through 0.5 --within cartoon --out-dir "$out/solid2"
+if "$bin" "$in" --format spin-3d --look pixel --out-dir "$out/solid3" 2> /dev/null; then echo "--format spin-3d took the pixel look" >&2; exit 1; fi
+if "$bin" "$in" --format spin-3d --fill 2 --out-dir "$out/solid3" 2> /dev/null; then echo "--format spin-3d took --fill" >&2; exit 1; fi
 # The assistant's server, as far as it goes without a browser.
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}}' \
     '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | "$bin" mcp > "$out/mcp.txt"

@@ -38,12 +38,18 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
    `src/viewer/viewer.html`, put together by `src/html.zig`. The page runs
    the renderer in a worker. While the view moves it draws the geometry the
    renderer recorded (`src/mesh.zig`) with WebGL 2, in shaders that follow
-   `src/paint.zig`, and falls back to a small draft from the renderer.
+   `src/paint.zig` (`src/viewer/gl.js`), and falls back to a small draft
+   from the renderer.
 8. Movies are `src/movie.zig`, part of the program and not of the library:
    it reads frames with ztraj, superposes them (`src/fit.zig`), draws them on
    all processors and passes them to `src/gif.zig`, the APNG writer in
    `src/png.zig`, or `ffmpeg`. The viewer has no files to open, so it hands
    ztraj's XTC, TRR and DCD readers the bytes it was given (`src/wasm.zig`).
+9. The turntables that a web page draws are played by
+   `src/spin/zdepict-spin.js`. `spin-svg` gives it the primitives of
+   `src/scene.zig` (`src/shapes.zig`), which it paints as `src/svg.zig`
+   does; `spin-3d` the geometry of `src/mesh.zig` (`src/meshfile.zig`),
+   which `src/spin/solid.js` reads and the viewer's `gl.js` draws.
 
 ## Limits
 

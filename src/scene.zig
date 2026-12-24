@@ -62,6 +62,26 @@ pub const Prim = struct {
     /// as `bodyOf` numbers them. The SVG draws heavier lines between
     /// bodies than within one.
     body: u32 = 0,
+    // What `shapes.zig` needs to paint the primitive from another angle.
+    /// The z of each of `points`.
+    depths: [4]f32 = @splat(0),
+    /// The normal of a ribbon's face; for a helix, the one that points
+    /// away from its axis.
+    normal: Vec3 = .{ 0, 0, 1 },
+    /// Whether the face is darker where `normal` points away from the
+    /// reader: the inside of a helix.
+    lined: bool = false,
+    /// The middle of the segment whose depth, and not its own, the
+    /// primitive is painted at: just under it for a tube's cap, just over
+    /// it for ink.
+    anchor: ?Vec3 = null,
+
+    fn place(self: *Prim, corners: []const Vec3) void {
+        for (corners, self.points[0..corners.len], self.depths[0..corners.len]) |p, *point, *depth| {
+            point.* = .{ p[0], p[1] };
+            depth.* = p[2];
+        }
+    }
 };
 
 /// The body of an atom: its chain for a polymer atom (the chain's
@@ -95,7 +115,18 @@ const ball_radius: f32 = 0.4;
 const nucleic_width: f32 = 1.3;
 pub const protein_break: f32 = 4.5;
 pub const nucleic_break: f32 = 8.5;
-const light: Vec3 = .{ -0.35, 0.50, 0.79 };
+/// Where the light on the ribbons comes from, and how dark they are where
+/// it grazes them and on the inside of a helix.
+pub const light: Vec3 = .{ -0.35, 0.50, 0.79 };
+pub const grazed: f32 = 0.74;
+pub const inside: f32 = 0.74;
+/// How far under its segment a cap is painted, and ink over it.
+pub const cap_under: f32 = 0.01;
+pub const ink_over: f32 = 0.01;
+/// How far the farthest things fade toward the paper, and their ink of
+/// that.
+pub const fog_strength: f32 = 0.55;
+pub const ink_fog: f32 = 0.85;
 
 const Builder = struct {
     gpa: Allocator,
@@ -118,28 +149,28 @@ const Builder = struct {
 
     fn ball(self: *Builder, p: Vec3, radius: f32, base: Rgb) Allocator.Error!void {
         var prim: Prim = .{ .kind = .ball, .z = p[2], .strip = self.strip(), .index = 0, .size = radius, .base = base };
-        prim.points[0] = .{ p[0], p[1] };
+        prim.place(&.{p});
         try self.add(prim);
     }
 
     /// Rounded end of a tube, painted just under the segment it finishes.
-    fn cap(self: *Builder, p: Vec3, radius: f32, base: Rgb, z: f32) Allocator.Error!void {
-        var prim: Prim = .{ .kind = .ball, .z = z - 0.01, .strip = self.strip(), .index = 0, .size = radius, .base = base };
-        prim.points[0] = .{ p[0], p[1] };
+    fn cap(self: *Builder, p: Vec3, radius: f32, base: Rgb, middle: Vec3) Allocator.Error!void {
+        var prim: Prim = .{ .kind = .ball, .z = middle[2] - cap_under, .strip = self.strip(), .index = 0, .size = radius, .base = base, .anchor = middle };
+        prim.place(&.{p});
         try self.add(prim);
     }
 
     fn stick(self: *Builder, a: Vec3, b: Vec3, width: f32, base: Rgb) Allocator.Error!void {
         var prim: Prim = .{ .kind = .tube, .z = 0.5 * (a[2] + b[2]), .strip = self.strip(), .index = 0, .size = width, .base = base };
-        prim.points[0] = .{ a[0], a[1] };
-        prim.points[1] = .{ b[0], b[1] };
+        prim.place(&.{ a, b });
         try self.add(prim);
     }
 
-    fn inkLine(self: *Builder, a: Vec3, b: Vec3, z: f32) Allocator.Error!void {
-        var prim: Prim = .{ .kind = .ink, .z = z, .strip = self.strip(), .index = 0, .base = style.ink };
-        prim.points[0] = .{ a[0], a[1] };
-        prim.points[1] = .{ b[0], b[1] };
+    /// A line of ink just above the segment that has its middle at
+    /// `middle`.
+    fn inkLine(self: *Builder, a: Vec3, b: Vec3, middle: Vec3) Allocator.Error!void {
+        var prim: Prim = .{ .kind = .ink, .z = middle[2] + ink_over, .strip = self.strip(), .index = 0, .base = style.ink, .anchor = middle };
+        prim.place(&.{ a, b });
         try self.add(prim);
     }
 };
@@ -701,8 +732,7 @@ const PieceDrawer = struct {
                         .size = 2 * helix_cylinder_radius,
                         .base = p.color[r],
                     };
-                    prim.points[0] = .{ from[0], from[1] };
-                    prim.points[1] = .{ to[0], to[1] };
+                    prim.place(&.{ from, to });
                     try b.add(prim);
                 }
             }
@@ -710,6 +740,7 @@ const PieceDrawer = struct {
         for (path.segments, 0..) |segment, s| {
             const a = path.pos[s];
             const c = path.pos[s + 1];
+            const middle = vec.lerp(a, c, 0.5);
             const z = 0.5 * (a[2] + c[2]);
             const base = p.color[segment.residue];
             if (self.putty) |range| {
@@ -721,13 +752,12 @@ const PieceDrawer = struct {
             if (segment.ss == .coil or (segment.ss == .helix and self.helix == .cylinder)) {
                 // A coil that starts or ends the piece gets a rounded,
                 // outlined end; the tube is outlined along its sides only.
-                if (s == 0 and !p.open_start) try b.cap(a, 0.5 * width, base, z);
-                if (s + 1 == path.segments.len) try b.cap(c, 0.5 * width, base, z);
+                if (s == 0 and !p.open_start) try b.cap(a, 0.5 * width, base, middle);
+                if (s + 1 == path.segments.len) try b.cap(c, 0.5 * width, base, middle);
                 previous_run = null;
                 previous_arrow = false;
                 var prim: Prim = .{ .kind = .tube, .z = z, .strip = strip, .index = @intCast(s), .size = width, .base = base };
-                prim.points[0] = .{ a[0], a[1] };
-                prim.points[1] = .{ c[0], c[1] };
+                prim.place(&.{ a, c });
                 try b.add(prim);
                 continue;
             }
@@ -741,31 +771,33 @@ const PieceDrawer = struct {
             // the inside of the ribbon and is drawn darker.
             var normal = vec.normalizeOr(vec.add(path.normal[s], path.normal[s + 1]), .{ 0, 0, 1 });
             var shade: f32 = 1;
+            var lined = false;
             const r = segment.residue;
             if (segment.ss == .helix and r > 0 and r + 1 < p.trace.len) {
                 const outward = vec.sub(vec.scale(p.trace[r], 2), vec.add(p.trace[r - 1], p.trace[r + 1]));
                 if (vec.dot(normal, outward) < 0) normal = vec.scale(normal, -1);
-                if (normal[2] < 0) shade = 0.74;
+                if (normal[2] < 0) shade = inside;
+                lined = true;
             }
+            const outer = normal;
             if (normal[2] < 0) normal = vec.scale(normal, -1);
-            shade *= 0.74 + 0.26 * @max(vec.dot(normal, vec.normalizeOr(light, light)), 0);
+            shade *= grazed + (1 - grazed) * @max(vec.dot(normal, vec.normalizeOr(light, light)), 0);
 
-            var prim: Prim = .{ .kind = .ribbon, .z = z, .strip = strip, .index = @intCast(s), .base = base, .shade = shade };
-            prim.points = .{ .{ l0[0], l0[1] }, .{ r0[0], r0[1] }, .{ r1[0], r1[1] }, .{ l1[0], l1[1] } };
+            var prim: Prim = .{ .kind = .ribbon, .z = z, .strip = strip, .index = @intCast(s), .base = base, .shade = shade, .normal = outer, .lined = lined };
+            prim.place(&.{ l0, r0, r1, l1 });
             try b.add(prim);
 
             // Ink that is not a side of the ribbon sits just above its face.
-            const above = z + 0.01;
             if (previous_run == null or previous_run.? != segment.run) {
-                try b.inkLine(l0, r0, above);
+                try b.inkLine(l0, r0, middle);
             } else if (segment.in_arrow and !previous_arrow) {
                 const shaft = self.params.strand_half_width;
-                try b.inkLine(l0, vec.sub(a, vec.scale(path.side[s], shaft)), above);
-                try b.inkLine(r0, vec.add(a, vec.scale(path.side[s], shaft)), above);
+                try b.inkLine(l0, vec.sub(a, vec.scale(path.side[s], shaft)), middle);
+                try b.inkLine(r0, vec.add(a, vec.scale(path.side[s], shaft)), middle);
             }
             const next_same = s + 1 < path.segments.len and path.segments[s + 1].ss != .coil and
                 path.segments[s + 1].run == segment.run;
-            if (!next_same and segment.w1 > 0.05) try b.inkLine(l1, r1, above);
+            if (!next_same and segment.w1 > 0.05) try b.inkLine(l1, r1, middle);
 
             previous_run = segment.run;
             previous_arrow = segment.in_arrow;
@@ -1016,7 +1048,7 @@ fn drawPass(
                     .base = colors[owner],
                     .shade = if (vec.dot(normal, sun) > 0.3) 1.0 else 0.8,
                 };
-                for (quad, &prim.points) |corner, *point| point.* = .{ places[corner][0], places[corner][1] };
+                prim.place(&.{ places[quad[0]], places[quad[1]], places[quad[2]], places[quad[3]] });
                 try b.add(prim);
             }
             var it = edges.iterator();
@@ -1026,7 +1058,7 @@ fn drawPass(
                 if (side.back == 0 and !side.mixed) continue;
                 const from = places[@intCast(entry.key_ptr.* >> 32)];
                 const to = places[@intCast(entry.key_ptr.* & 0xffffffff)];
-                try b.inkLine(from, to, @max(from[2], to[2]) + 0.05);
+                try b.inkLine(from, to, .{ 0, 0, @max(from[2], to[2]) + 0.05 - ink_over });
             }
         },
         .atoms, .sticks, .balls => {
@@ -1212,7 +1244,6 @@ fn finish(scene: *Scene) void {
     // shade are quantised, so neighbouring faces share a colour and the
     // painter can merge them.
     const fog_levels = 6;
-    const fog_strength: f32 = 0.55;
     const range = z_max - z_min;
     for (scene.prims) |*prim| {
         const nearness: f32 = if (range > 1e-3) (prim.z - z_min) / range else 1;
@@ -1220,7 +1251,7 @@ fn finish(scene: *Scene) void {
         const fog = fog_strength * (1 - level);
         const shade = @round(prim.shade * 10) / 10;
         prim.color = style.mix(style.scaled(prim.base, shade), .{ 255, 255, 255 }, fog);
-        prim.ink = style.mix(style.ink, .{ 255, 255, 255 }, fog * 0.85);
+        prim.ink = style.mix(style.ink, .{ 255, 255, 255 }, fog * ink_fog);
     }
 }
 
@@ -1302,4 +1333,62 @@ test "a chain is cut into runs of one style that meet their neighbours without a
         .{ .first = 4, .last = 5, .lead = true },
         .{ .first = 6, .last = 6 },
     }, try spans(arena, chain, 0, .{ .styles = &by_chain, .chosen = .cartoon }));
+}
+
+test "a scene turned is the scene of the turned view" {
+    // What a vector spin rests on (`shapes.zig`): the corners, the depths
+    // and the shades of the shapes at an angle follow from those at none.
+    // (Without its guides a chain's first ribbon would lie as it is seen.)
+    const gpa = std.testing.allocator;
+    var residues: [24]structure.Residue = undefined;
+    for (&residues, 0..) |*residue, i| {
+        const t: f32 = @floatFromInt(i);
+        // A helix, a loop, a strand and an end with a cap.
+        const pos: Vec3 = if (i < 12)
+            .{ 2.3 * @cos(1.745 * t), 1.5 * t, 2.3 * @sin(1.745 * t) }
+        else
+            .{ 3.3 * (t - 11), 17, if (i % 2 == 0) 0.9 else -0.9 };
+        residue.* = .{ .seq = @intCast(i + 1), .kind = .protein, .trace = pos, .guide = vec.add(pos, .{ 0, 0, 1.2 }), .ss = if (i < 11) .helix else if (i > 14 and i < 21) .strand else .coil };
+    }
+    var chains = [_]structure.Chain{.{ .asym = "A", .entity = 0, .ordinal = 0, .residues = &residues }};
+    var s: structure.Structure = .{ .arena = std.heap.ArenaAllocator.init(gpa) };
+    defer s.deinit();
+    s.chains = &chains;
+    var still = try build(gpa, &s, .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity }, .{ .style = .cartoon });
+    defer still.deinit(gpa);
+    const turn: vec.Mat3 = .{ .{ @cos(0.7), 0, @sin(0.7) }, .{ 0, 1, 0 }, .{ -@sin(0.7), 0, @cos(0.7) } };
+    var turned = try build(gpa, &s, .{ .center = .{ 0, 0, 0 }, .rotation = turn }, .{ .style = .cartoon });
+    defer turned.deinit(gpa);
+
+    try std.testing.expectEqual(still.prims.len, turned.prims.len);
+    const sun = vec.normalizeOr(light, light);
+    var seen: std.EnumSet(Kind) = .{};
+    var lined: usize = 0;
+    for (still.prims, turned.prims) |a, b| {
+        try std.testing.expectEqual(a.kind, b.kind);
+        seen.insert(a.kind);
+        const count: usize = switch (a.kind) {
+            .ribbon, .face => 4,
+            .tube, .ink => 2,
+            .ball => 1,
+        };
+        var middle: f32 = 0;
+        for (0..count) |i| {
+            const p = vec.apply(turn, .{ a.points[i][0], a.points[i][1], a.depths[i] });
+            try std.testing.expectApproxEqAbs(p[0], b.points[i][0], 1e-3);
+            try std.testing.expectApproxEqAbs(p[1], b.points[i][1], 1e-3);
+            try std.testing.expectApproxEqAbs(p[2], b.depths[i], 1e-3);
+            middle += p[2] / @as(f32, @floatFromInt(count));
+        }
+        if (a.anchor) |at| middle = vec.apply(turn, at)[2] + if (a.kind == .ink) ink_over else -cap_under;
+        try std.testing.expectApproxEqAbs(middle, b.z, 1e-3);
+        if (a.kind != .ribbon) continue;
+        const normal = vec.apply(turn, a.normal);
+        var shade = grazed + (1 - grazed) * @max(vec.dot(normal, sun) * @as(f32, if (normal[2] < 0) -1 else 1), 0);
+        if (a.lined) lined += 1;
+        if (a.lined and normal[2] < 0) shade *= inside;
+        try std.testing.expectApproxEqAbs(shade, b.shade, 1e-3);
+    }
+    for ([_]Kind{ .ribbon, .tube, .ink, .ball }) |kind| try std.testing.expect(seen.contains(kind));
+    try std.testing.expect(lined > 0);
 }
