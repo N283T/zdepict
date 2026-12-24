@@ -509,10 +509,12 @@ Movies:
 PNG only:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
                           blueprint, chalk, neon, cyber, sticker,
-                          silhouette, pixel or ascii (default: auto;
-                          toon for cartoons, flat otherwise). sticker
-                          adds a white border around the whole shape;
-                          silhouette is flat shapes. These two apply
+                          silhouette, cutout, pixel or ascii (default:
+                          auto; toon for cartoons, flat otherwise).
+                          sticker adds a white border around the whole
+                          shape; silhouette is flat shapes; cutout is cut
+                          paper, a clear gap where one part passes in
+                          front of another. These three apply
                           to SVG too. ascii is characters: a ramp of
                           them for tone and - _ / | \ for edges, set
                           in Noto Sans Mono in a PNG and as rows of
@@ -520,8 +522,9 @@ PNG only:
       --ascii-columns <n> Columns of characters of the ascii look
                           (default: one for every 8 pixels of the
                           width; the rows follow from the height)
-      --outline <px>      Ink width; 0 for none (default: the look's own,
-                          1.4 for most)
+      --outline <px>      Ink width, and of cutout the width of the gaps;
+                          0 for none (default: the look's own, 1.4 for
+                          most)
       --outline-color <hex>
                           Colour of the outline in every look, untinted
                           (default: the look's own ink, tinted as
@@ -1549,11 +1552,12 @@ The panels are in the order given, filling rows from the left.
 | `pixel` | Pixel art, large square pixels and 28 colours. |
 | `sticker` | A die-cut sticker inside a white border, for slides and icons. |
 | `silhouette` | Flat shapes, each its plain colour with ink around it. |
+| `cutout` | Cut paper: flat colour without a line, and a clear gap where one part passes in front of another. |
 | `ascii` | Characters, as text art: a ramp of them for tone, `- _ / \| \` for edges, on dark paper. |
 
-| ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) |
-|---|---|
-| `--look sticker` | `--look silhouette --style surface -o 4hhb.svg` |
+| ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) | ![cutout](gallery/mix-cartoon-cutout.png) |
+|---|---|---|
+| `--look sticker` | `--look silhouette --style surface -o 4hhb.svg` | `--look cutout --chain-color '*=#fcf8ee' --background '#4383cb'` |
 
 A look is a preset, and these options adjust it:
 
@@ -1583,12 +1587,21 @@ many lines, and `--look soft --gloss 2` is shiny.
 - `silhouette`: every body (a chain of a surface, a stretch of chain in a
   cartoon, a ligand) is one shape, and `--color auto` is one colour a
   chain. It suits `--style surface` and `atoms` best.
-- `sticker` and `silhouette` work in SVG too. An SVG sticker puts the
+- `cutout` has no ink, shade or shadow. Where one part passes in front of
+  another, the one behind is cut away along the edge, and what is under the
+  picture shows through, so front and back are told apart even in a single
+  colour: `--chain-color '*=#fcf8ee'` on a coloured `--background`, or on a
+  page of its own colour. `--outline` is the width of the gaps and
+  `--detail` how small a step in depth is cut; scraps the gaps leave are
+  cleared away. `--color auto` is one colour a chain, and
+  `--outline-color`, `--ink-tint`, `--contrast`, `--gloss`, `--fog` and
+  `--occlusion` have nothing to act on.
+- `sticker`, `silhouette` and `cutout` work in SVG too. An SVG sticker puts the
   white border, as one path, behind the usual drawing, with a darker copy
   for a shadow (`--no-shadow` leaves it out). An SVG silhouette is one
   smooth path per body in the mean of its colours (a surface of
   haemoglobin is six paths, under 50 kB); `--outline` sets the line's
-  width.
+  width. An SVG cutout is the same without the line and the gaps.
 - `hatch`, `blueprint`, `chalk`, `neon` and `cyber` bring their own
   background. `--background` replaces it and `--background none` leaves
   it out; the glow of `neon` and `cyber` is then translucent light, made
@@ -2231,7 +2244,7 @@ the element's: give it a CSS `width`.
 
 PNG is the default because it is smaller and looks the same everywhere.
 SVG scales without loss and can be edited, but its ribbons are flat and it
-has no shading, shadows or looks, but for `sticker`, `silhouette` and
+has no shading, shadows or looks, but for `sticker`, `silhouette`, `cutout` and
 `ascii`. Text (`--format text`, or `-o` ending in `.txt`) is the characters
 of the `ascii` look.
 

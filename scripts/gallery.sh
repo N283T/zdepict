@@ -195,6 +195,7 @@ shot look-neon.png 4hhb --look neon
 shot look-cyber.png 4hhb --look cyber
 shot look-sticker.png 4hhb --look sticker
 shot look-silhouette.png 4hhb --look silhouette
+shot look-cutout.png 4hhb --look cutout
 shot look-pixel.png 4hhb --look pixel
 shot look-ascii.png 4hhb --look ascii
 
@@ -209,6 +210,7 @@ shot mix-surface-soft.png 1gfl --style surface --look soft
 shot mix-putty-sketch.png 1mbn --style putty --look sketch
 shot mix-sticks-cyber.png 1hsg --style sticks --look cyber
 shot mix-surface-ascii.png 1ubq --style surface --look ascii
+shot mix-cartoon-cutout.png 1gfl --look cutout --chain-color '*=#fcf8ee' --background '#4383cb'
 
 section "Colour" "What the colours stand for. Without \`--color\` several chains are coloured by chain and one chain as a rainbow."
 shot color-chain.png 4hhb --color chain
@@ -378,10 +380,11 @@ cell figure-same-scale.png "figure 1mbn 4hhb --panel '1gfl --look comic' --panel
 large_at 960 780 figure-views.png "$(entry 1gfl)" --views front,right,top --letters '(a)' --look soft
 cell figure-views.png "1gfl --views front,right,top --letters '(a)' --look soft"
 
-section "SVG" "Flat shapes that stay sharp at any size. The looks \`sticker\`, \`silhouette\` and \`ascii\` apply; the characters of \`ascii\` are text that can be copied."
+section "SVG" "Flat shapes that stay sharp at any size. The looks \`sticker\`, \`silhouette\`, \`cutout\` and \`ascii\` apply; the characters of \`ascii\` are text that can be copied."
 shot svg-cartoon.svg 4hhb
 shot svg-sticker.svg 1ehz --look sticker
 shot svg-silhouette.svg 4hhb --look silhouette --style surface
+shot svg-cutout.svg 1ubq --look cutout
 shot svg-ascii.svg 1crn --look ascii
 
 section "Movies" "A turn of the structure, the models of an entry, or a trajectory, as GIF, APNG, MP4 or WebM." 3

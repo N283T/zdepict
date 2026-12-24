@@ -518,10 +518,12 @@ pub const usage =
     \\PNG only:
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
     \\                          blueprint, chalk, neon, cyber, sticker,
-    \\                          silhouette, pixel or ascii (default: auto;
-    \\                          toon for cartoons, flat otherwise). sticker
-    \\                          adds a white border around the whole shape;
-    \\                          silhouette is flat shapes. These two apply
+    \\                          silhouette, cutout, pixel or ascii (default:
+    \\                          auto; toon for cartoons, flat otherwise).
+    \\                          sticker adds a white border around the whole
+    \\                          shape; silhouette is flat shapes; cutout is cut
+    \\                          paper, a clear gap where one part passes in
+    \\                          front of another. These three apply
     \\                          to SVG too. ascii is characters: a ramp of
     \\                          them for tone and - _ / | \ for edges, set
     \\                          in Noto Sans Mono in a PNG and as rows of
@@ -529,8 +531,9 @@ pub const usage =
     \\      --ascii-columns <n> Columns of characters of the ascii look
     \\                          (default: one for every 8 pixels of the
     \\                          width; the rows follow from the height)
-    \\      --outline <px>      Ink width; 0 for none (default: the look's own,
-    \\                          1.4 for most)
+    \\      --outline <px>      Ink width, and of cutout the width of the gaps;
+    \\                          0 for none (default: the look's own, 1.4 for
+    \\                          most)
     \\      --outline-color <hex>
     \\                          Colour of the outline in every look, untinted
     \\                          (default: the look's own ink, tinted as

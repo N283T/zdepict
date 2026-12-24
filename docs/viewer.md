@@ -274,7 +274,8 @@ with several models gets a player.
 
 - The moving picture is drawn with WebGL 2, at full size and in the same
   look. The two agree but for the glow of `neon` and `cyber`, which is
-  close. The `ascii` look picks each cell's character on the graphics
+  close, and the scraps beside the gaps of `cutout`, which are cleared
+  away at rest. The `ascii` look picks each cell's character on the graphics
   processor as the renderer does, and sets it in the renderer's own
   glyphs. The pixel look, glass in the sticker and ascii looks, `chalk`
   and `neon` with Fill below full, and a browser without WebGL 2 get a
