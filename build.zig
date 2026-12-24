@@ -5,6 +5,9 @@ const version = "0.7.0";
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+    // Debug information is three quarters of a program for Linux.
+    const strip = b.option(bool, "strip", "Leave out debug information (default: in fast and small builds)") orelse
+        (optimize == .fast or optimize == .small);
 
     const commons = b.dependency("zbiokit_commons", .{ .target = target, .optimize = optimize });
 
@@ -75,6 +78,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("src/main.zig"),
             .target = target,
             .optimize = optimize,
+            .strip = strip,
             .imports = &.{
                 .{ .name = "zdepict", .module = mod },
                 .{ .name = "build_options", .module = options.createModule() },
@@ -107,6 +111,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("src/capi.zig"),
             .target = target,
             .optimize = optimize,
+            .strip = strip,
             .imports = &.{
                 .{ .name = "zdepict", .module = mod },
                 .{ .name = "build_options", .module = options.createModule() },
