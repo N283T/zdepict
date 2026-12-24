@@ -813,8 +813,9 @@ The input is `#1`, the first `--with` `#2`, and so on:
   1.5 A at its highest (two standard deviations either side of the mean),
   and it is coloured by B-factor unless told otherwise.
 - In `sticks` and `balls` the bonds inside a residue are those its
-  component records, or else atoms closer than 1.95 A (2.2 A with sulfur
-  or heavier); residues are joined `C` to `N` and `O3'` to `P`.
+  component records, in the file or else in the Chemical Component
+  Dictionary, or atoms closer than their covalent radii and 0.4 A;
+  residues are joined `C` to `N` and `O3'` to `P`.
 - `surface` is the surface of the polymer, the ligands as ball and stick
   on it. It is a Gaussian surface: the level set of a sum of Gaussians,
   one per atom, a sphere of the van der Waals radius plus 0.3 A around a

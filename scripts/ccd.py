@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the tables of bond orders from the Chemical Component Dictionary.
+"""Make the tables of bonds from the Chemical Component Dictionary.
 
     scripts/ccd.py components.cif.gz
 
@@ -18,8 +18,6 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "src"
 BLOCK = 1 << 16
-# Of a component without a double bond: how many single ones tell it.
-WITNESSES = 4
 
 
 def fields(line):
@@ -62,20 +60,25 @@ def components(path):
 
 
 def row(name, atoms, bonds):
-    heavy = {atom for atom, element in atoms.items() if element not in ("H", "D")}
-    if len(heavy) < 2:
+    heavy = [atom for atom, element in atoms.items() if element not in ("H", "D")]
+    place = {atom: i for i, atom in enumerate(heavy)}
+    back = [[] for _ in heavy]
+    for a, b, order in bonds:
+        if a in place and b in place:
+            first, last = sorted((place[a], place[b]))
+            back[last].append(
+                (last - first, {"DOUB": "=", "TRIP": "#"}.get(order, "-"))
+            )
+    if not any(back):
         return None
-    kept = [
-        (a, b, {"DOUB": 2, "TRIP": 3}.get(order, 1))
-        for a, b, order in bonds
-        if a in heavy and b in heavy
-    ]
-    told = [bond for bond in kept if bond[2] > 1] or kept[:WITNESSES]
-    if not told:
-        return None
-    return " ".join(
-        [name, str(len(heavy))] + [f"{order}{a} {b}" for a, b, order in told]
-    )
+    words = [name]
+    for i, (atom, to) in enumerate(zip(heavy, back)):
+        text = "".join(f"{order}{steps}" for steps, order in sorted(to))
+        if text == "-1" or i == 0:
+            words.append(atom)
+        else:
+            words.append(f"{atom}|{text}")
+    return " ".join(words)
 
 
 def main():

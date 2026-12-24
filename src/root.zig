@@ -1226,7 +1226,8 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
             for (reference.subject.entry.chains, model.chains) |from, to| {
                 for (from.residues, to.residues) |a, *b| b.ss = a.ss;
             }
-            // Nor do bonds turn double and single as they shake.
+            // Nor do bonds come and go, or turn double and single, as they shake.
+            model.listed_bonds = try model.arena.allocator().dupe(structure.ComponentBond, reference.subject.entry.listed_bonds);
             model.told_bonds = try model.arena.allocator().dupe(structure.ComponentBond, reference.subject.entry.told_bonds);
             // The chains keep their colours by place in a ring as they move.
             model.ring_rank = try model.arena.allocator().dupe(u32, reference.subject.entry.ring_rank);
@@ -4955,4 +4956,28 @@ test "a later frame keeps the double bonds of the first" {
     const later = two.subject.entry;
     try std.testing.expectEqual(@as(u8, 2), later.toldOrder(key, later.atoms[0], later.atoms[1]));
     try std.testing.expectEqual(@as(u8, 1), later.toldOrder(key, later.atoms[0], later.atoms[2]));
+}
+
+test "a later frame keeps the dictionary's bonds of the first" {
+    const gpa = std.testing.allocator;
+    const row = "HETATM{d:>5}  {s:<3} ACT A   1    {d:>8.3}{d:>8.3}{d:>8.3}  1.00  0.00           {c}\n";
+    var pair: [2]structure.Structure = undefined;
+    // An acetate, then one that has come apart.
+    for (&pair, [_]f32{ 1.0, 2.0 }) |*model, by| {
+        var text: std.Io.Writer.Allocating = .init(gpa);
+        defer text.deinit();
+        try text.writer.print(row ++ row ++ row ++ row, .{
+            1, "C",   0.0,       0.0,        0.0, 'C',
+            2, "O",   0.62 * by, 1.05 * by,  0.0, 'O',
+            3, "OXT", 0.62 * by, -1.05 * by, 0.0, 'O',
+            4, "CH3", -1.5 * by, 0.0,        0.0, 'C',
+        });
+        model.* = try structure.read(gpa, text.written(), .{});
+    }
+    try std.testing.expectEqual(@as(usize, 0), pair[1].listed_bonds.len);
+    var one = try adopt(gpa, pair[0], .{}, null);
+    defer one.deinit();
+    var two = try adopt(gpa, pair[1], .{}, &one);
+    defer two.deinit();
+    try std.testing.expectEqual(@as(usize, 3), two.subject.entry.listed_bonds.len);
 }
