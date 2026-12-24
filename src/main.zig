@@ -77,8 +77,8 @@ pub const usage =
     \\                          line
     \\  -j, --jobs <n>          Draw this many images at once (default: one per
     \\                          processor)
-    \\      --format <name>     png, svg, text, html, gif, apng, mp4, webm or
-    \\                          spin
+    \\      --format <name>     png, svg, text, html, gif, apng, mp4, webm,
+    \\                          spin, spin-svg or spin-3d
     \\                          (default: from the output file's extension,
     \\                          .txt for text, else png). text is the
     \\                          characters of --look ascii, in colour when
@@ -86,8 +86,9 @@ pub const usage =
     \\                          self-contained viewer: drag to turn, change
     \\                          style and look, save PNG. Without an input
     \\                          it is an empty viewer to drop files on.
-    \\                          gif, apng, mp4 and webm are movies, and spin
-    \\                          a turntable for a web page (below).
+    \\                          gif, apng, mp4 and webm are movies, and
+    \\                          spin, spin-svg and spin-3d turntables for a
+    \\                          web page (below).
     \\      --width <px>        Image width (default: 800)
     \\      --height <px>       Image height (default: 600)
     \\      --size <size>       Width and height at once, for print: 85mm,
@@ -513,7 +514,13 @@ pub const usage =
     \\  frames as WebP with a transparent background (made by ffmpeg),
     \\  zdepict-spin.js, which plays them as a <zdepict-spin> element that
     \\  rocks, turns toward the pointer and turns when dragged, and a page
-    \\  that shows it.
+    \\  that shows it. --format spin-svg writes the shapes of an SVG in place
+    \\  of the frames, for the element to paint: a far smaller file, sharp at
+    \\  any size and without steps, that looks as an SVG does. It has no
+    \\  looks, surfaces or labels, and needs no ffmpeg. --format spin-3d writes
+    \\  the solid geometry, which the element draws with WebGL as the HTML
+    \\  viewer draws its moving view: shaded, in every look but pixel and
+    \\  ascii, surfaces and glass included.
     \\
     \\PNG only:
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
@@ -1692,15 +1699,51 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
     }
     var out_dir: ?std.Io.Dir = null;
     defer if (out_dir) |*dir| dir.close(io);
-    if (request.kind == .spin and (args.trajectory != null or args.models)) {
-        fail(io, "--format spin turns a still structure, not --trajectory or --models", .{});
+    if (request.kind.isSpin() and (args.trajectory != null or args.models)) {
+        fail(io, "--format {s} turns a still structure, not --trajectory or --models", .{@tagName(request.kind)});
         return Exit.usage_error;
+    }
+    if (request.kind == .@"spin-svg") {
+        // The looks an SVG has are traced from one view of the structure.
+        switch (args.options.draw.look) {
+            .sticker, .silhouette, .cutout, .ascii => |look| {
+                fail(io, "--format spin-svg cannot draw --look {s}: use --format {s}", .{ @tagName(look), if (look == .ascii) "spin" else "spin-3d" });
+                return Exit.usage_error;
+            },
+            else => {},
+        }
+    }
+    if (request.kind == .@"spin-3d") {
+        // What the viewer's painter of the moving view has not.
+        const o = &args.options;
+        const left_out: ?[]const u8 = if (o.draw.look == .pixel)
+            "--look pixel"
+        else if (o.draw.look == .ascii)
+            "--look ascii"
+        else if (o.draw.look == .sticker and o.see_through != null)
+            "--see-through with --look sticker"
+        else if (o.fill != 1)
+            "--fill"
+        else if (o.glow != 1)
+            "--glow"
+        else if (o.saturation != 1)
+            "--saturation"
+        else if (o.dots_angle != 45)
+            "--dots-angle"
+        else if (o.hatch_lines != 1)
+            "--hatch-lines"
+        else
+            null;
+        if (left_out) |name| {
+            fail(io, "--format spin-3d cannot draw {s}: use --format spin", .{name});
+            return Exit.usage_error;
+        }
     }
     if (request.kind == .spin and 360 % args.turn_frames != 0) {
         fail(io, "--format spin names its frames after whole degrees: --frames has to divide 360", .{});
         return Exit.usage_error;
     }
-    if (request.kind == .frames or (request.kind == .spin and args.out_dir != null)) {
+    if (request.kind == .frames or (request.kind.isSpin() and args.out_dir != null)) {
         request.out_path = args.out_dir;
         const dir_path = args.out_dir orelse {
             fail(io, "a trajectory needs a movie output (.gif, .apng, .mp4, .webm) or --out-dir for numbered frames", .{});
@@ -1721,8 +1764,8 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
             fail(io, "a movie is one file: use --output, not --out-dir", .{});
             return Exit.usage_error;
         }
-        if (request.kind == .spin) {
-            fail(io, "--format spin writes a folder: use --out-dir", .{});
+        if (request.kind.isSpin()) {
+            fail(io, "--format {s} writes a folder: use --out-dir", .{@tagName(request.kind)});
             return Exit.usage_error;
         }
         if ((request.kind == .mp4 or request.kind == .webm) and args.output == null) {
@@ -1733,6 +1776,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
     const report_ = movie.run(io, gpa, &request) catch |err| {
         switch (err) {
             error.AtomCountMismatch => fail(io, "{s} and its trajectory do not have the same number of atoms", .{inputs[0]}),
+            error.Surface => fail(io, "--format spin-svg cannot draw a surface: use --format spin-3d", .{}),
             error.OneModel => fail(io, "{s} has one model only", .{inputs[0]}),
             error.FileNotFound => fail(io, "cannot make the movie: FileNotFound (the input, the trajectory, or ffmpeg for mp4, webm and spin)", .{}),
             error.Reported => {},

@@ -97,7 +97,7 @@ pub fn transformOf(scene: *const scene_mod.Scene, options: Options) Transform {
 }
 
 /// The width of the lines, in pixels, of a picture drawn at `t`.
-fn lineOf(t: Transform) f32 {
+pub fn lineOf(t: Transform) f32 {
     return std.math.clamp(t.scale * 0.14, 0.5, 1.5);
 }
 

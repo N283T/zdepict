@@ -38,6 +38,8 @@ pub const surface = @import("surface.zig");
 pub const trace = @import("trace.zig");
 pub const outlines = @import("outline.zig");
 pub const svg = @import("svg.zig");
+pub const shapes = @import("shapes.zig");
+pub const meshfile = @import("meshfile.zig");
 pub const vec = @import("vec.zig");
 pub const annotate = @import("annotate.zig");
 pub const overlay = @import("overlay.zig");
@@ -2396,6 +2398,84 @@ pub fn writePng(gpa: std.mem.Allocator, w: *std.Io.Writer, image: *const Image, 
     var reduced = try quantize.reduceAlong(gpa, image.rgba, std.math.clamp(colors, 2, 256), image.lettering);
     defer reduced.deinit(gpa);
     try png.writeIndexedAt(gpa, w, image.width, image.height, reduced.indices, reduced.palette, image.dpi);
+}
+
+/// Writes the shapes an SVG of `given` is painted from, for a page to paint
+/// them at any angle (`shapes.zig`): `error.Surface` where a surface is
+/// among them. They turn about the picture's vertical axis, through the
+/// centre asked for where there is one.
+pub fn writeShapes(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, given: Options) shapes.Error!void {
+    const options = try centered(gpa, loaded, given);
+    const view = turned(loaded.view, turnOf(options));
+    var drawn = switch (loaded.subject) {
+        .entry => |*model| try scene.build(gpa, model, view, options.draw),
+        .compound => |*c| try scene.buildCompound(gpa, c, view, options.draw),
+    };
+    defer drawn.deinit(gpa);
+    try shapes.write(gpa, w, &drawn, .{
+        .width = options.width,
+        .height = options.height,
+        .margin = options.margin,
+        .background = if (options.transparent) null else options.background,
+        .center = if (options.center) |at| view.apply(at) else null,
+    });
+}
+
+/// The solid geometry of a picture of `given` and how it is painted, as a
+/// file for a page to draw it at any angle (`meshfile.zig`). It turns about
+/// the picture's vertical axis, through the centre asked for where there is
+/// one; `given.box` is what the whole turn covers. The caller owns it.
+///
+/// The page's painter has no `pixel` and `ascii` looks, no glass in the
+/// `sticker` look, and not `fill`, `glow`, `saturation`, `dots_angle` and
+/// `hatch_lines`: these are left out.
+pub fn meshFile(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options) std.mem.Allocator.Error![]u8 {
+    const options = try centered(gpa, loaded, given);
+    var made = try solidOf(gpa, loaded, options);
+    defer made.deinit();
+    const look = made.look;
+    const placed = place(loaded, options, turned(loaded.view, turnOf(options)), made.style, look, 1);
+    const pivot: vec.Vec3 = if (options.center) |at| pictured(loaded, options, at) else .{ 0, 0, 0 };
+    var angles: [style.max_hatch_angles]f32 = undefined;
+    const own_angles = options.draw.hatch_angles[0..@min(options.draw.hatch_angles.len, angles.len)];
+    for (own_angles, angles[0..own_angles.len]) |one, *angle| angle.* = one.angle;
+    const color = meshfile.colorOf;
+    return meshfile.write(gpa, &made.mesh, .{
+        .width = options.width,
+        .height = options.height,
+        .scale = placed.scale,
+        .pivot = pivot,
+        .at = .{ placed.origin_x + pivot[0] * placed.scale, placed.origin_y - pivot[1] * placed.scale },
+    }, .{
+        // As `paintOnce` has them.
+        .look = @tagName(look),
+        .outline = outlineFor(options, look),
+        .detail = options.detail,
+        .tint = std.math.clamp(options.ink_tint, 0, 1),
+        .shade = std.math.clamp(options.occlusion, 0, 1),
+        .contrast = std.math.clamp(options.contrast, 0, 4),
+        .gloss = std.math.clamp(options.gloss, 0, 2),
+        .fog = options.fog,
+        .shadow = options.shadow and !options.shadowless,
+        .paper = color(options.background orelse paint.defaultBackground(look)),
+        .transparent = options.transparent,
+        .ink = color(options.ink),
+        .dots = std.math.clamp(options.dots, 0.2, 5),
+        .dotsColor = color(options.dots_color),
+        .dotsPure = options.dots_pure,
+        .hatchInvert = options.hatch_invert,
+        .hatchAngle = options.hatch_angle,
+        .hatchAngles = angles[0..own_angles.len],
+        .hatchColor = color(options.hatch_color),
+        .hatchPaper = color(options.hatch_paper),
+        .glass = if (options.see_through) |opacity| .{
+            .opacity = std.math.clamp(opacity, 0, 1),
+            .rim = std.math.clamp(options.glass_rim, 0, 1),
+            .shade = std.math.clamp(options.glass_shade, 0, 1),
+            .ink = color(options.glass_ink),
+            .rimColor = color(options.glass_rim_color),
+        } else null,
+    });
 }
 
 /// What is behind a picture drawn in `look`, once it is drawn: the

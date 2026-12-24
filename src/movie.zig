@@ -40,6 +40,12 @@
 //!   every `360 / turn_frames` degrees, and one every degree within
 //!   `spin_fine` of the first view, where the element rocks and looks
 //!   toward the pointer and a step would show (`spinAngles`).
+//! - A vector spin (`Kind.@"spin-svg"`) is the same element without
+//!   frames: it is given the shapes an SVG is painted from
+//!   (`shapes.zig`) and paints them itself, sharp at any size and angle.
+//! - A solid spin (`Kind.@"spin-3d"`) is given the geometry of the picture
+//!   instead (`meshfile.zig`), and draws it with WebGL as the HTML viewer
+//!   draws its moving view (`viewer/gl.js`), in every look but two.
 
 const std = @import("std");
 const zdepict = @import("zdepict");
@@ -50,10 +56,33 @@ const Allocator = std.mem.Allocator;
 const structure = zdepict.structure;
 const vec = zdepict.vec;
 
-pub const Kind = enum { gif, apng, mp4, webm, spin, frames };
+pub const Kind = enum {
+    gif,
+    apng,
+    mp4,
+    webm,
+    spin,
+    @"spin-svg",
+    @"spin-3d",
+    frames,
 
-/// The player of `Kind.spin`.
+    /// Whether it is a folder for a web page.
+    pub fn isSpin(self: Kind) bool {
+        return self == .spin or self.isShaped();
+    }
+
+    /// Whether it is a spin whose page draws it, not one of frames.
+    pub fn isShaped(self: Kind) bool {
+        return self == .@"spin-svg" or self == .@"spin-3d";
+    }
+};
+
+/// The player of every spin.
 pub const spin_script = @embedFile("spin/zdepict-spin.js");
+/// What it loads to draw a solid spin: the viewer's painter, and what reads
+/// a mesh file and hands it to that.
+pub const solid_script = "// Draws the 3D spins of zdepict-spin.js, which loads it from beside itself.\n// Written by zdepict; MIT licensed like it.\n" ++
+    @embedFile("viewer/gl.js") ++ @embedFile("spin/solid.js");
 
 /// The angles of a spin's frames, ascending: every `step` degrees, and
 /// every degree within `fine` of 0.
@@ -77,7 +106,7 @@ pub const Request = struct {
     models: bool = false,
     /// The movie file; `null` writes GIF or APNG to standard output.
     output: ?[]const u8 = null,
-    /// Where numbered frame images go (`Kind.frames`, `Kind.spin`).
+    /// Where numbered frame images and spins go.
     out_dir: ?std.Io.Dir = null,
     /// The path of `out_dir`, for `ffmpeg` (`Kind.spin`).
     out_path: ?[]const u8 = null,
@@ -516,6 +545,9 @@ const Studio = struct {
             shot.bytes = try gpa.dupe(u8, out.written());
             return;
         }
+        // The centre of `--center-on` is found in each frame, as `write` and
+        // the viewer do: what is centred on stays in the middle.
+        options = try zdepict.centered(gpa, loaded, options);
         var image = try zdepict.rasterize(gpa, loaded, options);
         defer image.deinit(gpa);
         if (self.kind == .apng) {
@@ -575,6 +607,7 @@ const Sink = struct {
             .gif => self.gif = try .begin(&self.out.writer, self.width, self.height, request.frames_per_second),
             .apng => self.apng = .{ .gpa = self.gpa, .width = self.width, .height = self.height },
             .frames => {},
+            .@"spin-svg", .@"spin-3d" => unreachable, // have no frames
             .spin => {
                 var size: [32]u8 = undefined;
                 var pattern: [600]u8 = undefined;
@@ -623,6 +656,7 @@ const Sink = struct {
                 shot.bytes = &.{};
             },
             .mp4, .webm, .spin => try self.child.?.stdin.?.writeStreamingAll(self.io, shot.bytes),
+            .@"spin-svg", .@"spin-3d" => unreachable,
             .frames => {
                 var name: [512]u8 = undefined;
                 const file_name = try std.fmt.bufPrint(&name, "{s}-{d:0>5}.{s}", .{ self.request.name, self.frames, @tagName(self.request.options.format) });
@@ -640,7 +674,7 @@ const Sink = struct {
                 const hundredths: u16 = @intFromFloat(std.math.clamp(@round(request.frames_per_second * 100), 1, 65535));
                 try self.apng.?.finish(&self.out.writer, 100, hundredths);
             },
-            .frames => return,
+            .frames, .@"spin-svg", .@"spin-3d" => return,
             .spin => {
                 var child = &self.child.?;
                 child.stdin.?.close(self.io);
@@ -663,7 +697,14 @@ const Sink = struct {
                 try dir.writeFile(self.io, .{ .sub_path = "zdepict-spin.js", .data = spin_script });
                 var page: std.Io.Writer.Allocating = .init(self.gpa);
                 defer page.deinit();
-                try spinPage(&page.writer, request.name, spinStep(request), request.spin_fine, self.width);
+                var attributes: [400]u8 = undefined;
+                try spinPage(
+                    &page.writer,
+                    request.name,
+                    try std.fmt.bufPrint(&attributes, "src=\"{s}-###.webp\" step=\"{d}\" fine=\"{d}\"", .{ request.name, spinStep(request), request.spin_fine }),
+                    null,
+                    self.width,
+                );
                 var file_name: [300]u8 = undefined;
                 try dir.writeFile(self.io, .{ .sub_path = try std.fmt.bufPrint(&file_name, "{s}.html", .{request.name}), .data = page.written() });
                 return;
@@ -703,8 +744,15 @@ fn spinStep(request: *const Request) u32 {
     return @intCast(@max(360 / @max(request.turn_frames, 1), 1));
 }
 
-/// The page written with a spin: the frames played, and how to do so.
-fn spinPage(w: *std.Io.Writer, name: []const u8, step: u32, fine: u32, width: u32) std.Io.Writer.Error!void {
+/// What an element holds in place of a file: the type of its script, and
+/// what is in it.
+const Inlined = struct { type: []const u8, data: []const u8 };
+
+/// The page written with a spin of `width` pixels: the element with the
+/// attributes that play it, and how to put it on another page. `inlined` is
+/// what the element here holds instead of loading it, for the page to work
+/// when it is opened as a file: a browser loads images there, but no data.
+fn spinPage(w: *std.Io.Writer, name: []const u8, attributes: []const u8, inlined: ?Inlined, width: u32) std.Io.Writer.Error!void {
     try w.print(
         \\<!DOCTYPE html>
         \\<html lang="en">
@@ -721,15 +769,83 @@ fn spinPage(w: *std.Io.Writer, name: []const u8, step: u32, fine: u32, width: u3
         \\</style>
         \\</head>
         \\<body>
-        \\<zdepict-spin src="{[name]s}-###.webp" step="{[step]d}" fine="{[fine]d}" alt="{[name]s}, drawn by zdepict"></zdepict-spin>
+        \\
+    , .{ .name = name, .width = width });
+    if (inlined) |held| {
+        // Numbers and colours, or base64: nothing there closes the script.
+        try w.print("<zdepict-spin alt=\"{s}, drawn by zdepict\"><script type=\"{s}\">\n{s}</script></zdepict-spin>", .{ name, held.type, held.data });
+    } else {
+        try w.print("<zdepict-spin {s} alt=\"{s}, drawn by zdepict\"></zdepict-spin>", .{ attributes, name });
+    }
+    try w.print(
+        \\
         \\<p>Drag to turn it. On a page of your own:
         \\<code>&lt;script src="zdepict-spin.js" defer&gt;&lt;/script&gt;</code> and
-        \\<code>&lt;zdepict-spin src="{[name]s}-###.webp" step="{[step]d}" fine="{[fine]d}"&gt;&lt;/zdepict-spin&gt;</code>.
+        \\<code>&lt;zdepict-spin {[attributes]s}&gt;&lt;/zdepict-spin&gt;</code>.
         \\The comment at the top of zdepict-spin.js lists its attributes.</p>
         \\</body>
         \\</html>
         \\
-    , .{ .name = name, .step = step, .fine = fine, .width = width });
+    , .{ .attributes = attributes });
+}
+
+/// Writes the folder of a spin that the page draws: what it draws, the
+/// element that does and a page that shows it.
+fn writeShapedSpin(io: std.Io, gpa: Allocator, request: *const Request, loaded: *const zdepict.Loaded) !Report {
+    const dir = request.out_dir.?;
+    const solid = request.kind == .@"spin-3d";
+    var options = request.options;
+    var data: std.Io.Writer.Allocating = .init(gpa);
+    defer data.deinit();
+    if (solid) {
+        options.box = sweepOf(loaded, options);
+        const file = try zdepict.meshFile(gpa, loaded, options);
+        defer gpa.free(file);
+        try data.writer.writeAll(file);
+    } else try zdepict.writeShapes(gpa, loaded, &data.writer, options);
+    const bytes = data.written();
+
+    var buffer: [300]u8 = undefined;
+    const file_name = try std.fmt.bufPrint(&buffer, "{s}.{s}", .{ request.name, if (solid) "mesh" else "json" });
+    try dir.writeFile(io, .{ .sub_path = file_name, .data = bytes });
+    try dir.writeFile(io, .{ .sub_path = "zdepict-spin.js", .data = spin_script });
+    if (solid) try dir.writeFile(io, .{ .sub_path = "zdepict-spin-3d.js", .data = solid_script });
+
+    var page: std.Io.Writer.Allocating = .init(gpa);
+    defer page.deinit();
+    var attributes: [320]u8 = undefined;
+    const encoder = std.base64.standard.Encoder;
+    const text = try gpa.alloc(u8, if (solid) encoder.calcSize(bytes.len) else 0);
+    defer gpa.free(text);
+    try spinPage(
+        &page.writer,
+        request.name,
+        try std.fmt.bufPrint(&attributes, "src=\"{s}\"", .{file_name}),
+        if (solid) .{ .type = "application/octet-stream", .data = encoder.encode(text, bytes) } else .{ .type = "application/json", .data = bytes },
+        options.width,
+    );
+    try dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&buffer, "{s}.html", .{request.name}), .data = page.written() });
+    var report: Report = .{ .frames = 1, .bytes = bytes.len };
+    for (loaded.fits, 0..) |fit, i| {
+        if (fit == null) report.apart.set(i);
+    }
+    return report;
+}
+
+/// What a whole turn of `loaded` about the picture's vertical axis covers
+/// of the view plane.
+fn sweepOf(loaded: *const zdepict.Loaded, options: zdepict.Options) zdepict.solid.Box {
+    var sweep = zdepict.extent(loaded, options);
+    for (1..36) |step| {
+        var turned = options;
+        turned.turn = vec.product(zdepict.turnFromDegrees(.{ 0, 10 * @as(f32, @floatFromInt(step)), 0 }), options.turn);
+        const box = zdepict.extent(loaded, turned);
+        for (0..2) |k| {
+            sweep.min[k] = @min(sweep.min[k], box.min[k]);
+            sweep.max[k] = @max(sweep.max[k], box.max[k]);
+        }
+    }
+    return sweep;
 }
 
 pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
@@ -763,18 +879,9 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
         var at: usize = 0;
         var loaded = try zdepict.loadSeveral(gpa, sources, options, &at);
         defer loaded.deinit();
+        if (request.kind.isShaped()) return writeShapedSpin(io, gpa, request, &loaded);
         // Fit to everything the turn sweeps through.
-        var sweep = zdepict.extent(&loaded, options);
-        for (1..36) |step| {
-            var turned_options = options;
-            turned_options.turn = vec.product(zdepict.turnFromDegrees(.{ 0, 10 * @as(f32, @floatFromInt(step)), 0 }), request.options.turn);
-            const box = zdepict.extent(&loaded, turned_options);
-            for (0..2) |k| {
-                sweep.min[k] = @min(sweep.min[k], box.min[k]);
-                sweep.max[k] = @max(sweep.max[k], box.max[k]);
-            }
-        }
-        options.box = sweep;
+        options.box = sweepOf(&loaded, options);
         var studio: Studio = .{ .gpa = gpa, .kind = request.kind, .options = options, .topology = null, .reference = &loaded };
         // A spin's frames are at whole degrees (`spinAngles`); a movie's
         // go evenly once around.
@@ -966,14 +1073,74 @@ test "pack gives the viewer every model of an ensemble, gzipped" {
     try std.testing.expectEqualSlices(u8, &.{ 0x1f, 0x8b }, result.frames[0..2]);
 }
 
+test "a movie's frames keep the selection centred on in the middle" {
+    const gpa = std.testing.allocator;
+    const text =
+        \\data_T
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_entity_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\ATOM C CA ALA A 1 1 0 0 0
+        \\ATOM C CA ALA A 1 2 3.8 0 0
+        \\ATOM C CA ALA A 1 3 3.8 3.8 0
+        \\HETATM ZN ZN ZN B 2 . 9 1 5
+        \\
+    ;
+    const options: zdepict.Options = .{ .width = 80, .height = 60, .supersample = 1, .center_on = ":ZN" };
+    var loaded = try zdepict.load(gpa, text, options);
+    defer loaded.deinit();
+    var studio: Studio = .{ .gpa = gpa, .kind = .spin, .options = options, .topology = null, .reference = &loaded };
+    for ([_]f32{ 0, 90 }) |angle| {
+        var shot: Shot = .{ .still = true, .turn = zdepict.turnFromDegrees(.{ 0, angle, 0 }) };
+        defer shot.free(gpa);
+        try studio.one(&shot);
+        var asked = options;
+        asked.turn = shot.turn;
+        asked.center_on = "";
+        var usual = try zdepict.rasterize(gpa, &loaded, asked);
+        defer usual.deinit(gpa);
+        asked.center = .{ 9, 1, 5 };
+        var middle = try zdepict.rasterize(gpa, &loaded, asked);
+        defer middle.deinit(gpa);
+        try std.testing.expectEqualSlices(u8, middle.rgba, shot.bytes);
+        try std.testing.expect(!std.mem.eql(u8, usual.rgba, shot.bytes));
+    }
+}
+
 test "a spin's page plays its frames with the script written beside it" {
     var buffer: [4096]u8 = undefined;
     var w: std.Io.Writer = .fixed(&buffer);
-    try spinPage(&w, "4hhb", 5, 45, 720);
+    try spinPage(&w, "4hhb", "src=\"4hhb-###.webp\" step=\"5\" fine=\"45\"", null, 720);
     const page = w.buffered();
     try std.testing.expect(std.mem.indexOf(u8, page, "<script src=\"zdepict-spin.js\" defer></script>") != null);
     try std.testing.expect(std.mem.indexOf(u8, page, "<zdepict-spin src=\"4hhb-###.webp\" step=\"5\" fine=\"45\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, spin_script, "customElements.define(\"zdepict-spin\"") != null);
+}
+
+test "a vector spin's page holds its shapes" {
+    var buffer: [4096]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    try spinPage(&w, "4hhb", "src=\"4hhb.json\"", .{ .type = "application/json", .data = "{\"zdepict\":1}\n" }, 720);
+    const page = w.buffered();
+    try std.testing.expect(std.mem.indexOf(u8, page, "<script type=\"application/json\">\n{\"zdepict\":1}\n</script></zdepict-spin>") != null);
+    // On another page it loads them.
+    try std.testing.expect(std.mem.indexOf(u8, page, "&lt;zdepict-spin src=\"4hhb.json\"&gt;") != null);
+}
+
+test "a solid spin's script has the painter and what hands it a mesh" {
+    for ([_][]const u8{ "const zdepictGl = ", "globalThis.zdepictSolid = " }) |part| {
+        try std.testing.expect(std.mem.indexOf(u8, solid_script, part) != null);
+    }
+    // The element asks for it by the name it is written with.
+    try std.testing.expect(std.mem.indexOf(u8, spin_script, "\"zdepict-spin-3d.js\"") != null);
 }
 
 test "a spin has a frame every step, and every degree near the first view" {

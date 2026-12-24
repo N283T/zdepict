@@ -5,6 +5,8 @@ const std = @import("std");
 const style = @import("zdepict").style;
 
 const template = @embedFile("viewer/viewer.html");
+/// Its painter of the moving view, which `spin-3d` shares.
+const gl = @embedFile("viewer/gl.js");
 const wasm = @embedFile("viewer.wasm.gz");
 
 pub const Initial = @import("initial.zig").Initial;
@@ -29,13 +31,14 @@ fn base64(w: *std.Io.Writer, bytes: []const u8) std.Io.Writer.Error!void {
 /// names.
 pub fn write(w: *std.Io.Writer, data: []const u8, others: []const []const u8, frames: []const u8, initial: Initial) std.Io.Writer.Error!void {
     var rest: []const u8 = template;
-    const marks = [_][]const u8{ "/*WASM*/", "/*DATA*/", "/*FRAMES*/", "/*INITIAL*/{}" };
+    const marks = [_][]const u8{ "/*GL*/", "/*WASM*/", "/*DATA*/", "/*FRAMES*/", "/*INITIAL*/{}" };
     for (marks, 0..) |mark, index| {
         const at = std.mem.indexOf(u8, rest, mark) orelse unreachable;
         try w.writeAll(rest[0..at]);
         switch (index) {
-            0 => try base64(w, wasm),
-            1 => {
+            0 => try w.writeAll(gl),
+            1 => try base64(w, wasm),
+            2 => {
                 try base64(w, data);
                 for (others) |other| {
                     // No character of base64.
@@ -43,7 +46,7 @@ pub fn write(w: *std.Io.Writer, data: []const u8, others: []const []const u8, fr
                     try base64(w, other);
                 }
             },
-            2 => try base64(w, frames),
+            3 => try base64(w, frames),
             else => {
                 // Inside a script a `<` can open a comment or close the
                 // element, whatever JSON makes of it.
