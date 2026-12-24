@@ -16,6 +16,63 @@
     movies.forEach((v) => io.observe(v));
   }
 
+  // The viewer on the home page: a click on the picture, or on one of the links
+  // under it, opens it in place. Without scripts they open its own page.
+  const live = document.querySelector("[data-live]");
+  if (live) {
+    const links = document.querySelectorAll("[data-live-open]");
+    const open = (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      const link = e.currentTarget;
+      const frame = document.createElement("iframe");
+      frame.src = link.href;
+      frame.title = "zdepict viewer";
+      live.replaceChildren(frame);
+      for (const l of links) l.toggleAttribute("aria-current", l.href === link.href);
+      live.scrollIntoView({ block: "nearest" });
+    };
+    live.querySelector("a").addEventListener("click", open);
+    links.forEach((l) => l.addEventListener("click", open));
+  }
+
+  // The wall of the archive: a click opens the entry under the pointer.
+  const wall = document.querySelector("[data-archive]");
+  if (wall) {
+    const columns = 40, rows = 16;
+    const picture = wall.querySelector("img");
+    const mark = document.createElement("span");
+    mark.className = "archive__at";
+    mark.hidden = true;
+    const name = mark.appendChild(document.createElement("b"));
+    wall.append(mark);
+    let ids = null;
+    const at = (e) => {
+      const box = picture.getBoundingClientRect();
+      const x = Math.floor(((e.clientX - box.left) / box.width) * columns);
+      const y = Math.floor(((e.clientY - box.top) / box.height) * rows);
+      const id = x >= 0 && x < columns && y >= 0 && y < rows && ids?.[y * columns + x];
+      mark.hidden = !id;
+      if (!id) return null;
+      const w = picture.offsetWidth / columns, h = picture.offsetHeight / rows;
+      Object.assign(mark.style, { left: `${x * w}px`, top: `${y * h}px`, width: `${w}px`, height: `${h}px` });
+      name.textContent = id;
+      return id;
+    };
+    new IntersectionObserver((entries, sight) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      sight.disconnect();
+      fetch(wall.dataset.archive).then((r) => r.json()).then((list) => { ids = list; }).catch(() => {});
+    }).observe(wall);
+    wall.addEventListener("pointermove", at);
+    wall.addEventListener("pointerleave", () => { mark.hidden = true; });
+    wall.addEventListener("click", (e) => {
+      // From the keyboard there is no place in it: the link is followed.
+      const id = e.detail && at(e);
+      if (id) wall.href = `${wall.dataset.viewer}#id=${id}`;
+    });
+  }
+
   // Artwork: a tile opens a panel with what the piece shows and its files.
   const panel = document.getElementById("piece");
   const store = document.getElementById("art-data");

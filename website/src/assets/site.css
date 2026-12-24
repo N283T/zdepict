@@ -22,10 +22,7 @@
 }
 
 /* Looks: one tile per look, the look's name under it. */
-.looks,
-.thumbs,
-.art,
-.links {
+.looks {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -33,22 +30,18 @@
 
 .looks {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 18px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px;
 }
 
-.looks li,
-.art li {
+.looks li {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
 .looks a,
-.thumbs a,
-.use__fig,
-.art a {
+.use__fig {
   display: block;
   border: 1px solid var(--line);
   background: var(--bg-2);
@@ -56,14 +49,11 @@
 }
 
 .looks a:hover,
-.thumbs a:hover,
-.use__fig:hover,
-.art a:hover {
+.use__fig:hover {
   border-color: var(--accent);
 }
 
 .looks img,
-.thumbs img,
 .use__fig img,
 .use__fig video {
   width: 100%;
@@ -79,30 +69,11 @@
   align-self: flex-start;
 }
 
-/* Thumbnails of a whole directory. */
-.thumbs {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 18px;
-}
-
-.thumbs li {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.thumbs span {
-  font: 500 10.5px/1.3 var(--mono);
-  color: var(--ink-3);
-}
-
 /* Uses: a picture, what it shows, and the command. */
 .uses {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 40px 28px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px 24px;
 }
 
 .use {
@@ -130,12 +101,6 @@
   margin: 10px 0 0;
   font-size: 15px;
   color: var(--ink-2);
-}
-
-.use .code {
-  margin: auto 0 0;
-  position: relative;
-  top: 14px;
 }
 
 /* On the home page a command wraps at its spaces instead of scrolling, so
@@ -171,72 +136,6 @@
 
 .uses__note {
   grid-column: 1 / -1;
-}
-
-/* Viewer links */
-.lede {
-  margin: 0;
-  color: var(--ink-2);
-  max-width: 44rem;
-}
-
-.links {
-  margin: 16px 0 0;
-  border-top: 1px solid var(--line);
-}
-
-.links li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 18px;
-  padding: 11px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.links a {
-  text-decoration: none;
-}
-
-.links a:hover code {
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
-
-.links span {
-  font-size: 14px;
-  color: var(--ink-3);
-}
-
-/* Artwork, a few pieces. */
-.art {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-  align-items: start;
-}
-
-.art a {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 3 / 4;
-  padding: 10px;
-}
-
-.art img {
-  max-height: 100%;
-  width: auto;
-  height: auto;
-  max-width: 100%;
-}
-
-.art b {
-  font: 600 15px/1.25 var(--display);
-}
-
-.art span {
-  font: 500 11.5px var(--mono);
-  color: var(--ink-3);
 }
 
 /* Raw HTML tables in the docs (the gallery and the artwork pages). */
@@ -279,8 +178,12 @@
 }
 
 @media (max-width: 1100px) {
-  .thumbs {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+  .looks {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .uses {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -299,17 +202,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .thumbs {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .uses,
-  .art {
+  .uses {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .art a {
-    aspect-ratio: auto;
   }
 
   /* Artwork cells hold a picture and its caption: one to a row. */
@@ -717,8 +611,8 @@
   margin-top: 12px;
 }
 
-/* ZBioKit line icons next to labels: the hero strip, the use tags, the
-   viewer links and the Getting started list. */
+/* ZBioKit line icons next to labels: the hero strip, the use tags
+   and the Getting started list. */
 .strip span:has(> .zb-icon)::before {
   content: none;
 }
@@ -738,21 +632,6 @@
   vertical-align: 0;
 }
 
-.links a {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.links .zb-icon {
-  color: var(--ink-3);
-}
-
-.links a:hover .zb-icon {
-  color: var(--accent-ink);
-}
-
 /* A list whose items start with an icon: the icon takes the bullet's place,
    and a wrapped line lines up with the text. */
 .prose ul:has(> li > .zb-icon:first-child) {
@@ -764,4 +643,394 @@
   margin-left: -1.75em;
   margin-right: 0.3em;
   color: var(--accent-ink);
+}
+
+/* ----- home and examples: a heading over a full-width body ----- */
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 32px;
+  margin-bottom: 28px;
+}
+
+.row h2,
+.examples__yours h2 {
+  margin: 12px 0 0;
+  font: 700 clamp(1.8rem, 3vw, 2.7rem) / 1.02 var(--display);
+  text-transform: uppercase;
+}
+
+.row p {
+  margin: 12px 0 0;
+  color: var(--ink-2);
+}
+
+.row__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+}
+
+.home .row__links .more {
+  margin: 0;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 28px;
+  margin-top: 24px;
+}
+
+.pair .sub {
+  margin-top: 0;
+}
+
+.pair .code {
+  margin: 0;
+}
+
+/* The hero turns: the element takes the place of the picture in it. */
+.hero__fig zdepict-spin {
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+zdepict-spin img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* The still gives way to the structure once that is drawn. */
+zdepict-spin:has(> canvas) > img {
+  visibility: hidden;
+}
+
+/* The viewer, started by a click. */
+.live {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border: 1px solid var(--line-2);
+  background: #16171c;
+  overflow: hidden;
+}
+
+.live__start,
+.live iframe {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* The viewer follows this, so that it opens as dark as its picture. */
+.live iframe {
+  color-scheme: dark;
+}
+
+.live__start img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.live__start .cut {
+  position: absolute;
+  left: 50%;
+  bottom: 12%;
+  transform: translateX(-50%);
+}
+
+.live__start:hover .arrow {
+  transform: translateX(3px);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chips a {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 13px;
+  border: 1px solid var(--line-2);
+  color: var(--ink-3);
+  font-size: 13.5px;
+  text-decoration: none;
+}
+
+.chips a:hover,
+.chips a[aria-current] {
+  border-color: var(--accent);
+  color: var(--ink-2);
+}
+
+.chips code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.chips .zb-icon {
+  color: var(--accent-ink);
+}
+
+/* Structures that turn. */
+.spins,
+.tiles,
+.shots {
+  display: grid;
+  gap: 18px;
+}
+
+.spins,
+.tiles {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.spins__one {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+.spins__one zdepict-spin {
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+}
+
+.spins__paper zdepict-spin {
+  background: #f1ebdd;
+}
+
+.tiles {
+  gap: 0;
+}
+
+.tiles figure {
+  margin: 0;
+}
+
+/* Screenshots. */
+.shots {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.shot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px 14px;
+  align-items: baseline;
+  text-decoration: none;
+  color: var(--ink-3);
+}
+
+.shot img {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line-2);
+  transition: border-color 0.15s;
+}
+
+.shot:hover img {
+  border-color: var(--accent);
+}
+
+.shot b {
+  font: 600 1.15rem/1.2 var(--display);
+  color: var(--ink);
+}
+
+.shot span {
+  font-size: 14.5px;
+}
+
+.shot--wide,
+.shot--wide + .shots {
+  margin-top: 24px;
+}
+
+.row + .shot--wide {
+  margin-top: 0;
+}
+
+.examples__head {
+  padding-top: clamp(40px, 6vw, 80px);
+}
+
+.examples__head h1 {
+  margin: 14px 0 0;
+  font: 700 clamp(2.3rem, 4.6vw, 4.7rem) / 0.96 var(--display);
+  text-transform: uppercase;
+}
+
+.examples__head + .sec {
+  padding-top: clamp(36px, 4vw, 56px);
+}
+
+.examples .sec {
+  scroll-margin-top: var(--nav-h);
+}
+
+.examples__yours {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.examples__yours h2 {
+  margin: 0;
+}
+
+/* Commands folded away under a picture. */
+.cmd {
+  margin-top: 12px;
+}
+
+.cmd > summary {
+  display: inline-block;
+  cursor: pointer;
+  list-style: none;
+  font: 500 12px var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--accent-ink);
+}
+
+.cmd > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cmd > summary::before {
+  content: "+ ";
+}
+
+.cmd[open] > summary::before {
+  content: "− ";
+}
+
+.cmd .code,
+.use .cmd .code {
+  position: static;
+  margin: 10px 0 0;
+}
+
+/* Artwork in rows of one height: each piece grows by its aspect ratio. */
+.artrow {
+  display: flex;
+  gap: 14px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.artrow li {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.artrow img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: transform 0.15s;
+}
+
+.artrow a:hover img {
+  transform: translateY(-3px);
+}
+
+@media (max-width: 760px) {
+  .pair,
+  .shots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pair > div + div {
+    margin-top: 20px;
+  }
+
+  .live {
+    aspect-ratio: 3 / 4;
+  }
+
+  .live__start img {
+    object-position: 30% 50%;
+  }
+
+  .artrow {
+    flex-wrap: wrap;
+  }
+
+  .artrow li {
+    flex-basis: 40%;
+  }
+}
+
+@media (max-width: 620px) {
+  .spins,
+  .tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The wall of the whole archive; the entry under the pointer is named. */
+.archive {
+  position: relative;
+  display: block;
+  margin-bottom: 18px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+}
+
+.archive img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.archive__at {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--accent);
+  pointer-events: none;
+}
+
+.archive__at b {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 500 11.5px var(--mono);
+}
+
+@media (max-width: 760px) {
+  /* A part of it, so that the structures can be made out. */
+  .archive {
+    overflow: hidden;
+  }
+
+  .archive img {
+    width: 250%;
+    max-width: none;
+  }
 }

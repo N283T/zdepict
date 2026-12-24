@@ -6,11 +6,13 @@ The site at <https://n283t.github.io/zdepict/> is built from this directory by a
 | --- | --- |
 | `../docs/*.md` | The documentation pages: the repository's own docs, rendered as they are |
 | `docs/` | Pages only the site has (Getting started, `docs/index.md`) |
-| `src/index.html`, `src/404.html` | Hand-written landing and error pages |
+| `src/index.html`, `src/examples.html`, `src/404.html` | Hand-written home, Examples and error pages |
 | `src/assets/` | Stylesheet and script (`site.css`, `site.js`) |
 | `templates/` | Shared page chrome and the docs page template |
-| `static/` | Files copied to the site root as they are; `static/img/home/` holds the home page's pictures |
-| `scripts/pictures.sh` | The commands that draw the home page's pictures |
+| `static/` | Files copied to the site root as they are; `static/img/home/` holds the home page's pictures, `static/img/in-use/` the screenshots of the Examples page and `static/spin/` the structures that turn |
+| `scripts/pictures.sh` | The commands that draw the home page's pictures and write its meshes |
+| `scripts/archive.py` | Draws the whole PDB, times it and makes the wall of the home page |
+| `scripts/screenshots.py` | Takes the screenshots of the viewer, n283t.dev and zmine |
 | `scripts/check_site.py` | Checks the built site for broken links and missing pictures |
 | `build.py` | The builder |
 
@@ -50,6 +52,8 @@ zig build -Doptimize=ReleaseFast
 MMCIF_DIR=/path/to/mmCIF CCD_FILE=/path/to/components.cif.gz AFDB_DIR=/path/to/afdb \
   sh website/scripts/pictures.sh
 ```
+
+The structures that turn are `--format spin-3d` meshes in `static/spin/`, with the two scripts that play them; `pictures.sh` writes both. A mesh and the scripts are of one version of zdepict: write them again together. `n283t-*.mesh` and their stills are those of the [n283t.dev](https://n283t.dev/en/formal/) repository (`scripts/render-formal.sh` there).
 
 ## Deploying
 

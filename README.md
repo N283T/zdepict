@@ -35,6 +35,14 @@ by option, [docs/art.md](docs/art.md) a few posters made from zdepict
 pictures, and [docs/artwork.md](docs/artwork.md) about 315 more pieces:
 slide covers, stickers, blueprints, molecular glues, small molecules.
 
+## Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/N283T/zdepict/main/install.sh | sh
+```
+
+or, for Python, `pip install zdepict`.
+
 ## Build
 
 Requires Zig 0.17.1.
@@ -82,6 +90,20 @@ drawn, save pictures and movies. Its Save panel also writes the command
 for the picture on show, to make it again or of other files in the same
 way. The viewer is one HTML file that needs no server;
 [docs/viewer.html](docs/viewer.html) is an empty one to drop files on.
+
+On a web page of your own, a structure can turn as sharp as on screen:
+
+```bash
+zdepict 4hhb.cif.gz --format spin-3d --out-dir hero
+```
+
+```html
+<script src="hero/zdepict-spin.js" defer></script>
+<zdepict-spin src="hero/4hhb.mesh" alt="Haemoglobin"></zdepict-spin>
+```
+
+[Examples](https://n283t.github.io/zdepict/examples/) shows pages that do,
+and [docs/cli.md](docs/cli.md#on-a-web-page) has the other formats.
 
 An AI assistant can use the viewer with you, in the same page:
 

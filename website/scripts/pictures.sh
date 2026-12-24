@@ -1,5 +1,7 @@
 #!/bin/sh
-# Draw the pictures of the home page (website/static/img/home/).
+# Draw the pictures of the home page (website/static/img/home/) and write the
+# structures that turn in it (website/static/spin/).
+# The wall of the whole archive is made by archive.py.
 #
 #   MMCIF_DIR=/path/to/pdb/data/structures/divided/mmCIF \
 #   CCD_FILE=/path/to/components.cif.gz \
@@ -16,7 +18,7 @@
 # AFDB_DIR    a directory holding AlphaFold DB models named as the database
 #             names them, AF-<accession>-F1-model_v6.cif.gz.
 # ZDEPICT     the program (default: zig-out/bin/zdepict).
-# WORK        scratch directory for the PNG, MP4 and timing output
+# WORK        scratch directory for the PNG and MP4 output
 #             (default: .cache/pictures).
 #
 # Each picture is one zdepict command, written out below as the home page shows
@@ -32,13 +34,13 @@ set -eu
 ZDEPICT=${ZDEPICT:-zig-out/bin/zdepict}
 WORK=${WORK:-.cache/pictures}
 OUT=website/static/img/home
+SPIN=website/static/spin
 
 for tool in "$ZDEPICT" cwebp ffmpeg; do
   command -v "$tool" > /dev/null 2>&1 || { echo "pictures.sh: $tool not found" >&2; exit 1; }
 done
 
-rm -rf "$OUT/thumbs"
-mkdir -p "$WORK" "$OUT" "$OUT/thumbs"
+mkdir -p "$WORK" "$OUT/art" "$SPIN"
 
 # The file of a PDB entry in the mirror.
 entry() {
@@ -60,26 +62,50 @@ z() {
   "$ZDEPICT" "$@"
 }
 
+# spin <name> <id> [options]: a mesh that <zdepict-spin> turns, and the scripts
+# that play it, which have to be of the same version.
+spin() {
+  name=$1 id=$2
+  shift 2
+  z "$(entry "$id")" --format spin-3d --out-dir "$WORK/spin-$name" --background none "$@"
+  cp "$WORK/spin-$name/$id.mesh" "$SPIN/$name.mesh"
+  cp "$WORK/spin-$name/zdepict-spin.js" "$WORK/spin-$name/zdepict-spin-3d.js" "$SPIN/"
+}
+
 # ----- Hero: ten structures; the page shows one, picked at random -----
+#
+# The picture is seen until the mesh of the same view is drawn over it.
+
+# still <name> <id> <scale> <pan> <size> [options]: the picture under a mesh. A
+# spin is drawn at the scale that holds its whole turn and about its middle, so
+# the picture is given that scale (it is in the mesh's header) and the part of
+# its width that it lies off by.
+still() {
+  name=$1 id=$2 scale=$3 pan=$4 size=$5
+  shift 5
+  z -o "$WORK/$name.png" --width "$size" --height "$size" --background none \
+    --scale "$scale" --pan="$pan,0" "$@" "$(entry "$id")"
+}
 
 hero() {
-  id=$1
-  shift
-  z -o "$WORK/$id.png" --width 1200 --height 1200 "$@" "$(entry "$id")"
+  id=$1 scale=$2 pan=$3
+  shift 3
+  spin "$id" "$id" --width 1200 --height 1200 "$@"
+  still "$id" "$id" "$scale" "$pan" 1200 "$@"
   webp "$WORK/$id.png" "$OUT/$id.webp"
   webp "$WORK/$id.png" "$OUT/$id-600.webp" -resize 600 600
 }
 
-hero 2ms2 --assembly 1 --along 5        # a virus capsid down its five-fold axis
-hero 1aon --upright                     # the chaperonin GroEL with GroES
-hero 1jb0 --assembly 1 --along 3        # photosystem I, a trimer
-hero 1uun --assembly 1 --along 8        # the porin MspA down its pore
-hero 5ec5 --assembly 1 --upright-axis 9 # the lysenin pore, stood on its axis
-hero 6n2y --upright                     # an ATP synthase
-hero 6vxx --upright-axis 3              # the SARS-CoV-2 spike
-hero 7k00                               # a bacterial ribosome
-hero 1aoi --along 2                     # a nucleosome
-hero 1bl8 --assembly 1 --along 4        # the potassium channel KcsA
+hero 2ms2 3.7998 0 --assembly 1 --along 5 # a virus capsid down its five-fold axis
+hero 1aon 5.4430 -0.0117 --upright # the chaperonin GroEL with GroES
+hero 1jb0 5.2919 -0.0071 --assembly 1 --along 3 # photosystem I, a trimer
+hero 1uun 9.2712 0 --assembly 1 --along 8 # the porin MspA down its pore
+hero 5ec5 9.0474 -0.0029 --assembly 1 --upright-axis 9 # the lysenin pore, stood on its axis
+hero 6n2y 4.9743 0 --upright # an ATP synthase
+hero 6vxx 6.9415 -0.0138 --upright-axis 3 # the SARS-CoV-2 spike
+hero 7k00 4.0170 -0.0063 # a bacterial ribosome
+hero 1aoi 6.0999 -0.0279 --along 2 # a nucleosome
+hero 1bl8 15.3581 0 --assembly 1 --along 4 # the potassium channel KcsA
 
 # ----- Looks: green fluorescent protein (1ema) in each look -----
 
@@ -123,24 +149,27 @@ ffmpeg -v error -y -i "$WORK/2k39.mp4" -c:v libx264 -crf 30 -preset veryslow \
 ffmpeg -v error -y -i "$OUT/2k39.mp4" -frames:v 1 "$WORK/2k39-poster.png"
 webp "$WORK/2k39-poster.png" "$OUT/2k39-poster.webp"
 
-# ----- A whole directory: every entry of the mirror's ab/ directory -----
-#
-# The page shows the first 24 (in file name order) of the pictures this draws,
-# and the time it took. The time printed here is the one to quote.
+# ----- On your page: three structures that turn -----
 
-ls "$MMCIF_DIR"/ab/*.cif.gz > "$WORK/ab.txt"
-mkdir -p "$WORK/thumbs"
-echo "zdepict --inputs ab.txt --out-dir thumbs --width 256 --height 256  ($(wc -l < "$WORK/ab.txt" | tr -d ' ') entries)"
-/usr/bin/time -p "$ZDEPICT" --inputs "$WORK/ab.txt" --out-dir "$WORK/thumbs" --width 256 --height 256
-for png in $(ls "$WORK"/thumbs/*.png | head -24); do
-  name=$(basename "$png" .png)
-  webp "$png" "$OUT/thumbs/$name.webp" -q 70 -alpha_q 80
+web() {
+  name=$1 id=$2 scale=$3 pan=$4
+  shift 4
+  spin "$name" "$id" --width 720 --height 720 "$@"
+  still "$name" "$id" "$scale" "$pan" 720 "$@"
+  webp "$WORK/$name.png" "$SPIN/$name.webp"
+}
+
+web web-4hhb 4hhb 9.5456 0
+web web-1ema 1ema 11.9185 0.0139 --look comic
+web web-1igt 1igt 3.5242 -0.0361 --style surface --look hatch
+
+# ----- Pieces of docs/artwork, smaller -----
+
+for piece in pop-comic-cover enzyme-phycocyanin-ring studio-cover-rotary odd-designed-bestiary \
+  nucleic-polii-poster glue-stuck-on-you-badge afield-f-kite-day turn-e-scratchboard; do
+  for src in docs/artwork/"$piece".*; do
+    cwebp -quiet -q 78 -alpha_q 80 -m 6 -resize 0 640 "$src" -o "$OUT/art/$piece.webp"
+  done
 done
 
-# ----- Three pieces of docs/artwork, smaller -----
-
-cwebp -quiet -q 75 -m 6 -resize 480 0 docs/artwork/turn-b-nine-inks.jpg -o "$OUT/turn-b-nine-inks.webp"
-cwebp -quiet -q 75 -m 6 -resize 420 0 docs/artwork/turn-e-scratchboard.jpg -o "$OUT/turn-e-scratchboard.webp"
-cwebp -quiet -q 75 -alpha_q 80 -m 6 -resize 480 0 docs/artwork/set-a-plate.png -o "$OUT/set-a-plate.webp"
-
-du -ch "$OUT"/*.webp "$OUT"/*.svg "$OUT"/*.mp4 "$OUT"/thumbs/*.webp | tail -1
+du -ch "$OUT"/*.webp "$OUT"/*.svg "$OUT"/*.mp4 "$OUT"/art/*.webp "$SPIN"/* | tail -1
