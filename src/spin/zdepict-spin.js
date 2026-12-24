@@ -472,7 +472,11 @@
       document.addEventListener("visibilitychange", () => { last = 0; wake(); }, { signal });
       const sight = new IntersectionObserver((entries) => {
         seen = entries.some((e) => e.isIntersecting);
-        if (seen) { ready(); last = 0; wake(); } else rest();
+        if (seen) { ready(); last = 0; wake(); return; }
+        // Not one picture more: it would count as in sight again.
+        cancelAnimationFrame(frame);
+        frame = 0;
+        rest();
       });
       sight.observe(this);
       this._leave = () => {
