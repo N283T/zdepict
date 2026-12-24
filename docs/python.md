@@ -13,15 +13,13 @@ as it is: a PNG or an SVG as a picture, a GIF as a movie, and the
 
 ## Install
 
-There are no wheels on PyPI yet. The package builds the library it draws
-with from the Zig sources, so it needs [Zig](https://ziglang.org) 0.17 on
-`PATH`, and then:
-
 ```bash
-uv pip install "zdepict @ git+https://github.com/N283T/zdepict#subdirectory=python"
+pip install zdepict
 ```
 
-or from a checkout of the repository:
+There are wheels for Linux and macOS (x86_64 and ARM) and for Windows
+(x86_64). To build one from a checkout of the repository, with
+[Zig](https://ziglang.org) 0.17 on `PATH`:
 
 ```bash
 cd python
@@ -29,8 +27,7 @@ uv build --wheel
 uv pip install dist/zdepict-*.whl
 ```
 
-The wheel holds the library for the platform it was built on. It needs no
-other package: gemmi and biotite are used only when one of their
+It needs no other package: gemmi and biotite are used only when one of their
 structures is given.
 
 ## Drawing

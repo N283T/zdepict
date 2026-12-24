@@ -2134,11 +2134,12 @@ the list of inputs from a file.
 An input that fails is reported and the rest go on; the exit status is 1
 if any failed.
 
-How long it takes: the 247 entries of one directory of the PDB archive
-(`ab/`) at 256x256 took 1.32 to 1.39 s of wall time in four runs, about
-14 s of processor time. Apple M2 Max, 12 cores, macOS; ReleaseFast build
-of zdepict 0.1.0; files on a local disk; other programs running (load
-average 1.5 to 4); measured on 2026-12-10.
+How long it takes: all 264,433 entries of the PDB archive at 256x256 took
+6 min 15 s of wall time in one run, about 700 a second, with none failed:
+about 3 hours of processor time, 4 GB of memory at most and 4.7 GB of PNG.
+Apple M5 Ultra, 30 cores, macOS 27.2; ReleaseFast build of zdepict 0.6.0;
+gzipped mmCIF on a local disk; other programs running; measured on
+2026-12-24.
 
 ## Movies
 

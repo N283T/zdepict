@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{head}}
+</head>
+<body>
+{{nav}}
+<main id="main" class="home examples">
+
+  <header class="wrap examples__head">
+    <span class="tag">// Examples</span>
+    <h1>In use.</h1>
+  </header>
+
+  <section class="sec" id="n283t">
+    <div class="wrap">
+      <header class="row">
+        <div>
+          <span class="tag">// A home page</span>
+          <h2>n283t.dev</h2>
+          <p>Three structures in the site's own colours. Drag them.</p>
+        </div>
+        <div class="row__links">
+          <a class="more ext" href="https://n283t.dev/en/formal/">Visit</a>
+          <a class="more" href="{{doc:cli#on-a-web-page}}">How to →</a>
+        </div>
+      </header>
+      <div class="tiles">
+        <figure style="background: #4383cb"><zdepict-spin src="{{root}}spin/n283t-pxr.mesh" period="11" alt="The PXR ligand-binding domain, turning"><img src="{{root}}spin/n283t-pxr.webp" width="900" height="900" alt="The PXR ligand-binding domain"></zdepict-spin></figure>
+        <figure style="background: #fdc5c0"><zdepict-spin src="{{root}}spin/n283t-nuc.mesh" period="14" alt="A nucleosome, turning"><img src="{{root}}spin/n283t-nuc.webp" width="900" height="900" alt="A nucleosome"></zdepict-spin></figure>
+        <figure style="background: #2a3b64"><zdepict-spin src="{{root}}spin/n283t-igg.mesh" period="12.5" alt="An antibody, turning"><img src="{{root}}spin/n283t-igg.webp" width="900" height="900" alt="An antibody"></zdepict-spin></figure>
+      </div>
+      <a class="shot shot--wide" href="https://n283t.dev/en/formal/"><img src="{{root}}img/in-use/n283t.webp" width="1800" height="1125" loading="lazy" alt="The home page of n283t.dev: a mosaic of coloured tiles with the three structures in it."></a>
+      <details class="cmd"><summary>Command for the antibody</summary>
+<!--code:bash-->
+zdepict 1igt.cif.gz --format spin-3d --out-dir spin --style surface --ligands none --chain-color 'A=#fdc5c0,C=#fdc5c0,B=#4d90f1,D=#4d90f1' --look flat --contrast 0 --gloss 0 --occlusion 0 --fog 0 --no-shadow --outline 6.5 --outline-color '#2a3b64' --background none
+<!--/code-->
+      </details>
+    </div>
+  </section>
+
+  <section class="sec" id="zmine">
+    <div class="wrap">
+      <header class="row">
+        <div>
+          <span class="tag">// A database</span>
+          <h2>zmine</h2>
+          <p>The PDB in PostgreSQL, with a web front end. zdepict draws its structures.</p>
+        </div>
+        <div class="row__links">
+          <a class="more ext" href="https://n283t.github.io/zmine/demo/">Try the demo</a>
+          <a class="more ext" href="https://n283t.github.io/zmine/">Website</a>
+        </div>
+      </header>
+      <a class="shot shot--wide" href="https://n283t.github.io/zmine/demo/#/entry/4hhb"><img src="{{root}}img/in-use/zmine-3d.webp" width="1800" height="1125" loading="lazy" alt="The page of entry 4HHB, with haemoglobin open in the zdepict viewer."><b>The viewer</b><span>In the page of an entry</span></a>
+      <div class="shots">
+        <a class="shot" href="https://n283t.github.io/zmine/demo/"><img src="{{root}}img/in-use/zmine-search.webp" width="1440" height="900" loading="lazy" alt="Search results for human kinases, a small cartoon beside each entry."><b>Thumbnails</b><span>Drawn on request</span></a>
+        <a class="shot" href="https://n283t.github.io/zmine/demo/#/compound/HEM"><img src="{{root}}img/in-use/zmine-compound.webp" width="1440" height="900" loading="lazy" alt="The page of the compound HEM, with haem as balls and sticks beside its 2D formula."><b>Compounds</b><span>Balls and sticks</span></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="chimerax">
+    <div class="wrap">
+      <header class="row">
+        <div>
+          <span class="tag">// An add-on</span>
+          <h2>ChimeraX</h2>
+          <p>The view on screen, drawn by zdepict. PyMOL has one too.</p>
+        </div>
+        <div class="row__links">
+          <a class="more" href="{{doc:addons}}">Add-ons →</a>
+        </div>
+      </header>
+      <a class="shot shot--wide" href="{{doc:addons}}"><img src="{{root}}docs/gallery/addon-chimerax-hatch.png" width="1296" height="480" loading="lazy" alt="Haemoglobin in ChimeraX at the left, and the same view drawn by zdepict in its hatch look at the right."></a>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="wrap examples__yours">
+      <h2>Made something?</h2>
+      <a class="cut" href="https://github.com/N283T/zdepict/issues/new">Show it <span class="arrow">→</span></a>
+    </div>
+  </section>
+
+</main>
+{{footer}}
+<script src="{{root}}spin/zdepict-spin.js" defer></script>
+</body>
+</html>

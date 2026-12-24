@@ -362,8 +362,10 @@ class Site:
         body = self.md.renderer.render(tokens, self.md.options, {})
         page.body = self.rewrite_urls(body, page)
         page.body = ICON.sub(
-            lambda m: '<svg class="zb-icon" aria-hidden="true"><use href="'
-            f'{page.root}img/zbiokit/icons.svg#zb-{m.group(1)}"/></svg>',
+            lambda m: (
+                '<svg class="zb-icon" aria-hidden="true"><use href="'
+                f'{page.root}img/zbiokit/icons.svg#zb-{m.group(1)}"/></svg>'
+            ),
             page.body,
         )
         page.anchors |= set(re.findall(r'\bid="([^"]+)"', page.body))
@@ -418,10 +420,10 @@ class Site:
         }
 
     def nav_values(self, current: str) -> dict[str, str]:
-        """aria-current for the top navigation: docs, gallery, artwork, viewer."""
+        """aria-current for the top navigation: docs, examples, gallery, artwork."""
         return {
             f"{key}_current": ' aria-current="page"' if key == current else ""
-            for key in ("docs", "cli", "gallery", "artwork")
+            for key in ("docs", "examples", "gallery", "artwork")
         }
 
     def write_doc(self, page: Page) -> None:
@@ -439,9 +441,7 @@ class Site:
                     f"<b>{html.escape(other.label)}</b></a>"
                 )
 
-        current = (
-            page.doc_id if page.doc_id in ("cli", "gallery", "artwork") else "docs"
-        )
+        current = page.doc_id if page.doc_id in ("gallery", "artwork") else "docs"
         values = {
             "root": page.root,
             "version": self.version,
@@ -523,7 +523,7 @@ class Site:
                 piece["html"] = info.get("html", "")
             pieces.append(piece)
             tiles.append(
-                f'    <li><a class="tile" href="{full}" data-piece="{name}">'
+                f'    <li id="{name}"><a class="tile" href="{full}" data-piece="{name}">'
                 f'<img loading="lazy" decoding="async" src="{thumb}" width="{info["width"]}" '
                 f'height="{info["height"]}" alt="{title}"><span class="tile__name">{title}</span></a></li>'
             )
@@ -557,37 +557,51 @@ class Site:
             self.fill((TEMPLATES / "artwork.html").read_text(), values, page.root)
         )
 
-    def write_landing(self) -> None:
-        root = "./"
+    def write_page(
+        self, source: str, path: str, title: str, desc: str, current: str = ""
+    ) -> None:
+        """A hand-written page of website/src, served at `path` ("" is the home page)."""
+        root = "../" * path.count("/") or "./"
         values = {
             "root": root,
             "version": self.version,
-            "title": "zdepict: pictures of molecular structures from the command line",
-            "desc": "zdepict draws biomolecular structures and small molecules as PNG, "
-            "SVG, movies and a self-contained HTML viewer. Written in Zig.",
+            "title": title,
+            "desc": desc,
             "menu_panel": self.menu_panel(root),
-        } | self.nav_values("")
+        } | self.nav_values(current)
         values |= self.chrome(values, root)
-        page = (SRC / "index.html").read_text()
+        page = (SRC / source).read_text()
         page = CODE_INCLUDE.sub(
             lambda m: render_code(m.group(2), m.group(1), wrap=True), page
         )
         page = self.fill(page, values, root)
+        written = {"", "viewer/", "examples/", *(p.path for p in self.pages.values())}
         for url in re.findall(
             r'\b(?:src|href|poster)="(?!https?:|#|mailto:)([^"#]*)', page
         ):
-            if (
-                url
-                and not (DIST / url).exists()
-                and url.rstrip("/") + "/"
-                not in (
-                    "./",
-                    "viewer/",
-                    *(p.path for p in self.pages.values()),
-                )
-            ):
-                self.errors.append(f"landing page: missing {url}")
-        (DIST / "index.html").write_text(page)
+            local = posixpath.normpath(posixpath.join(path, url)) if url else "."
+            local = "" if local == "." else local
+            if f"{local}/" not in written and not (DIST / local).exists():
+                self.errors.append(f"{source}: missing {url}")
+        out_dir = DIST / path
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "index.html").write_text(page)
+
+    def write_pages(self) -> None:
+        self.write_page(
+            "index.html",
+            "",
+            "zdepict: pictures of molecular structures from the command line",
+            "zdepict draws biomolecular structures and small molecules as PNG, "
+            "SVG, movies and a self-contained HTML viewer. Written in Zig.",
+        )
+        self.write_page(
+            "examples.html",
+            "examples/",
+            "Examples · zdepict",
+            "Pages and tools that show structures with zdepict.",
+            "examples",
+        )
 
     def write_extras(self) -> None:
         """404 page (absolute paths: it is served from any depth) and sitemap."""
@@ -602,7 +616,7 @@ class Site:
         page = self.fill((SRC / "404.html").read_text(), values, BASE_PATH)
         (DIST / "404.html").write_text(page)
 
-        urls = [SITE_URL, SITE_URL + "viewer/"] + [
+        urls = [SITE_URL, SITE_URL + "examples/", SITE_URL + "viewer/"] + [
             SITE_URL + page.path for page in self.pages.values()
         ]
         entries = "".join(f"<url><loc>{html.escape(url)}</loc></url>" for url in urls)
@@ -647,12 +661,12 @@ class Site:
                 self.write_artwork(page)
             else:
                 self.write_doc(page)
-        self.write_landing()
+        self.write_pages()
         if self.errors:
-            raise SystemExit("landing page:\n  " + "\n  ".join(self.errors))
+            raise SystemExit("pages:\n  " + "\n  ".join(self.errors))
         self.write_extras()
         print(
-            f"built {1 + len(self.pages)} pages and the viewer, "
+            f"built {2 + len(self.pages)} pages and the viewer, "
             f"{len(self.media)} pictures from docs/ -> {DIST.relative_to(REPO)}"
         )
         if self.gallery_web:
