@@ -310,8 +310,11 @@ pub const Structure = struct {
     recorded_strands: bool = false,
     /// Bonds of the components the entry describes, sorted by component.
     component_bonds: []ComponentBond = &.{},
-    /// Double and triple bonds of residues of any other component, sorted by
-    /// `dictionary.shape`, which `ComponentBond.comp` is here.
+    /// Bonds of residues of any other component that is in the program's
+    /// dictionary, sorted by `dictionary.shape`, which `ComponentBond.comp`
+    /// is here.
+    listed_bonds: []ComponentBond = &.{},
+    /// Double and triple bonds of the residues left, sorted likewise.
     told_bonds: []ComponentBond = &.{},
     /// Bonds between residues.
     links: []Link = &.{},
@@ -645,8 +648,14 @@ pub const Structure = struct {
         return bondsOf(self.component_bonds, comp);
     }
 
+    /// The bonds the program's dictionary has for residues of this
+    /// `dictionary.shape`, if any.
+    pub fn listedBonds(self: *const Structure, shape: u32) []const ComponentBond {
+        return bondsOf(self.listed_bonds, shape);
+    }
+
     /// The order of the bond between two atoms, close enough to be bonded, of
-    /// a residue whose component has no recorded bonds.
+    /// a residue whose bonds neither the entry nor the dictionary has.
     pub fn toldOrder(self: *const Structure, shape: u32, a: Atom, b: Atom) u8 {
         for (bondsOf(self.told_bonds, shape)) |bond| {
             if (bond.a == a.name_key and bond.b == b.name_key or bond.a == b.name_key and bond.b == a.name_key) return bond.order;
@@ -1971,7 +1980,7 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     result.id = try arena.dupe(u8, builder.entry_id);
     result.title = try arena.dupe(u8, builder.title);
     result.assemblies = try assembliesOf(arena, scratch, builder);
-    result.told_bonds = try dictionary.settle(gpa, &result, arena);
+    try dictionary.settle(gpa, &result);
     if (options.assembly) |assembly| try buildAssembly(&result, scratch, builder, assembly);
     return result;
 }

@@ -73,6 +73,11 @@ pub fn radius(symbol: [2]u8) ?f32 {
     };
 }
 
+/// Whether an element is bonded within its covalent radius; a metal is not.
+pub fn covalent(element: [2]u8) bool {
+    return radius(element) != null;
+}
+
 /// Two atoms closer than this are bonded, in Angstroms: a little more than
 /// their radii together, or for a metal as far as it is coordinated.
 pub fn reach(a: [2]u8, b: [2]u8) f32 {

@@ -1,28 +1,34 @@
-//! The orders of the bonds inside a residue, where its file does not say.
+//! The bonds inside a residue, where its file does not say.
 //!
 //! Current mmCIF files describe the bonds of their components
 //! (`chem_comp_bond`); PDB format, `.gro` and older or predicted mmCIF do
-//! not. `settle` finds the double and triple bonds of such residues.
+//! not. `settle` finds the bonds of such residues.
 //!
 //! Definitions and edge cases:
 //! - A component of the Chemical Component Dictionary (CCD) has the bonds
-//!   that gives it. The program carries a table of every component's; the
-//!   build for the web, whose every page would carry it, only the common
-//!   ones and those `extra` names, which `write` makes for a page.
+//!   that gives it, whatever their lengths. The program carries a table of
+//!   every component's; the build for the web, whose every page would carry
+//!   it, only the common ones and those `extra` names, which `write` makes
+//!   for a page.
 //! - A name alone proves nothing: `LIG` is a component of the CCD and what
 //!   every other docking program calls its ligand. A residue is taken for
-//!   the component only if it has no more heavy atoms than that, and at
-//!   least half of the bonds listed, each as long as a bond is.
-//! - Any other residue has them told from its coordinates (`perceive.zig`).
+//!   the component only if it has no more heavy atoms than that, at most two
+//!   of them or a tenth by names the component has not, and the coordinates
+//!   gainsay at most one of the bonds or a tenth: too long, or two atoms as
+//!   close as a bond that have none.
+//! - Atoms by other names (`OT1`, `O1P`) are bonded by distance (`bonds.zig`).
+//! - Any other residue is bonded by distance, and its double and triple bonds
+//!   are told from its coordinates (`perceive.zig`).
 //! - Found bonds go by the residue's `shape`, the names of its atoms and
 //!   its component, so that all copies are drawn alike.
 //!
 //! The table (`dictionary.bin`, made by `scripts/ccd.py`) is the number of
 //! blocks, for each the first component's id (8 bytes, padded with zeros),
 //! where it starts and how long it is, then the blocks, deflated. A block is
-//! rows of text, sorted by id: the id, the number of heavy atoms, and pairs
-//! of atom names, an order before the first: `CO2 3 2C O1 2C O2`. A
-//! component without double bonds lists some of its single ones.
+//! rows of text, sorted by id: the id, then the heavy atoms, each with `|` and
+//! its bonds to atoms before it, an order (`-`, `=` or `#`) and how many
+//! places back. An atom with nothing but its name has a single bond to the one
+//! before: acetate is `ACT C O|=1 OXT|-2 CH3|-3`.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -95,40 +101,61 @@ pub fn shape(atoms: []const structure.Atom) u32 {
 /// Reads the bonds of `row` that `atoms` have, or none where they are not
 /// that component.
 fn take(arena: Allocator, row: []const u8, atoms: []const structure.Atom, key: u32, out: *std.ArrayList(structure.ComponentBond)) Allocator.Error!bool {
+    // For each atom of the row, where it is in `atoms`.
+    var places: std.ArrayList(?usize) = .empty;
+    const from = out.items.len;
+    const taken = try arena.alloc(bool, atoms.len);
+    @memset(taken, false);
+    // Pairs of `atoms` that the row bonds.
+    var bonded: std.AutoHashMapUnmanaged([2]usize, void) = .empty;
+    var named: usize = 0;
+    var wrong: usize = 0;
     var words = std.mem.splitScalar(u8, row, ' ');
     _ = words.next();
-    const count = std.fmt.parseInt(usize, words.next() orelse return false, 10) catch return false;
-    if (atoms.len > count) return false;
-    const from = out.items.len;
-    var listed: usize = 0;
-    var had: usize = 0;
-    while (words.next()) |first| {
-        const second = words.next() orelse break;
-        if (first.len < 2) break;
-        listed += 1;
-        const a = structure.nameKey(first[1..]);
-        const b = structure.nameKey(second);
-        const one = for (atoms) |*atom| {
-            if (atom.name_key == a) break atom;
-        } else continue;
-        const two = for (atoms) |*atom| {
-            if (atom.name_key == b) break atom;
-        } else continue;
-        // A little more than a bond: what is modelled badly is the same
-        // component all the same.
-        if (vec.distance(one.pos, two.pos) > perceive.reach(one.element, two.element) + 0.3) {
-            out.shrinkRetainingCapacity(from);
-            return false;
+    while (words.next()) |word| {
+        const bar = std.mem.findScalar(u8, word, '|') orelse word.len;
+        const name = structure.nameKey(word[0..bar]);
+        const place: ?usize = for (atoms, taken, 0..) |*atom, *used, i| {
+            if (atom.name_key != name or used.*) continue;
+            used.* = true;
+            named += 1;
+            break i;
+        } else null;
+        const index = places.items.len;
+        try places.append(arena, place);
+        if (index == 0) continue;
+        var text = if (bar < word.len) word[bar + 1 ..] else "-1";
+        while (text.len > 1) {
+            const digits = std.mem.findAny(u8, text[1..], "-=#") orelse text.len - 1;
+            const back = std.fmt.parseInt(usize, text[1..][0..digits], 10) catch return false;
+            const order: u8 = switch (text[0]) {
+                '-' => 1,
+                '=' => 2,
+                else => 3,
+            };
+            text = text[1 + digits ..];
+            if (back > index) return false;
+            const a = places.items[index - back] orelse continue;
+            const b = place orelse continue;
+            // A little more than a bond: what is modelled badly is the same
+            // component all the same.
+            if (vec.distance(atoms[a].pos, atoms[b].pos) > perceive.reach(atoms[a].element, atoms[b].element) + 0.3) wrong += 1;
+            try bonded.put(arena, .{ @min(a, b), @max(a, b) }, {});
+            try out.append(arena, .{ .comp = key, .a = atoms[a].name_key, .b = atoms[b].name_key, .order = order });
         }
-        had += 1;
-        const order = first[0] -% '0';
-        if (order > 1) try out.append(arena, .{ .comp = key, .a = a, .b = b, .order = order });
     }
-    if (listed == 0 or had * 2 < listed) {
-        out.shrinkRetainingCapacity(from);
-        return false;
+    for (atoms, taken, 0..) |a, a_named, i| {
+        // What a metal is near to is not all bonded to it.
+        if (!a_named or !perceive.covalent(a.element)) continue;
+        for (atoms[i + 1 ..], taken[i + 1 ..], i + 1..) |b, b_named, j| {
+            if (!b_named or !perceive.covalent(b.element) or bonded.contains(.{ i, j })) continue;
+            if (vec.distance(a.pos, b.pos) < perceive.reach(a.element, b.element)) wrong += 1;
+        }
     }
-    return true;
+    const count = out.items.len - from;
+    if (count > 0 and atoms.len <= places.items.len and atoms.len - named <= @max(2, atoms.len / 10) and wrong <= @max(1, count / 10)) return true;
+    out.shrinkRetainingCapacity(from);
+    return false;
 }
 
 /// Tells the bonds of `atoms` from where they are.
@@ -147,9 +174,9 @@ fn tell(arena: Allocator, atoms: []const structure.Atom, key: u32, out: *std.Arr
     }
 }
 
-/// The double and triple bonds of the residues of `s` whose component it
-/// describes no bonds of, sorted by `shape`, which stands for the component.
-pub fn settle(gpa: Allocator, s: *const structure.Structure, arena: Allocator) Allocator.Error![]structure.ComponentBond {
+/// Finds `listed_bonds` and `told_bonds` of `s`, for the residues whose
+/// component it describes no bonds of.
+pub fn settle(gpa: Allocator, s: *structure.Structure) Allocator.Error!void {
     var scratch_state: std.heap.ArenaAllocator = .init(gpa);
     defer scratch_state.deinit();
     const scratch = scratch_state.allocator();
@@ -158,11 +185,12 @@ pub fn settle(gpa: Allocator, s: *const structure.Structure, arena: Allocator) A
         if (s.componentBonds(component.key).len > 0) continue;
         try rows.put(scratch, component.key, null);
     }
-    if (rows.count() == 0) return &.{};
+    if (rows.count() == 0) return;
 
     var looked: std.AutoHashMapUnmanaged(u32, void) = .empty;
     var seen: std.AutoHashMapUnmanaged(u32, void) = .empty;
-    var out: std.ArrayList(structure.ComponentBond) = .empty;
+    var listed: std.ArrayList(structure.ComponentBond) = .empty;
+    var told: std.ArrayList(structure.ComponentBond) = .empty;
     var start: usize = 0;
     while (start < s.atoms.len) {
         var end = start + 1;
@@ -180,12 +208,15 @@ pub fn settle(gpa: Allocator, s: *const structure.Structure, arena: Allocator) A
             row.* = try find(scratch, id);
         }
         if (row.*) |text| {
-            if (try take(scratch, text, atoms, key, &out)) continue;
+            if (try take(scratch, text, atoms, key, &listed)) continue;
         }
-        try tell(scratch, atoms, key, &out);
+        try tell(scratch, atoms, key, &told);
     }
-    std.mem.sort(structure.ComponentBond, out.items, {}, structure.ComponentBond.before);
-    return arena.dupe(structure.ComponentBond, out.items);
+    std.mem.sort(structure.ComponentBond, listed.items, {}, structure.ComponentBond.before);
+    std.mem.sort(structure.ComponentBond, told.items, {}, structure.ComponentBond.before);
+    const arena = s.arena.allocator();
+    s.listed_bonds = try arena.dupe(structure.ComponentBond, listed.items);
+    s.told_bonds = try arena.dupe(structure.ComponentBond, told.items);
 }
 
 /// Writes the rows a page needs to draw `s` as this program does: those of
@@ -212,7 +243,7 @@ test "the table has every block's first and last component" {
         const row = (try find(arena, first)).?;
         try std.testing.expect(std.mem.startsWith(u8, row, first));
     }
-    try std.testing.expect(std.mem.startsWith(u8, (try find(arena, "STI")).?, "STI 37 "));
+    try std.testing.expect(std.mem.startsWith(u8, (try find(arena, "STI")).?, "STI "));
     try std.testing.expectEqual(null, try find(arena, "0"));
     try std.testing.expectEqual(null, try find(arena, "XXXXX"));
     try std.testing.expectEqual(null, try find(arena, ""));
@@ -228,13 +259,34 @@ fn residue(comp: []const u8, atoms: []const struct { []const u8, u8, vec.Vec3 })
     return structure.read(std.testing.allocator, text.written(), .{});
 }
 
+/// The order of the bond between atoms `a` and `b` of a residue of the
+/// dictionary, or 0 where it has none.
+fn listedOrder(s: *const structure.Structure, a: usize, b: usize) u8 {
+    const one = s.atoms[a].name_key;
+    const two = s.atoms[b].name_key;
+    for (s.listedBonds(shape(s.atoms))) |bond| {
+        if (bond.a == one and bond.b == two or bond.a == two and bond.b == one) return bond.order;
+    }
+    return 0;
+}
+
 test "a component of the dictionary has its bonds, whatever the coordinates say" {
-    // An acetate with both oxygens as far as single bonds.
-    var acetate = try residue("ACT", &.{ .{ "C", 'C', .{ 0, 0, 0 } }, .{ "O", 'O', .{ 0.75, 1.2, 0 } }, .{ "OXT", 'O', .{ 0.75, -1.2, 0 } }, .{ "CH3", 'C', .{ -1.5, 0, 0 } } });
+    // An acetate with both oxygens as far as single bonds, and its methyl
+    // group too far for any.
+    var acetate = try residue("ACT", &.{ .{ "C", 'C', .{ 0, 0, 0 } }, .{ "O", 'O', .{ 0.75, 1.2, 0 } }, .{ "OXT", 'O', .{ 0.75, -1.2, 0 } }, .{ "CH3", 'C', .{ -2.4, 0, 0 } } });
     defer acetate.deinit();
-    const key = shape(acetate.atoms);
-    try std.testing.expectEqual(@as(u8, 2), acetate.toldOrder(key, acetate.atoms[0], acetate.atoms[1]));
-    try std.testing.expectEqual(@as(u8, 1), acetate.toldOrder(key, acetate.atoms[0], acetate.atoms[2]));
+    try std.testing.expectEqual(@as(usize, 3), acetate.listed_bonds.len);
+    try std.testing.expectEqual(@as(u8, 2), listedOrder(&acetate, 0, 1));
+    try std.testing.expectEqual(@as(u8, 1), listedOrder(&acetate, 0, 2));
+    try std.testing.expectEqual(@as(u8, 1), listedOrder(&acetate, 0, 3));
+    try std.testing.expectEqual(@as(u8, 0), listedOrder(&acetate, 1, 2));
+}
+
+test "atoms bonded otherwise than the component's are not the component" {
+    // The names of an acetate, but `CH3` on an oxygen.
+    var other = try residue("ACT", &.{ .{ "C", 'C', .{ 0, 0, 0 } }, .{ "O", 'O', .{ 0.75, 1.2, 0 } }, .{ "OXT", 'O', .{ 0.75, -1.2, 0 } }, .{ "CH3", 'C', .{ 2.15, 1.2, 0 } } });
+    defer other.deinit();
+    try std.testing.expectEqual(@as(usize, 0), other.listed_bonds.len);
 }
 
 test "a ligand that only has the name of a component is told from its coordinates" {

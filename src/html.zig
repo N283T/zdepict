@@ -14,7 +14,7 @@ pub const Colors = @import("initial.zig").Colors;
 
 /// The longest `Initial.orders`; what does not fit the page tells from the
 /// coordinates.
-pub const most_orders = 16384;
+pub const most_orders = 32768;
 
 fn base64(w: *std.Io.Writer, bytes: []const u8) std.Io.Writer.Error!void {
     const encoder = std.base64.standard.Encoder;

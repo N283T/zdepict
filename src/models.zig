@@ -47,6 +47,7 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
     const parts = try arena.alloc(structure.Model, list.len);
     var components: std.ArrayList(structure.Component) = .empty;
     var bonds: std.ArrayList(structure.ComponentBond) = .empty;
+    var listed_bonds: std.ArrayList(structure.ComponentBond) = .empty;
     var told_bonds: std.ArrayList(structure.ComponentBond) = .empty;
 
     var chain_at: usize = 0;
@@ -102,20 +103,9 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
                 if (one.name.len == 0 and component.name.len > 0) one.name = try arena.dupe(u8, component.name);
             } else try components.append(arena, .{ .key = component.key, .id = try arena.dupe(u8, component.id), .name = try arena.dupe(u8, component.name) });
         }
-        const before = bonds.items.len;
-        for (s.component_bonds) |bond| {
-            const known = for (bonds.items[0..before]) |one| {
-                if (one.comp == bond.comp) break true;
-            } else false;
-            if (!known) try bonds.append(arena, bond);
-        }
-        const told = told_bonds.items.len;
-        for (s.told_bonds) |bond| {
-            const known = for (told_bonds.items[0..told]) |one| {
-                if (one.comp == bond.comp) break true;
-            } else false;
-            if (!known) try told_bonds.append(arena, bond);
-        }
+        try addBonds(arena, &bonds, s.component_bonds);
+        try addBonds(arena, &listed_bonds, s.listed_bonds);
+        try addBonds(arena, &told_bonds, s.told_bonds);
         out.hetero_count += s.hetero_count;
         out.recorded_ss = out.recorded_ss and s.recorded_ss;
         out.recorded_strands = out.recorded_strands and s.recorded_strands;
@@ -130,6 +120,7 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
         }
     }.less);
     std.mem.sort(structure.ComponentBond, bonds.items, {}, structure.ComponentBond.before);
+    std.mem.sort(structure.ComponentBond, listed_bonds.items, {}, structure.ComponentBond.before);
     std.mem.sort(structure.ComponentBond, told_bonds.items, {}, structure.ComponentBond.before);
     out.chains = chains;
     out.atoms = atoms;
@@ -139,6 +130,7 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
     out.models = parts;
     out.components = components.items;
     out.component_bonds = bonds.items;
+    out.listed_bonds = listed_bonds.items;
     out.told_bonds = told_bonds.items;
     if (list.len > 0) {
         out.id = parts[0].id;
@@ -160,6 +152,17 @@ pub fn move(s: *Structure, motion: anytype) void {
         }
     }
     for (s.atoms) |*atom| atom.pos = motion.apply(atom.pos);
+}
+
+/// Adds those of `more` whose component `all` has nothing of yet.
+fn addBonds(arena: std.mem.Allocator, all: *std.ArrayList(structure.ComponentBond), more: []const structure.ComponentBond) std.mem.Allocator.Error!void {
+    const before = all.items.len;
+    for (more) |bond| {
+        const known = for (all.items[0..before]) |one| {
+            if (one.comp == bond.comp) break true;
+        } else false;
+        if (!known) try all.append(arena, bond);
+    }
 }
 
 const two_chains =

@@ -2,12 +2,15 @@
 //!
 //! Where the entry carries the bonds of a component (`chem_comp_bond`, which
 //! current wwPDB files do), a hetero group of that component is bonded as
-//! the dictionary says, with its bond orders. Otherwise bonds are inferred
-//! from distance: two atoms of the same group are bonded when they are
-//! closer than their covalent radii and 0.4 A, or 2.75 A when either is a
-//! metal, with the orders `dictionary.zig` finds. The inference is a drawing
-//! heuristic: it draws coordination to a metal as bonds and can miss an
-//! unusually long bond.
+//! the dictionary says, with its bond orders. Where it does not, but the
+//! program's own dictionary has the component (`dictionary.zig`), that
+//! decides, however long a bond is, up to `farthest` times what bonds two
+//! atoms by distance: what is longer is a molecule cut by its periodic box.
+//! Any other bond is inferred from distance: two atoms of the same group are
+//! bonded when they are closer than their covalent radii and 0.4 A, or
+//! 2.75 A when either is a metal, with the orders `dictionary.zig` finds.
+//! The inference is a drawing heuristic: it draws coordination to a metal as
+//! bonds and can miss an unusually long bond.
 //!
 //! Bonds between residues come from the entry's `struct_conn`
 //! (`Structure.links`): a glycan's linkages, a ligand's covalent attachment,
@@ -28,10 +31,15 @@ const std = @import("std");
 const dictionary = @import("dictionary.zig");
 const perceive = @import("perceive.zig");
 const structure = @import("structure.zig");
-const style = @import("style.zig");
 const vec = @import("vec.zig");
 
 const Vec3 = vec.Vec3;
+
+/// How long a bond of the dictionary may be, in `perceive.reach` of its atoms.
+const farthest = 2;
+/// Groups beyond this many atoms are not ligands worth the quadratic search
+/// (and do not occur as single residues).
+const most_atoms = 512;
 
 pub const Kind = enum {
     /// Inside one residue.
@@ -105,28 +113,7 @@ pub fn findWith(
         defer start = end;
         if (!atoms[start].hetero or end - start < 2) continue;
 
-        const known = s.componentBonds(atoms[start].comp_key);
-        if (known.len > 0) {
-            by_name.clearRetainingCapacity();
-            for (start..end) |i| try by_name.put(gpa, atoms[i].name_key, @intCast(i));
-            for (known) |bond| {
-                const a = by_name.get(bond.a) orelse continue;
-                const b = by_name.get(bond.b) orelse continue;
-                try out.append(gpa, .{ .a = a, .b = b, .order = bond.order });
-            }
-            continue;
-        }
-        // Groups beyond a few hundred atoms are not ligands worth the
-        // quadratic search (and do not occur as single residues).
-        if (end - start > 512) continue;
-        const shape = dictionary.shape(atoms[start..end]);
-        for (start..end) |i| {
-            for (i + 1..end) |j| {
-                if (vec.distance(atoms[i].pos, atoms[j].pos) < perceive.reach(atoms[i].element, atoms[j].element)) {
-                    try out.append(gpa, .{ .a = @intCast(i), .b = @intCast(j), .order = s.toldOrder(shape, atoms[i], atoms[j]) });
-                }
-            }
-        }
+        try addResidue(gpa, s, start, end, &by_name, &out);
     }
     var shown: std.ArrayList(u32) = .empty;
     errdefer shown.deinit(gpa);
@@ -167,9 +154,8 @@ pub fn findWith(
 }
 
 /// The bonds of the polymer itself, for pictures that draw its atoms:
-/// inside every residue as its component records them, or else between
-/// atoms closer than 1.95 A (2.2 A when either is heavier than fluorine),
-/// and along the chain from each residue to the next of the same chain:
+/// inside every residue as in a hetero group (see the top of the file), and
+/// along the chain from each residue to the next of the same chain:
 /// `C` to `N` closer than 1.9 A, `O3'` to `P` closer than 2.2 A. Every
 /// bond counts as single.
 pub fn polymer(gpa: std.mem.Allocator, s: *const structure.Structure) std.mem.Allocator.Error![]Bond {
@@ -217,29 +203,52 @@ pub fn polymer(gpa: std.mem.Allocator, s: *const structure.Structure) std.mem.Al
         o3 = next_o3;
         if (end - start < 2) continue;
 
-        const known = s.componentBonds(atoms[start].comp_key);
-        if (known.len > 0) {
-            by_name.clearRetainingCapacity();
-            for (start..end) |i| try by_name.put(gpa, atoms[i].name_key, @intCast(i));
-            for (known) |bond| {
-                const a = by_name.get(bond.a) orelse continue;
-                const b = by_name.get(bond.b) orelse continue;
-                try out.append(gpa, .{ .a = a, .b = b });
+        const from = out.items.len;
+        try addResidue(gpa, s, start, end, &by_name, &out);
+        for (out.items[from..]) |*bond| bond.order = 1;
+    }
+    return out.toOwnedSlice(gpa);
+}
+
+/// Adds the bonds of the residue `s.atoms[start..end]` to `out`.
+fn addResidue(
+    gpa: std.mem.Allocator,
+    s: *const structure.Structure,
+    start: usize,
+    end: usize,
+    by_name: *std.AutoHashMapUnmanaged(u32, u32),
+    out: *std.ArrayList(Bond),
+) std.mem.Allocator.Error!void {
+    const atoms = s.atoms;
+    const recorded = s.componentBonds(atoms[start].comp_key);
+    if (recorded.len == 0 and end - start > most_atoms) return;
+    const shape = if (recorded.len > 0) 0 else dictionary.shape(atoms[start..end]);
+    const known = if (recorded.len > 0) recorded else s.listedBonds(shape);
+    // The atoms the dictionary's bonds speak of.
+    var named_there: std.StaticBitSet(most_atoms) = .empty;
+    if (known.len > 0) {
+        by_name.clearRetainingCapacity();
+        for (start..end) |i| try by_name.put(gpa, atoms[i].name_key, @intCast(i));
+        for (known) |bond| {
+            const a = by_name.get(bond.a) orelse continue;
+            const b = by_name.get(bond.b) orelse continue;
+            if (recorded.len == 0) {
+                named_there.set(a - start);
+                named_there.set(b - start);
+                if (vec.distance(atoms[a].pos, atoms[b].pos) > farthest * perceive.reach(atoms[a].element, atoms[b].element)) continue;
             }
-            continue;
+            try out.append(gpa, .{ .a = a, .b = b, .order = bond.order });
         }
-        if (end - start > 512) continue;
-        for (start..end) |i| {
-            for (i + 1..end) |j| {
-                const heavy = style.isMetalOrHeavy(atoms[i].element) or style.isMetalOrHeavy(atoms[j].element);
-                const limit: f32 = if (heavy) 2.2 else 1.95;
-                if (vec.distance(atoms[i].pos, atoms[j].pos) < limit) {
-                    try out.append(gpa, .{ .a = @intCast(i), .b = @intCast(j) });
-                }
+        if (recorded.len > 0) return;
+    }
+    for (start..end) |i| {
+        for (i + 1..end) |j| {
+            if (named_there.isSet(i - start) and named_there.isSet(j - start)) continue;
+            if (vec.distance(atoms[i].pos, atoms[j].pos) < perceive.reach(atoms[i].element, atoms[j].element)) {
+                try out.append(gpa, .{ .a = @intCast(i), .b = @intCast(j), .order = s.toldOrder(shape, atoms[i], atoms[j]) });
             }
         }
     }
-    return out.toOwnedSlice(gpa);
 }
 
 fn pairKey(a: u32, b: u32) u64 {
@@ -366,31 +375,15 @@ fn reach(
         }
     }
 
-    // The residue's own bonds, as local index pairs.
     var pairs: std.ArrayList(Bond) = .empty;
     defer pairs.deinit(gpa);
-    const known = s.componentBonds(atoms[start].comp_key);
-    if (known.len > 0) {
-        for (known) |bond| {
-            var a: ?u32 = null;
-            var b: ?u32 = null;
-            for (start..end) |i| {
-                if (atoms[i].name_key == bond.a) a = @intCast(i - start);
-                if (atoms[i].name_key == bond.b) b = @intCast(i - start);
-            }
-            if (a != null and b != null) try pairs.append(gpa, .{ .a = a.?, .b = b.?, .order = bond.order });
-        }
-    } else {
-        const shape = dictionary.shape(atoms[start..end]);
-        for (start..end) |i| {
-            for (i + 1..end) |j| {
-                const heavy = style.isMetalOrHeavy(atoms[i].element) or style.isMetalOrHeavy(atoms[j].element);
-                const limit: f32 = if (heavy) 2.2 else 1.95;
-                if (vec.distance(atoms[i].pos, atoms[j].pos) < limit) {
-                    try pairs.append(gpa, .{ .a = @intCast(i - start), .b = @intCast(j - start), .order = s.toldOrder(shape, atoms[i], atoms[j]) });
-                }
-            }
-        }
+    var by_name: std.AutoHashMapUnmanaged(u32, u32) = .empty;
+    defer by_name.deinit(gpa);
+    try addResidue(gpa, s, start, end, &by_name, &pairs);
+    // As places in the residue.
+    for (pairs.items) |*pair| {
+        pair.a -= @intCast(start);
+        pair.b -= @intCast(start);
     }
 
     var reached: [max]bool = @splat(false);
@@ -609,4 +602,29 @@ test "a residue near a ligand shows its side chain" {
     var unseen = try findWith(std.testing.allocator, &s, .all, true, 4, &.{}, &hidden);
     defer unseen.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 0), unseen.shown.len);
+}
+
+test "bonds are the dictionary's, but for atoms it has not and those too far" {
+    const gpa = std.testing.allocator;
+    const Case = struct { comp: []const u8, atoms: [4]struct { []const u8, u8, Vec3 }, bonds: usize };
+    for ([_]Case{
+        // An acetate whose methyl group is 2.4 A away, and one that has it
+        // across the periodic box.
+        .{ .comp = "ACT", .atoms = .{ .{ "C", 'C', .{ 0, 0, 0 } }, .{ "O", 'O', .{ 0.62, 1.05, 0 } }, .{ "OXT", 'O', .{ 0.62, -1.05, 0 } }, .{ "CH3", 'C', .{ -2.4, 0, 0 } } }, .bonds = 3 },
+        .{ .comp = "ACT", .atoms = .{ .{ "C", 'C', .{ 0, 0, 0 } }, .{ "O", 'O', .{ 0.62, 1.05, 0 } }, .{ "OXT", 'O', .{ 0.62, -1.05, 0 } }, .{ "CH3", 'C', .{ 48.5, 0, 0 } } }, .bonds = 2 },
+        // Ethylene glycol with its last oxygen by another name.
+        .{ .comp = "EDO", .atoms = .{ .{ "C1", 'C', .{ 0, 0, 0 } }, .{ "O1", 'O', .{ 0, 1.42, 0 } }, .{ "C2", 'C', .{ 1.5, 0, 0 } }, .{ "OX", 'O', .{ 1.5, -1.42, 0 } } }, .bonds = 3 },
+    }) |case| {
+        var text: std.Io.Writer.Allocating = .init(gpa);
+        defer text.deinit();
+        for (case.atoms, 1..) |atom, i| {
+            try text.writer.print("HETATM{d:>5}  {s:<3} {s:>3} A   1    {d:>8.3}{d:>8.3}{d:>8.3}  1.00  0.00           {c}\n", .{ i, atom[0], case.comp, atom[2][0], atom[2][1], atom[2][2], atom[1] });
+        }
+        var s = try structure.read(gpa, text.written(), .{});
+        defer s.deinit();
+        try std.testing.expect(s.listed_bonds.len > 0);
+        var found = try find(gpa, &s, .all);
+        defer found.deinit(gpa);
+        try std.testing.expectEqual(case.bonds, found.bonds.len);
+    }
 }
