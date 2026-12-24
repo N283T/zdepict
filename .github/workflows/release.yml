@@ -5,6 +5,7 @@ name: Release
 #
 #   prepare               resolve the tag, check it against the sources and main,
 #     |                   decide which jobs run and which commit they build
+#     +- checks           the whole of ci.yml, on that commit
 #     +- build            \  one CLI binary per target, each drawn with once
 #     |    +- assets       |  exact 5 CLI files and SHA256SUMS
 #     +- wheels            |  one Python wheel per platform, each tested in isolation
@@ -205,6 +206,13 @@ jobs:
 
   # ---------- Phase 1: Build and check everything (no publishing) ----------
 
+  checks:
+    name: Checks
+    needs: [prepare]
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.prepare.outputs.ref }}
+
   build:
     name: CLI (${{ matrix.target }})
     needs: [prepare]
@@ -262,6 +270,12 @@ jobs:
             echo "binary reports '${got}', expected 'zdepict ${VERSION}'" >&2
             exit 1
           fi
+
+      - name: Check the help block in docs/cli.md
+        shell: bash
+        env:
+          BINARY: ${{ matrix.binary }}
+        run: scripts/check_help.sh "zig-out/bin/${BINARY}"
 
       - name: Draw the test structure
         shell: bash
@@ -407,7 +421,7 @@ jobs:
           ! readelf -d src/zdepict/libzdepict.so | grep -q NEEDED
 
       - name: Test the wheel
-        run: uv run --isolated --no-project --with dist/*.whl --with pytest --with anywidget pytest tests -v
+        run: uv run --isolated --no-project --with dist/*.whl --with pytest --with anywidget --with gemmi --with biotite pytest tests -v
 
       - name: Upload the wheel
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -456,13 +470,19 @@ jobs:
               exit 1
             fi
           done
+          FILES=(dist/*)
+          if [ "${#FILES[@]}" -ne "${#EXPECTED[@]}" ]; then
+            echo "::error::unexpected files next to the wheels:"
+            printf '%s\n' "${FILES[@]}" >&2
+            exit 1
+          fi
           twine check dist/*.whl
 
   # ---------- Gate: nothing irreversible runs unless everything above succeeded ----------
 
   gate:
     name: Release gate
-    needs: [prepare, build, assets, wheels, check_dists]
+    needs: [prepare, checks, build, assets, wheels, check_dists]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -472,6 +492,7 @@ jobs:
         shell: bash
         env:
           PREPARE: ${{ needs.prepare.result }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
           PYTHON: ${{ needs.prepare.outputs.python }}
           CLI: ${{ needs.prepare.outputs.cli }}
           CLI_RESULT: ${{ needs.build.result }}
@@ -496,6 +517,7 @@ jobs:
             fi
           }
 
+          expect "checks" "${CHECKS_RESULT}" true
           expect "CLI builds" "${CLI_RESULT}" "${CLI}"
           expect "CLI assets and checksums" "${ASSETS_RESULT}" "${CLI}"
           expect "wheels" "${WHEELS_RESULT}" "${PYTHON}"

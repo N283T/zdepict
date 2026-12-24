@@ -1,5 +1,10 @@
 name: CI
 
+# What every pull request and push to main is checked with, kept short: the
+# tests on all three systems, the release build and the Python package on Linux.
+# release.yml runs all of this again, and builds and tries the program and the
+# wheel on every platform, before it publishes anything.
+#
 # Documentation only (Markdown, docs/, examples, logos, the website) runs no
 # CI; docs.yml checks the site. docs/cli.md is the exception: the build job
 # compares its help block with `zdepict --help`.
@@ -29,10 +34,18 @@ on:
       - '!LICENSE'
       - 'docs/cli.md'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit or tag to check (default: the one that started the run)"
+        type: string
+        default: ""
 
+# Called from another workflow, github.workflow is that one's name: a release
+# neither cancels nor is cancelled by the checks of a push.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.workflow == 'CI' }}
 
 permissions:
   contents: read
@@ -51,6 +64,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup Zig
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
@@ -61,8 +76,8 @@ jobs:
       - name: Check formatting
         run: zig fmt --check src/ build.zig
 
-  build:
-    name: Build (${{ matrix.name }})
+  test:
+    name: Test (${{ matrix.name }})
     needs: [fmt]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -72,17 +87,16 @@ jobs:
         include:
           - os: ubuntu-latest
             name: Linux
-            binary: zdepict
           - os: macos-latest
             name: macOS
-            binary: zdepict
           - os: windows-latest
             name: Windows
-            binary: zdepict.exe
 
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup Zig
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
@@ -93,40 +107,41 @@ jobs:
       - name: Run tests
         run: zig build test --summary all
 
+  build:
+    name: Build (Linux)
+    needs: [fmt]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.17.1
+          cache-key: ${{ hashFiles('build.zig.zon') }}
+
       - name: Build release
         run: zig build -Doptimize=ReleaseFast
 
       - name: Check the help block in docs/cli.md
-        shell: bash
-        env:
-          BINARY: ${{ matrix.binary }}
-        run: scripts/check_help.sh "zig-out/bin/${BINARY}"
+        run: scripts/check_help.sh zig-out/bin/zdepict
 
       - name: Draw the test structure
-        shell: bash
-        env:
-          BINARY: ${{ matrix.binary }}
-        run: scripts/smoke.sh "zig-out/bin/${BINARY}"
+        run: scripts/smoke.sh zig-out/bin/zdepict
 
       - name: Drive the viewer as an assistant does
-        if: runner.os == 'Linux'
         run: python3 scripts/check_mcp.py zig-out/bin/zdepict
 
   python:
-    name: Python (${{ matrix.name }})
+    name: Python (Linux)
     needs: [fmt]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            name: Linux
-          - os: macos-latest
-            name: macOS
-          - os: windows-latest
-            name: Windows
     defaults:
       run:
         shell: bash
@@ -135,6 +150,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Setup Zig
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
@@ -159,7 +176,6 @@ jobs:
         run: uv build --wheel
 
       - name: The library links no C library
-        if: runner.os == 'Linux'
         run: |
           readelf -d src/zdepict/libzdepict.so
           ! readelf -d src/zdepict/libzdepict.so | grep -q NEEDED
@@ -170,5 +186,6 @@ jobs:
       - name: Upload the wheel
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: wheel-${{ matrix.name }}
+          # Not "wheel-*": release.yml publishes what has such a name.
+          name: ci-wheel
           path: python/dist/*.whl
