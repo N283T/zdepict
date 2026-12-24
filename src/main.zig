@@ -803,8 +803,11 @@ const Batch = struct {
             defer page.deinit();
             const raw: ?[]u8 = if (job.source == null) try input_source.raw(gpa, self.io, job.path) else null;
             defer if (raw) |bytes| gpa.free(bytes);
-            if (!try readable(self.io, gpa, job.name, job.source orelse raw.?, self.others, self.options)) return error.Reported;
+            var orders_buffer: [html.most_orders]u8 = undefined;
+            var orders: std.Io.Writer = .fixed(&orders_buffer);
+            if (!try readable(self.io, gpa, job.name, job.source orelse raw.?, self.others, self.options, &orders)) return error.Reported;
             var initial = initialOf(&self.options, job.name);
+            initial.orders = orders.buffered();
             initial.with = self.others.shown;
             var shown: [80]u8 = undefined;
             nameMolecule(&initial, &shown, job.path);
@@ -1695,6 +1698,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
         defer packed_.deinit(gpa);
         var initial = initialOf(&args.options, std.fs.path.basename(inputs[0]));
         initial.fps = args.fps;
+        initial.orders = packed_.orders;
         var page: std.Io.Writer.Allocating = .init(gpa);
         defer page.deinit();
         try html.write(&page.writer, packed_.data, &.{}, packed_.frames, initial);
@@ -1802,7 +1806,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
 /// Whether a picture of `source` and `others`, as they are on disk, could
 /// be drawn; says why where not. A viewer of a file that cannot be read
 /// shows nothing, and says so only once it is opened.
-fn readable(io: std.Io, gpa: std.mem.Allocator, name: []const u8, source: []const u8, others: Others, options: zdepict.Options) !bool {
+fn readable(io: std.Io, gpa: std.mem.Allocator, name: []const u8, source: []const u8, others: Others, options: zdepict.Options, orders: ?*std.Io.Writer) !bool {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1820,6 +1824,9 @@ fn readable(io: std.Io, gpa: std.mem.Allocator, name: []const u8, source: []cons
     var loaded = try plain.load(io, gpa, name, text, options) orelse return false;
     defer loaded.deinit();
     plain.report(io, stem(name), &loaded, options.draw.chain_ids, false);
+    if (orders) |w| {
+        if (loaded.subject == .entry) try zdepict.dictionary.write(gpa, &loaded.subject.entry, w);
+    }
     return true;
 }
 
@@ -1868,15 +1875,18 @@ fn viewer(io: std.Io, gpa: std.mem.Allocator, args: *const Args, path: ?[]const 
         initial.component = "";
         var one = args.options;
         one.component = null;
-        if (!try readable(io, gpa, path.?, found.text, .{}, one)) return Exit.failure;
+        if (!try readable(io, gpa, path.?, found.text, .{}, one, null)) return Exit.failure;
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
         try html.write(&out.writer, found.text, &.{}, "", initial);
         return emit(io, args, out.written());
     }
+    var orders_buffer: [html.most_orders]u8 = undefined;
+    var orders: std.Io.Writer = .fixed(&orders_buffer);
     if (path) |p| {
-        if (!try readable(io, gpa, p, data, others, args.options)) return Exit.failure;
+        if (!try readable(io, gpa, p, data, others, args.options, &orders)) return Exit.failure;
     }
+    initial.orders = orders.buffered();
     initial.with = others.shown;
 
     var out: std.Io.Writer.Allocating = .init(gpa);

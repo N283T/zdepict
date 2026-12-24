@@ -47,6 +47,7 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
     const parts = try arena.alloc(structure.Model, list.len);
     var components: std.ArrayList(structure.Component) = .empty;
     var bonds: std.ArrayList(structure.ComponentBond) = .empty;
+    var told_bonds: std.ArrayList(structure.ComponentBond) = .empty;
 
     var chain_at: usize = 0;
     var atom_at: u32 = 0;
@@ -108,6 +109,13 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
             } else false;
             if (!known) try bonds.append(arena, bond);
         }
+        const told = told_bonds.items.len;
+        for (s.told_bonds) |bond| {
+            const known = for (told_bonds.items[0..told]) |one| {
+                if (one.comp == bond.comp) break true;
+            } else false;
+            if (!known) try told_bonds.append(arena, bond);
+        }
         out.hetero_count += s.hetero_count;
         out.recorded_ss = out.recorded_ss and s.recorded_ss;
         out.recorded_strands = out.recorded_strands and s.recorded_strands;
@@ -121,11 +129,8 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
             return a.key < b.key;
         }
     }.less);
-    std.mem.sort(structure.ComponentBond, bonds.items, {}, struct {
-        fn less(_: void, a: structure.ComponentBond, b: structure.ComponentBond) bool {
-            return a.comp < b.comp;
-        }
-    }.less);
+    std.mem.sort(structure.ComponentBond, bonds.items, {}, structure.ComponentBond.before);
+    std.mem.sort(structure.ComponentBond, told_bonds.items, {}, structure.ComponentBond.before);
     out.chains = chains;
     out.atoms = atoms;
     out.links = links;
@@ -134,6 +139,7 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
     out.models = parts;
     out.components = components.items;
     out.component_bonds = bonds.items;
+    out.told_bonds = told_bonds.items;
     if (list.len > 0) {
         out.id = parts[0].id;
         out.title = parts[0].title;

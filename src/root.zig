@@ -14,6 +14,7 @@ pub const bonds = @import("bonds.zig");
 pub const fit = @import("fit.zig");
 pub const gif = @import("gif.zig");
 pub const cif = @import("cif.zig");
+pub const dictionary = @import("dictionary.zig");
 pub const compound = @import("compound.zig");
 pub const input = @import("input.zig");
 pub const mesh = @import("mesh.zig");
@@ -42,6 +43,7 @@ pub const shapes = @import("shapes.zig");
 pub const meshfile = @import("meshfile.zig");
 pub const vec = @import("vec.zig");
 pub const periodic = @import("periodic.zig");
+pub const perceive = @import("perceive.zig");
 pub const annotate = @import("annotate.zig");
 pub const overlay = @import("overlay.zig");
 pub const lettering = @import("text.zig");
@@ -1224,6 +1226,8 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
             for (reference.subject.entry.chains, model.chains) |from, to| {
                 for (from.residues, to.residues) |a, *b| b.ss = a.ss;
             }
+            // Nor do bonds turn double and single as they shake.
+            model.told_bonds = try model.arena.allocator().dupe(structure.ComponentBond, reference.subject.entry.told_bonds);
             // The chains keep their colours by place in a ring as they move.
             model.ring_rank = try model.arena.allocator().dupe(u32, reference.subject.entry.ring_rank);
             return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss, .strands_missing = reference.strands_missing };
@@ -4922,4 +4926,33 @@ test "the ascii look as text, as SVG and as pixels" {
     }
     try std.testing.expect(paper > image.rgba.len / 4 / 2);
     try std.testing.expect(bright > 50);
+}
+
+test "a later frame keeps the double bonds of the first" {
+    const gpa = std.testing.allocator;
+    const row = "HETATM{d:>5}  {s:<3} LIG A   1    {d:>8.3}{d:>8.3}{d:>8.3}  1.00  0.00           {c}\n";
+    var pair: [2]structure.Structure = undefined;
+    // An amide, then its C=O and C-N as long as each other's.
+    for (&pair, [_][2]f32{ .{ 1.22, 1.35 }, .{ 1.40, 1.25 } }) |*model, long| {
+        var text: std.Io.Writer.Allocating = .init(gpa);
+        defer text.deinit();
+        try text.writer.print(row ++ row ++ row ++ row, .{
+            1, "C1", 0.0,           0.0,              0.0, 'C',
+            2, "O1", 0.5 * long[0], 0.866 * long[0],  0.0, 'O',
+            3, "N1", 0.5 * long[1], -0.866 * long[1], 0.0, 'N',
+            4, "C2", -1.5,          0.0,              0.0, 'C',
+        });
+        model.* = try structure.read(gpa, text.written(), .{});
+    }
+    const first = pair[0].atoms;
+    const key = dictionary.shape(first);
+    try std.testing.expectEqual(@as(u8, 2), pair[0].toldOrder(key, first[0], first[1]));
+    try std.testing.expectEqual(@as(u8, 1), pair[1].toldOrder(key, first[0], first[1]));
+    var one = try adopt(gpa, pair[0], .{}, null);
+    defer one.deinit();
+    var two = try adopt(gpa, pair[1], .{}, &one);
+    defer two.deinit();
+    const later = two.subject.entry;
+    try std.testing.expectEqual(@as(u8, 2), later.toldOrder(key, later.atoms[0], later.atoms[1]));
+    try std.testing.expectEqual(@as(u8, 1), later.toldOrder(key, later.atoms[0], later.atoms[2]));
 }

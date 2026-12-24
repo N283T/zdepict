@@ -4,10 +4,10 @@
 //! current wwPDB files do), a hetero group of that component is bonded as
 //! the dictionary says, with its bond orders. Otherwise bonds are inferred
 //! from distance: two atoms of the same group are bonded when they are
-//! closer than 1.95 A, or 2.75 A when either is heavier than fluorine (S, P,
-//! halogens, metals), and every such bond counts as single. The inference is
-//! a drawing heuristic: it draws coordination to a metal as bonds and can
-//! miss an unusually long bond.
+//! closer than their covalent radii and 0.4 A, or 2.75 A when either is a
+//! metal, with the orders `dictionary.zig` finds. The inference is a drawing
+//! heuristic: it draws coordination to a metal as bonds and can miss an
+//! unusually long bond.
 //!
 //! Bonds between residues come from the entry's `struct_conn`
 //! (`Structure.links`): a glycan's linkages, a ligand's covalent attachment,
@@ -25,6 +25,8 @@
 //! chain all the same), a nucleotide whole, from the atom nearest the group.
 
 const std = @import("std");
+const dictionary = @import("dictionary.zig");
+const perceive = @import("perceive.zig");
 const structure = @import("structure.zig");
 const style = @import("style.zig");
 const vec = @import("vec.zig");
@@ -117,12 +119,11 @@ pub fn findWith(
         // Groups beyond a few hundred atoms are not ligands worth the
         // quadratic search (and do not occur as single residues).
         if (end - start > 512) continue;
+        const shape = dictionary.shape(atoms[start..end]);
         for (start..end) |i| {
             for (i + 1..end) |j| {
-                const heavy = style.isMetalOrHeavy(atoms[i].element) or style.isMetalOrHeavy(atoms[j].element);
-                const limit: f32 = if (heavy) 2.75 else 1.95;
-                if (vec.distance(atoms[i].pos, atoms[j].pos) < limit) {
-                    try out.append(gpa, .{ .a = @intCast(i), .b = @intCast(j) });
+                if (vec.distance(atoms[i].pos, atoms[j].pos) < perceive.reach(atoms[i].element, atoms[j].element)) {
+                    try out.append(gpa, .{ .a = @intCast(i), .b = @intCast(j), .order = s.toldOrder(shape, atoms[i], atoms[j]) });
                 }
             }
         }
@@ -380,12 +381,13 @@ fn reach(
             if (a != null and b != null) try pairs.append(gpa, .{ .a = a.?, .b = b.?, .order = bond.order });
         }
     } else {
+        const shape = dictionary.shape(atoms[start..end]);
         for (start..end) |i| {
             for (i + 1..end) |j| {
                 const heavy = style.isMetalOrHeavy(atoms[i].element) or style.isMetalOrHeavy(atoms[j].element);
                 const limit: f32 = if (heavy) 2.2 else 1.95;
                 if (vec.distance(atoms[i].pos, atoms[j].pos) < limit) {
-                    try pairs.append(gpa, .{ .a = @intCast(i - start), .b = @intCast(j - start) });
+                    try pairs.append(gpa, .{ .a = @intCast(i - start), .b = @intCast(j - start), .order = s.toldOrder(shape, atoms[i], atoms[j]) });
                 }
             }
         }

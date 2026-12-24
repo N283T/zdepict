@@ -690,8 +690,9 @@ zdepict -o aspirin-flat.png 'smiles2d:CC(=O)Oc1ccccc1C(=O)O aspirin'
 - A molfile with 2D coordinates is seen the way it was drawn, never from
   behind.
 - XYZ has no bonds: atoms closer than 1.9 A are bonded, 1.3 A when either
-  is hydrogen, 2.45 A when either is heavier than fluorine. An aromatic
-  bond in a molfile, SDF or MOL2 file is drawn single.
+  is hydrogen, 2.45 A when either is heavier than fluorine; double and
+  triple bonds are told from the lengths and angles. An aromatic bond in a
+  molfile, SDF or MOL2 file is drawn single.
 
 </details>
 

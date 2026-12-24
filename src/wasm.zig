@@ -1168,6 +1168,12 @@ export fn zs_ascii_chars() usize {
     return zdepict.ascii.chars.len;
 }
 
+/// Takes the page's rows of the dictionary (`dictionary.write`), which have to
+/// stay where they are.
+export fn zs_orders(ptr: [*]const u8, len: usize) void {
+    zdepict.dictionary.extra = ptr[0..len];
+}
+
 export fn zs_alloc(len: usize) ?[*]u8 {
     const bytes = gpa.alloc(u8, len) catch return null;
     return bytes.ptr;

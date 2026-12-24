@@ -10,13 +10,14 @@
 //!   Angstroms. The format has no bonds, so two atoms are bonded when they
 //!   are closer than 1.9 A, 1.3 A when either is hydrogen, 2.45 A when
 //!   either is heavier than fluorine. That is a drawing heuristic, as it
-//!   is for a ligand without a dictionary, and every bond counts as single.
+//!   is for a ligand without a dictionary, orders included (`perceive.zig`).
 //!
 //! The format is told from the text, not from the file's name.
 
 const std = @import("std");
 const compound = @import("compound.zig");
 const structure = @import("structure.zig");
+const perceive = @import("perceive.zig");
 const style = @import("style.zig");
 const vec = @import("vec.zig");
 
@@ -292,6 +293,34 @@ fn readXyz(scratch: Allocator, source: []const u8, raw: *Raw) Allocator.Error!vo
             if (vec.distance(a.pos, b.pos) < limit) try raw.bonds.append(scratch, .{ .a = @intCast(i), .b = @intCast(j), .order = 1 });
         }
     }
+    try tellOrders(scratch, atoms, raw.bonds.items);
+}
+
+/// The orders of the bonds, from the coordinates and, where the file has
+/// any, the hydrogens.
+fn tellOrders(scratch: Allocator, atoms: anytype, bonds: anytype) Allocator.Error!void {
+    const hydrogen = struct {
+        fn is(element: [2]u8) bool {
+            return std.mem.eql(u8, &element, "H ") or std.mem.eql(u8, &element, "D ");
+        }
+    }.is;
+    var any = false;
+    for (atoms) |atom| any = any or hydrogen(atom.element);
+    const points = try scratch.alloc(perceive.Atom, atoms.len);
+    for (atoms, points) |atom, *point| point.* = .{ .pos = atom.pos, .element = atom.element, .hydrogens = if (any) 0 else null };
+    var heavy: std.ArrayList(perceive.Bond) = .empty;
+    var which: std.ArrayList(usize) = .empty;
+    for (bonds, 0..) |bond, k| {
+        const a = hydrogen(atoms[bond.a].element);
+        const b = hydrogen(atoms[bond.b].element);
+        if (a and !b) points[bond.b].hydrogens.? +|= 1;
+        if (b and !a) points[bond.a].hydrogens.? +|= 1;
+        if (a or b) continue;
+        try heavy.append(scratch, .{ .a = bond.a, .b = bond.b });
+        try which.append(scratch, k);
+    }
+    try perceive.orders(scratch, points, heavy.items, .{});
+    for (heavy.items, which.items) |bond, k| bonds[k].order = bond.order;
 }
 
 const ethanol_mol =
