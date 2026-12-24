@@ -57,8 +57,8 @@ globalThis.zdepictSolid = (() => {
   const MOST = 6;
   const live = [];
 
-  // Draws the file `bytes` on a canvas in `el`: `show(degrees)`, and
-  // `rest()` when it goes out of sight.
+  // Draws the file `bytes` on a canvas in `el`: `show(degrees)`, `rest()`
+  // when it goes out of sight, and `gone()` when it is not to draw again.
   const open = (el, bytes) => {
     const { file, mesh } = read(bytes), paint = file.paint, [width, height] = file.size;
     let canvas = null, g = null, starts = 0, seen = false;
@@ -140,7 +140,13 @@ globalThis.zdepictSolid = (() => {
       drawnAt = performance.now();
     };
     const me = { seen: () => seen, release };
-    return { size: file.size, show, rest: () => { seen = false; } };
+    const gone = () => {
+      seen = false;
+      wanted = null;
+      starts = Infinity;
+      release();
+    };
+    return { size: file.size, show, rest: () => { seen = false; }, gone };
   };
 
   return { open, read };
