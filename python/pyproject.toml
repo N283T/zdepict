@@ -1,6 +1,6 @@
 [project]
 name = "zdepict"
-version = "0.6.1"
+version = "0.7.0"
 description = "Pictures of biomolecular structures and small molecules, shown in Jupyter and marimo"
 readme = "README.md"
 license = "MIT"
