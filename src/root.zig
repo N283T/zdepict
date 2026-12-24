@@ -41,6 +41,7 @@ pub const svg = @import("svg.zig");
 pub const shapes = @import("shapes.zig");
 pub const meshfile = @import("meshfile.zig");
 pub const vec = @import("vec.zig");
+pub const periodic = @import("periodic.zig");
 pub const annotate = @import("annotate.zig");
 pub const overlay = @import("overlay.zig");
 pub const lettering = @import("text.zig");

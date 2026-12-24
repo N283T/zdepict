@@ -493,6 +493,9 @@ Movies:
       --last <n>          Last frame (default: the last one)
       --stride <n>        Draw every n-th frame (default: 1)
       --no-align          Do not superpose the frames on the first
+      --no-whole          Leave the molecules the periodic box has cut
+                          in pieces. They are put together where the
+                          trajectory has a box
       --smooth-frames <n> Average each drawn frame with its neighbours,
                           n frames in all (an odd number), to calm a
                           jittery simulation (default: 1, none)
@@ -2157,7 +2160,8 @@ MP4 and WebM need `ffmpeg` on the `PATH`.
 | `--frames 72` | Frames of a full turn. |
 | `--first`, `--last`, `--stride` | Which frames of a trajectory. |
 | `--fps 20` | Frames per second. |
-| `--no-align` | Frames as stored, not superposed. |
+| `--no-align` | Frames not superposed. |
+| `--no-whole` | Molecules left as the periodic box cuts them. |
 | `--smooth-frames 9` | Each frame the average of nine. |
 | `--models` | Plays the input's models, such as an NMR ensemble. |
 
@@ -2168,9 +2172,16 @@ MP4 and WebM need `ffmpeg` on the `PATH`.
   same order. The input may then also be GROMACS `.gro` or AMBER
   `.prmtop`. A chemical component turns too.
 - Frames are superposed on the first one over the CA (or P) atoms, so the
-  molecule holds still while it moves internally. Molecules broken across
-  periodic boundaries are not made whole: do that first (`gmx trjconv
-  -pbc mol`, `cpptraj autoimage`).
+  molecule holds still while it moves internally. With `--no-align
+  --no-whole` they are drawn as stored.
+- Molecules that the periodic box has cut are made whole, so a trajectory
+  needs no `gmx trjconv -pbc` or `cpptraj autoimage` first. Chains that
+  touch are laid side by side, and ligands, ions and lipids next to them.
+  What is bonded is told from the distances in the first frame drawn, and
+  which chains belong together from which are closest there, across the
+  box's faces; where that is not what you mean, prepare the trajectory
+  yourself. One that is whole already is drawn as it is. A still `.gro` is
+  not made whole.
 - The view, the scale and the secondary structure are those of the first
   frame drawn. Water and bath ions (`SOL`, `WAT`, `TIP3`, `NA`, `CL`, ...)
   are left out. Every drawing option applies, looks included.

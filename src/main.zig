@@ -502,6 +502,9 @@ pub const usage =
     \\      --last <n>          Last frame (default: the last one)
     \\      --stride <n>        Draw every n-th frame (default: 1)
     \\      --no-align          Do not superpose the frames on the first
+    \\      --no-whole          Leave the molecules the periodic box has cut
+    \\                          in pieces. They are put together where the
+    \\                          trajectory has a box
     \\      --smooth-frames <n> Average each drawn frame with its neighbours,
     \\                          n frames in all (an odd number), to calm a
     \\                          jittery simulation (default: 1, none)
@@ -1674,6 +1677,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
         .last = args.last,
         .stride = args.stride,
         .superpose = args.superpose,
+        .whole = args.whole,
         .smooth = args.smooth_frames,
         .turn_frames = args.turn_frames,
         .spin_fine = args.spin_fine,

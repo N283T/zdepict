@@ -288,9 +288,10 @@ const Simulation = struct {
     },
     atoms: usize,
     read: usize = 0,
-    x: []const f32 = &.{},
-    y: []const f32 = &.{},
-    z: []const f32 = &.{},
+    x: []f32 = &.{},
+    y: []f32 = &.{},
+    z: []f32 = &.{},
+    box: ?zdepict.periodic.Box = null,
 
     const Kind = enum { xtc, trr, dcd };
 
@@ -352,12 +353,13 @@ const Simulation = struct {
         self.x = frame.x;
         self.y = frame.y;
         self.z = frame.z;
+        self.box = frame.box_vectors;
         return true;
     }
 };
 
-/// Reads an XTC, TRR or DCD file, fitting each frame onto the first as
-/// `movie.pack` does.
+/// Reads an XTC, TRR or DCD file, making its molecules whole and fitting
+/// each frame onto the first as `movie.pack` does.
 fn readTrajectory(bytes: []const u8) !void {
     var reader = try Simulation.init(bytes);
     defer reader.deinit();
@@ -369,17 +371,18 @@ const Models = struct {
     all: zdepict.structure.Ensemble,
     at: usize = 0,
     atoms: usize,
-    x: []const f32 = &.{},
-    y: []const f32 = &.{},
-    z: []const f32 = &.{},
+    x: []f32 = &.{},
+    y: []f32 = &.{},
+    z: []f32 = &.{},
+    box: ?zdepict.periodic.Box = null,
 
     fn next(self: *Models) !bool {
         if (self.at >= self.all.count) return false;
-        const now = self.all.model(self.at);
+        const from = self.at * self.all.rows;
         self.at += 1;
-        self.x = now.x;
-        self.y = now.y;
-        self.z = now.z;
+        self.x = self.all.x[from..][0..self.all.rows];
+        self.y = self.all.y[from..][0..self.all.rows];
+        self.z = self.all.z[from..][0..self.all.rows];
         return true;
     }
 };
@@ -396,6 +399,19 @@ fn readModels() !void {
 fn play(reader: anytype) !void {
     const vec = zdepict.vec;
     if (!try reader.next()) return error.NoFrames;
+
+    var whole: ?zdepict.periodic.Whole = null;
+    defer if (whole) |*w| w.deinit();
+    if (reader.box != null) {
+        // What is bonded is found in the frame as it is stored.
+        var stored = try zdepict.structure.read(gpa, source, .{
+            .positions = .{ .x = reader.x, .y = reader.y, .z = reader.z },
+            .solvent_names = true,
+        });
+        defer stored.deinit();
+        whole = try .init(gpa, &stored, reader.box);
+        if (whole) |*w| try w.apply(reader.x, reader.y, reader.z, reader.box);
+    }
 
     const model = try zdepict.structure.read(gpa, source, .{
         .positions = .{ .x = reader.x, .y = reader.y, .z = reader.z },
@@ -448,6 +464,7 @@ fn play(reader: anytype) !void {
         }
         f.count += 1;
         if (!try reader.next()) break;
+        if (whole) |*w| try w.apply(reader.x, reader.y, reader.z, reader.box);
     }
     f.steps = try steps.toOwnedSlice(gpa);
     f.x = try gpa.alloc(f32, reader.atoms);
