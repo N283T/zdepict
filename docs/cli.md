@@ -2225,6 +2225,16 @@ the element's: give it a CSS `width`.
 | `drag="off"` | A drag does not turn it. |
 | `alt` | What it shows, for a screen reader. |
 
+A picture inside the element is seen until the structure is drawn, and
+stays where it cannot be: without JavaScript, without WebGL 2 for a
+`spin-3d`, or when the file is missing.
+
+```html
+<zdepict-spin src="hero/4hhb-###.webp" step="5" fine="45" alt="Haemoglobin">
+  <img src="hero/4hhb-000.webp" alt="Haemoglobin" style="display: block; width: 100%">
+</zdepict-spin>
+```
+
 ### As sharp as an SVG
 
 ```bash
@@ -2314,6 +2324,12 @@ beside itself when there is a mesh to draw: keep the two together.
   samples and then fewer pixels. Six of them at most keep their WebGL
   context; past that, those out of sight give theirs up and are set up
   again when they come back.
+- The picture to put inside a `spin-3d` is a PNG, and inside a `spin-svg`
+  an SVG, drawn at the same `--width` and `--height` with the `--scale` of
+  the spin: the number after `"scale"` at the start of its file
+  (`gzip -dc 4hhb.mesh | head -c 100`, `head -c 100 4hhb.json`). By itself
+  a picture is drawn larger, since it need not hold the whole turn. It may
+  be some pixels off to a side, which `--pan` corrects.
 - A `spin-svg` draws the heavier outline around the whole, where an SVG
   draws it around each chain.
 

@@ -1476,7 +1476,8 @@ globalThis.zdepictSolid = (() => {
 
   // Draws the file `bytes` on a canvas in `el`: `show(degrees)`, `rest()`
   // when it goes out of sight, and `gone()` when it is not to draw again.
-  const open = (el, bytes) => {
+  // `cover(canvas)` hides what else is in `el`, `cover()` brings it back.
+  const open = (el, bytes, cover) => {
     const { file, mesh } = read(bytes), paint = file.paint, [width, height] = file.size;
     let canvas = null, g = null, starts = 0, seen = false;
     // The last picture asked for that is not drawn yet.
@@ -1489,6 +1490,7 @@ globalThis.zdepictSolid = (() => {
     const release = () => {
       const lose = g && g.gl.getExtension("WEBGL_lose_context");
       if (canvas) canvas.remove();
+      cover();
       if (live.includes(me)) live.splice(live.indexOf(me), 1);
       g = canvas = fence = null;
       if (lose) lose.loseContext();
@@ -1551,6 +1553,7 @@ globalThis.zdepictSolid = (() => {
         shift: [((2 * file.at[0] - width) * fit) / w, ((height - 2 * file.at[1]) * fit) / h],
         outline: paint.outline * fit, layers: file.layers,
       });
+      cover(canvas);
       const gl = g.gl;
       fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
