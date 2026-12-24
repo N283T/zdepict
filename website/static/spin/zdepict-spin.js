@@ -27,6 +27,9 @@
 //   drag    "off" to stop a drag from turning it
 //   alt     what it shows, for those who cannot see it
 //
+// What else is inside the element, such as an <img> of the structure, is seen
+// until the structure is drawn, and stays where it cannot be.
+//
 // Angle 0 is the view zdepict drew; it turns about the vertical axis.
 // Between two frames the nearer one fades into the other, so a slow turn
 // does not step; shapes and meshes are drawn at the very angle. It rests on
@@ -57,8 +60,27 @@
   };
   const wrap = (deg) => ((deg % 360) + 360) % 360;
 
+  // What the page put in `el` to be seen until the structure is: with what
+  // that is drawn on, hides all else in `el`; with nothing, brings it back.
+  // It keeps its place, since it may be what gives `el` its height.
+  const covering = (el) => {
+    const were = new Map();
+    return (...own) => {
+      if (own.length === 0) {
+        for (const [one, was] of were) one.style.setProperty("visibility", ...was);
+        were.clear();
+        return;
+      }
+      for (const one of el.children) {
+        if (own.includes(one) || were.has(one)) continue;
+        were.set(one, [one.style.getPropertyValue("visibility"), one.style.getPropertyPriority("visibility")]);
+        one.style.setProperty("visibility", "hidden");
+      }
+    };
+  };
+
   // The frames of `el`, two images laid over each other.
-  const frames = (el) => {
+  const frames = (el, cover) => {
     const step = Math.min(360, Math.max(1, Math.round(number(el, "step", 5))));
     const fine = Math.min(180, Math.max(0, Math.round(number(el, "fine", 0))));
     const pattern = el.getAttribute("src") || "";
@@ -80,6 +102,7 @@
     };
     const back = layer("1"), front = layer("0");
     let over = false;
+    back.addEventListener("load", () => { if (!over) cover(back, front); });
 
     // Frames are fetched nearest to the first view first, once in sight.
     const images = new Map();
@@ -138,19 +161,20 @@
       over = true;
       back.remove();
       front.remove();
+      cover();
     };
     return { show, ready: loadAll, rest: () => {}, gone };
   };
 
   // The shapes or the mesh of `el`, drawn as they are read: from the script
   // `inside` it, or else from its `src`.
-  const drawn = (el, inside, angleNow) => {
+  const drawn = (el, inside, angleNow, cover) => {
     let made = null, seen = false, over = false;
     const show = (deg) => { if (made) made.show(deg); };
     // Also at its new size, though nothing turns it.
     const resized = new ResizeObserver(() => { if (seen) show(angleNow()); });
     const read = async () => {
-      if (inside && inside.type === "application/json") return shapes(el, JSON.parse(inside.textContent));
+      if (inside && inside.type === "application/json") return shapes(el, JSON.parse(inside.textContent), cover);
       let bytes;
       if (inside) {
         bytes = Uint8Array.from(atob(inside.textContent), (c) => c.charCodeAt(0));
@@ -167,8 +191,8 @@
         const plain = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
         bytes = new Uint8Array(await new Response(plain).arrayBuffer());
       }
-      if (new TextDecoder().decode(bytes.subarray(0, 23)) === '{"zdepict":1,"solid":1,') return (await solids()).open(el, bytes);
-      return shapes(el, JSON.parse(new TextDecoder().decode(bytes)));
+      if (new TextDecoder().decode(bytes.subarray(0, 23)) === '{"zdepict":1,"solid":1,') return (await solids()).open(el, bytes, cover);
+      return shapes(el, JSON.parse(new TextDecoder().decode(bytes)), cover);
     };
     read().then((one) => {
       // Taken out of the page while it was read.
@@ -195,12 +219,17 @@
   // The shapes of `file`, painted on a canvas as src/svg.zig of zdepict
   // paints them in an SVG: far to near, each over what lies behind it, fading
   // to white with depth. src/shapes.zig says how they are written.
-  const shapes = (el, file) => {
+  const shapes = (el, file, cover) => {
     if (file.zdepict !== 1) throw new Error("not the shapes of this zdepict-spin.js");
     const canvas = document.createElement("canvas");
     Object.assign(canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
     el.append(canvas);
-    return { size: file.size, show: painter(canvas, canvas.getContext("2d"), file), gone: () => canvas.remove() };
+    const paint = painter(canvas, canvas.getContext("2d"), file);
+    return {
+      size: file.size,
+      show: (deg) => { paint(deg); cover(canvas); },
+      gone: () => { canvas.remove(); cover(); },
+    };
   };
 
   const RIBBON = 0, TUBE = 1, INK = 2, BALL = 3;
@@ -371,8 +400,9 @@
       // What draws: `show(degrees)`, `ready()` when it comes in sight,
       // `rest()` when it goes out of it and `gone()` when it is over.
       const inside = this.querySelector('script[type="application/json"], script[type="application/octet-stream"]');
+      const cover = covering(this);
       const shaped = inside || !(this.getAttribute("src") || "").includes("#");
-      const { show, ready, rest, gone } = shaped ? drawn(this, inside, () => angle) : frames(this);
+      const { show, ready, rest, gone } = shaped ? drawn(this, inside, () => angle, cover) : frames(this, cover);
 
       const still = matchMedia("(prefers-reduced-motion: reduce)");
       const idle = this.getAttribute("idle") || "rock";
@@ -442,7 +472,11 @@
       document.addEventListener("visibilitychange", () => { last = 0; wake(); }, { signal });
       const sight = new IntersectionObserver((entries) => {
         seen = entries.some((e) => e.isIntersecting);
-        if (seen) { ready(); last = 0; wake(); } else rest();
+        if (seen) { ready(); last = 0; wake(); return; }
+        // Not one picture more: it would count as in sight again.
+        cancelAnimationFrame(frame);
+        frame = 0;
+        rest();
       });
       sight.observe(this);
       this._leave = () => {

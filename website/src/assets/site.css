@@ -705,11 +705,6 @@ zdepict-spin img {
   height: auto;
 }
 
-/* The still gives way to the structure once that is drawn. */
-zdepict-spin:has(> canvas) > img {
-  visibility: hidden;
-}
-
 /* The viewer, started by a click. */
 .live {
   position: relative;
