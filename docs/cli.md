@@ -1841,7 +1841,8 @@ writes `--rotate`, `--zoom` and `--pan` for the view on show.
   width at any zoom.
 - `--center-on` holds at any `--zoom`, so `--zoom 3 --center-on ':VIA'` is
   a close-up; `--pan` moves from there. A selection of nothing is warned
-  of and changes nothing. It applies to PNG (and `--where`), not to SVG.
+  of and changes nothing. It applies to PNG (and `--where`), movies, whose
+  every frame has the selection in the middle, and spins, not to SVG.
 - `--mirror` has the wrong handedness (left-handed helices, D amino
   acids): it is for pictures that face each other. It applies after
   `--rotate`, `--upright`, `--along` and the rest of the view, and before

@@ -545,6 +545,9 @@ const Studio = struct {
             shot.bytes = try gpa.dupe(u8, out.written());
             return;
         }
+        // The centre of `--center-on` is found in each frame, as `write` and
+        // the viewer do: what is centred on stays in the middle.
+        options = try zdepict.centered(gpa, loaded, options);
         var image = try zdepict.rasterize(gpa, loaded, options);
         defer image.deinit(gpa);
         if (self.kind == .apng) {
@@ -1068,6 +1071,48 @@ test "pack gives the viewer every model of an ensemble, gzipped" {
     defer result.deinit(gpa);
     try std.testing.expectEqual(@as(usize, 3), result.count);
     try std.testing.expectEqualSlices(u8, &.{ 0x1f, 0x8b }, result.frames[0..2]);
+}
+
+test "a movie's frames keep the selection centred on in the middle" {
+    const gpa = std.testing.allocator;
+    const text =
+        \\data_T
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_entity_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\ATOM C CA ALA A 1 1 0 0 0
+        \\ATOM C CA ALA A 1 2 3.8 0 0
+        \\ATOM C CA ALA A 1 3 3.8 3.8 0
+        \\HETATM ZN ZN ZN B 2 . 9 1 5
+        \\
+    ;
+    const options: zdepict.Options = .{ .width = 80, .height = 60, .supersample = 1, .center_on = ":ZN" };
+    var loaded = try zdepict.load(gpa, text, options);
+    defer loaded.deinit();
+    var studio: Studio = .{ .gpa = gpa, .kind = .spin, .options = options, .topology = null, .reference = &loaded };
+    for ([_]f32{ 0, 90 }) |angle| {
+        var shot: Shot = .{ .still = true, .turn = zdepict.turnFromDegrees(.{ 0, angle, 0 }) };
+        defer shot.free(gpa);
+        try studio.one(&shot);
+        var asked = options;
+        asked.turn = shot.turn;
+        asked.center_on = "";
+        var usual = try zdepict.rasterize(gpa, &loaded, asked);
+        defer usual.deinit(gpa);
+        asked.center = .{ 9, 1, 5 };
+        var middle = try zdepict.rasterize(gpa, &loaded, asked);
+        defer middle.deinit(gpa);
+        try std.testing.expectEqualSlices(u8, middle.rgba, shot.bytes);
+        try std.testing.expect(!std.mem.eql(u8, usual.rgba, shot.bytes));
+    }
 }
 
 test "a spin's page plays its frames with the script written beside it" {
