@@ -285,6 +285,7 @@ const Simulation = struct {
         xtc: ztraj.xtc.XtcReader,
         trr: ztraj.trr.TrrReader,
         dcd: ztraj.dcd.DcdReader,
+        nc: ztraj.nc.NcReader,
     },
     atoms: usize,
     read: usize = 0,
@@ -293,7 +294,7 @@ const Simulation = struct {
     z: []f32 = &.{},
     box: ?zdepict.periodic.Box = null,
 
-    const Kind = enum { xtc, trr, dcd };
+    const Kind = enum { xtc, trr, dcd, nc };
 
     /// Tells the format from the first bytes.
     fn kind(bytes: []const u8) ?Kind {
@@ -302,6 +303,7 @@ const Simulation = struct {
         if (magic == 1995) return .xtc;
         if (magic == 1993) return .trr;
         if (std.mem.eql(u8, bytes[4..8], "CORD")) return .dcd;
+        if (std.mem.startsWith(u8, bytes, "CDF")) return .nc;
         return null;
     }
 
@@ -331,6 +333,10 @@ const Simulation = struct {
                 const reader = ztraj.dcd.DcdReader.fromBytes(gpa, bytes) catch |err| return plain(err);
                 return .{ .reader = .{ .dcd = reader }, .atoms = reader.nAtoms() };
             },
+            .nc => {
+                const reader = ztraj.nc.NcReader.fromBytes(gpa, bytes) catch |err| return plain(err);
+                return .{ .reader = .{ .nc = reader }, .atoms = reader.nAtoms() };
+            },
         }
     }
 
@@ -358,7 +364,7 @@ const Simulation = struct {
     }
 };
 
-/// Reads an XTC, TRR or DCD file, making its molecules whole and fitting
+/// Reads an XTC, TRR, DCD or AMBER NetCDF file, making its molecules whole and fitting
 /// each frame onto the first as `movie.pack` does.
 fn readTrajectory(bytes: []const u8) !void {
     var reader = try Simulation.init(bytes);
@@ -485,7 +491,7 @@ fn play(reader: anytype) !void {
 }
 
 /// Takes a trajectory of the loaded structure and shows its first frame:
-/// either the packed form above or an XTC, TRR or DCD file.
+/// either the packed form above or an XTC, TRR, DCD or AMBER NetCDF file.
 /// Returns the number of frames, or 0 with `zs_message` saying why not.
 export fn zs_frames(ptr: [*]const u8, len: usize) u32 {
     if (loaded == null) return 0;

@@ -289,10 +289,10 @@ with several models gets a player.
   the space bar), a slider, and the arrow keys to step. Frames are
   superposed and reduced to the atoms drawn, to 0.01 A: 250 frames of a
   2,500-atom protein add 3 MB.
-- A trajectory file (`.xtc`, `.trr` or `.dcd`) dropped on the page, alone
-  or with its structure, plays on the structure that is up, whose atoms
-  must come from an mmCIF, BinaryCIF, PDB or `.gro` file. AMBER NetCDF and
-  `.prmtop` need the command line. Molecules that the periodic box has cut
+- A trajectory file (`.xtc`, `.trr`, `.dcd` or AMBER NetCDF `.nc`) dropped
+  on the page, alone or with its structure, plays on the structure that is
+  up, whose atoms must come from an mmCIF, BinaryCIF, PDB or `.gro` file. A
+  `.prmtop` needs the command line. Molecules that the periodic box has cut
   are [made whole](cli.md#movies). A damaged file plays up to its last
   whole frame.
 - A file with several models, such as an NMR ensemble, plays its models.
