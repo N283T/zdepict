@@ -1854,7 +1854,7 @@ function show(m) {
 function explain(reason) {
   return {
     AtomCountMismatch: "it has a different number of atoms than the structure",
-    UnknownTrajectoryFormat: "not an XTC, TRR or DCD file",
+    UnknownTrajectoryFormat: "not an XTC, TRR, DCD or AMBER NetCDF file",
     BadTrajectory: "the file is damaged or of an unknown variant",
     FixedAtomsNotSupported: "DCD files with fixed atoms are not read",
     OutOfMemory: "it is too large for the browser",
@@ -3932,7 +3932,7 @@ function step(by) {
   interact();
 }
 
-const trajectoryName = /\.(xtc|trr|dcd)$/i;
+const trajectoryName = /\.(xtc|trr|dcd|nc|ncdf|netcdf)$/i;
 
 // A structure, a trajectory of the structure that is up, or both at once.
 // An entry of the PDB by its ID, from the archive: the one thing the page

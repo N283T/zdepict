@@ -6,7 +6,7 @@ include code and data from the projects below.
 
 ## ztraj
 
-- **Used for**: reading XTC, TRR and DCD trajectories (`ztraj-io`)
+- **Used for**: reading XTC, TRR, DCD and AMBER NetCDF trajectories (`ztraj-io`)
 - **Source**: https://github.com/N283T/ztraj
 - **License**: MIT
 

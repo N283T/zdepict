@@ -44,7 +44,7 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
    it reads frames with ztraj, superposes them (`src/fit.zig`), draws them on
    all processors and passes them to `src/gif.zig`, the APNG writer in
    `src/png.zig`, or `ffmpeg`. The viewer has no files to open, so it hands
-   ztraj's XTC, TRR and DCD readers the bytes it was given (`src/wasm.zig`).
+   ztraj's XTC, TRR, DCD and NetCDF readers the bytes it was given (`src/wasm.zig`).
 9. The turntables that a web page draws are played by
    `src/spin/zdepict-spin.js`. `spin-svg` gives it the primitives of
    `src/scene.zig` (`src/shapes.zig`), which it paints as `src/svg.zig`
@@ -86,8 +86,9 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
   after `atom_site`.
 - Molecules that a trajectory's periodic box has cut are made whole; those
   of a still `.gro` are not, nor is a molecule bonded to its own image.
-- Of trajectory files the viewer reads XTC, TRR and DCD (without fixed
-  atoms) itself; the other formats need the command line.
+- The viewer reads the trajectory files the command line does (DCD without
+  fixed atoms), but not a `.prmtop`: give it the structure as mmCIF, PDB or
+  `.gro`.
 - BinaryCIF is read for entries, not for chemical components.
 - In SVG, painting is by depth order, so two ribbons that pass through each
   other's depth range can be layered wrongly where they cross.

@@ -9,8 +9,8 @@
             .hash = "zchem-0.2.0-QmKyItWxyADeukKgX-9fhrv9w_0nHPKSlnRicLuqin4x",
         },
         .zbiokit_commons = .{
-            .url = "git+https://github.com/N283T/zbiokit-commons.git?ref=v0.3.0#518731673d8f33cc4da0f37cb9b78e77f3bc4580",
-            .hash = "zbiokit_commons-0.3.0-lQwT3pBwCQA9wJQ9NqPKIBnaenn1HB_fm7YwhyD5MhG9",
+            .url = "git+https://github.com/N283T/zbiokit-commons.git#e89883db6010a624a9faa2fbd16b01c51d44fe63",
+            .hash = "zbiokit_commons-0.12.0-lQwT3sxLEwCB8HIlLTm-qbuN5caUjqUEpndiVllAg2jh",
         },
     },
     .paths = .{
