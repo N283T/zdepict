@@ -15,6 +15,9 @@ pub const Initial = struct {
     /// (`--with`), and whether they are laid over it (`--align`).
     with: []const []const u8 = &.{},
     superpose: bool = false,
+    /// Bonds of their components the page's own table lacks
+    /// (`dictionary.write`).
+    orders: []const u8 = "",
     style: []const u8 = "",
     look: []const u8 = "",
     color: []const u8 = "",

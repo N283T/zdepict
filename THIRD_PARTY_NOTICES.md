@@ -156,6 +156,15 @@ DISCLAIMER:
  It is provided "as is" without express or implied warranty.
 ```
 
+## Chemical Component Dictionary
+
+- **Used for**: the double and triple bonds of the residues of a file that
+  does not describe them (`src/dictionary.bin`, `src/dictionary_common.txt`,
+  made by `scripts/ccd.py`)
+- **Source**: https://www.wwpdb.org/data/ccd
+- **License**: CC0 1.0 Universal, which asks for no notice; this one is here
+  to say where the data are from
+
 ## Noto Sans and Noto Sans Mono
 
 - **Used for**: the letters of labels, legends and scale bars in PNG

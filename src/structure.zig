@@ -69,6 +69,7 @@ const std = @import("std");
 const cif = @import("cif.zig");
 const pdb = @import("pdb.zig");
 const gro = @import("gro.zig");
+const dictionary = @import("dictionary.zig");
 const bcif = @import("bcif.zig");
 const vec = @import("vec.zig");
 
@@ -187,6 +188,10 @@ pub const ComponentBond = struct {
     a: u32,
     b: u32,
     order: u8,
+
+    pub fn before(_: void, x: ComponentBond, y: ComponentBond) bool {
+        return x.comp < y.comp;
+    }
 };
 
 pub const LinkKind = enum { covalent, disulfide, metal };
@@ -305,6 +310,9 @@ pub const Structure = struct {
     recorded_strands: bool = false,
     /// Bonds of the components the entry describes, sorted by component.
     component_bonds: []ComponentBond = &.{},
+    /// Double and triple bonds of residues of any other component, sorted by
+    /// `dictionary.shape`, which `ComponentBond.comp` is here.
+    told_bonds: []ComponentBond = &.{},
     /// Bonds between residues.
     links: []Link = &.{},
     /// Coordinate row of each residue's trace atom, chain after chain. Not
@@ -634,7 +642,19 @@ pub const Structure = struct {
 
     /// The recorded bonds of the component with this `comp_key`, if any.
     pub fn componentBonds(self: *const Structure, comp: u32) []const ComponentBond {
-        const all = self.component_bonds;
+        return bondsOf(self.component_bonds, comp);
+    }
+
+    /// The order of the bond between two atoms, close enough to be bonded, of
+    /// a residue whose component has no recorded bonds.
+    pub fn toldOrder(self: *const Structure, shape: u32, a: Atom, b: Atom) u8 {
+        for (bondsOf(self.told_bonds, shape)) |bond| {
+            if (bond.a == a.name_key and bond.b == b.name_key or bond.a == b.name_key and bond.b == a.name_key) return bond.order;
+        }
+        return 1;
+    }
+
+    fn bondsOf(all: []const ComponentBond, comp: u32) []const ComponentBond {
         var lo: usize = 0;
         var hi: usize = all.len;
         while (lo < hi) {
@@ -1915,11 +1935,7 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     }
     if (!handed and options.assembly == null) result.trace_rows = try arena.dupe(u32, builder.trace_rows.items);
     const component_bonds = try arena.dupe(ComponentBond, builder.comp_bonds.items);
-    std.mem.sort(ComponentBond, component_bonds, {}, struct {
-        fn less(_: void, x: ComponentBond, y: ComponentBond) bool {
-            return x.comp < y.comp;
-        }
-    }.less);
+    std.mem.sort(ComponentBond, component_bonds, {}, ComponentBond.before);
     result.component_bonds = component_bonds;
     const components = try arena.alloc(Component, builder.components.count());
     var component_it = builder.components.iterator();
@@ -1955,6 +1971,7 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     result.id = try arena.dupe(u8, builder.entry_id);
     result.title = try arena.dupe(u8, builder.title);
     result.assemblies = try assembliesOf(arena, scratch, builder);
+    result.told_bonds = try dictionary.settle(gpa, &result, arena);
     if (options.assembly) |assembly| try buildAssembly(&result, scratch, builder, assembly);
     return result;
 }

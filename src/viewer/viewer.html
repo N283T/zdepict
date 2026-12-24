@@ -54,6 +54,9 @@ CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 
+Bonds of common components are from the wwPDB's Chemical Component
+Dictionary (CC0 1.0).
+
 Its secondary structure from CA positions follows the method of TM-align's
 make_sec, with its distance tolerances, written anew in Zig. TM-align's
 notice:
@@ -934,6 +937,11 @@ const handle = async event => {
     const unpacked = new Response(new Blob([m.wasm]).stream().pipeThrough(new DecompressionStream("gzip")));
     const module = await WebAssembly.instantiate(await unpacked.arrayBuffer(), {});
     wasm = module.instance.exports;
+    if (m.orders) {
+      // Kept for as long as the page is open: they are read with every file.
+      const orders = pass(new TextEncoder().encode(m.orders));
+      if (orders[0]) wasm.zs_orders(orders[0], orders[1]);
+    }
     const names = JSON.parse(text(wasm.zs_names(), wasm.zs_names_len()));
     names.slot.forEach((name, index) => { slot[name] = index; });
     looks = names.look;
@@ -5866,7 +5874,7 @@ worker.onerror = event => {
   if (copying) { copying.reject(new Error("the renderer stopped")); copying = null; }
   statusLine.textContent = "viewer error: " + (event.message || "the renderer stopped");
 };
-worker.postMessage({ kind: "start", wasm: fromBase64(WASM_BASE64) });
+worker.postMessage({ kind: "start", wasm: fromBase64(WASM_BASE64), orders: INITIAL.orders || "" });
 </script>
 </body>
 </html>

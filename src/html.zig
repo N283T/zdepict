@@ -12,6 +12,10 @@ const wasm = @embedFile("viewer.wasm.gz");
 pub const Initial = @import("initial.zig").Initial;
 pub const Colors = @import("initial.zig").Colors;
 
+/// The longest `Initial.orders`; what does not fit the page tells from the
+/// coordinates.
+pub const most_orders = 16384;
+
 fn base64(w: *std.Io.Writer, bytes: []const u8) std.Io.Writer.Error!void {
     const encoder = std.base64.standard.Encoder;
     var rest = bytes;
@@ -50,7 +54,7 @@ pub fn write(w: *std.Io.Writer, data: []const u8, others: []const []const u8, fr
             else => {
                 // Inside a script a `<` can open a comment or close the
                 // element, whatever JSON makes of it.
-                var buffer: [32768]u8 = undefined;
+                var buffer: [32768 + 2 * most_orders]u8 = undefined;
                 var json: std.Io.Writer = .fixed(&buffer);
                 try std.json.Stringify.value(initial, .{}, &json);
                 for (json.buffered()) |c| {

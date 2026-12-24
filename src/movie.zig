@@ -337,8 +337,11 @@ pub const Packed = struct {
     /// The frames, as `wasm.zig` reads them.
     frames: []u8,
     count: usize,
+    /// `Initial.orders` of the page.
+    orders: []u8,
 
     pub fn deinit(self: *Packed, gpa: Allocator) void {
+        gpa.free(self.orders);
         gpa.free(self.data);
         gpa.free(self.frames);
     }
@@ -459,6 +462,10 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
     }
     errdefer gpa.free(data);
 
+    var orders_buffer: [@import("html.zig").most_orders]u8 = undefined;
+    var orders: std.Io.Writer = .fixed(&orders_buffer);
+    try zdepict.dictionary.write(gpa, &reference.?.subject.entry, &orders);
+
     var raw: std.Io.Writer.Allocating = .init(gpa);
     defer raw.deinit();
     const w = &raw.writer;
@@ -479,7 +486,9 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
     var compress = try std.compress.flate.Compress.init(&zipped.writer, window, .gzip, .default);
     try compress.writer.writeAll(raw.written());
     try compress.finish();
-    return .{ .data = data, .frames = try gpa.dupe(u8, zipped.written()), .count = count };
+    const frames = try gpa.dupe(u8, zipped.written());
+    errdefer gpa.free(frames);
+    return .{ .data = data, .frames = frames, .count = count, .orders = try gpa.dupe(u8, orders.buffered()) };
 }
 
 /// One frame to draw and what came of it.

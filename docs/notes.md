@@ -66,8 +66,18 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
   good enough to draw and should not be quoted.
 - Ligands inside an entry are bonded from the entry's `chem_comp_bond`,
   with bond orders, where it has that category (current wwPDB mmCIF and
-  BinaryCIF do). Otherwise, and always for PDB format, bonds are inferred
-  from distances and drawn single.
+  BinaryCIF do). Otherwise, and always for PDB format and `.gro`, bonds are
+  inferred from distances, and double and triple bonds come from the
+  Chemical Component Dictionary (CC0, wwPDB), which zdepict carries, where
+  the residue's name and its atoms are those of a component.
+- The double bonds of any other ligand, such as a docked `LIG`, and of an XYZ
+  file are told from the lengths and angles. Of 3,726 ligands of the PDB not
+  used to tune it, 86 % came out as the dictionary has them. A poor model or
+  one frame of a simulation does worse, and charges and tautomers cannot be
+  told. For exact bonds give the ligand as an SDF or MOL2 file.
+- The viewer page carries the 306 most common components, and one written
+  by `zdepict` for a file those of that file too. Others in a PDB file
+  dropped on the page have their double bonds told from the coordinates.
 - Bonds between residues (glycan linkages, covalent ligands, disulfides,
   metal coordination) come from `struct_conn`, with the side chain of a
   polymer residue they end on; `--links` chooses which. In PDB format they
