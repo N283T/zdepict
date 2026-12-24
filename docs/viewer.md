@@ -292,7 +292,8 @@ with several models gets a player.
 - A trajectory file (`.xtc`, `.trr` or `.dcd`) dropped on the page, alone
   or with its structure, plays on the structure that is up, whose atoms
   must come from an mmCIF, BinaryCIF, PDB or `.gro` file. AMBER NetCDF and
-  `.prmtop` need the command line. A damaged file plays up to its last
+  `.prmtop` need the command line. Molecules that the periodic box has cut
+  are [made whole](cli.md#movies). A damaged file plays up to its last
   whole frame.
 - A file with several models, such as an NMR ensemble, plays its models.
 - A movie from Save is the trajectory that is up, or one full turn of a

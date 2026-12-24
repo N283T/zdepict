@@ -74,8 +74,8 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
   come from `LINK` and `SSBOND`, where a `LINK` counts as coordination when
   one of its atoms is a metal. `struct_conn` is not read when it comes
   after `atom_site`.
-- Molecules a trajectory breaks across periodic boundaries are not made
-  whole.
+- Molecules that a trajectory's periodic box has cut are made whole; those
+  of a still `.gro` are not, nor is a molecule bonded to its own image.
 - Of trajectory files the viewer reads XTC, TRR and DCD (without fixed
   atoms) itself; the other formats need the command line.
 - BinaryCIF is read for entries, not for chemical components.

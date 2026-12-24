@@ -219,6 +219,7 @@ pub const Args = struct {
     last: ?usize = null,
     stride: usize = 1,
     superpose: bool = true,
+    whole: bool = true,
     smooth_frames: usize = 1,
     turn_frames: usize = 72,
     spin_fine: u32 = 45,
@@ -1076,6 +1077,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             args.options.superpose = true;
         } else if (eql(u8, arg, "--no-align")) {
             args.superpose = false;
+        } else if (eql(u8, arg, "--no-whole")) {
+            args.whole = false;
         } else if (eql(u8, arg, "--models")) {
             args.models = true;
         } else if (eql(u8, arg, "--hydrogens")) {
@@ -1199,12 +1202,12 @@ pub const about_files = [_][]const u8{
 /// Options the viewer page does not take: a link leaves them out and says
 /// so.
 pub const not_in_viewer = [_][]const u8{
-    "--width",         "--height",       "--hydrogens",     "--element-color", "--smooth",     "--lengthwise",  "--scale",
-    "--keep-frame",    "--trim",         "--trim-margin",   "--models",        "--fps",        "--first",       "--last",
-    "--stride",        "--no-align",     "--smooth-frames", "--frames",        "--saturation", "--scale-lines", "--dots-angle",
-    "--hatch-lines",   "--glow",         "--supersample",   "--colors",        "--views",      "--columns",     "--camera",
-    "--ascii-columns", "--size",         "--dpi",           "--panel",         "--gap",        "--letters",     "--letter-size",
-    "--letter-place",  "--letter-style", "--same-scale",    "--spin-fine",
+    "--width",       "--height",        "--hydrogens",    "--element-color", "--smooth",    "--lengthwise", "--scale",
+    "--keep-frame",  "--trim",          "--trim-margin",  "--models",        "--fps",       "--first",      "--last",
+    "--stride",      "--no-align",      "--no-whole",     "--smooth-frames", "--frames",    "--saturation", "--scale-lines",
+    "--dots-angle",  "--hatch-lines",   "--glow",         "--supersample",   "--colors",    "--views",      "--columns",
+    "--camera",      "--ascii-columns", "--size",         "--dpi",           "--panel",     "--gap",        "--letters",
+    "--letter-size", "--letter-place",  "--letter-style", "--same-scale",    "--spin-fine",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {

@@ -20,8 +20,10 @@
 //!   (`structure.Options.solvent_names`).
 //! - Frames are superposed on the first one drawn, over the trace atoms
 //!   (`CA`, `P`), so that the molecule holds still while it moves
-//!   internally; `align = false` shows the frames as they are stored.
-//!   Molecules broken across periodic boundaries are not made whole.
+//!   internally.
+//! - Molecules that the periodic box has cut are made whole first, and
+//!   laid side by side (`periodic.zig`), where the trajectory has a box;
+//!   `Request.whole = false` leaves them.
 //! - The view, the scale and the secondary structure are those of the
 //!   first frame drawn. The scale leaves a tenth of the picture's size
 //!   free around that frame; what moves further out is cut off.
@@ -120,6 +122,8 @@ pub const Request = struct {
     last: ?usize = null,
     stride: usize = 1,
     superpose: bool = true,
+    /// Put together what the periodic box has cut.
+    whole: bool = true,
     /// Frames each picture is averaged over, itself in the middle (an even
     /// number counts as the next odd one); 1 for none. Takes the jitter out of a simulation.
     smooth: usize = 1,
@@ -194,18 +198,57 @@ const Trajectory = union(enum) {
         }
     }
 
-    fn next(self: *Trajectory) !?structure.Positions {
+    /// The next frame, which is the reader's until the one after.
+    fn next(self: *Trajectory) !?Snapshot {
         switch (self.*) {
             .models => |*models| {
                 if (models.at >= models.all.count) return null;
                 defer models.at += 1;
-                return models.all.model(models.at);
+                const from = models.at * models.all.rows;
+                return .{ .x = models.all.x[from..][0..models.all.rows], .y = models.all.y[from..][0..models.all.rows], .z = models.all.z[from..][0..models.all.rows] };
             },
             inline else => |*reader| {
                 const frame = (try reader.next()) orelse return null;
-                return .{ .x = frame.x, .y = frame.y, .z = frame.z };
+                return .{ .x = frame.x, .y = frame.y, .z = frame.z, .box = frame.box_vectors };
             },
         }
+    }
+};
+
+const Snapshot = struct {
+    x: []f32,
+    y: []f32,
+    z: []f32,
+    box: ?zdepict.periodic.Box = null,
+
+    fn positions(self: *const Snapshot) structure.Positions {
+        return .{ .x = self.x, .y = self.y, .z = self.z };
+    }
+};
+
+/// Puts the frames that are drawn together, one after another.
+const Mender = struct {
+    gpa: Allocator,
+    on: bool,
+    whole: ?zdepict.periodic.Whole = null,
+    started: bool = false,
+
+    fn deinit(self: *Mender) void {
+        if (self.whole) |*whole| whole.deinit();
+    }
+
+    /// Changes `frame` in place.
+    fn mend(self: *Mender, topology: *const Topology, frame: *const Snapshot) !void {
+        if (!self.on) return;
+        if (!self.started) {
+            self.started = true;
+            if (frame.box == null) return;
+            // What is bonded is found in the frame as it is stored.
+            var model = try topology.build(self.gpa, frame.positions());
+            defer model.deinit();
+            self.whole = try .init(self.gpa, &model, frame.box);
+        }
+        if (self.whole) |*whole| try whole.apply(frame.x, frame.y, frame.z, frame.box);
     }
 };
 
@@ -312,6 +355,9 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
     var trajectory = try Trajectory.of(io, gpa, request);
     defer trajectory.deinit();
 
+    var mender: Mender = .{ .gpa = gpa, .on = request.whole };
+    defer mender.deinit();
+
     var reference: ?zdepict.Loaded = null;
     defer if (reference) |*loaded| loaded.deinit();
     var rows: []u32 = &.{};
@@ -340,10 +386,11 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
             continue;
         }
         const frame = (try trajectory.next()) orelse break;
+        try mender.mend(&topology, &frame);
 
         var motion: zdepict.fit.Motion = .{};
         if (reference == null) {
-            const model = try topology.build(gpa, .{ .x = frame.x, .y = frame.y, .z = frame.z });
+            const model = try topology.build(gpa, frame.positions());
             reference = try zdepict.adopt(gpa, model, request.options, null);
             const entry = &reference.?.subject.entry;
             rows_total = frame.x.len;
@@ -921,6 +968,9 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
     var trajectory = try Trajectory.of(io, gpa, request);
     defer trajectory.deinit();
 
+    var mender: Mender = .{ .gpa = gpa, .on = request.whole };
+    defer mender.deinit();
+
     var reference: ?zdepict.Loaded = null;
     defer if (reference) |*loaded| loaded.deinit();
     var studio: ?Studio = null;
@@ -953,6 +1003,8 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
                 ended = true;
                 break;
             };
+
+            try mender.mend(&topology, &frame);
 
             var shot: Shot = .{ .turn = request.options.turn };
             var owned = true;
@@ -1045,6 +1097,31 @@ test "smoothing averages a frame with its neighbours" {
     }
     // The ends have a neighbour on one side only.
     try std.testing.expectEqualSlices(f32, &.{ 1.5, 3, 13, 18 }, seen[0..count]);
+}
+
+test "a chain the box has cut is put together, unless asked not to be" {
+    const gpa = std.testing.allocator;
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    for (1..6) |residue| {
+        try text.writer.print("ATOM  {d:>5}  CA  GLY A{d:>4}    {d:>8.3}{d:>8.3}{d:>8.3}  1.00  0.00           C\n", .{ residue, residue, 0.0, 0.0, 0.0 });
+    }
+    const topology: Topology = .{ .own = text.written() };
+    const stored = [_]f32{ 31, 34.8, 38.6, 2.4, 6.2 };
+    const box: zdepict.periodic.Box = .{ .{ 40, 0, 0 }, .{ 0, 40, 0 }, .{ 0, 0, 40 } };
+    for ([_]bool{ true, false }) |on| {
+        var mender: Mender = .{ .gpa = gpa, .on = on };
+        defer mender.deinit();
+        for (0..2) |_| {
+            var x = stored;
+            var y: [5]f32 = @splat(1);
+            var z: [5]f32 = @splat(1);
+            try mender.mend(&topology, &.{ .x = &x, .y = &y, .z = &z, .box = box });
+            const last: f32 = if (on) 46.2 else 6.2;
+            try std.testing.expectApproxEqAbs(last, x[4], 1e-4);
+            try std.testing.expectEqual(stored[2], x[2]);
+        }
+    }
 }
 
 test "pack gives the viewer every model of an ensemble, gzipped" {
