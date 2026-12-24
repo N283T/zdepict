@@ -357,6 +357,7 @@ LOOKS = (
     "cyber",
     "sticker",
     "silhouette",
+    "cutout",
     "pixel",
     "ascii",
 )

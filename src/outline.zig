@@ -1,8 +1,8 @@
 //! Vector outlines of a rasterized picture, for SVG.
 //!
-//! Two looks are made of whole shapes and not of the cartoon's pieces: the
-//! `sticker`'s border and the `silhouette`. Both are found by drawing the
-//! solid geometry into a `raster.Target`, as a PNG is, and tracing it.
+//! Three looks are made of whole shapes and not of the cartoon's pieces: the
+//! `sticker`'s border, the `silhouette` and the `cutout`. They are found by
+//! drawing the solid geometry into a `raster.Target`, as a PNG is, and tracing it.
 //!
 //! Definitions:
 //! - A body is everything the solid painter gave one id: a stretch of
@@ -10,6 +10,7 @@
 //! - The silhouette of a body is the part of the picture where it is the
 //!   nearest thing, its steps rounded by a light blur. Bodies are written
 //!   far to near, each in the mean of its colours.
+//! - A cutout is a silhouette without `paint.gaps`, and without a line.
 //! - The sticker's border is the outside of where the blurred cover of the
 //!   whole picture stays above `paint.sticker_border_at`, as in a PNG;
 //!   holes in it are not kept, which fills every gap shut inside it.
@@ -52,6 +53,9 @@ pub const Options = struct {
     background: ?Rgb = null,
     /// Outline width in pixels; 0 for none.
     outline: f32 = 1.4,
+    /// The samples cut away (`paint.gaps`), which leaves shapes without a
+    /// line around them; none for a silhouette.
+    cut: []const bool = &.{},
     /// See `svg.Options.dpi`.
     dpi: ?f32 = null,
 };
@@ -123,7 +127,7 @@ fn inkOf(mean: [3]f32) [3]f32 {
 
 /// The outline of where `body` is the nearest thing: closed loops in
 /// samples, without specks. Allocated from `arena`.
-fn loopsOf(arena: Allocator, target: *const Target, body: Body) Allocator.Error![]const []const trace.Point {
+fn loopsOf(arena: Allocator, target: *const Target, body: Body, cut: []const bool) Allocator.Error![]const []const trace.Point {
     // Room around the body for the blur to fade in.
     const pad = 3;
     const x0 = body.min[0] -| pad;
@@ -136,6 +140,10 @@ fn loopsOf(arena: Allocator, target: *const Target, body: Body) Allocator.Error!
     for (0..bh) |y| {
         const row = target.id[(y0 + y) * target.width + x0 ..][0..bw];
         for (field[y * bw ..][0..bw], row) |*f, id| f.* = if (id == body.id) 1 else 0;
+        if (cut.len == 0) continue;
+        for (field[y * bw ..][0..bw], cut[(y0 + y) * target.width + x0 ..][0..bw]) |*f, gone| {
+            if (gone) f.* = 0;
+        }
     }
     trace.soften(field, try arena.alloc(f32, field.len), bw, bh, 2);
     // A body or a hole of under four pixels is a speck, not a shape.
@@ -164,7 +172,7 @@ pub const Edge = struct {
 pub fn edges(arena: Allocator, target: *const Target) Allocator.Error![]const Edge {
     var out: std.ArrayList(Edge) = .empty;
     for (try bodiesOf(arena, target)) |body| {
-        const loops = try loopsOf(arena, target, body);
+        const loops = try loopsOf(arena, target, body, &.{});
         if (loops.len == 0) continue;
         var ink: Rgb = undefined;
         for (inkOf(meanOf(body)), &ink) |value, *byte| byte.* = @intFromFloat(std.math.clamp(@round(value), 0, 255));
@@ -192,12 +200,12 @@ pub fn writeSilhouette(gpa: Allocator, w: *Writer, target: *const Target, option
     defer scratch.deinit();
     for (bodies) |body| {
         _ = scratch.reset(.retain_capacity);
-        const loops = try loopsOf(scratch.allocator(), target, body);
+        const loops = try loopsOf(scratch.allocator(), target, body, options.cut);
         if (loops.len == 0) continue;
         const mean = meanOf(body);
         try w.writeAll("<path fill=\"");
         try hex(w, mean);
-        if (options.outline > 0) {
+        if (options.outline > 0 and options.cut.len == 0) {
             try w.writeAll("\" stroke=\"");
             try hex(w, inkOf(mean));
         }

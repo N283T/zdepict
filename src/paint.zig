@@ -159,6 +159,8 @@ fn tuning(look: style.Look) Tuning {
         .cyber => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.45, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 0.9 },
         // No shade and no ink within a body: ink only where bodies meet.
         .silhouette => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 1e6, .ink_full = 2e6, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.2 },
+        // No shade; what would be ink within a body and between two is cut.
+        .cutout => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 3.0 },
         .sticker => .{ .ao_small = 0.25, .ao_large = 0.35, .ao_limit = 0.36, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.3 },
         // Its tones are painted as `soft` is, and its edges are characters.
         .ascii => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
@@ -460,6 +462,171 @@ fn dot(a: [3]f32, b: [3]f32) f32 {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
+/// The width of the outline in samples, before its two weights.
+fn inkWidth(target: *const Target, options: Options) f32 {
+    // An outline is never wider than 0.6 A of structure: at the scale of a
+    // virus capsid a 1.4 px line would be wider than the atoms it outlines
+    // and the picture would be all ink.
+    const requested_px = options.outline * @as(f32, @floatFromInt(options.supersample));
+    // The gaps of `cutout` take from what they part, so they are held to less.
+    const widest: f32 = if (options.look == .cutout) 0.4 else 0.6;
+    return if (requested_px > 0) @min(requested_px, @max(widest * target.scale, 1.0)) else 0;
+}
+
+/// Lays the outline over `target`: how strongly each sample is inked, 0 to
+/// 1, into `ink`, and the sample whose edge inks it, for its tint, into
+/// `ink_source`. `ink` is zero to begin with.
+fn layInk(gpa: Allocator, target: *const Target, tune: Tuning, options: Options, ink: []f32, ink_source: []u32) Allocator.Error!void {
+    const w = target.width;
+    const h = target.height;
+    const ss: usize = options.supersample;
+    const outline_px = inkWidth(target, options);
+    // Lines have two weights: the silhouette and the edges between chains
+    // and groups are heavier than the folds inside one, so that a chain
+    // still reads as one body when the picture is small.
+    const inner_px = outline_px * inner_weight;
+    const outer_px = outline_px * outer_weight;
+    if (outline_px > 0 and tune.ink_strength > 0) {
+        const reach: isize = @intFromFloat(@ceil(outer_px + 0.5));
+        // Likewise a depth step only counts as an edge if it is large for
+        // the pixels it is seen through.
+        const footprint = 1.2 * @as(f32, @floatFromInt(ss)) / target.scale;
+        const detail = std.math.clamp(options.detail, 0.1, 10);
+        const from = @max(tune.ink_from / detail, footprint);
+        const full = @max(tune.ink_full / detail, from + 2 * footprint + 0.3);
+        // Ink spreads from edge pixels: those with a 4-neighbour that is
+        // farther by a real step or belongs to another object. A smooth
+        // slope has no such pixel however steep it is, so it stays clean.
+        const neighbours = [_][2]isize{ .{ 1, 0 }, .{ -1, 0 }, .{ 0, 1 }, .{ 0, -1 } };
+        // The pixels an edge pixel inks, and how strongly: a disc of the
+        // line's width with a soft rim, inner and outer.
+        const Tap = struct { dx: isize, dy: isize, inner: f32, outer: f32 };
+        var taps: std.ArrayList(Tap) = .empty;
+        defer taps.deinit(gpa);
+        {
+            var dy: isize = -reach;
+            while (dy <= reach) : (dy += 1) {
+                var dx: isize = -reach;
+                while (dx <= reach) : (dx += 1) {
+                    if (dx == 0 and dy == 0) continue;
+                    const distance = @sqrt(@as(f32, @floatFromInt(dx * dx + dy * dy)));
+                    const outer = std.math.clamp(outer_px + 0.5 - distance, 0, 1);
+                    const inner = std.math.clamp(inner_px + 0.5 - distance, 0, 1);
+                    if (outer > 0) try taps.append(gpa, .{ .dx = dx, .dy = dy, .inner = inner, .outer = outer });
+                }
+            }
+        }
+        for (0..h) |y| {
+            for (0..w) |x| {
+                const i = y * w + x;
+                const source_id = target.id[i];
+                if (source_id == raster.background) continue;
+                const source_depth = target.depth[i];
+                var is_edge = false;
+                var between = false;
+                for (neighbours) |d| {
+                    const xx = @as(isize, @intCast(x)) + d[0];
+                    const yy = @as(isize, @intCast(y)) + d[1];
+                    if (xx < 0 or yy < 0 or xx >= w or yy >= h) continue;
+                    const j = @as(usize, @intCast(yy)) * w + @as(usize, @intCast(xx));
+                    const step = source_depth - target.depth[j];
+                    if (target.id[j] != source_id and step > 0) {
+                        is_edge = true;
+                        between = true;
+                        break;
+                    }
+                    if (step > 0.6 * from) is_edge = true;
+                }
+                if (!is_edge) continue;
+
+                for (taps.items) |tap| {
+                    const yy = @as(isize, @intCast(y)) + tap.dy;
+                    const xx = @as(isize, @intCast(x)) + tap.dx;
+                    if (yy < 0 or yy >= h or xx < 0 or xx >= w) continue;
+                    const j = @as(usize, @intCast(yy)) * w + @as(usize, @intCast(xx));
+                    const there_id = target.id[j];
+                    var strength: f32 = 1;
+                    if (there_id != raster.background) {
+                        const step = source_depth - target.depth[j];
+                        strength = smoothstep(from, full, step);
+                        if (there_id != source_id and step > 0) strength = @max(strength, tune.id_ink);
+                    }
+                    const weight = if (between) tap.outer else tap.inner;
+                    if (weight == 0) continue;
+                    const amount = strength * weight * tune.ink_strength;
+                    if (amount > ink[j]) {
+                        ink[j] = amount;
+                        ink_source[j] = @intCast(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What the `cutout` look cuts away of what `target` holds: a gap in the
+/// part behind wherever another passes in front of it. The caller owns the
+/// result, one for each sample.
+pub fn gaps(gpa: Allocator, target: *const Target, options: Options) Allocator.Error![]bool {
+    const ink = try gpa.alloc(f32, target.id.len);
+    defer gpa.free(ink);
+    @memset(ink, 0);
+    const ink_source = try gpa.alloc(u32, target.id.len);
+    defer gpa.free(ink_source);
+    try layInk(gpa, target, tuning(.cutout), options, ink, ink_source);
+    return gapsIn(gpa, target, ink, inkWidth(target, options));
+}
+
+/// The gaps where `ink`, the outline of `target`, is at least half there: a
+/// knife cuts or does not. A scrap of a body that the gaps leave beside
+/// them, smaller than twice the square of the gap's width, goes with them:
+/// it would read as dirt.
+fn gapsIn(gpa: Allocator, target: *const Target, ink: []const f32, outline_px: f32) Allocator.Error![]bool {
+    const w = target.width;
+    const cut = try gpa.alloc(bool, ink.len);
+    errdefer gpa.free(cut);
+    for (cut, ink, target.id) |*c, amount, id| c.* = id != raster.background and amount >= 0.5;
+
+    const gap = outline_px * inner_weight;
+    const least: usize = @intFromFloat(2 * gap * gap);
+    const seen = try gpa.dupe(bool, cut);
+    defer gpa.free(seen);
+    var members: std.ArrayList(u32) = .empty;
+    defer members.deinit(gpa);
+    for (0..cut.len) |start| {
+        const id = target.id[start];
+        if (id == raster.background or seen[start]) continue;
+        members.clearRetainingCapacity();
+        try members.append(gpa, @intCast(start));
+        seen[start] = true;
+        // Whether a gap in the same body made this piece: a small thing
+        // that is whole, such as an ion, is no scrap.
+        var beside = false;
+        var at: usize = 0;
+        while (at < members.items.len) : (at += 1) {
+            const i = members.items[at];
+            const x = i % w;
+            const around = [4]?usize{
+                if (x > 0) i - 1 else null,
+                if (x + 1 < w) i + 1 else null,
+                if (i >= w) i - w else null,
+                if (i + w < cut.len) i + w else null,
+            };
+            for (around) |next| {
+                const j = next orelse continue;
+                if (target.id[j] != id) continue;
+                if (cut[j]) beside = true;
+                if (seen[j]) continue;
+                seen[j] = true;
+                try members.append(gpa, @intCast(j));
+            }
+        }
+        if (!beside or members.items.len >= least) continue;
+        for (members.items) |i| cut[i] = true;
+    }
+    return cut;
+}
+
 /// Returns `width * height * 4` bytes of straight-alpha RGBA, where the
 /// output size is the target's divided by `options.supersample`. The caller
 /// owns the result.
@@ -589,91 +756,14 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const ink_source = try gpa.alloc(u32, n);
     defer gpa.free(ink_source);
     @memset(ink_source, 0);
-    // An outline is never wider than 0.6 A of structure: at the scale of a
-    // virus capsid a 1.4 px line would be wider than the atoms it outlines
-    // and the picture would be all ink.
-    const requested_px = options.outline * @as(f32, @floatFromInt(ss));
-    const outline_px = if (requested_px > 0) @min(requested_px, @max(0.6 * target.scale, 1.0)) else 0;
-    // Lines have two weights: the silhouette and the edges between chains
-    // and groups are heavier than the folds inside one, so that a chain
-    // still reads as one body when the picture is small.
-    const inner_px = outline_px * inner_weight;
-    const outer_px = outline_px * outer_weight;
-    if (outline_px > 0 and tune.ink_strength > 0 and !empty) {
-        const reach: isize = @intFromFloat(@ceil(outer_px + 0.5));
-        // Likewise a depth step only counts as an edge if it is large for
-        // the pixels it is seen through.
-        const footprint = 1.2 * @as(f32, @floatFromInt(ss)) / target.scale;
-        const detail = std.math.clamp(options.detail, 0.1, 10);
-        const from = @max(tune.ink_from / detail, footprint);
-        const full = @max(tune.ink_full / detail, from + 2 * footprint + 0.3);
-        // Ink spreads from edge pixels: those with a 4-neighbour that is
-        // farther by a real step or belongs to another object. A smooth
-        // slope has no such pixel however steep it is, so it stays clean.
-        const neighbours = [_][2]isize{ .{ 1, 0 }, .{ -1, 0 }, .{ 0, 1 }, .{ 0, -1 } };
-        // The pixels an edge pixel inks, and how strongly: a disc of the
-        // line's width with a soft rim, inner and outer.
-        const Tap = struct { dx: isize, dy: isize, inner: f32, outer: f32 };
-        var taps: std.ArrayList(Tap) = .empty;
-        defer taps.deinit(gpa);
-        {
-            var dy: isize = -reach;
-            while (dy <= reach) : (dy += 1) {
-                var dx: isize = -reach;
-                while (dx <= reach) : (dx += 1) {
-                    if (dx == 0 and dy == 0) continue;
-                    const distance = @sqrt(@as(f32, @floatFromInt(dx * dx + dy * dy)));
-                    const outer = std.math.clamp(outer_px + 0.5 - distance, 0, 1);
-                    const inner = std.math.clamp(inner_px + 0.5 - distance, 0, 1);
-                    if (outer > 0) try taps.append(gpa, .{ .dx = dx, .dy = dy, .inner = inner, .outer = outer });
-                }
-            }
-        }
-        for (0..h) |y| {
-            for (0..w) |x| {
-                const i = y * w + x;
-                const source_id = target.id[i];
-                if (source_id == raster.background) continue;
-                const source_depth = target.depth[i];
-                var is_edge = false;
-                var between = false;
-                for (neighbours) |d| {
-                    const xx = @as(isize, @intCast(x)) + d[0];
-                    const yy = @as(isize, @intCast(y)) + d[1];
-                    if (xx < 0 or yy < 0 or xx >= w or yy >= h) continue;
-                    const j = @as(usize, @intCast(yy)) * w + @as(usize, @intCast(xx));
-                    const step = source_depth - target.depth[j];
-                    if (target.id[j] != source_id and step > 0) {
-                        is_edge = true;
-                        between = true;
-                        break;
-                    }
-                    if (step > 0.6 * from) is_edge = true;
-                }
-                if (!is_edge) continue;
-
-                for (taps.items) |tap| {
-                    const yy = @as(isize, @intCast(y)) + tap.dy;
-                    const xx = @as(isize, @intCast(x)) + tap.dx;
-                    if (yy < 0 or yy >= h or xx < 0 or xx >= w) continue;
-                    const j = @as(usize, @intCast(yy)) * w + @as(usize, @intCast(xx));
-                    const there_id = target.id[j];
-                    var strength: f32 = 1;
-                    if (there_id != raster.background) {
-                        const step = source_depth - target.depth[j];
-                        strength = smoothstep(from, full, step);
-                        if (there_id != source_id and step > 0) strength = @max(strength, tune.id_ink);
-                    }
-                    const weight = if (between) tap.outer else tap.inner;
-                    if (weight == 0) continue;
-                    const amount = strength * weight * tune.ink_strength;
-                    if (amount > ink[j]) {
-                        ink[j] = amount;
-                        ink_source[j] = @intCast(i);
-                    }
-                }
-            }
-        }
+    try layInk(gpa, target, tune, options, ink, ink_source);
+    // The gaps of `cutout`: what is cut away is as empty as the background,
+    // and the ink that says where is not drawn.
+    var cut: []const bool = &.{};
+    defer gpa.free(cut);
+    if (look == .cutout) {
+        cut = try gapsIn(gpa, target, ink, inkWidth(target, options));
+        @memset(ink, 0);
     }
 
     // Shade every supersampled pixel and accumulate into the output.
@@ -731,7 +821,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     }
     const tags = target.tags;
     const dot_ink: ?[3]f32 = if (options.dot_color) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else null;
-    const use_shadow = options.shadow and !dark and look != .hatch;
+    // A shadow would show grey through the gaps of `cutout`.
+    const use_shadow = options.shadow and !dark and look != .hatch and look != .cutout;
 
     // The tone of the comic look's screen: the shade by light and contact,
     // blurred over about a cell (a standard deviation of half a cell)
@@ -822,7 +913,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         plain_ink;
                     if (look == .chalk) e *= 0.60 + 0.40 * grain(x * 2 / ss, y * 2 / ss);
 
-                    if (target.id[i] != raster.background) {
+                    if (target.id[i] != raster.background and !(cut.len > 0 and cut[i])) {
                         const normal = target.normal[i];
                         const albedo = target.albedo[i];
                         var base: [3]f32 = .{ @floatFromInt(albedo[0]), @floatFromInt(albedo[1]), @floatFromInt(albedo[2]) };
@@ -851,7 +942,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 lit = 0.66 + 0.20 * smoothstep(0.24, 0.30, lambert) + 0.14 * smoothstep(0.66, 0.72, lambert);
                                 highlight = 0.22 * smoothstep(0.972, 0.985, highlight_cos);
                             },
-                            .silhouette => fog = 0,
+                            .silhouette, .cutout => fog = 0,
                             .sticker => {
                                 // Cel shading, brighter and with little
                                 // depth fade: print colours.
@@ -1241,6 +1332,52 @@ test "saturation gives the pale looks more of the colour" {
             one.* = @as(i32, pixels[centre]) - @as(i32, pixels[centre + 2]);
         }
         try std.testing.expect(spread[1] > spread[0]);
+    }
+}
+
+test "a cutout is cut clear through behind what is in front" {
+    const gpa = std.testing.allocator;
+    var target = try Target.init(gpa, 600, 600);
+    defer target.deinit(gpa);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 150);
+    // A small ball before a large one of the same body, and far from both a
+    // speck that is whole.
+    target.sphere(.{ 0, 0, 0 }, 1, .{ 200, 100, 50 }, 1);
+    target.sphere(.{ 0, 0, 4 }, 0.4, .{ 200, 100, 50 }, 1);
+    target.sphere(.{ 1.5, 1.5, 0 }, 0.04, .{ 10, 20, 30 }, 2);
+    // Gaps of three pixels: four at the weight of a line within a body.
+    const pixels = try finish(gpa, &target, .{ .look = .cutout, .supersample = 3, .outline = 4 });
+    defer gpa.free(pixels);
+    // The picture is 200 pixels square, 50 pixels to a unit, centred.
+    const at = struct {
+        fn f(x: usize, y: usize) usize {
+            return (y * 200 + x) * 4;
+        }
+    }.f;
+    // Both balls are the plain colour, the gap about the small one and the
+    // ground, where another look has a shadow, are clear.
+    for ([_]usize{ 100, 135 }) |x| try std.testing.expectEqualSlices(u8, &.{ 200, 100, 50, 255 }, pixels[at(x, 100)..][0..4]);
+    try std.testing.expectEqual(@as(u8, 0), pixels[at(121, 100) + 3]);
+    try std.testing.expectEqual(@as(u8, 0), pixels[at(155, 110) + 3]);
+    try std.testing.expect(pixels[at(175, 25) + 3] > 200);
+
+    const cut = try gaps(gpa, &target, .{ .look = .cutout, .supersample = 3, .outline = 0 });
+    defer gpa.free(cut);
+    try std.testing.expect(std.mem.indexOfScalar(bool, cut, true) == null);
+}
+
+test "a cutout clears away the scraps its gaps leave" {
+    const gpa = std.testing.allocator;
+    var target = try Target.init(gpa, 300, 300);
+    defer target.deinit(gpa);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 30);
+    // A ball that all but hides another: a thin crescent is left of it.
+    target.sphere(.{ 0, 0, 0 }, 0.5, .{ 200, 100, 50 }, 1);
+    target.sphere(.{ 0.07, 0, 4 }, 0.5, .{ 200, 100, 50 }, 1);
+    const cut = try gaps(gpa, &target, .{ .look = .cutout, .supersample = 3, .outline = 4 });
+    defer gpa.free(cut);
+    for (cut, target.id, target.depth) |gone, id, depth| {
+        if (id != raster.background and depth < 2) try std.testing.expect(gone);
     }
 }
 

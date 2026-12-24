@@ -23,7 +23,7 @@ styles="auto cartoon backbone putty sticks balls atoms residues surface"
     printf '};\n'
 } > "$work/styles.js"
 
-looks="auto toon flat soft sketch pixel comic hatch blueprint chalk neon cyber sticker silhouette ascii"
+looks="auto toon flat soft sketch pixel comic hatch blueprint chalk neon cyber sticker silhouette cutout ascii"
 {
     printf 'const LOOK_PICTURES = {\n'
     for look in $looks; do

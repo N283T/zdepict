@@ -240,7 +240,8 @@ pub const Options = struct {
     /// No background at all, in a look that has paper of its own too.
     transparent: bool = false,
     // The rest applies to PNG only, but that the silhouette look as SVG
-    // has `outline` and the sticker's border as SVG has `shadow`.
+    // has `outline`, the cutout look `outline` and `detail`, and the
+    // sticker's border `shadow`.
     /// Outline width in pixels; 0 draws no ink, `null` is the look's own
     /// (`paint.outlineOf`).
     outline: ?f32 = null,
@@ -2460,19 +2461,27 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
         .text => unreachable,
         .svg => {
             const view = turned(loaded.view, turnOf(options));
-            if (options.draw.look == .silhouette) {
+            if (options.draw.look == .silhouette or options.draw.look == .cutout) {
+                const look = options.draw.look;
                 // Shapes traced from the picture a PNG would be made of.
                 const n = outlines.samples;
                 var target = try raster.Target.init(gpa, options.width * n, options.height * n);
                 defer target.deinit(gpa);
                 var plain = options;
                 plain.shadow = false;
-                const chosen = try drawSolid(gpa, loaded, &target, plain, view, .silhouette, n);
+                const chosen = try drawSolid(gpa, loaded, &target, plain, view, look, n);
+                const outline = outlineFor(options, look);
+                const cut: []const bool = if (look == .cutout)
+                    try paint.gaps(gpa, &target, .{ .look = look, .supersample = n, .outline = outline, .detail = options.detail })
+                else
+                    &.{};
+                defer gpa.free(cut);
                 const silhouette_options: outlines.Options = .{
                     .width = options.width,
                     .height = options.height,
                     .background = options.background,
-                    .outline = outlineFor(options, .silhouette),
+                    .outline = outline,
+                    .cut = cut,
                     .dpi = options.dpi,
                 };
                 if (!options.annotations.any()) {
@@ -2485,7 +2494,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                     try writeOver(gpa, w, &over, outlines.writeSilhouette, .{ &target, silhouette_options });
                 }
                 summary.style = chosen;
-                summary.look = .silhouette;
+                summary.look = look;
                 return summary;
             }
             var drawn = switch (loaded.subject) {
@@ -4363,6 +4372,16 @@ test "an SVG has the silhouette look and the sticker's border" {
         std.mem.count(u8, plain.written(), "<path ") + 2,
         std.mem.count(u8, sticker.written(), "<path "),
     );
+}
+
+test "an SVG has the cutout look, shapes without a line" {
+    const gpa = std.testing.allocator;
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    const summary = try render(gpa, tiny, &out.writer, .{ .format = .svg, .draw = .{ .look = .cutout } });
+    try std.testing.expectEqual(style.Look.cutout, summary.look);
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, out.written(), "<path "));
+    try std.testing.expectEqual(@as(usize, 0), std.mem.count(u8, out.written(), " stroke=\""));
 }
 
 test "render writes a deterministic PNG in every style and look" {

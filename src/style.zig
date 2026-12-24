@@ -41,7 +41,7 @@ pub const Style = enum {
 };
 
 /// How it is lit and inked. Only the raster painter has looks, but for
-/// `sticker` and `silhouette`, which an SVG has too.
+/// `sticker`, `silhouette` and `cutout`, which an SVG has too.
 pub const Look = enum {
     /// `toon` for cartoons, `flat` for atoms and residues.
     auto,
@@ -75,6 +75,11 @@ pub const Look = enum {
     /// Flat shapes: every body in its plain colour, with ink only around
     /// it. As SVG, a few smooth paths.
     silhouette,
+    /// Cut paper: flat colour without a line, and where one part passes in
+    /// front of another a gap cut clear through the one behind, so that
+    /// front and back are told apart in a single colour. As SVG, a few
+    /// smooth paths.
+    cutout,
     /// Characters, as text art: tone from a ramp of characters, edges
     /// drawn with `- _ / | \`, each in the colour of what it covers (see
     /// `ascii.zig`). A PNG sets them in Noto Sans Mono, an SVG as rows of
@@ -1009,8 +1014,8 @@ pub const Scheme = struct {
         const by_atom = chosen == .sticks or chosen == .balls;
         var resolved: ColorBy = options.color;
         if (resolved == .auto) {
-            // A silhouette is one flat colour a body.
-            resolved = if (options.look == .silhouette) .chain else if (by_atom) .element else if (chosen == .putty) .bfactor else if (s.models.len > 1) .model else if (s.chains.len > 1) .chain else .rainbow;
+            // Flat shapes are one colour a body.
+            resolved = if (options.look == .silhouette or options.look == .cutout) .chain else if (by_atom) .element else if (chosen == .putty) .bfactor else if (s.models.len > 1) .model else if (s.chains.len > 1) .chain else .rainbow;
         }
         if (resolved == .element and !chosen.atomic()) resolved = .chain;
         var scheme: Scheme = .{
