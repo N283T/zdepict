@@ -1325,8 +1325,9 @@ fn writeFolds(w: *std.Io.Writer, fold: u32, found: zdepict.orient.Folds, assembl
 /// `--style-where`, `--hide`, `--show`, `--over`, `--sticks` and `--spotlight`, and
 /// `wheres`, those of the
 /// `--where` options. So are the chains and the ligands that options name by
-/// id and that are not there. The exit status is not changed by it.
+/// id and that are not there, and first what the file itself lacks. The exit status is not changed by it.
 fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *const zdepict.Loaded, options: zdepict.Options, wheres: []const struct { []const u8, ?[]const u8 }) void {
+    warnUnnumbered(io, name, loaded);
     const ids = options.draw.chain_ids;
     const Check = struct {
         fn one(i: std.Io, g: std.mem.Allocator, n: []const u8, l: *const zdepict.Loaded, chain_ids: zdepict.structure.ChainIds, option: []const u8, text: []const u8) void {
@@ -1359,6 +1360,17 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     absent.warn(io, name, "--solid", "no polymer chain");
     for (draw.ligand_colors) |one| absent.check(one.id, zdepict.namesNoLigand(loaded, one.id));
     absent.warn(io, name, "--ligand-color", "no ligand");
+}
+
+/// Says where residues of a polymer are drawn as ligands because the file
+/// gives them no place in the sequence.
+fn warnUnnumbered(io: std.Io, name: []const u8, loaded: *const zdepict.Loaded) void {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return,
+    };
+    if (model.unnumbered == 0) return;
+    fail(io, "{s}: warning: {d} amino acids or nucleotides are drawn as ligands: their ATOM records have no label_seq_id, which mmCIF leaves out for ligands alone", .{ name, model.unnumbered });
 }
 
 /// The ids one option gives that name nothing, for one line of warning:

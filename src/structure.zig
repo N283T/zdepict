@@ -27,7 +27,9 @@
 //! - Water (`HOH`, `DOD`) and hydrogen atoms are dropped everywhere;
 //!   `Options.waters` keeps the water, as hetero atoms of one atom each.
 //! - Every other atom outside a polymer residue is a hetero atom. This
-//!   includes ligands, ions and branched (carbohydrate) entities. Hetero
+//!   includes ligands, ions and branched (carbohydrate) entities, and the
+//!   residues of a polymer whose rows lack `label_seq_id`, which
+//!   `Structure.unnumbered` counts. Hetero
 //!   atoms of one residue (`label_asym_id`, `auth_seq_id`, `label_comp_id`)
 //!   share a `group`.
 //! - A nucleic residue records where its base is drawn from and to: `C1'`
@@ -304,6 +306,9 @@ pub const Structure = struct {
     /// Every heavy atom that is not water, in file order.
     atoms: []Atom = &.{},
     hetero_count: usize = 0,
+    /// Residues of the file that are amino acids or nucleotides written as
+    /// `ATOM` and yet have no `label_seq_id`, which makes ligands of them.
+    unnumbered: usize = 0,
     recorded_ss: bool = false,
     /// Whether the entry records a strand (`struct_sheet_range`, `SHEET`).
     /// Predicted models record helices only.
@@ -761,6 +766,7 @@ pub fn alternateKey(asym: []const u8, number: i32, insertion: u8, comp_key: u32)
 const Category = enum { atom_site, struct_conf, struct_sheet_range, pdbx_struct_assembly_gen, pdbx_struct_oper_list, chem_comp_bond, struct_conn, entry, @"struct", chem_comp };
 
 const AtomField = enum {
+    group_PDB,
     type_symbol,
     label_atom_id,
     label_comp_id,
@@ -909,6 +915,8 @@ pub const AtomRow = struct {
     number: ?i32 = null,
     /// See `Atom.insertion`.
     insertion: u8 = ' ',
+    /// `group_PDB` is `ATOM`: an atom of a polymer by what the file says.
+    polymer: bool = false,
     /// Set by the builder: the row's place among the first model's rows.
     index: usize = 0,
 };
@@ -987,6 +995,8 @@ pub const Builder = struct {
     spans: std.ArrayList(ChainSpan) = .empty,
     atoms: std.ArrayList(Atom) = .empty,
     hetero_count: usize = 0,
+    /// See `Structure.unnumbered`.
+    unnumbered: usize = 0,
     ranges: std.ArrayList(Range) = .empty,
     gens: std.ArrayList(Gen) = .empty,
     opers: std.ArrayList(Oper) = .empty,
@@ -1224,6 +1234,7 @@ pub const Builder = struct {
             .occupancy = if (get(values, AtomField.occupancy)) |text| std.fmt.parseFloat(f32, text) catch null else null,
             .number = if (get(values, AtomField.auth_seq_id)) |text| std.fmt.parseInt(i32, text, 10) catch null else null,
             .insertion = insertionOf(get(values, AtomField.pdbx_PDB_ins_code)),
+            .polymer = if (get(values, AtomField.group_PDB)) |text| std.mem.eql(u8, text, "ATOM") else false,
         });
     }
 
@@ -1375,6 +1386,7 @@ pub const Builder = struct {
 
         const s = a.seq orelse {
             try self.flush();
+            if (new_group and a.polymer and isStandardResidue(comp)) self.unnumbered += 1;
             self.noteSite(a);
             try self.atoms.append(self.big(), .{
                 .pos = a.pos,
@@ -1490,6 +1502,18 @@ pub const Builder = struct {
         try self.trace_rows.append(self.big(), if (p.ca != null) p.ca_row else if (p.p != null) p.p_row else p.c4_row);
     }
 };
+
+/// Whether `comp` is one of the twenty amino acids or the eight nucleotides.
+fn isStandardResidue(comp: []const u8) bool {
+    const names = [_][]const u8{
+        "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE", "LEU", "LYS", "MET", "PHE",
+        "PRO", "SER", "THR", "TRP", "TYR", "VAL", "A",   "C",   "G",   "U",   "DA",  "DC",  "DG",  "DT",
+    };
+    for (names) |name| {
+        if (std.mem.eql(u8, comp, name)) return true;
+    }
+    return false;
+}
 
 /// Residue names simulation packages give water and the ions of the bath.
 fn isSolventName(comp: []const u8) bool {
@@ -1940,6 +1964,7 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     result.alternates = alternates;
     if (!handed) result.atoms = try arena.dupe(Atom, builder.atoms.items);
     result.hetero_count = builder.hetero_count;
+    result.unnumbered = builder.unnumbered;
     result.recorded_ss = builder.ranges.items.len > 0;
     for (builder.ranges.items) |r| {
         if (r.ss == .strand) result.recorded_strands = true;
@@ -2023,6 +2048,34 @@ const demo =
     \\#
     \\
 ;
+
+test "polymer residues without label_seq_id are ligands, and are counted" {
+    const gpa = std.testing.allocator;
+    var s = try read(gpa,
+        \\data_T
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.auth_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\ATOM   N  N  ALA A . 1 0.0 0.0 0.0
+        \\ATOM   C  CA ALA A . 1 1.4 0.0 0.0
+        \\ATOM   C  CA GLY A . 2 5.0 0.0 0.0
+        \\HETATM C  CA GLY B . 1 9.0 0.0 0.0
+        \\HETATM ZN ZN ZN  C . 1 9.0 4.0 0.0
+        \\
+    , .{});
+    defer s.deinit();
+    try std.testing.expectEqual(@as(usize, 0), s.chains.len);
+    try std.testing.expectEqual(@as(usize, 5), s.hetero_count);
+    try std.testing.expectEqual(@as(usize, 2), s.unnumbered);
+}
 
 test "read keeps traces, hetero atoms and helix ranges of the first model" {
     var s = try read(std.testing.allocator, demo, .{});

@@ -698,6 +698,10 @@ zdepict -o aspirin-flat.png 'smiles2d:CC(=O)Oc1ccccc1C(=O)O aspirin'
 
 <details><summary>More on input formats</summary>
 
+- In mmCIF a residue is of a polymer where it has a `label_seq_id`, and
+  what has none is a ligand. Some programs write `.` there for a protein as
+  well: its residues are then drawn as ligands, with a warning that counts
+  them.
 - The file name does not matter. `.gro` is GROMACS's format; SDF covers
   molfiles too.
 - PQR is read as PDB, in PDB's columns or split by spaces.

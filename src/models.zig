@@ -36,6 +36,7 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
     for (list) |*s| {
         chain_count += s.chains.len;
         atom_count += s.atoms.len;
+        out.unnumbered += s.unnumbered;
         link_count += s.links.len;
         ordinals += ordinalsOf(s);
     }
