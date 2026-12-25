@@ -16,6 +16,7 @@ and sends a link to anything else in the repository to GitHub.
 
 from __future__ import annotations
 
+import glob
 import html
 import json
 import posixpath
@@ -41,8 +42,12 @@ STATIC = WEB / "static"
 SRC = WEB / "src"
 TEMPLATES = WEB / "templates"
 DIST = WEB / "dist"
-# Optional: the artwork pictures made from the originals by
-# scripts/artwork_web.py (not in git; the Docs workflow fetches them).
+# The artwork lives in a repository of its own, zdepict-artwork: checked out at
+# website/artwork by the Docs workflow, or beside this repository. Without it
+# the artwork page is docs/artwork.md, which says where the pieces are.
+ARTWORK_PLACES = (WEB / "artwork", REPO.parent / "zdepict-artwork")
+# Optional: the artwork pictures and films made from the originals by that
+# repository's scripts/web_pictures.py (fetched by the Docs workflow).
 ARTWORK_WEB = WEB / "artwork-web"
 # Optional: the gallery's pictures drawn larger by scripts/gallery.sh with
 # GALLERY_LARGE (not in git; the Docs workflow fetches them).
@@ -56,10 +61,13 @@ GALLERY_SMALL_ONLY = {
     "view-scale-lines.png",
 }
 GALLERY_IMG = re.compile(r'(<img\b[^>]*\bsrc="[^"]*docs/gallery/([^"/]+\.png)")')
+# Files of the pieces that name their release in pieces.json, and of the older
+# ones, which are in two releases of this repository.
+ARTWORK_RELEASES = "https://github.com/N283T/zdepict-artwork/releases/download"
 ARTWORK_ORIGINALS = (
     "https://github.com/N283T/zdepict/releases/download/artwork-originals"
 )
-ARTWORK_RELEASE = "https://github.com/N283T/zdepict/releases/download/artwork-2026-12"
+ARTWORK_SOURCES = "https://github.com/N283T/zdepict/releases/download/artwork-2026-12"
 
 SITE_URL = "https://n283t.github.io/zdepict/"
 BASE_PATH = "/zdepict/"  # prefix the deployed site lives under (the 404 page uses it)
@@ -269,15 +277,19 @@ class Site:
         self.errors: list[str] = []
         # Files of docs/ that pages show or link to, by repository path.
         self.media: set[str] = set()
-        # Artwork pictures taken from website/artwork-web/ instead, by the
-        # path they have there ("full/<name>.webp", "thumb/<name>.webp").
-        self.artwork_web: set[str] = set()
+        # The checkout of zdepict-artwork, and the files the artwork page
+        # shows, by the path the site serves them at (artwork/...).
+        self.artwork = next(
+            (p for p in ARTWORK_PLACES if (p / "pieces.json").is_file()), None
+        )
+        self.artwork_files: dict[str, Path] = {}
+        self.artwork_small: list[str] = []
         self.gallery_web: set[str] = set()
         self.gallery_missing: set[str] = set()
 
     # ----- links -----
 
-    def resolve(self, href: str, page: Page, attr: str = "href") -> str:
+    def resolve(self, href: str, page: Page) -> str:
         """Rewrite a link or picture URL of a doc to one relative to its page.
 
         Relative URLs are read from docs/, where the repository's docs are
@@ -302,16 +314,6 @@ class Site:
         if path == VIEWER.relative_to(REPO).as_posix():
             return page.root + "viewer/" + anchor
         file = REPO / path
-        # The repository's artwork pictures are small JPEGs, so that the page
-        # reads on GitHub. Where website/artwork-web/ has the picture made
-        # from the original, the site shows that: a small one in the grid
-        # (src) and the full-size one behind the link (href).
-        if path.startswith("docs/artwork/") and file.is_file():
-            kind = "thumb" if attr == "src" else "full"
-            web = f"{kind}/{file.stem}.webp"
-            if (ARTWORK_WEB / web).is_file():
-                self.artwork_web.add(web)
-                return page.root + "artwork/" + quote(web) + anchor
         if path.startswith("docs/") and file.is_file():
             self.media.add(path)
             return page.root + quote(path) + anchor
@@ -324,7 +326,7 @@ class Site:
     def rewrite_urls(self, body: str, page: Page) -> str:
         def sub(m: re.Match) -> str:
             attr, url = m.groups()
-            return f'{attr}="{self.resolve(url, page, attr)}"'
+            return f'{attr}="{self.resolve(url, page)}"'
 
         body = URL_ATTR.sub(sub, body)
 
@@ -506,83 +508,94 @@ class Site:
 
     # ----- the artwork page -----
 
-    def write_artwork(self, page: Page) -> None:
-        """The artwork as a wall of pictures, each opening a panel of details.
+    def artwork_file(self, repo: Path, name: str, kind: str, page: Page) -> str:
+        """The URL of a piece's picture or film ("thumb", "full" or "film").
 
-        docs/artwork.md is a table of pictures with captions, which is what
-        reads on GitHub. Here the same cells become tiles; the caption, the
-        download and the source go into the panel a tile opens.
+        website/artwork-web/ has them made from the original. Without it a
+        picture is the small JPEG of the repository, and a film has no file.
         """
-        text = page.source.read_text()
-        sizes = json.loads((WEB / "data" / "artwork.json").read_text())
+        web = f"{kind}/{name}.{'mp4' if kind == 'film' else 'webp'}"
+        file = ARTWORK_WEB / web
+        if not file.is_file():
+            if kind == "film":
+                return ""
+            if kind == "thumb":
+                self.artwork_small.append(name)
+            file = next((repo / "artwork").glob(f"{glob.escape(name)}.*"))
+            web = f"small/{file.name}"
+        self.artwork_files[f"artwork/{web}"] = file
+        return f"{page.root}artwork/{quote(web)}"
+
+    def write_artwork(self, page: Page, repo: Path) -> None:
+        """The artwork as walls of pictures, each opening a panel of details.
+
+        artwork.md of zdepict-artwork is tables of pictures with captions under
+        headings, which is what reads on GitHub. Here each heading is a section
+        and the cells become tiles; the caption, the download and the source go
+        into the panel a tile opens.
+        """
+        text = (repo / "artwork.md").read_text()
+        info = json.loads((repo / "pieces.json").read_text())
         cell = re.compile(
-            r'<td[^>]*><a href="(artwork/([^"/]+)\.(?:jpg|png))"><img src="[^"]+" alt="[^"]*"></a>'
+            r'<td[^>]*><a href="[^"]+"><img src="artwork/([^"/]+)\.(?:jpg|png)" alt="[^"]*"></a>'
             r"<br><b>(.*?)</b><br>(.*?)</td>",
             re.DOTALL,
         )
-        pieces, tiles = [], []
-        for href, name, title, rest in cell.findall(text):
-            parts = rest.split("<br>")
-            kind = re.sub(r"<[^>]+>", "", parts[0]).strip()
-            structures = options = ""
-            for part in parts[1:]:
-                inner = re.sub(r"</?sub>", "", part).strip()
-                if inner.startswith("<code>"):
-                    options = re.sub(r"</?code>", "", inner)
-                else:
-                    structures = inner
-            info = sizes.get(name)
-            if info is None:
+        intro, *parts = re.split(r"(?m)^## ", text)
+        pieces, contents, sections = [], [], []
+        for part in parts:
+            heading, body = part.split("\n", 1)
+            cells = cell.findall(body)
+            if len(cells) != body.count("<img "):
                 self.errors.append(
-                    f"artwork: {name} is not in website/data/artwork.json"
+                    f"artwork: a table cell under '{heading}' was not understood"
                 )
-                continue
-            thumb = self.resolve(href, page, "src")
-            full = self.resolve(href, page, "href")
-            piece = {
-                "id": name,
-                "title": html.unescape(title),
-                "kind": html.unescape(kind),
-                "structures": html.unescape(structures),
-                "options": html.unescape(options),
-                "thumb": html.unescape(thumb),
-                "full": html.unescape(full),
-                "width": info["width"],
-                "height": info["height"],
-            }
-            # The original PNG is too large for the site: it is a release asset.
-            piece["png"] = f"{ARTWORK_ORIGINALS}/{name}.png"
-            if rnd := info.get("round"):
-                piece["zip"] = f"{ARTWORK_RELEASE}/zdepict-artwork-sources-{rnd}.zip"
-                piece["zipname"] = f"zdepict-artwork-sources-{rnd}.zip"
-                piece["html"] = info.get("html", "")
-            pieces.append(piece)
-            tiles.append(
-                f'    <li id="{name}"><a class="tile" href="{full}" data-piece="{name}">'
-                f'<img loading="lazy" decoding="async" src="{thumb}" width="{info["width"]}" '
-                f'height="{info["height"]}" alt="{title}"><span class="tile__name">{title}</span></a></li>'
+            tiles = []
+            for name, title, rest in cells:
+                if name not in info:
+                    self.errors.append(f"artwork: {name} is not in pieces.json")
+                    continue
+                piece = self.artwork_piece(repo, name, title, rest, info[name], page)
+                pieces.append(piece)
+                play = '<span class="tile__play">Film</span>' if "film" in piece else ""
+                tiles.append(
+                    f'      <li id="{name}"><a class="tile" href="{html.escape(piece["full"])}" data-piece="{name}">'
+                    f'<img loading="lazy" decoding="async" src="{html.escape(piece["thumb"])}" width="{piece["width"]}" '
+                    f'height="{piece["height"]}" alt="{title}">{play}<span class="tile__name">{title}</span></a></li>'
+                )
+            slug = "in-" + slugify(heading)
+            label = html.escape(heading)
+            contents.append(
+                f'    <li><a href="#{slug}">{label} <span>{len(tiles)}</span></a></li>'
             )
-        if len(pieces) != text.count('<a href="artwork/'):
-            self.errors.append(
-                "artwork: a table cell of docs/artwork.md was not understood"
+            grid = (
+                "wall__grid wall__grid--films"
+                if all("film" in p for p in pieces[-len(tiles) :])
+                else "wall__grid"
+            )
+            sections.append(
+                f'  <section class="wall__part" aria-labelledby="{slug}">\n'
+                f'    <h2 id="{slug}">{label}</h2>\n'
+                f'    <ul class="{grid}">\n'
+                + "\n".join(tiles)
+                + "\n    </ul>\n  </section>"
             )
 
-        intro = text.split("\n## ", 1)[0].split("\n", 1)[1]
-        # The note on who made the pieces is shown above the wall instead.
-        intro = re.sub(r"(?m)^> .*\n?", "", intro)
-        about = self.rewrite_urls(self.md.render(intro), page)
+        # The note on who made the pieces is shown above the walls instead.
+        intro = re.sub(r"(?m)^> .*\n?", "", intro.split("\n", 1)[1])
         values = {
             "root": page.root,
             "version": self.version,
             "title": "Artwork · zdepict",
-            "desc": f"{len(pieces)} posters, covers, stickers and other pieces made with zdepict.",
+            "desc": f"{len(pieces)} films, posters, covers, stickers and other pieces made with zdepict.",
             "menu_panel": self.menu_panel(page.root, page),
         } | self.nav_values("artwork")
         values |= self.chrome(values, page.root)
         values |= {
             "count": str(len(pieces)),
-            "tiles": "\n".join(tiles),
-            "about": about,
+            "contents": "\n".join(contents),
+            "sections": "\n".join(sections),
+            "about": self.md.render(intro),
             # "</" must not end the script element early.
             "data": json.dumps(pieces, ensure_ascii=False).replace("</", "<\\/"),
         }
@@ -591,6 +604,48 @@ class Site:
         (out_dir / "index.html").write_text(
             self.fill((TEMPLATES / "artwork.html").read_text(), values, page.root)
         )
+
+    def artwork_piece(
+        self, repo: Path, name: str, title: str, rest: str, info: dict, page: Page
+    ) -> dict:
+        """What the panel of the artwork page shows of one piece."""
+        kind, *lines = rest.split("<br>")
+        structures = options = ""
+        for line in lines:
+            inner = re.sub(r"</?sub>", "", line).strip()
+            if inner.startswith("<code>"):
+                options = re.sub(r"</?code>", "", inner)
+            else:
+                structures = inner
+        piece = {
+            "id": name,
+            "title": html.unescape(title),
+            "kind": html.unescape(re.sub(r"<[^>]+>", "", kind).strip()),
+            "structures": html.unescape(structures),
+            "options": html.unescape(options),
+            "thumb": self.artwork_file(repo, name, "thumb", page),
+            "full": self.artwork_file(repo, name, "full", page),
+            "width": info["width"],
+            "height": info["height"],
+        }
+        # The original is too large for the site: it is a release asset.
+        if release := info.get("release"):
+            piece["original"] = f"{ARTWORK_RELEASES}/{release}/{info['original']}"
+            piece["zipname"] = f"{release}-sources.zip"
+            piece["zip"] = f"{ARTWORK_RELEASES}/{release}/{piece['zipname']}"
+            piece["html"] = info.get("source", "")
+        else:
+            piece["original"] = f"{ARTWORK_ORIGINALS}/{name}.png"
+            if rnd := info.get("round"):
+                piece["zipname"] = f"zdepict-artwork-sources-{rnd}.zip"
+                piece["zip"] = f"{ARTWORK_SOURCES}/{piece['zipname']}"
+                piece["html"] = info.get("html", "")
+        if info.get("film"):
+            piece["film"] = (
+                self.artwork_file(repo, name, "film", page) or piece["original"]
+            )
+            piece["seconds"] = info["seconds"]
+        return piece
 
     def write_page(
         self, source: str, path: str, title: str, desc: str, current: str = ""
@@ -687,15 +742,15 @@ class Site:
             dest = DIST / "gallery-large" / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(GALLERY_WEB / name, dest)
-        for web in sorted(self.artwork_web):
-            dest = DIST / "artwork" / web
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ARTWORK_WEB / web, dest)
         for page in self.pages.values():
-            if page.doc_id == "artwork":
-                self.write_artwork(page)
+            if page.doc_id == "artwork" and self.artwork:
+                self.write_artwork(page, self.artwork)
             else:
                 self.write_doc(page)
+        for path, file in sorted(self.artwork_files.items()):
+            dest = DIST / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, dest)
         self.write_pages()
         if self.errors:
             raise SystemExit("pages:\n  " + "\n  ".join(self.errors))
@@ -716,10 +771,14 @@ class Site:
                 + ", ".join(sorted(self.gallery_missing))
                 + "; redraw zdepict-gallery-web.zip"
             )
-        if self.artwork_web:
-            print(f"{len(self.artwork_web)} artwork pictures from website/artwork-web/")
-        else:
-            print("artwork: the repository's small pictures (no website/artwork-web/)")
+        if self.artwork is None:
+            print("::warning::no zdepict-artwork: the artwork page only links to it")
+        elif self.artwork_small:
+            print(
+                f"::warning::{len(self.artwork_small)} pieces shown from the small "
+                "pictures of zdepict-artwork; not in website/artwork-web/: "
+                + ", ".join(self.artwork_small[:5])
+            )
 
 
 if __name__ == "__main__":

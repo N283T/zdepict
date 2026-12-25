@@ -13,9 +13,10 @@
     <button class="cut cut--ghost wall__random" type="button" data-piece-random>Random</button>
   </header>
   <p class="wall__note"><b>Note</b><span>Made by Claude Code with zdepict. This is not AI image generation: every molecule is drawn by zdepict from the coordinates of a public structure, and the layout is HTML and CSS. Checked, but scientific errors may remain: enjoy these as art, not as a reference.</span></p>
-  <ul class="wall__grid">
-{{tiles}}
-  </ul>
+  <nav class="wall__contents" aria-label="Sections"><ul class="chips">
+{{contents}}
+  </ul></nav>
+{{sections}}
   <details class="wall__about">
     <summary class="label">About these pieces</summary>
     <div class="prose">
@@ -29,6 +30,7 @@
   </button>
   <div class="piece__in">
     <a class="piece__pic" data-piece-full target="_blank" rel="noopener"><img data-piece-img alt=""></a>
+    <div class="piece__pic" data-piece-screen hidden><video data-piece-film controls playsinline preload="none"></video></div>
     <div class="piece__text">
       <span class="tag" data-piece-kind></span>
       <h2 id="piece-title" data-piece-title></h2>
@@ -40,7 +42,7 @@
       </dl>
       <div class="piece__acts">
         <span class="label piece__dl">Download</span>
-        <a class="cut" data-piece-png>PNG</a>
+        <a class="cut" data-piece-original>PNG</a>
         <a class="cut cut--ghost" data-piece-webp download>WebP</a>
         <button class="cut cut--ghost" type="button" data-piece-jpg>JPG</button>
         <a class="cut cut--ghost piece__src" data-piece-source>Source</a>
