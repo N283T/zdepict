@@ -1314,7 +1314,8 @@ fn writeFolds(w: *std.Io.Writer, fold: u32, found: zdepict.orient.Folds, assembl
 /// options give select nothing in `loaded`: those of `--paint`,
 /// `--style-where`, `--hide`, `--show`, `--over`, `--sticks` and `--spotlight`, and
 /// `wheres`, those of the
-/// `--where` options. The exit status is not changed by it.
+/// `--where` options. So are the chains and the ligands that options name by
+/// id and that are not there. The exit status is not changed by it.
 fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *const zdepict.Loaded, options: zdepict.Options, wheres: []const struct { []const u8, ?[]const u8 }) void {
     const ids = options.draw.chain_ids;
     const Check = struct {
@@ -1336,6 +1337,64 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     for (wheres) |where_| {
         if (where_[1]) |text| Check.one(io, gpa, name, loaded, ids, where_[0], text);
     }
+    const draw = options.draw;
+    var absent: Absent = .{};
+    for (draw.chain_colors) |one| absent.check(one.asym, zdepict.namesNoChain(loaded, one.asym, ids, .polymer));
+    absent.warn(io, name, "--chain-color", "no polymer chain");
+    for (draw.chain_styles) |one| absent.check(one.asym, zdepict.namesNoChain(loaded, one.asym, ids, .any));
+    absent.warn(io, name, "--chain-style", "no chain");
+    for (draw.hatch_angles) |one| absent.check(one.asym, zdepict.namesNoChain(loaded, one.asym, ids, .any));
+    absent.warn(io, name, "--hatch-angle", "no chain");
+    for (options.solid) |one| absent.check(one, zdepict.namesNoChain(loaded, one, ids, .polymer));
+    absent.warn(io, name, "--solid", "no polymer chain");
+    for (draw.ligand_colors) |one| absent.check(one.id, zdepict.namesNoLigand(loaded, one.id));
+    absent.warn(io, name, "--ligand-color", "no ligand");
+}
+
+/// The ids one option gives that name nothing, for one line of warning:
+/// the first few by name, and how many more there are.
+const Absent = struct {
+    first: [8][]const u8 = undefined,
+    count: usize = 0,
+
+    fn check(self: *Absent, id: []const u8, absent: bool) void {
+        if (!absent) return;
+        if (self.count < self.first.len) self.first[self.count] = id;
+        self.count += 1;
+    }
+
+    fn write(self: *const Absent, w: *std.Io.Writer, option: []const u8, what: []const u8) std.Io.Writer.Error!void {
+        try w.print("{s} ", .{option});
+        const shown = @min(self.count, self.first.len);
+        for (self.first[0..shown], 0..) |id, i| try w.print("{s}'{s}'", .{ if (i > 0) ", " else "", id });
+        if (self.count > shown) try w.print(" and {d} more", .{self.count - shown});
+        try w.print(" {s} {s}", .{ if (self.count > 1) "name" else "names", what });
+    }
+
+    /// Says so of `option`, whose ids name `what`, and starts anew.
+    fn warn(self: *Absent, io: std.Io, name: []const u8, option: []const u8, what: []const u8) void {
+        defer self.count = 0;
+        if (self.count == 0) return;
+        var buffer: [512]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&buffer);
+        // Longer than the buffer, it is cut.
+        self.write(&w, option, what) catch {};
+        fail(io, "{s}: warning: {s}", .{ name, w.buffered() });
+    }
+};
+
+test "ids that name nothing are told in one line" {
+    var buffer: [512]u8 = undefined;
+    var absent: Absent = .{};
+    absent.check("A", false);
+    absent.check("Q", true);
+    var w: std.Io.Writer = .fixed(&buffer);
+    try absent.write(&w, "--chain-color", "no polymer chain");
+    try std.testing.expectEqualStrings("--chain-color 'Q' names no polymer chain", w.buffered());
+    for (0..9) |_| absent.check("A#9", true);
+    w = .fixed(&buffer);
+    try absent.write(&w, "--chain-style", "no chain");
+    try std.testing.expectEqualStrings("--chain-style 'Q', 'A#9', 'A#9', 'A#9', 'A#9', 'A#9', 'A#9', 'A#9' and 2 more name no chain", w.buffered());
 }
 
 /// Says where a chemical component is drawn from the other set of

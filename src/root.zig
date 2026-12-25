@@ -758,6 +758,53 @@ pub fn selectsNothing(gpa: std.mem.Allocator, loaded: *const Loaded, selection: 
     return std.mem.indexOfScalar(bool, chosen, true) == null;
 }
 
+/// What an option that names a chain can act on.
+pub const ChainReach = enum {
+    /// The chains of polymer residues alone.
+    polymer,
+    /// Those, and what is deposited beside them: ligands with a chain id
+    /// of their own.
+    any,
+};
+
+/// Whether `name`, a chain as an option names it (`A`, `A#2`, `*#2`),
+/// names none of `loaded`, an entry. A lone `*` names whatever there is;
+/// of a chemical component, always false.
+pub fn namesNoChain(loaded: *const Loaded, name: []const u8, ids: structure.ChainIds, reach: ChainReach) bool {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return false,
+    };
+    if (std.mem.eql(u8, name, "*")) return false;
+    for (model.chains) |chain| {
+        if (style.chainMatch(name, chain.id(ids), model.copyOf(chain.ordinal)) > 0) return false;
+    }
+    if (reach == .polymer) return true;
+    var last: ?u32 = null;
+    for (model.atoms) |atom| {
+        if (last == atom.chain) continue;
+        last = atom.chain;
+        if (style.chainMatch(name, model.chainId(atom.chain, ids), model.copyOf(atom.chain)) > 0) return false;
+    }
+    return true;
+}
+
+/// Whether no ligand of `loaded`, an entry, is the component `id`, in
+/// either case; of a chemical component, always false.
+pub fn namesNoLigand(loaded: *const Loaded, id: []const u8) bool {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return false,
+    };
+    for (model.components) |component| {
+        if (!std.ascii.eqlIgnoreCase(component.id, id)) continue;
+        for (model.atoms) |atom| {
+            if (atom.hetero and atom.comp_key == component.key) return false;
+        }
+    }
+    return true;
+}
+
 /// `where` for a chemical component: the selection is read as of an entry
 /// whose one hetero group is the component, so that `all`, `ligand`,
 /// `:ATP` and `@N1` name its atoms. An atom the file does not name is

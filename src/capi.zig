@@ -133,3 +133,18 @@ test "the library writes the picture into memory, and a usage error as a message
     try std.testing.expectEqual(@as(usize, 0), refused[1].len);
     try std.testing.expectEqualStrings("zdepict: unknown option: --bogus\n", refused[2]);
 }
+
+test "an option that names a chain or a ligand that is not there is warned of" {
+    const drawn = try runForTest(&.{ "test_data/1crn.cif.gz", "--width", "64", "--height", "48", "--chain-color", "A=#ff0000,Q=#00ff00", "--chain-style", "*=cartoon,A#9=atoms", "--ligand-color", "XYZ=#0000ff", "--hatch-angle", "*=30,Q=10", "--solid", "Q" });
+    defer zdepict_free(drawn[1].ptr, drawn[1].len);
+    defer zdepict_free(drawn[2].ptr, drawn[2].len);
+    try std.testing.expectEqual(@as(c_int, 0), drawn[0]);
+    try std.testing.expectEqualStrings(
+        \\zdepict: 1crn: warning: --chain-color 'Q' names no polymer chain
+        \\zdepict: 1crn: warning: --chain-style 'A#9' names no chain
+        \\zdepict: 1crn: warning: --hatch-angle 'Q' names no chain
+        \\zdepict: 1crn: warning: --solid 'Q' names no polymer chain
+        \\zdepict: 1crn: warning: --ligand-color 'XYZ' names no ligand
+        \\
+    , drawn[2]);
+}

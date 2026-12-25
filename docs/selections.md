@@ -72,7 +72,10 @@ interfaces and a ligand with its site.
   `--style-where`, `--over`, `--sticks`, `--spotlight` and the `--where` options that
   matches no atom gets a warning on standard error, such as `zdepict:
   4hhb: warning: --paint '/Q' selects nothing`. The picture is drawn and
-  the exit status is unchanged.
+  the exit status is unchanged. So does a chain or a ligand that
+  `--chain-color`, `--chain-style`, `--hatch-angle`, `--solid` or
+  `--ligand-color` names and that is not there: `--chain-color 'Q' names
+  no polymer chain`.
 - `--sticks` draws side chains as `--pocket` does around ligands.
 
 </details>
