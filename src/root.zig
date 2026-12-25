@@ -1283,6 +1283,7 @@ fn settleSs(gpa: std.mem.Allocator, model: *structure.Structure, source: SsSourc
 /// `like`, a structure of the same atoms in another conformation (an
 /// earlier frame of a trajectory), the result takes its view, its scale
 /// and its secondary structure, so that a sequence of frames holds still.
+/// Without it the view is `Options.camera`'s, or the automatic one.
 pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Options, like: ?*const Loaded) std.mem.Allocator.Error!Loaded {
     var model = given;
     errdefer model.deinit();
@@ -1302,9 +1303,11 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
     const found = try settleSs(gpa, &model, options.ss);
     const points = try shapeOf(gpa, &model, null);
     defer gpa.free(points);
-    const view = orient.principalView(points);
+    const automatic = orient.principalView(points);
+    const radius = radiusOf(automatic, points, 4.0);
+    const view: orient.View = if (options.camera) |camera| .{ .center = camera.center, .rotation = camera.rotation } else automatic;
     try model.rankRound(turned(view, turnOf(options)));
-    return .{ .subject = .{ .entry = model }, .view = view, .radius = radiusOf(view, points, 4.0), .assigned_ss = found.assigned, .strands_missing = found.strands_missing };
+    return .{ .subject = .{ .entry = model }, .view = view, .radius = radius, .assigned_ss = found.assigned, .strands_missing = found.strands_missing };
 }
 
 /// The points the view is fitted to: the backbone and the ligands, which
@@ -3235,6 +3238,24 @@ test "ligands hidden by selection are not drawn and not fitted to, and shown aga
     defer only.deinit();
     _ = try render(gpa, tiny, &only.writer, .{ .format = .svg, .svg = .plain, .draw = .{ .style = .sticks, .hide = &.{.{ .selection = "~(:OLA,ZN)" }} } });
     try std.testing.expectEqualStrings(only.written(), again.written());
+}
+
+test "a camera gives a frame its whole view, the turn with it" {
+    const gpa = std.testing.allocator;
+    const rotation: vec.Mat3 = .{ .{ 0, 1, 0 }, .{ -1, 0, 0 }, .{ 0, 0, 1 } };
+    const options: Options = .{ .camera = .{ .rotation = rotation, .center = .{ 1, 2, 3 }, .scale = 10 } };
+    var first = try adopt(gpa, try structure.read(gpa, tiny, .{}), options, null);
+    defer first.deinit();
+    try std.testing.expectEqual(rotation, first.view.rotation);
+    try std.testing.expectEqual(vec.Vec3{ 1, 2, 3 }, first.view.center);
+    // And so to the frames after it.
+    var next = try adopt(gpa, try structure.read(gpa, tiny, .{}), options, &first);
+    defer next.deinit();
+    try std.testing.expectEqual(rotation, next.view.rotation);
+    // What a steady picture is fitted to is measured as without one.
+    var plain = try adopt(gpa, try structure.read(gpa, tiny, .{}), .{}, null);
+    defer plain.deinit();
+    try std.testing.expectEqual(plain.radius, first.radius);
 }
 
 test "ligands drawn larger cover more and are fitted to" {
