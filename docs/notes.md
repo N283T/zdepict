@@ -32,8 +32,12 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
    pixel, and `src/paint.zig` derives shading, ink, shadows and fog from
    those buffers. `src/quantize.zig` reduces the result to a palette and
    `src/png.zig` writes it.
-6. For SVG, `src/scene.zig` makes flat primitives and `src/svg.zig` paints
-   them far to near, merging primitives that continue each other.
+6. For SVG in the looks `toon` and `flat`, `src/shaded.zig` traces those
+   same buffers: the colours, the tones, the ink and steps of the shadows
+   and fog each become paths (`src/trace.zig` finds the outlines and fits
+   curves to them). For `--svg plain`, `src/scene.zig` makes flat primitives
+   and `src/svg.zig` paints them far to near, merging primitives that
+   continue each other.
 7. The viewer is `src/wasm.zig` (the renderer's WebAssembly exports) and
    `src/viewer/viewer.html`, put together by `src/html.zig`. The page runs
    the renderer in a worker. While the view moves it draws the geometry the
@@ -91,5 +95,5 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
   fixed atoms), but not a `.prmtop`: give it the structure as mmCIF, PDB or
   `.gro`.
 - BinaryCIF is read for entries, not for chemical components.
-- In SVG, painting is by depth order, so two ribbons that pass through each
+- In a plain SVG, painting is by depth order, so two ribbons that pass through each
   other's depth range can be layered wrongly where they cross.

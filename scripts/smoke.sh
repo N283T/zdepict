@@ -54,6 +54,12 @@ for f in a.png b.png views.png two.png labels.png figure.png smiles.png smiles2d
 done
 [ -s "$out/views/1crn-front.svg" ] && [ -s "$out/views/1crn-y30x-20.svg" ] || { echo "--views wrote no files" >&2; exit 1; }
 grep -q '<svg' "$out/a.svg" || { echo "a.svg has no <svg" >&2; exit 1; }
+# As a PNG by default, in layers; and of flat shapes when asked.
+grep -q '<g id="fill">' "$out/a.svg" && grep -q '<g id="ink">' "$out/a.svg" || { echo "a.svg has no layers" >&2; exit 1; }
+"$bin" "$in" -o "$out/again.svg"
+cmp "$out/a.svg" "$out/again.svg" || { echo "a shaded SVG is not deterministic" >&2; exit 1; }
+"$bin" "$in" --svg plain -o "$out/plain.svg"
+grep -q '<g id="edges"' "$out/plain.svg" && ! grep -q '<g id="fill">' "$out/plain.svg" || { echo "--svg plain is not plain" >&2; exit 1; }
 grep -qi '<html' "$out/a.html" || { echo "a.html has no <html" >&2; exit 1; }
 "$bin" "$in" --list | grep -q 'chain' || { echo "--list names no chain" >&2; exit 1; }
 # A spin for a web page: a folder, never one file.

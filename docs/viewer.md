@@ -81,7 +81,9 @@ show.
   background and takes the page's colour; WebP is on offer where the
   browser can write one.
 - **SVG**: a vector drawing from the same direction, fitted to the whole
-  structure.
+  structure. In the looks `toon` and `flat` it has the light and shadows of
+  the picture, in the others flat shapes
+  ([PNG or SVG](cli.md#png-or-svg)).
 - **GIF** and **MP4**: the trajectory (from a first to a last frame, by a
   step), a full turn, or a rock of 15 to 90 degrees to either side; a
   turn or rock takes one to eight seconds. The longer side is 480, 720 or

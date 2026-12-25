@@ -124,7 +124,8 @@ pub fn edgesOf(arena: Allocator, scene: *const scene_mod.Scene, options: Options
         switch (prim.kind) {
             .ink => {},
             .ribbon, .face => {
-                const q = [4][2]f32{ at(t, n, p[0]), at(t, n, p[1]), at(t, n, p[2]), at(t, n, p[3]) };
+                const c = around(p);
+                const q = [4][2]f32{ at(t, n, c[0]), at(t, n, c[1]), at(t, n, c[2]), at(t, n, c[3]) };
                 fill.triangle(q[0], q[1], q[2]);
                 fill.triangle(q[0], q[2], q[3]);
             },
@@ -410,6 +411,10 @@ const Plan = struct {
                     const tail = prims[run.tail];
                     if (tail.kind != prim.kind or tail.size != prim.size) continue;
                     if (!std.mem.eql(u8, &tail.color, &prim.color) or !std.mem.eql(u8, &tail.ink, &prim.ink)) continue;
+                    // A ribbon that turns over is another run from there: in
+                    // one path its two sides would cancel where they overlap,
+                    // and leave a hole.
+                    if (prim.kind == .ribbon and (twisted(tail.points) or twisted(prim.points) or facing(tail) * facing(prim) < 0)) continue;
                     if (plan.runs.items.len - run_index > lookback) continue;
                     if (plan.blocked(run_index, box, boxes)) continue;
 
@@ -451,6 +456,37 @@ fn ordered(run: []const Prim, k: usize) Prim {
     return if (backward) run[run.len - 1 - k] else run[k];
 }
 
+/// Which way round the corners of a quad go: above 0 for one side of a
+/// ribbon and under 0 for the other.
+fn facing(prim: Prim) f32 {
+    const p = prim.points;
+    return (p[2][0] - p[0][0]) * (p[3][1] - p[1][1]) - (p[2][1] - p[0][1]) * (p[3][0] - p[1][0]);
+}
+
+/// Whether the quad's outline crosses itself on the page, as where a ribbon
+/// is seen edge-on while it turns over.
+fn twisted(p: [4][2]f32) bool {
+    return cross(p[0], p[3], p[1], p[2]) or cross(p[0], p[1], p[3], p[2]);
+}
+
+/// The corners of a quad in an order that goes around all it covers: a
+/// twisted one covers what lies between its two halves as well.
+fn around(p: [4][2]f32) [4][2]f32 {
+    if (cross(p[0], p[3], p[1], p[2])) return .{ p[0], p[1], p[3], p[2] };
+    if (cross(p[0], p[1], p[3], p[2])) return .{ p[0], p[2], p[1], p[3] };
+    return p;
+}
+
+/// Whether the segments from `a` to `b` and from `c` to `d` cross.
+fn cross(a: [2]f32, b: [2]f32, c: [2]f32, d: [2]f32) bool {
+    const side = struct {
+        fn f(p: [2]f32, q: [2]f32, r: [2]f32) f32 {
+            return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+        }
+    }.f;
+    return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0;
+}
+
 fn same(a: [2]f32, b: [2]f32) bool {
     return a[0] == b[0] and a[1] == b[1];
 }
@@ -475,11 +511,15 @@ fn writeRibbon(gpa: Allocator, w: *Writer, t: Transform, run: []const Prim, poin
     const right = points.items[left_len..];
 
     try w.print("<path class=\"f\" fill=\"{f}\" stroke=\"{f}\" d=\"", .{ hex(first.color), hex(first.color) });
-    try writePolyline(w, t, left);
-    var k = right.len;
-    while (k > 0) {
-        k -= 1;
-        try w.print("L{d:.1} {d:.1}", .{ t.x(right[k][0]), t.y(right[k][1]) });
+    if (run.len == 1) {
+        try writePolyline(w, t, &around(first.points));
+    } else {
+        try writePolyline(w, t, left);
+        var k = right.len;
+        while (k > 0) {
+            k -= 1;
+            try w.print("L{d:.1} {d:.1}", .{ t.x(right[k][0]), t.y(right[k][1]) });
+        }
     }
     try w.writeAll("Z\"/>\n");
 
@@ -554,6 +594,42 @@ const Hex = struct {
 
 fn hex(rgb: Rgb) Hex {
     return .{ .rgb = rgb };
+}
+
+test "a ribbon that folds back over itself is two shapes" {
+    const gpa = std.testing.allocator;
+    // Up the page and, turned over, back down across the same place.
+    var prims = [_]Prim{
+        .{ .kind = .ribbon, .z = 0, .strip = 0, .index = 0, .points = .{ .{ 0, 0 }, .{ 2, 0 }, .{ 2, 4 }, .{ 0, 4 } }, .body = 1 },
+        .{ .kind = .ribbon, .z = 1, .strip = 0, .index = 1, .points = .{ .{ 0, 4 }, .{ 2, 4 }, .{ 2, 1 }, .{ 0, 1 } }, .body = 1 },
+        .{ .kind = .ribbon, .z = 2, .strip = 0, .index = 2, .points = .{ .{ 0, 1 }, .{ 2, 1 }, .{ 2, 0 }, .{ 0, 0 } }, .body = 1 },
+    };
+    var scene: scene_mod.Scene = .{ .prims = &prims, .min = .{ 0, 0 }, .max = .{ 2, 4 }, .style = .cartoon };
+    var out: Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try write(gpa, &out.writer, &scene, .{ .width = 60, .height = 80 });
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, out.written(), "<path class=\"f\""));
+}
+
+test "a twisted quad is filled all the way between its halves" {
+    const even = [4][2]f32{ .{ 0, 0 }, .{ 2, 0 }, .{ 2, 4 }, .{ 0, 4 } };
+    try std.testing.expect(!twisted(even));
+    try std.testing.expectEqual(even, around(even));
+    // Its sides cross on the way up, then its ends.
+    for ([_][4][2]f32{
+        .{ .{ 0, 0 }, .{ 2, 0 }, .{ 0, 4 }, .{ 2, 4 } },
+        .{ .{ 0, 0 }, .{ 2, 4 }, .{ 2, 0 }, .{ 0, 4 } },
+    }) |quad| {
+        try std.testing.expect(twisted(quad));
+        const c = around(quad);
+        try std.testing.expect(!twisted(c));
+        var area: f32 = 0;
+        for (c, 0..) |p, i| {
+            const q = c[(i + 1) % 4];
+            area += (p[0] * q[1] - q[0] * p[1]) / 2;
+        }
+        try std.testing.expectApproxEqAbs(@as(f32, 8), @abs(area), 1e-5);
+    }
 }
 
 test "edges are traced around each body, not each shape" {

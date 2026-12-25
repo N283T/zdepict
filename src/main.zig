@@ -102,6 +102,11 @@ pub const usage =
     \\                          The labels are then 7 pt and the lines
     \\                          widen with the picture (--scale-lines), so
     \\                          that it prints alike at any resolution
+    \\      --svg <kind>        How an SVG is drawn: shaded, with the light,
+    \\                          shadows and lines of a PNG as shapes, or
+    \\                          plain, flat shapes in a smaller file
+    \\                          (default: shaded for the looks toon and
+    \\                          flat; the others and --see-through are plain)
     \\      --background <hex>  Background colour such as '#ffffff', or
     \\                          'none' for a transparent one in every look
     \\                          (default: transparent, or the look's own
@@ -519,13 +524,13 @@ pub const usage =
     \\  rocks, turns toward the pointer and turns when dragged, and a page
     \\  that shows it. --format spin-svg writes the shapes of an SVG in place
     \\  of the frames, for the element to paint: a far smaller file, sharp at
-    \\  any size and without steps, that looks as an SVG does. It has no
+    \\  any size and without steps, that looks as --svg plain does. It has no
     \\  looks, surfaces or labels, and needs no ffmpeg. --format spin-3d writes
     \\  the solid geometry, which the element draws with WebGL as the HTML
     \\  viewer draws its moving view: shaded, in every look but pixel and
     \\  ascii, surfaces and glass included.
     \\
-    \\PNG only:
+    \\PNG, and what applies to toon and flat in an SVG that is shaded:
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
     \\                          blueprint, chalk, neon, cyber, sticker,
     \\                          silhouette, cutout, pixel or ascii (default:
@@ -533,8 +538,9 @@ pub const usage =
     \\                          sticker adds a white border around the whole
     \\                          shape; silhouette is flat shapes; cutout is cut
     \\                          paper, a clear gap where one part passes in
-    \\                          front of another. These three apply
-    \\                          to SVG too. ascii is characters: a ramp of
+    \\                          front of another. An SVG has these three
+    \\                          besides toon and flat, and is plain in the
+    \\                          rest. ascii is characters: a ramp of
     \\                          them for tone and - _ / | \ for edges, set
     \\                          in Noto Sans Mono in a PNG and as rows of
     \\                          text in an SVG, on dark paper.

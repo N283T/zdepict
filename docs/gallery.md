@@ -236,13 +236,13 @@ The view is chosen so that the structure shows its broad side; turn, enlarge and
 
 ## SVG
 
-Flat shapes that stay sharp at any size. The looks `sticker`, `silhouette`, `cutout` and `ascii` apply; the characters of `ascii` are text that can be copied.
+The same picture as a PNG in shapes that stay sharp at any size, or flat ones with `--svg plain`. The looks `sticker`, `silhouette`, `cutout` and `ascii` apply too; the characters of `ascii` are text that can be copied.
 
 <table>
-<tr><td width="25%"><img src="gallery/svg-cartoon.svg" alt="4hhb"></td><td width="25%"><img src="gallery/svg-sticker.svg" alt="1ehz --look sticker"></td><td width="25%"><img src="gallery/svg-silhouette.svg" alt="4hhb --look silhouette --style surface"></td><td width="25%"><img src="gallery/svg-cutout.svg" alt="1ubq --look cutout"></td></tr>
-<tr><td><code>4hhb</code></td><td><code>1ehz --look sticker</code></td><td><code>4hhb --look silhouette --style surface</code></td><td><code>1ubq --look cutout</code></td></tr>
-<tr><td width="25%"><img src="gallery/svg-ascii.svg" alt="1crn --look ascii"></td><td width="25%"></td><td width="25%"></td><td width="25%"></td></tr>
-<tr><td><code>1crn --look ascii</code></td><td></td><td></td><td></td></tr>
+<tr><td width="25%"><img src="gallery/svg-cartoon.svg" alt="4hhb"></td><td width="25%"><img src="gallery/svg-plain.svg" alt="4hhb --svg plain"></td><td width="25%"><img src="gallery/svg-sticker.svg" alt="1ehz --look sticker"></td><td width="25%"><img src="gallery/svg-silhouette.svg" alt="4hhb --look silhouette --style surface"></td></tr>
+<tr><td><code>4hhb</code></td><td><code>4hhb --svg plain</code></td><td><code>1ehz --look sticker</code></td><td><code>4hhb --look silhouette --style surface</code></td></tr>
+<tr><td width="25%"><img src="gallery/svg-cutout.svg" alt="1ubq --look cutout"></td><td width="25%"><img src="gallery/svg-ascii.svg" alt="1crn --look ascii"></td><td width="25%"></td><td width="25%"></td></tr>
+<tr><td><code>1ubq --look cutout</code></td><td><code>1crn --look ascii</code></td><td></td><td></td></tr>
 </table>
 
 ## Movies
