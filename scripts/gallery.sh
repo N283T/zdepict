@@ -362,7 +362,7 @@ molecule small-smiles-flat.png 'smiles2d:CC(=O)Oc1ccccc1C(=O)O' --look blueprint
 molecule small-smiles-hydrogens.png 'smiles:CN1C=NC2=C1C(=O)N(C)C(=O)N2C' --hydrogens --look soft
 molecule small-smiles-atoms.png 'smiles:CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O' --style atoms --look hatch
 
-section "Line and light" "The sliders of the viewer, as options. Each look starts from values of its own."
+section "Line and light" "The sliders of the viewer, as options. Each look starts from values of its own. \`--light\` moves the light, \`--second-light\` adds one, \`--lighting\` has the colours of dusk, a candle and night, and \`--lamp\` makes chosen atoms shine."
 shot line-outline-0.png 1ubq --outline 0
 shot line-outline-4.png 1ubq --outline 4
 shot line-ink-tint-0.png 1ubq --ink-tint 0
@@ -381,6 +381,14 @@ shot color-saturation-hatch.png 4hhb --look hatch --saturation 3
 shot light-glow-0.png 1ubq --look neon --glow 0
 shot light-glow-4.png 1ubq --look neon --glow 4
 shot light-neon-none.png 1ubq --look neon --background none
+shot light-bottom-right.png 1ubq --style surface --look soft --light bottom-right
+shot light-second.png 4hhb --look soft --light-color '#ffd9a0' --second-light bottom-right --second-light-color '#5a8cff'
+shot light-dusk.png 1ubq --style surface --look soft --chain-color '*=#f4f4f8' --lighting dusk
+shot light-candle.png 4hhb --style surface --look soft --lighting candle
+shot light-night.png 4hhb --look toon --lighting night
+shot light-lamps.png 4hhb --look soft --lamp ':HEM=#ff9a3c'
+shot light-lamps-two.png 4hhb --style surface --look soft --see-through 0.4 --lamp '/A:HEM=#ff4030' --lamp '/B:HEM=#40a0ff'
+shot light-lamp-ions.png 1ehz --style surface --look soft --lamp ':MG=#50ffb0'
 
 section "View" "The view is chosen so that the structure shows its broad side; turn, enlarge and move it from there. \`--upright\` stands its longest extent up the picture instead. \`--depth\` and \`--normals\` write what is under each pixel into files of their own."
 shot view-auto.png 1gfl

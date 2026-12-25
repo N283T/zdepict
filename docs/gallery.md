@@ -200,7 +200,7 @@ A chemical component, an SDF or molfile, MOL2, XYZ or SMILES. Hydrogens are left
 
 ## Line and light
 
-The sliders of the viewer, as options. Each look starts from values of its own.
+The sliders of the viewer, as options. Each look starts from values of its own. `--light` moves the light, `--second-light` adds one, `--lighting` has the colours of dusk, a candle and night, and `--lamp` makes chosen atoms shine.
 
 <table>
 <tr><td width="25%"><img src="gallery/line-outline-0.png" alt="1ubq --outline 0"></td><td width="25%"><img src="gallery/line-outline-4.png" alt="1ubq --outline 4"></td><td width="25%"><img src="gallery/line-ink-tint-0.png" alt="1ubq --ink-tint 0"></td><td width="25%"><img src="gallery/line-detail-4.png" alt="1ubq --detail 4"></td></tr>
@@ -211,8 +211,12 @@ The sliders of the viewer, as options. Each look starts from values of its own.
 <tr><td><code>1aon --fog 0</code></td><td><code>1aon --fog 1</code></td><td><code>1ubq --no-shadow</code></td><td><code>1ubq --look hatch --background none</code></td></tr>
 <tr><td width="25%"><img src="gallery/color-saturation-0.png" alt="4hhb --saturation 0"></td><td width="25%"><img src="gallery/color-saturation-sketch.png" alt="4hhb --look sketch --saturation 3"></td><td width="25%"><img src="gallery/color-saturation-hatch.png" alt="4hhb --look hatch --saturation 3"></td><td width="25%"><img src="gallery/light-glow-0.png" alt="1ubq --look neon --glow 0"></td></tr>
 <tr><td><code>4hhb --saturation 0</code></td><td><code>4hhb --look sketch --saturation 3</code></td><td><code>4hhb --look hatch --saturation 3</code></td><td><code>1ubq --look neon --glow 0</code></td></tr>
-<tr><td width="25%"><img src="gallery/light-glow-4.png" alt="1ubq --look neon --glow 4"></td><td width="25%"><img src="gallery/light-neon-none.png" alt="1ubq --look neon --background none"></td><td width="25%"></td><td width="25%"></td></tr>
-<tr><td><code>1ubq --look neon --glow 4</code></td><td><code>1ubq --look neon --background none</code></td><td></td><td></td></tr>
+<tr><td width="25%"><img src="gallery/light-glow-4.png" alt="1ubq --look neon --glow 4"></td><td width="25%"><img src="gallery/light-neon-none.png" alt="1ubq --look neon --background none"></td><td width="25%"><img src="gallery/light-bottom-right.png" alt="1ubq --style surface --look soft --light bottom-right"></td><td width="25%"><img src="gallery/light-second.png" alt="4hhb --look soft --light-color #ffd9a0 --second-light bottom-right --second-light-color #5a8cff"></td></tr>
+<tr><td><code>1ubq --look neon --glow 4</code></td><td><code>1ubq --look neon --background none</code></td><td><code>1ubq --style surface --look soft --light bottom-right</code></td><td><code>4hhb --look soft --light-color #ffd9a0 --second-light bottom-right --second-light-color #5a8cff</code></td></tr>
+<tr><td width="25%"><img src="gallery/light-dusk.png" alt="1ubq --style surface --look soft --chain-color *=#f4f4f8 --lighting dusk"></td><td width="25%"><img src="gallery/light-candle.png" alt="4hhb --style surface --look soft --lighting candle"></td><td width="25%"><img src="gallery/light-night.png" alt="4hhb --look toon --lighting night"></td><td width="25%"><img src="gallery/light-lamps.png" alt="4hhb --look soft --lamp :HEM=#ff9a3c"></td></tr>
+<tr><td><code>1ubq --style surface --look soft --chain-color *=#f4f4f8 --lighting dusk</code></td><td><code>4hhb --style surface --look soft --lighting candle</code></td><td><code>4hhb --look toon --lighting night</code></td><td><code>4hhb --look soft --lamp :HEM=#ff9a3c</code></td></tr>
+<tr><td width="25%"><img src="gallery/light-lamps-two.png" alt="4hhb --style surface --look soft --see-through 0.4 --lamp /A:HEM=#ff4030 --lamp /B:HEM=#40a0ff"></td><td width="25%"><img src="gallery/light-lamp-ions.png" alt="1ehz --style surface --look soft --lamp :MG=#50ffb0"></td><td width="25%"></td><td width="25%"></td></tr>
+<tr><td><code>4hhb --style surface --look soft --see-through 0.4 --lamp /A:HEM=#ff4030 --lamp /B:HEM=#40a0ff</code></td><td><code>1ehz --style surface --look soft --lamp :MG=#50ffb0</code></td><td></td><td></td></tr>
 </table>
 
 ## View
