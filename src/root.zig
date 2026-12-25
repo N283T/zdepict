@@ -771,8 +771,15 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options, sele
     }
 }
 
-/// Whether `selection` selects no atom of `loaded`, an entry; of a
-/// chemical component, always false.
+/// Whether `selection` names the waters by their id, and `loaded` has some
+/// that were not read (`Options.waters`), which it then cannot select.
+pub fn namesUnreadWaters(loaded: *const Loaded, selection: []const u8) bool {
+    if (loaded.subject != .entry or !loaded.subject.entry.waters_left) return false;
+    return std.ascii.findIgnoreCase(selection, "HOH") != null or std.ascii.findIgnoreCase(selection, "DOD") != null;
+}
+
+/// Whether `selection` selects no atom of `loaded`, of a chemical component
+/// as of the entry `compound.asEntry` makes of it.
 pub fn selectsNothing(gpa: std.mem.Allocator, loaded: *const Loaded, selection: []const u8, ids: structure.ChainIds) std.mem.Allocator.Error!bool {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
@@ -3596,6 +3603,21 @@ test "a kept frame is the same whichever waters are shown" {
     const fitted = extent(&all, .{});
     const bare = extent(&dry, .{});
     try std.testing.expect(fitted.max[0] - fitted.min[0] + fitted.max[1] - fitted.min[1] > bare.max[0] - bare.min[0] + bare.max[1] - bare.min[1] + 10);
+}
+
+test "waters that were not read are told from waters that are not there" {
+    const gpa = std.testing.allocator;
+    for ([_][]const u8{ "", "O O HOH B . 9.0 0.0 0.0\n" }, [_]bool{ false, true }) |water, there| {
+        const text = try std.mem.concat(gpa, u8, &.{ tiny_head, "\nC CA ALA A 1 0.0 0.0 0.0\n", water });
+        defer gpa.free(text);
+        for ([_]bool{ false, true }) |read| {
+            var loaded = try load(gpa, text, .{ .waters = read });
+            defer loaded.deinit();
+            try std.testing.expectEqual(!(there and read), try selectsNothing(gpa, &loaded, ":HOH", .label));
+            try std.testing.expectEqual(there and !read, namesUnreadWaters(&loaded, ":hoh"));
+            try std.testing.expect(!namesUnreadWaters(&loaded, ":SO4"));
+        }
+    }
 }
 
 test "waters where a selection selects them are kept, the rest left out" {

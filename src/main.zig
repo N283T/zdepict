@@ -1337,8 +1337,12 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     const Check = struct {
         fn one(i: std.Io, g: std.mem.Allocator, n: []const u8, l: *const zdepict.Loaded, chain_ids: zdepict.structure.ChainIds, option: []const u8, text: []const u8) void {
             if (text.len == 0) return;
-            if (zdepict.selectsNothing(g, l, text, chain_ids) catch false)
-                fail(i, "{s}: warning: {s} '{s}' selects nothing", .{ n, option, text });
+            if (!(zdepict.selectsNothing(g, l, text, chain_ids) catch false)) return;
+            // Waters are left out as they are read, and to hide them too is
+            // to ask for what is so.
+            const waters = zdepict.namesUnreadWaters(l, text);
+            if (waters and std.mem.eql(u8, option, "--hide")) return;
+            fail(i, "{s}: warning: {s} '{s}' selects nothing{s}", .{ n, option, text, if (waters) ": its waters are read with --waters" else "" });
         }
     };
     for (options.draw.paints) |paint| Check.one(io, gpa, name, loaded, ids, "--paint", paint.selection);

@@ -309,6 +309,8 @@ pub const Structure = struct {
     /// Residues of the file that are amino acids or nucleotides written as
     /// `ATOM` and yet have no `label_seq_id`, which makes ligands of them.
     unnumbered: usize = 0,
+    /// The file has waters, which were not read (`Options.waters`).
+    waters_left: bool = false,
     recorded_ss: bool = false,
     /// Whether the entry records a strand (`struct_sheet_range`, `SHEET`).
     /// Predicted models record helices only.
@@ -997,6 +999,8 @@ pub const Builder = struct {
     hetero_count: usize = 0,
     /// See `Structure.unnumbered`.
     unnumbered: usize = 0,
+    /// See `Structure.waters_left`.
+    waters_left: bool = false,
     ranges: std.ArrayList(Range) = .empty,
     gens: std.ArrayList(Gen) = .empty,
     opers: std.ArrayList(Oper) = .empty,
@@ -1274,7 +1278,10 @@ pub const Builder = struct {
         if (lost) return;
         a.index = this_row;
         const comp = a.comp;
-        if (!self.waters and (std.mem.eql(u8, comp, "HOH") or std.mem.eql(u8, comp, "DOD"))) return;
+        if (!self.waters and isWaterName(comp)) {
+            self.waters_left = true;
+            return;
+        }
         if (self.solvent_names and isSolventName(comp)) return;
         if (std.mem.eql(u8, &a.element, "H ") or std.mem.eql(u8, &a.element, "D ")) return;
         try self.place(a);
@@ -1965,6 +1972,7 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     if (!handed) result.atoms = try arena.dupe(Atom, builder.atoms.items);
     result.hetero_count = builder.hetero_count;
     result.unnumbered = builder.unnumbered;
+    result.waters_left = builder.waters_left;
     result.recorded_ss = builder.ranges.items.len > 0;
     for (builder.ranges.items) |r| {
         if (r.ss == .strand) result.recorded_strands = true;

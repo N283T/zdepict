@@ -75,7 +75,8 @@ interfaces and a ligand with its site.
   the exit status is unchanged. So does a chain or a ligand that
   `--chain-color`, `--chain-style`, `--hatch-angle`, `--solid` or
   `--ligand-color` names and that is not there: `--chain-color 'Q' names
-  no polymer chain`.
+  no polymer chain`. `--hide ':HOH'` gets none where the entry has waters
+  and `--waters` is not given: they are hidden already.
 - `--sticks` draws side chains as `--pocket` does around ligands.
 
 </details>
