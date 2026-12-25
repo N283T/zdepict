@@ -61,6 +61,8 @@ pub const Options = struct {
     /// is put in the middle; without one they turn about the scene's own
     /// axis.
     center: ?Vec3 = null,
+    /// Where the light comes from.
+    light: Vec3 = scene_mod.light,
 };
 
 pub const Error = Allocator.Error || Writer.Error || error{Surface};
@@ -108,7 +110,7 @@ pub fn write(gpa: Allocator, w: *Writer, scene: *const scene_mod.Scene, options:
         options.width, options.height, t.scale, t.cy, line * paint.inner_weight, line * paint.outer_weight, hex(style.ink),
     });
     if (options.background) |rgb| try w.print("\"{f}\"", .{hex(rgb)}) else try w.writeAll("null");
-    const light = vec.normalizeOr(scene_mod.light, scene_mod.light);
+    const light = vec.normalizeOr(options.light, scene_mod.light);
     try w.print(",\"light\":[{d:.4},{d:.4},{d:.4}],\"grazed\":{d},\"inside\":{d},\"fog\":[{d},{d}],\"colors\":[", .{
         light[0], light[1], light[2], scene_mod.grazed, scene_mod.inside, scene_mod.fog_strength, scene_mod.ink_fog,
     });

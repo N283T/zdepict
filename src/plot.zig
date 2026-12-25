@@ -560,7 +560,7 @@ pub const Panes = struct {
         for (labels, 0..) |label, i| {
             if (label == 0) continue;
             for (0..3) |k| sums[label][k] += @floatFromInt(target.albedo[i][k]);
-            sums[label][3] += @max(paint.dot(target.normal[i], paint.light), 0);
+            sums[label][3] += @max(options.lighting.both(target.normal[i]), 0);
             sums[label][4] += 1;
         }
         const paints: paint.Paints = .of(options);
@@ -810,7 +810,7 @@ pub const Panes = struct {
             var own: style.Rgb = undefined;
             for (&own, face.color) |*k, mean| k.* = @intFromFloat(@round(mean));
             const normal: [3]f32 = .{ @floatCast(face.normal[0]), @floatCast(face.normal[1]), @floatCast(face.normal[2]) };
-            const lit = 1 - (1 - (0.50 + 0.62 * @max(paint.dot(normal, paint.light), 0))) * options.contrast;
+            const lit = 1 - (1 - (0.50 + 0.62 * @max(options.lighting.both(normal), 0))) * options.contrast;
             const back = 1 - (@as(f32, @floatCast(face.depth / face.count)) - span[0]) / @max(span[1] - span[0], 1e-3);
             var c = paints.base(own);
             for (&c) |*k| {
@@ -958,6 +958,10 @@ pub const Sheets = struct {
         const spread: usize = @max(1, @as(usize, @intFromFloat(0.0014 * width)));
         const reach: usize = @max(1, @as(usize, @intFromFloat(0.0050 * width)));
         const least = 0.0075 * width * 0.0075 * width;
+        // The usual shadow, or a third of the drop shadow away from the light.
+        const cast_ = options.lighting.cast();
+        const across: f32 = if (options.lighting.moved) cast_[0] / 3 else 0.0040;
+        const down: f32 = if (options.lighting.moved) cast_[1] / 3 else 0.0068;
         for (masks, covers, 0..) |*mask, *cast, k| {
             const field = try arena.alloc(f32, w * h);
             for (field, target.id, target.depth) |*value, id, depth| {
@@ -975,7 +979,7 @@ pub const Sheets = struct {
             }
             cast.* = if (options.shadow) try paint.blur(arena, field, w, h, reach) else &.{};
         }
-        return .{ .levels = levels, .masks = masks, .top = top, .covers = covers, .dx = @intFromFloat(0.0040 * width), .dy = @intFromFloat(0.0068 * width), .width = w, .height = h };
+        return .{ .levels = levels, .masks = masks, .top = top, .covers = covers, .dx = @intFromFloat(across * width), .dy = @intFromFloat(down * width), .width = w, .height = h };
     }
 
     /// How dark the shadow of sheet `k` is at (`x`, `y`), on the one before.
@@ -1188,7 +1192,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: paint.Options) All
     if (plan.shadowed()) {
         const mask = try arena.alloc(f32, w * h);
         for (mask, target.id) |*value, id| value.* = if (id != raster.background) 1 else 0;
-        cast = .of(try paint.blur(arena, mask, w, h, paint.Shadow.radius(w)), w, h);
+        cast = .of(try paint.blur(arena, mask, w, h, paint.Shadow.radius(w)), w, h, plan.options.lighting);
     }
 
     const out_w = w / ss;

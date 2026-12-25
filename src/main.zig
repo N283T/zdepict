@@ -648,6 +648,26 @@ pub const usage =
     \\                          own (default: 1)
     \\      --gloss <0-5>       Strength of the highlight; 0 is matt
     \\                          (default: 1)
+    \\      --light <from>      Where the light comes from: left or right,
+    \\                          top or bottom, front or back, joined as in
+    \\                          top-left or bottom-right-back, or x,y,z,
+    \\                          a direction: right, up and toward the
+    \\                          reader, such as -1,0.2,0.3 for a raking
+    \\                          light. The drop shadow falls away from it
+    \\      --light-color <hex> Colour of the light, on what it falls on, in
+    \\                          the toon, soft, sticker, sketch, flat,
+    \\                          pixel and wagara looks (default: white)
+    \\      --shade-color <hex> Colour of the shade in the same looks, such
+    \\                          as '#4d6bd1' for the blue of dusk
+    \\                          (default: none; it only darkens)
+    \\      --second-light <from>
+    \\                          A second light, from where --light says, that
+    \\                          fills what the first leaves in the shade
+    \\      --second-light-color <hex>
+    \\                          Its colour, where the light has one
+    \\                          (default: white)
+    \\      --second-light-strength <0-1>
+    \\                          How far it lights the shade (default: 0.6)
     \\      --saturation <0-5>  Strength of the colours: 1 is the look's own.
     \\                          sketch, hatch and chalk keep more of the
     \\                          colour as it rises (default: 1)
@@ -2796,6 +2816,9 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--pixel-colors", "#fff,red", "invalid value for --pixel-colors: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--over-style", "surface", "invalid value for --over-style: surface" },
         .{ "--ramp-range", "9,3", "invalid value for --ramp-range: 9,3; it takes a low and a higher number, such as 10,60" },
+        .{ "--light", "up", "invalid value for --light: up; it takes where the light comes from: x,y,z (right, up, toward the reader), or left or right, top or bottom, front or back, joined as in top-left" },
+        .{ "--second-light-strength", "2", "invalid value for --second-light-strength: 2; it takes a number from 0 to 1" },
+        .{ "--shade-color", "blue", "invalid value for --shade-color: blue; 'blue' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--see-through", "2", "invalid value for --see-through: 2; it takes a number from 0 to 1" },
     }) |case| {
         var args: Args = .{ .help = usage };

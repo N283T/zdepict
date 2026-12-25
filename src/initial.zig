@@ -50,6 +50,18 @@ pub const Initial = struct {
     detail: f32 = 1,
     contrast: f32 = 1,
     gloss: f32 = 1,
+    /// Where the light comes from: right, up and toward the reader; `null`
+    /// for the usual one.
+    light: ?[3]f32 = null,
+    /// 0xRRGGBB.
+    light_color: ?u32 = null,
+    /// 0xRRGGBB.
+    shade_color: ?u32 = null,
+    /// `null` for no second light.
+    second_light: ?[3]f32 = null,
+    /// 0xRRGGBB.
+    second_light_color: ?u32 = null,
+    second_light_strength: f32 = 0.6,
     fill: f32 = 1,
     /// Opacity of the surface; opaque when `null`.
     see_through: ?f32 = null,

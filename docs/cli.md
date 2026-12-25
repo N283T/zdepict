@@ -646,6 +646,26 @@ PNG, and an SVG that is shaded:
                           own (default: 1)
       --gloss <0-5>       Strength of the highlight; 0 is matt
                           (default: 1)
+      --light <from>      Where the light comes from: left or right,
+                          top or bottom, front or back, joined as in
+                          top-left or bottom-right-back, or x,y,z,
+                          a direction: right, up and toward the
+                          reader, such as -1,0.2,0.3 for a raking
+                          light. The drop shadow falls away from it
+      --light-color <hex> Colour of the light, on what it falls on, in
+                          the toon, soft, sticker, sketch, flat,
+                          pixel and wagara looks (default: white)
+      --shade-color <hex> Colour of the shade in the same looks, such
+                          as '#4d6bd1' for the blue of dusk
+                          (default: none; it only darkens)
+      --second-light <from>
+                          A second light, from where --light says, that
+                          fills what the first leaves in the shade
+      --second-light-color <hex>
+                          Its colour, where the light has one
+                          (default: white)
+      --second-light-strength <0-1>
+                          How far it lights the shade (default: 0.6)
       --saturation <0-5>  Strength of the colours: 1 is the look's own.
                           sketch, hatch and chalk keep more of the
                           colour as it rises (default: 1)

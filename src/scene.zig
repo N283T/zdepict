@@ -142,6 +142,11 @@ pub const nucleic_break: f32 = 8.5;
 /// Where the light on the ribbons comes from, and how dark they are where
 /// it grazes them and on the inside of a helix.
 pub const light: Vec3 = .{ -0.35, 0.50, 0.79 };
+
+/// The same for a picture drawn with `options`.
+pub fn sunOf(options: style.Options) Vec3 {
+    return vec.normalizeOr(options.lighting.from orelse light, light);
+}
 pub const grazed: f32 = 0.74;
 pub const inside: f32 = 0.74;
 /// The colour of each atom of a chemical component: `style.compoundColor`,
@@ -819,6 +824,8 @@ const PieceDrawer = struct {
     /// The B-factors the `putty` style draws thinnest and thickest.
     putty: ?[2]f32 = null,
     chains: []const structure.Chain = &.{},
+    /// Where the light comes from.
+    sun: Vec3,
 
     pub fn piece(self: PieceDrawer, p: Piece, residues: []const structure.Residue) Allocator.Error!void {
         const b = self.b;
@@ -907,7 +914,7 @@ const PieceDrawer = struct {
             }
             const outer = normal;
             if (normal[2] < 0) normal = vec.scale(normal, -1);
-            shade *= grazed + (1 - grazed) * @max(vec.dot(normal, vec.normalizeOr(light, light)), 0);
+            shade *= grazed + (1 - grazed) * @max(vec.dot(normal, self.sun), 0);
 
             var prim: Prim = .{ .kind = .ribbon, .z = z, .strip = strip, .index = @intCast(s), .base = base, .shade = shade, .normal = outer, .lined = lined };
             prim.place(&.{ l0, r0, r1, l1 });
@@ -1162,6 +1169,7 @@ fn drawPass(
             const drawer: PieceDrawer = .{
                 .b = b,
                 .chains = s.chains,
+                .sun = sunOf(options),
                 .view = view,
                 .params = params,
                 .width = if (chosen == .backbone) backbone_width else coil_width,
@@ -1209,7 +1217,7 @@ fn drawPass(
             // where two chains meet.
             const Side = struct { front: u8 = 0, back: u8 = 0, chain: u32 = 0, mixed: bool = false };
             var edges: std.AutoHashMapUnmanaged(u64, Side) = .empty;
-            const sun = vec.normalizeOr(light, light);
+            const sun = sunOf(options);
             const group = b.strip();
             for (made.quads, 0..) |quad, index| {
                 var normal: Vec3 = .{ 0, 0, 0 };

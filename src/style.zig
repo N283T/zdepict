@@ -2,6 +2,7 @@
 //! that follow from them.
 
 const std = @import("std");
+const light = @import("light.zig");
 const select = @import("select.zig");
 const structure = @import("structure.zig");
 
@@ -535,6 +536,8 @@ pub const Options = struct {
     paints: []const Paint = &.{},
     /// Keeps the colours of one part and lets the rest fade.
     spotlight: Spotlight = .{},
+    /// Where the light comes from, and its colours.
+    lighting: light.Options = .{},
     /// Which id `chain_colors`, `chain_styles` and selections name chains
     /// by.
     chain_ids: structure.ChainIds = .label,
@@ -1049,8 +1052,8 @@ pub fn vdwRadius(element: [2]u8) f32 {
 }
 
 pub fn isMetalOrHeavy(element: [2]u8) bool {
-    for ([_][]const u8{ "C ", "N ", "O ", "F " }) |light| {
-        if (std.mem.eql(u8, light, &element)) return false;
+    for ([_][]const u8{ "C ", "N ", "O ", "F " }) |one| {
+        if (std.mem.eql(u8, one, &element)) return false;
     }
     return true;
 }

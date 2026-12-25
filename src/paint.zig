@@ -23,6 +23,7 @@ const raster = @import("raster.zig");
 const style = @import("style.zig");
 const motif = @import("motif.zig");
 const plot = @import("plot.zig");
+const light = @import("light.zig");
 
 const Allocator = std.mem.Allocator;
 const Target = raster.Target;
@@ -42,6 +43,8 @@ pub const Options = struct {
     /// over the transparency as light of its own colour.
     transparent: bool = false,
     shadow: bool = true,
+    /// Where the light comes from, and its colours.
+    lighting: light.Lighting = .{},
     /// Strength of the contact shadows; 0 disables them.
     occlusion: f32 = 1,
     /// 0 disables the depth cue.
@@ -481,14 +484,6 @@ fn phase(x: f32, period: f32) f32 {
     return t - @floor(t);
 }
 
-pub const light = normalized(.{ -0.42, 0.56, 0.72 });
-pub const half_vector = normalized(.{ light[0], light[1], light[2] + 1 });
-
-fn normalized(v: [3]f32) [3]f32 {
-    const len = @sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    return .{ v[0] / len, v[1] / len, v[2] / len };
-}
-
 pub fn dot(a: [3]f32, b: [3]f32) f32 {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
@@ -639,6 +634,38 @@ pub const Tones = struct {
 
 /// How bright a dot of the screen of `comic` leaves the colour under it.
 pub const comic_dot_lit: f32 = 0.60;
+
+/// Whether the light and the shade have their colours in this look. The
+/// others are lines or dots of ink, or have a light of their own.
+pub fn takesColor(options: Options) bool {
+    return switch (options.look) {
+        .auto, .toon, .pixel, .soft, .sticker, .sketch, .wagara, .flat => true,
+        else => false,
+    };
+}
+
+/// The light of `options` as its look takes it.
+pub fn lightingOf(options: Options) light.Lighting {
+    return if (takesColor(options)) options.lighting else options.lighting.grey();
+}
+
+/// What the deepest tone of a look that `takesColor` leaves of a colour.
+pub fn deepest(options: Options) f32 {
+    const lit = if (Tones.of(options.look)) |tones| tones.base else if (options.look == .soft) softLit(0) else 0.5;
+    return @max(1 - (1 - lit) * options.contrast, 0);
+}
+
+/// How much of the second light falls on a surface, in the tones of the look
+/// and without the contact shadows; and its highlight.
+pub fn secondOn(options: Options, second: light.Lighting.Second, normal: [3]f32) [2]f32 {
+    const cosine = dot(normal, second.from);
+    const mirrored = dot(normal, second.half);
+    const amount, const highlight = if (Tones.of(options.look)) |tones|
+        .{ (tones.lit(cosine) - tones.base) / (tones.add[0] + tones.add[1]), tones.highlight(mirrored) }
+    else
+        .{ @min(@max(cosine, 0), 1), if (options.look == .soft) softHighlight(mirrored) else 0 };
+    return .{ second.strength * amount, @min(second.strength * highlight * options.gloss, 1) };
+}
 
 /// How `soft` is lit, and its highlight.
 pub fn softLit(lambert: f32) f32 {
@@ -876,7 +903,7 @@ pub const Screen = struct {
         defer gpa.free(raw);
         const tune = tuning(.comic);
         for (raw, 0..) |*value, i| {
-            value.* = if (target.id[i] == raster.background) 0 else comicTone(dot(target.normal[i], light), options.occlusion * contact.at(tune, i, target.depth[i]));
+            value.* = if (target.id[i] == raster.background) 0 else comicTone(options.lighting.both(target.normal[i]), options.occlusion * contact.at(tune, i, target.depth[i]));
         }
         const spread = @max(1, @as(usize, @intFromFloat(0.5 * cell)));
         const tones = try blur(gpa, raw, w, h, spread);
@@ -1215,9 +1242,10 @@ pub const Shadow = struct {
     dx: isize,
     dy: isize,
 
-    pub fn of(cover: []const f32, width: usize, height: usize) Shadow {
+    pub fn of(cover: []const f32, width: usize, height: usize, lighting: light.Lighting) Shadow {
         const width_f: f32 = @floatFromInt(width);
-        return .{ .cover = cover, .width = width, .height = height, .dx = @intFromFloat(0.012 * width_f), .dy = @intFromFloat(0.020 * width_f) };
+        const across, const down = lighting.cast();
+        return .{ .cover = cover, .width = width, .height = height, .dx = @intFromFloat(across * width_f), .dy = @intFromFloat(down * width_f) };
     }
 
     /// The radius the cover is blurred with, in a picture this many samples
@@ -1326,7 +1354,11 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     defer gpa.free(shadow);
     // The cover, blurred: the drop shadow, and the sticker's border.
     if (options.shadow or look == .sticker) shadow = try blur(gpa, mask, w, h, Shadow.radius(w));
-    const cast: Shadow = .of(shadow, w, h);
+    const cast: Shadow = .of(shadow, w, h, options.lighting);
+    const lighting = lightingOf(options);
+    // Lit in colour, or by two lights.
+    const tinted = lighting.colored and takesColor(options);
+    const floor = if (tinted) deepest(options) else 0;
 
     var outside: []bool = &.{};
     defer gpa.free(outside);
@@ -1413,8 +1445,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         const normal = target.normal[i];
                         const albedo = target.albedo[i];
                         var base = paints.base(albedo);
-                        const lambert = dot(normal, light);
-                        const highlight_cos = dot(normal, half_vector);
+                        const lambert = if (tinted) lighting.first(normal) else lighting.both(normal);
+                        const highlight_cos = lighting.gloss(normal);
                         const depth = target.depth[i];
                         const occlusion = options.occlusion * contact.at(tune, i, depth);
                         const faded_by = options.fog * (1 - (depth - z_min) / z_range);
@@ -1498,10 +1530,17 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         // they lie on, as an outline does.
                         const line_ink = if (lines == 0) paints.plain_ink else paints.line(albedo);
                         const crease = if (e > 0 and isGroove(target, options, i, ink_source[i])) paints.hatch_paper else ink_here;
-                        const shine = if (look == .cyber) cyberRimColor(base) else [3]f32{ 255, 255, 255 };
+                        const shine = if (look == .cyber) cyberRimColor(base) else [3]f32{ 255 * lighting.color[0], 255 * lighting.color[1], 255 * lighting.color[2] };
+                        var lighted: [3]f32 = undefined;
+                        var second: [2]f32 = .{ 0, 0 };
+                        if (tinted) {
+                            if (lighting.second) |other| second = secondOn(options, other, normal);
+                            lighted = lighting.on(base, lit * shaded, floor, second[0] * shaded);
+                        }
                         for (0..3) |k| {
-                            c[k] = base[k] * lit * shaded;
+                            c[k] = if (tinted) lighted[k] else base[k] * lit * shaded;
                             c[k] += (shine[k] - c[k]) * highlight;
+                            if (second[1] > 0) c[k] += (255 * lighting.second.?.color[k] - c[k]) * second[1];
                             c[k] += (far[k] - c[k]) * fog;
                             if (lines > 0) c[k] += (line_ink[k] - c[k]) * lines;
                             const faded = crease[k] + (far[k] - crease[k]) * fog * 0.8;

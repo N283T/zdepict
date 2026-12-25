@@ -18,6 +18,7 @@
 //! painted in Noto Sans Mono as pixels.
 
 const std = @import("std");
+const lighting_mod = @import("light.zig");
 const raster = @import("raster.zig");
 const paint = @import("paint.zig");
 const style = @import("style.zig");
@@ -113,6 +114,8 @@ pub const Options = struct {
     /// Stretches the tones apart about their middle.
     contrast: f32 = 1,
     gloss: f32 = 1,
+    /// The lights, which have no colours here.
+    lighting: lighting_mod.Lighting = .{},
     saturation: f32 = 1,
     /// What the characters are set on. The ramp runs from light to dark on
     /// light paper and the other way on dark paper or none.
@@ -171,6 +174,7 @@ pub fn cells(gpa: Allocator, target: *const Target, width: u32, height: u32, opt
         .fog = 0,
         .occlusion = options.occlusion,
         .gloss = options.gloss,
+        .lighting = options.lighting,
     });
     defer gpa.free(lit);
 
