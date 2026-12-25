@@ -63,6 +63,9 @@ grep -q '<g id="edges"' "$out/plain.svg" && ! grep -q '<g id="fill">' "$out/plai
 # The same, taken apart by chain and ligand.
 "$bin" "$in" --svg chains -o "$out/chains.svg"
 grep -q '<g id="chain-A">' "$out/chains.svg" && grep -q '<g id="chain-A-ink">' "$out/chains.svg" || { echo "--svg chains has no chain" >&2; exit 1; }
+# Secondary structure, insertion codes and wildcards are read in a selection.
+for text in helix strand coil :10A-20 '/*:10-20'; do "$bin" "$in" --paint "$text=#ff0000" -o "$out/chosen.svg" 2> /dev/null || { echo "--paint did not take $text" >&2; exit 1; }; done
+
 # A spotlight changes the picture, and is refused out of its range.
 "$bin" "$in" --spotlight :10-20 -o "$out/lit.svg"
 ! cmp -s "$out/a.svg" "$out/lit.svg" || { echo "--spotlight changed nothing" >&2; exit 1; }
