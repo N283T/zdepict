@@ -242,7 +242,7 @@ const hatch_close: f32 = 0.9;
 
 /// How much of the ink a line of `hatch` lays where the surface is `dark`:
 /// most of it, and all of it in the deepest shade, where the lines close.
-fn hatchInk(dark: f32) f32 {
+pub fn hatchInk(dark: f32) f32 {
     return 0.85 + 0.15 * std.math.clamp((dark - 0.66) / (1 - 0.66), 0, 1);
 }
 
@@ -386,17 +386,20 @@ pub fn defaultBackground(look: style.Look) ?Rgb {
 /// that. Gaps it leaves open inside the shape are filled all the same.
 pub const sticker_border_at: f32 = 0.10;
 
+/// How dark the shadow of the border is.
+pub const sticker_shadow: f32 = 0.30;
+
 /// How much of a sample `cover` away from the silhouette is border.
-fn stickerBorder(cover: f32) f32 {
+pub fn stickerBorder(cover: f32) f32 {
     return smoothstep(sticker_border_at - 0.008, sticker_border_at + 0.008, cover);
 }
 
-fn isDark(look: style.Look) bool {
+pub fn isDark(look: style.Look) bool {
     return look == .blueprint or look == .chalk or look == .neon or look == .cyber;
 }
 
 /// The looks whose ink glows.
-fn glows(look: style.Look) bool {
+pub fn glows(look: style.Look) bool {
     return look == .neon or look == .cyber;
 }
 
@@ -404,7 +407,7 @@ fn glows(look: style.Look) bool {
 pub const cyber_paper: Rgb = .{ 0x05, 0x0a, 0x16 };
 
 /// The colour of the grid, the corner marks and the rim light of `cyber`.
-const cyber_cyan: [3]f32 = .{ 0x2e, 0xe6, 0xff };
+pub const cyber_cyan: [3]f32 = .{ 0x2e, 0xe6, 0xff };
 
 /// The period of the scan lines of `cyber` in a picture this many pixels
 /// high, in pixels, before the floor a small picture has.
@@ -416,9 +419,17 @@ pub const cyber_fringe_share = 0.0013;
 
 /// How much of a row of `cyber` its scan line darkens, by where it lies
 /// in its period: the lower third of the period is dimmed.
+/// How much of a row's light a scan line takes.
+pub const scan_dim: f32 = 0.42;
+
+/// How far `cyber` pulls red and blue apart, in pixels.
+pub fn fringeShift(width: usize) usize {
+    return @intFromFloat(@max(1, @round(cyber_fringe_share * @as(f32, @floatFromInt(width)))));
+}
+
 fn scanLine(y: f32, period: f32) f32 {
     const at = phase(y, period);
-    return 1 - 0.42 * smoothstep(0.58, 0.68, at) * (1 - smoothstep(0.92, 1.0, at));
+    return 1 - scan_dim * smoothstep(0.58, 0.68, at) * (1 - smoothstep(0.92, 1.0, at));
 }
 
 /// The corner marks of `cyber`'s frame, as a share of a pixel covered:
@@ -434,7 +445,7 @@ fn cornerMark(x: f32, y: f32, w: f32, h: f32, line: f32) f32 {
 }
 
 /// A repeatable value in 0..1 for a pixel: the grain of chalk.
-fn grain(x: usize, y: usize) f32 {
+pub fn grain(x: usize, y: usize) f32 {
     var h: u32 = @truncate(x *% 0x9E3779B1 +% y *% 0x85EBCA77);
     h ^= h >> 15;
     h *%= 0x2C1B3C6D;
@@ -564,15 +575,496 @@ pub fn layInk(gpa: Allocator, target: *const Target, tune: Tuning, options: Opti
     }
 }
 
-/// How `toon` is lit: what is left of the colour in the shade, and what
-/// the middle and the full tone add to it, each from where the cosine of
-/// the light passes its step; and its highlight. The shaded SVG
-/// (`shaded.zig`) draws the same tones as shapes.
-pub const toon_tones: [3]f32 = .{ 0.66, 0.20, 0.14 };
-pub const toon_steps: [2][2]f32 = .{ .{ 0.24, 0.30 }, .{ 0.66, 0.72 } };
-pub const toon_gloss: f32 = 0.22;
-pub const toon_gloss_step: [2]f32 = .{ 0.972, 0.985 };
+/// How a look with flat tones is lit: what there is of the colour in the
+/// shade, what the middle and the full tone add to it, each from where the
+/// cosine of the light passes its step, and the highlight. The shaded SVG
+/// (`shaded.zig`) draws the same tones as shapes. In `blueprint` and
+/// `chalk` it is how much is laid on the paper.
+pub const Tones = struct {
+    base: f32,
+    add: [2]f32,
+    at: [2][2]f32 = .{ .{ 0.24, 0.30 }, .{ 0.66, 0.72 } },
+    gloss: f32 = 0,
+    gloss_at: [2]f32 = .{ 0.972, 0.985 },
 
+    pub fn lit(self: Tones, lambert: f32) f32 {
+        return self.base + self.add[0] * smoothstep(self.at[0][0], self.at[0][1], lambert) + self.add[1] * smoothstep(self.at[1][0], self.at[1][1], lambert);
+    }
+
+    pub fn highlight(self: Tones, cosine: f32) f32 {
+        return self.gloss * smoothstep(self.gloss_at[0], self.gloss_at[1], cosine);
+    }
+
+    /// The tones of `look`, or `null` where it is lit in another way.
+    pub fn of(look: style.Look) ?Tones {
+        return switch (look) {
+            .auto, .toon, .pixel => .{ .base = 0.66, .add = .{ 0.20, 0.14 }, .gloss = 0.22 },
+            // Cel shading, brighter: print colours.
+            .sticker => .{ .base = 0.74, .add = .{ 0.16, 0.10 }, .gloss = 0.30 },
+            .sketch => .{ .base = 0.78, .add = .{ 0.14, 0.10 }, .at = .{ .{ 0.20, 0.30 }, .{ 0.62, 0.72 } } },
+            // Under the dots, faces turned from the light are a shade
+            // darker, as a colourist lays a flat second tone: the form of
+            // what is smaller than a cell.
+            .comic => .{ .base = 0.88, .add = .{ 0.12, 0 }, .gloss = 0.55, .gloss_at = .{ 0.972, 0.978 } },
+            .blueprint => .{ .base = 0.05, .add = .{ 0.07, 0.06 } },
+            .chalk => .{ .base = 0.16, .add = .{ 0.26, 0.20 }, .at = .{ .{ 0.20, 0.34 }, .{ 0.62, 0.74 } } },
+            .neon => .{ .base = 0.10, .add = .{ 0.07, 0.08 } },
+            .cyber => .{ .base = 0.11, .add = .{ 0.06, 0.08 } },
+            .soft, .flat, .hatch, .silhouette, .cutout, .ascii => null,
+        };
+    }
+};
+
+/// How bright a dot of the screen of `comic` leaves the colour under it.
+pub const comic_dot_lit: f32 = 0.60;
+
+/// How `soft` is lit, and its highlight.
+pub fn softLit(lambert: f32) f32 {
+    return 0.40 + 0.60 * @max(lambert, 0);
+}
+
+pub fn softHighlight(cosine: f32) f32 {
+    return 0.45 * std.math.pow(f32, @max(cosine, 0), 48);
+}
+
+/// How far a surface facing the viewer this squarely is the rim of the
+/// hologram of `cyber`, 0 to 1; its light, and how far it turns the colour.
+pub fn cyberRim(toward: f32) f32 {
+    return std.math.pow(f32, 1 - std.math.clamp(toward, 0, 1), 2.5);
+}
+pub const cyber_rim_light: f32 = 0.70;
+pub const cyber_rim_tint: f32 = 0.15;
+
+/// The light of the rim of `cyber` on a colour.
+pub fn cyberRimColor(base: [3]f32) [3]f32 {
+    return .{ base[0] + (255 - base[0]) * 0.35, base[1] + (255 - base[1]) * 0.35, base[2] + (255 - base[2]) * 0.35 };
+}
+
+/// How far the contact shadows darken the colour in `options.look`, 0 to 1:
+/// those of `hatch` are in its lines, and of `comic` mostly in its dots.
+pub fn contactShare(options: Options) f32 {
+    return switch (options.look) {
+        .hatch => 0,
+        .comic => if (options.dots_pure) 0 else 0.5,
+        .blueprint, .chalk => 0.5,
+        else => 1,
+    };
+}
+
+/// How much of the depth fade there is in `options.look`, 0 to 1. That of
+/// `hatch` is in its lines.
+pub fn fogShare(options: Options) f32 {
+    return switch (options.look) {
+        .silhouette, .cutout, .hatch => 0,
+        .comic => if (options.dots_pure) 0 else 0.35,
+        .sticker => 0.35,
+        else => 1,
+    };
+}
+
+/// The colours a look makes of those it is given.
+pub const Paints = struct {
+    look: style.Look,
+    /// What the picture is on, where the background is transparent too: a
+    /// dark look and `hatch` mix it into their colours.
+    paper: [3]f32,
+    /// The background drawn; `null` for a transparent one.
+    background: ?Rgb,
+    /// What distance fades into: the paper of a dark look, white otherwise.
+    far: [3]f32,
+    plain_ink: [3]f32,
+    /// Whether the ink leans to the colour of what it outlines.
+    tint: f32,
+    /// Whether every ink is `plain_ink`.
+    one_ink: bool,
+    saturation: f32,
+    dots_pure: bool,
+    /// The paper of the shapes of `hatch`, and the ink given for its lines.
+    hatch_paper: [3]f32,
+    hatch_ink: ?[3]f32,
+
+    pub fn of(options: Options) Paints {
+        const look: style.Look = if (options.look == .auto) .toon else options.look;
+        const papered: ?Rgb = options.background orelse defaultBackground(look);
+        const paper: [3]f32 = if (papered) |bg| floats(bg) else .{ 255, 255, 255 };
+        // Pure dots of a colour of their own outline in it too: two inks are
+        // not two tones.
+        const own_ink = options.ink orelse if (look == .comic and options.dots_pure) options.dot_color else null;
+        const tinted = options.ink == null and (look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker or look == .silhouette or look == .hatch);
+        return .{
+            .look = look,
+            .paper = paper,
+            .background = if (options.transparent) null else papered,
+            .far = if (isDark(look)) paper else .{ 255, 255, 255 },
+            .plain_ink = if (own_ink) |given| floats(given) else switch (look) {
+                .sketch, .hatch => .{ 0x3a, 0x36, 0x33 },
+                .comic => .{ 0x12, 0x12, 0x16 },
+                .blueprint => .{ 0xee, 0xf4, 0xff },
+                else => .{ style.ink[0], style.ink[1], style.ink[2] },
+            },
+            .tint = if (tinted) options.ink_tint else 0,
+            .one_ink = options.ink != null,
+            .saturation = options.saturation,
+            .dots_pure = options.dots_pure,
+            .hatch_paper = if (options.hatch_paper) |given| floats(given) else paper,
+            .hatch_ink = if (options.hatch_color) |given| floats(given) else null,
+        };
+    }
+
+    /// The colour of a body in full light: what `chalk` and `blueprint` lay
+    /// on the paper, and in the other looks what is there before it is lit.
+    pub fn base(self: *const Paints, albedo: Rgb) [3]f32 {
+        const given = floats(albedo);
+        const strength = self.saturation;
+        const grey = 0.30 * given[0] + 0.59 * given[1] + 0.11 * given[2];
+        var out: [3]f32 = undefined;
+        switch (self.look) {
+            // Grey tones on paper, with a hint of the colour.
+            .sketch => {
+                const kept = @min(0.20 * strength, 1);
+                for (0..3) |k| out[k] = (1 - kept) * (0.5 * 255 + 0.5 * grey) + kept * given[k];
+            },
+            .hatch => for (0..3) |k| {
+                out[k] = self.hatch_paper[k] + (given[k] - self.hatch_paper[k]) * @min(0.20 * strength, 1);
+            },
+            .blueprint => out = .{ 255, 255, 255 },
+            .chalk => for (0..3) |k| {
+                out[k] = given[k] + (255 - given[k]) * @min(0.45 / @max(strength, 0.01), 1);
+            },
+            // Saturated flat colour; two tones are the colour given itself.
+            .comic => {
+                out = saturated(given, strength);
+                if (!self.dots_pure) out = vivid(out, 1.30);
+            },
+            .cyber => out = vivid(saturated(given, strength), 1.35),
+            else => out = saturated(given, strength),
+        }
+        return out;
+    }
+
+    /// The colour of the ink around a body of this colour.
+    pub fn ink(self: *const Paints, source: Rgb) [3]f32 {
+        if (self.one_ink) return self.plain_ink;
+        if (self.look == .hatch) if (self.hatch_ink) |given| return given;
+        return self.inkBefore(source);
+    }
+
+    /// The same before a colour given for the ink takes its place: what the
+    /// ink of `neon` and `cyber` shines in.
+    pub fn inkBefore(self: *const Paints, source: Rgb) [3]f32 {
+        const src = floats(source);
+        var c = self.plain_ink;
+        switch (self.look) {
+            .neon => for (0..3) |k| {
+                c[k] = src[k] + (255 - src[k]) * 0.30;
+            },
+            // Light the colour of what it outlines, leaning to cyan.
+            .cyber => for (0..3) |k| {
+                const lit = src[k] + (255 - src[k]) * 0.40;
+                c[k] = lit + (cyber_cyan[k] - lit) * 0.25;
+            },
+            .chalk => for (0..3) |k| {
+                c[k] = src[k] + (255 - src[k]) * 0.62;
+            },
+            else => if (self.tint > 0) {
+                c = tintedInk(self.plain_ink, src, self.tint);
+            },
+        }
+        return c;
+    }
+
+    /// The colour of the lines of `hatch` on a body of this colour.
+    pub fn line(self: *const Paints, albedo: Rgb) [3]f32 {
+        return self.hatch_ink orelse if (self.one_ink) self.plain_ink else self.inkBefore(albedo);
+    }
+};
+
+fn floats(rgb: Rgb) [3]f32 {
+    return .{ @floatFromInt(rgb[0]), @floatFromInt(rgb[1]), @floatFromInt(rgb[2]) };
+}
+
+/// `base` with its colour `by` times as strong.
+fn vivid(base: [3]f32, by: f32) [3]f32 {
+    const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
+    var out: [3]f32 = undefined;
+    for (0..3) |k| out[k] = std.math.clamp(grey + (base[k] - grey) * by, 0, 255);
+    return out;
+}
+
+/// The dot screen of `comic`: discs about the centres of its cells, each
+/// as large as the tone there says. The tone is the shade by light and
+/// contact, blurred over about a cell (a standard deviation of half a cell)
+/// within what is drawn, so that bumps smaller than a cell make no spots
+/// and the empty ground does not lighten it.
+pub const Screen = struct {
+    target: *const Target,
+    /// Side of a cell, in samples.
+    cell: f32,
+    cos: f32,
+    sin: f32,
+    contrast: f32,
+    /// Whether the dots have a colour of their own.
+    own: bool,
+    tones: []f32,
+
+    pub fn of(gpa: Allocator, target: *const Target, contact: *const Contact, options: Options) Allocator.Error!Screen {
+        const w = target.width;
+        const h = target.height;
+        const ss: f32 = @floatFromInt(options.supersample);
+        const width_px: f32 = @floatFromInt(w / options.supersample);
+        // Screen patterns are sized in output pixels so that they look the
+        // same at any supersampling.
+        const cell = (options.dot_cell orelse @max(4.0, dot_cell_share * width_px)) * std.math.clamp(options.dot_scale, 0.2, 5) * ss;
+        const turn = std.math.degreesToRadians(options.dot_angle);
+        const raw = try gpa.alloc(f32, w * h);
+        defer gpa.free(raw);
+        const tune = tuning(.comic);
+        for (raw, 0..) |*value, i| {
+            value.* = if (target.id[i] == raster.background) 0 else comicTone(dot(target.normal[i], light), options.occlusion * contact.at(tune, i, target.depth[i]));
+        }
+        const spread = @max(1, @as(usize, @intFromFloat(0.5 * cell)));
+        const tones = try blur(gpa, raw, w, h, spread);
+        errdefer gpa.free(tones);
+        for (raw, target.id) |*value, id| value.* = if (id != raster.background) 1 else 0;
+        const cover = try blur(gpa, raw, w, h, spread);
+        defer gpa.free(cover);
+        for (tones, cover) |*value, share| value.* = if (share > 1e-3) @min(value.* / share, 1) else 0;
+        return .{ .target = target, .cell = cell, .cos = @cos(turn), .sin = @sin(turn), .contrast = options.contrast, .own = options.dot_color != null or options.dots_pure, .tones = tones };
+    }
+
+    pub fn deinit(self: *Screen, gpa: Allocator) void {
+        gpa.free(self.tones);
+    }
+
+    /// Where on the screen, turned as its rows are, a sample lies; and the
+    /// way back.
+    pub fn onto(self: *const Screen, x: f32, y: f32) [2]f32 {
+        return .{ x * self.cos + y * self.sin, x * self.sin - y * self.cos };
+    }
+
+    /// The sample under the point (`u`, `v`) of the screen, or `null` where
+    /// that is off the picture or nothing is drawn.
+    pub fn under(self: *const Screen, u: f32, v: f32) ?usize {
+        const x = @round(u * self.cos + v * self.sin);
+        const y = @round(u * self.sin - v * self.cos);
+        if (!(x >= 0 and y >= 0 and x < @as(f32, @floatFromInt(self.target.width)) and y < @as(f32, @floatFromInt(self.target.height)))) return null;
+        const at = @as(usize, @intFromFloat(y)) * self.target.width + @as(usize, @intFromFloat(x));
+        return if (self.target.id[at] != raster.background) at else null;
+    }
+
+    /// The radius, in samples, of the dot about (`u`, `v`): 0 for none. A
+    /// centre off what is drawn takes the tone at sample `here`.
+    pub fn radius(self: *const Screen, u: f32, v: f32, here: usize) f32 {
+        var tone = self.tones[self.under(u, v) orelse here];
+        // With a colour of their own the dots spread with the contrast;
+        // without, they darken with it up to black, near 2.5, and spread
+        // above 2 as well, so that 4 is still more than 2.
+        if (self.own)
+            tone = std.math.clamp(tone * self.contrast, 0, 1)
+        else if (self.contrast > 2)
+            tone = std.math.clamp(tone * self.contrast / 2, 0, 1);
+        return if (tone <= 0.02) 0 else comicRadius(tone) * self.cell;
+    }
+
+    /// Whether sample `i`, at (`x`, `y`), is in a dot. A dot may reach into
+    /// the cells beside its own, so the eight around are looked at too.
+    pub fn inked(self: *const Screen, i: usize, x: f32, y: f32) bool {
+        const u, const v = self.onto(x, y);
+        const cell_u = @floor(u / self.cell);
+        const cell_v = @floor(v / self.cell);
+        for ([_]f32{ -1, 0, 1 }) |a| {
+            for ([_]f32{ -1, 0, 1 }) |b| {
+                const centre_u = (cell_u + 0.5 + a) * self.cell;
+                const centre_v = (cell_v + 0.5 + b) * self.cell;
+                const du = u - centre_u;
+                const dv = v - centre_v;
+                // Only a dot past half a cell reaches here.
+                if ((a != 0 or b != 0) and du * du + dv * dv > 0.5 * self.cell * self.cell) continue;
+                const r = self.radius(centre_u, centre_v, i);
+                if (r > 0 and du * du + dv * dv < r * r) return true;
+            }
+        }
+        return false;
+    }
+};
+
+/// The lines of `hatch`: shade is laid as lines, in one direction, then
+/// crossed, then a third, each swelling from nothing as the surface darkens,
+/// so that tone changes smoothly at any spacing.
+pub const Engraving = struct {
+    target: *const Target,
+    /// From one line to the next, in samples.
+    gap: f32,
+    /// The normals of the three sets of lines, in the picture's rows from
+    /// the top: the lines run at `hatch_angle`, a right angle from it and 45
+    /// degrees below it. One such three for each class of chain
+    /// (`hatch_angles`), the first for the rest.
+    normals: [][3][2]f32,
+    contrast: f32,
+    invert: bool,
+
+    pub fn of(gpa: Allocator, target: *const Target, options: Options) Allocator.Error!Engraving {
+        const ss: f32 = @floatFromInt(options.supersample);
+        const width_px: f32 = @floatFromInt(target.width / options.supersample);
+        const classes = @min(options.hatch_angles.len, style.max_hatch_angles) + 1;
+        const normals = try gpa.alloc([3][2]f32, classes);
+        for (normals, 0..) |*three, class| {
+            const angle = if (class == 0) options.hatch_angle else options.hatch_angles[class - 1].angle;
+            for (three, [3]f32{ 0, 90, -45 }) |*normal, offset| {
+                const across = std.math.degreesToRadians(90 - (angle + offset));
+                normal.* = .{ @cos(across), @sin(across) };
+            }
+        }
+        return .{
+            .target = target,
+            .gap = (options.hatch_gap orelse @max(3.5, hatch_gap_share * width_px)) * std.math.clamp(options.hatch_scale, 0.2, 5) * ss,
+            .normals = normals,
+            .contrast = options.contrast,
+            .invert = options.hatch_invert,
+        };
+    }
+
+    pub fn deinit(self: *Engraving, gpa: Allocator) void {
+        gpa.free(self.normals);
+    }
+
+    /// The shade the lines at a point stand for, 0 to 1.
+    pub fn shade(self: *const Engraving, lambert: f32, occlusion: f32, fog: f32) f32 {
+        const lighted = (0.25 + 0.75 * @max(lambert, 0)) * (1 - occlusion);
+        const tone = std.math.clamp(lighted + 0.5 * fog, 0, 1);
+        // Inverted, the lines are laid by the light: none in the shade,
+        // where it is at its floor of 0.25, and fewer into the distance,
+        // which fades into the paper as before. Light lines never close up
+        // into solid light: past `hatch_close` they stay apart, however high
+        // the contrast.
+        return if (self.invert)
+            std.math.clamp((lighted - 0.25 - 0.5 * fog) / 0.75 * self.contrast, 0, hatch_close)
+        else
+            std.math.clamp((1 - tone) * self.contrast, 0, 1);
+    }
+
+    /// How far inside a line sample `i`, at (`x`, `y`), is where the shade is
+    /// `dark`, in samples: under 0 between lines.
+    pub fn inside(self: *const Engraving, i: usize, x: f32, y: f32, dark: f32) f32 {
+        var most = -self.gap;
+        for (self.sets(i), 0..) |across, layer| {
+            const width = hatchWidth(dark, @intCast(layer));
+            if (width <= 0) continue;
+            most = @max(most, (0.5 * width - @abs(phase(x * across[0] + y * across[1], self.gap) - 0.5)) * self.gap);
+        }
+        return most;
+    }
+
+    /// Whether a line covers it.
+    fn lined(self: *const Engraving, i: usize, x: f32, y: f32, dark: f32) bool {
+        for (self.sets(i), 0..) |across, layer| {
+            if (hatchLine(x * across[0] + y * across[1], self.gap, hatchWidth(dark, @intCast(layer)))) return true;
+        }
+        return false;
+    }
+
+    fn sets(self: *const Engraving, i: usize) [3][2]f32 {
+        const tags = self.target.tags;
+        const class = if (tags.len > 0) tags[i] & ~raster.fine_tag else 0;
+        return self.normals[if (class < self.normals.len) class else 0];
+    }
+};
+
+/// Whether the ink at sample `i`, from `source`, is a crease that `hatch`
+/// inverted cuts in the paper's shade, as a scraperboard's lines are
+/// grooves: the light ink outlines the shapes alone. Between the balls and
+/// sticks of atoms, which are thin, grooves would leave little of them, and
+/// the light ink stays.
+pub fn isGroove(target: *const Target, options: Options, i: usize, source: usize) bool {
+    if (options.look != .hatch or !options.hatch_invert or options.ink != null) return false;
+    const tags = target.tags;
+    return !(tags.len > 0 and ((tags[i] | tags[source]) & raster.fine_tag) != 0);
+}
+
+/// The spacing of the grid of `blueprint`, and half that of `cyber`, in
+/// pixels, in a picture this many pixels wide.
+pub fn gridOf(width: f32) f32 {
+    return @max(8.0, @round(0.02 * width));
+}
+
+/// The period of the scan lines of `cyber`, in pixels.
+pub fn scanPeriod(height: f32) f32 {
+    return @max(3.0, @round(cyber_scan_share * height));
+}
+
+/// How far the glow of `neon` and `cyber` reaches, in samples.
+pub fn glowRadius(width: f32, glow: f32) usize {
+    return @max(2, @as(usize, @intFromFloat(0.006 * width * glow)));
+}
+
+/// How strong it is: a wider glow is thinner, and this makes up some of it.
+pub fn glowGain(glow: f32) f32 {
+    return 1.35 * @max(1, @sqrt(glow));
+}
+
+/// Which samples lie outside the border of `sticker`, by its blurred
+/// `cover`. A sticker is cut around its outside only: a gap that the border
+/// does not close but that is shut in on every side is border too, unless it
+/// is a hole wider than three times the border. This marks the samples that
+/// the picture's edge reaches without crossing the border, and those holes.
+pub fn stickerOutside(gpa: Allocator, shadow: []const f32, w: usize, h: usize) Allocator.Error![]bool {
+    const n = w * h;
+    const width_f: f32 = @floatFromInt(w);
+    const outside = try gpa.alloc(bool, n);
+    errdefer gpa.free(outside);
+    @memset(outside, false);
+    var stack: std.ArrayList(u32) = .empty;
+    defer stack.deinit(gpa);
+    const Fill = struct {
+        fn push(list: *std.ArrayList(u32), a: Allocator, seen: []bool, cover: []const f32, i: usize) Allocator.Error!void {
+            if (seen[i] or cover[i] >= sticker_border_at + 0.008) return;
+            seen[i] = true;
+            try list.append(a, @intCast(i));
+        }
+        /// Pushes the four neighbours of sample `i`.
+        fn around(list: *std.ArrayList(u32), a: Allocator, seen: []bool, cover: []const f32, width: usize, height: usize, i: usize) Allocator.Error!void {
+            const x = i % width;
+            const y = i / width;
+            if (x > 0) try push(list, a, seen, cover, i - 1);
+            if (x + 1 < width) try push(list, a, seen, cover, i + 1);
+            if (y > 0) try push(list, a, seen, cover, i - width);
+            if (y + 1 < height) try push(list, a, seen, cover, i + width);
+        }
+        /// Marks in `seen` all that the samples on `list` reach.
+        fn spread(list: *std.ArrayList(u32), a: Allocator, seen: []bool, cover: []const f32, width: usize, height: usize) Allocator.Error!void {
+            while (list.pop()) |i| try around(list, a, seen, cover, width, height, i);
+        }
+    };
+    for (0..w) |x| {
+        try Fill.push(&stack, gpa, outside, shadow, x);
+        try Fill.push(&stack, gpa, outside, shadow, (h - 1) * w + x);
+    }
+    for (0..h) |y| {
+        try Fill.push(&stack, gpa, outside, shadow, y * w);
+        try Fill.push(&stack, gpa, outside, shadow, y * w + w - 1);
+    }
+    try Fill.spread(&stack, gpa, outside, shadow, w, h);
+    // A hole too large to be a gap, such as the middle of a ring, is
+    // cut out like the outside, with the border along its rim.
+    const reach = 0.012 * width_f;
+    const hole_area: usize = @intFromFloat(std.math.pi * 9 * reach * reach);
+    const seen = try gpa.dupe(bool, outside);
+    defer gpa.free(seen);
+    var members: std.ArrayList(u32) = .empty;
+    defer members.deinit(gpa);
+    for (0..n) |start| {
+        if (seen[start] or shadow[start] >= sticker_border_at + 0.008) continue;
+        members.clearRetainingCapacity();
+        try Fill.push(&stack, gpa, seen, shadow, start);
+        while (stack.pop()) |i| {
+            try members.append(gpa, i);
+            try Fill.around(&stack, gpa, seen, shadow, w, h, i);
+        }
+        if (members.items.len < hole_area) continue;
+        for (members.items) |i| outside[i] = true;
+    }
+    return outside;
+}
 /// How `flat` is lit where the surface's normal has this component toward
 /// the viewer.
 pub fn flatLit(toward: f32) f32 {
@@ -779,67 +1271,9 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     if (options.shadow or look == .sticker) shadow = try blur(gpa, mask, w, h, Shadow.radius(w));
     const cast: Shadow = .of(shadow, w, h);
 
-    // A sticker is cut around its outside only: a gap that the border does
-    // not close but that is shut in on every side is border too, unless it
-    // is a hole wider than three times the border. `outside` marks the
-    // samples that the picture's edge reaches without crossing the border,
-    // and those holes.
     var outside: []bool = &.{};
     defer gpa.free(outside);
-    if (look == .sticker) {
-        outside = try gpa.alloc(bool, n);
-        @memset(outside, false);
-        var stack: std.ArrayList(u32) = .empty;
-        defer stack.deinit(gpa);
-        const Fill = struct {
-            fn push(list: *std.ArrayList(u32), a: Allocator, seen: []bool, cover: []const f32, i: usize) Allocator.Error!void {
-                if (seen[i] or cover[i] >= sticker_border_at + 0.008) return;
-                seen[i] = true;
-                try list.append(a, @intCast(i));
-            }
-            /// Pushes the four neighbours of sample `i`.
-            fn around(list: *std.ArrayList(u32), a: Allocator, seen: []bool, cover: []const f32, width: usize, height: usize, i: usize) Allocator.Error!void {
-                const x = i % width;
-                const y = i / width;
-                if (x > 0) try push(list, a, seen, cover, i - 1);
-                if (x + 1 < width) try push(list, a, seen, cover, i + 1);
-                if (y > 0) try push(list, a, seen, cover, i - width);
-                if (y + 1 < height) try push(list, a, seen, cover, i + width);
-            }
-            /// Marks in `seen` all that the samples on `list` reach.
-            fn spread(list: *std.ArrayList(u32), a: Allocator, seen: []bool, cover: []const f32, width: usize, height: usize) Allocator.Error!void {
-                while (list.pop()) |i| try around(list, a, seen, cover, width, height, i);
-            }
-        };
-        for (0..w) |x| {
-            try Fill.push(&stack, gpa, outside, shadow, x);
-            try Fill.push(&stack, gpa, outside, shadow, (h - 1) * w + x);
-        }
-        for (0..h) |y| {
-            try Fill.push(&stack, gpa, outside, shadow, y * w);
-            try Fill.push(&stack, gpa, outside, shadow, y * w + w - 1);
-        }
-        try Fill.spread(&stack, gpa, outside, shadow, w, h);
-        // A hole too large to be a gap, such as the middle of a ring, is
-        // cut out like the outside, with the border along its rim.
-        const reach = 0.012 * width_f;
-        const hole_area: usize = @intFromFloat(std.math.pi * 9 * reach * reach);
-        const seen = try gpa.dupe(bool, outside);
-        defer gpa.free(seen);
-        var members: std.ArrayList(u32) = .empty;
-        defer members.deinit(gpa);
-        for (0..n) |start| {
-            if (seen[start] or shadow[start] >= sticker_border_at + 0.008) continue;
-            members.clearRetainingCapacity();
-            try Fill.push(&stack, gpa, seen, shadow, start);
-            while (stack.pop()) |i| {
-                try members.append(gpa, i);
-                try Fill.around(&stack, gpa, seen, shadow, w, h, i);
-            }
-            if (members.items.len < hole_area) continue;
-            for (members.items) |i| outside[i] = true;
-        }
-    }
+    if (look == .sticker) outside = try stickerOutside(gpa, shadow, w, h);
 
     // Ink.
     const ink = try gpa.alloc(f32, n);
@@ -864,106 +1298,23 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const out_h = h / ss;
     const out = try gpa.alloc(u8, out_w * out_h * 4);
     errdefer gpa.free(out);
-    const papered: ?Rgb = options.background orelse defaultBackground(look);
-    const background: ?Rgb = if (options.transparent) null else papered;
-    const paper: [3]f32 = if (papered) |bg|
-        .{ @floatFromInt(bg[0]), @floatFromInt(bg[1]), @floatFromInt(bg[2]) }
-    else
-        .{ 255, 255, 255 };
+    const paints: Paints = .of(options);
+    const paper = paints.paper;
+    const far = paints.far;
     const dark = isDark(look);
-    // What distance fades into: the paper of a dark look, white otherwise.
-    const far: [3]f32 = if (dark) paper else .{ 255, 255, 255 };
-    // Pure dots of a colour of their own outline in it too: two inks are
-    // not two tones.
-    const own_ink = options.ink orelse if (look == .comic and options.dots_pure) options.dot_color else null;
-    const plain_ink: [3]f32 = if (own_ink) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else switch (look) {
-        .sketch, .hatch => .{ 0x3a, 0x36, 0x33 },
-        .comic => .{ 0x12, 0x12, 0x16 },
-        .blueprint => .{ 0xee, 0xf4, 0xff },
-        else => .{ style.ink[0], style.ink[1], style.ink[2] },
-    };
-    const tinted = options.ink == null and (look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker or look == .silhouette or look == .hatch);
-    const hatch_ink: ?[3]f32 = if (options.hatch_color) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else null;
-    const hatch_paper: [3]f32 = if (options.hatch_paper) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else paper;
     const samples: f32 = @floatFromInt(ss * ss);
     const ss_f: f32 = @floatFromInt(ss);
     const out_w_f: f32 = @floatFromInt(out_w);
-    // Screen patterns are sized in output pixels so that they look the same
-    // at any supersampling.
-    const dot_cell = (options.dot_cell orelse @max(4.0, dot_cell_share * out_w_f)) * std.math.clamp(options.dot_scale, 0.2, 5) * ss_f;
-    const hatch_gap = (options.hatch_gap orelse @max(3.5, hatch_gap_share * out_w_f)) * std.math.clamp(options.hatch_scale, 0.2, 5) * ss_f;
-    const grid_minor = @max(8.0, @round(0.02 * out_w_f)) * ss_f;
-    const scan_period = @max(3.0, @round(cyber_scan_share * @as(f32, @floatFromInt(out_h))));
-    const dot_turn = std.math.degreesToRadians(options.dot_angle);
-    const dot_cos = @cos(dot_turn);
-    const dot_sin = @sin(dot_turn);
-    // The normals of the three sets of lines of `hatch`, in the picture's
-    // rows from the top: the lines run at `hatch_angle`, a right angle
-    // from it and 45 degrees below it.
-    // One such three for each class of chain (`hatch_angles`), the first
-    // for the rest.
-    const classes = @min(options.hatch_angles.len, style.max_hatch_angles) + 1;
-    const hatch_normals = try gpa.alloc([3][2]f32, classes);
-    defer gpa.free(hatch_normals);
-    for (hatch_normals, 0..) |*three, class| {
-        const angle = if (class == 0) options.hatch_angle else options.hatch_angles[class - 1].angle;
-        for (three, [3]f32{ 0, 90, -45 }) |*normal, offset| {
-            const across = std.math.degreesToRadians(90 - (angle + offset));
-            normal.* = .{ @cos(across), @sin(across) };
-        }
-    }
-    const tags = target.tags;
-    const dot_ink: ?[3]f32 = if (options.dot_color) |given| .{ @floatFromInt(given[0]), @floatFromInt(given[1]), @floatFromInt(given[2]) } else null;
+    const grid_minor = gridOf(out_w_f) * ss_f;
+    const scan_period = scanPeriod(@floatFromInt(out_h));
+    var engraving: Engraving = try .of(gpa, target, options);
+    defer engraving.deinit(gpa);
+    const dot_ink: ?[3]f32 = if (options.dot_color) |given| floats(given) else null;
     // A shadow would show grey through the gaps of `cutout`.
     const use_shadow = options.shadow and !dark and look != .hatch and look != .cutout;
 
-    // The tone of the comic look's screen: the shade by light and contact,
-    // blurred over about a cell (a standard deviation of half a cell)
-    // within what is drawn, so that the empty ground does not lighten it.
-    var comic_tone: []f32 = &.{};
-    defer gpa.free(comic_tone);
-    if (look == .comic and !empty) {
-        const raw = try gpa.alloc(f32, n);
-        defer gpa.free(raw);
-        for (raw, 0..) |*value, i| {
-            if (target.id[i] == raster.background) {
-                value.* = 0;
-                continue;
-            }
-            const occlusion = options.occlusion * contact.at(tune, i, target.depth[i]);
-            value.* = comicTone(dot(target.normal[i], light), occlusion);
-        }
-        const radius = @max(1, @as(usize, @intFromFloat(0.5 * dot_cell)));
-        comic_tone = try blur(gpa, raw, w, h, radius);
-        const cover = try blur(gpa, mask, w, h, radius);
-        defer gpa.free(cover);
-        for (comic_tone, cover) |*value, share| value.* = if (share > 1e-3) @min(value.* / share, 1) else 0;
-    }
-
-    // Colour of the ink at each pixel that has any.
-    const InkColor = struct {
-        fn of(l: style.Look, plain: [3]f32, source: Rgb, tint: f32, with_tint: bool) [3]f32 {
-            var c = plain;
-            const src: [3]f32 = .{ @floatFromInt(source[0]), @floatFromInt(source[1]), @floatFromInt(source[2]) };
-            switch (l) {
-                .neon => for (0..3) |k| {
-                    c[k] = src[k] + (255 - src[k]) * 0.30;
-                },
-                // Light the colour of what it outlines, leaning to cyan.
-                .cyber => for (0..3) |k| {
-                    const lit = src[k] + (255 - src[k]) * 0.40;
-                    c[k] = lit + (cyber_cyan[k] - lit) * 0.25;
-                },
-                .chalk => for (0..3) |k| {
-                    c[k] = src[k] + (255 - src[k]) * 0.62;
-                },
-                else => if (with_tint and tint > 0) {
-                    c = tintedInk(plain, src, tint);
-                },
-            }
-            return c;
-        }
-    };
+    var screen: ?Screen = if (look == .comic and !empty) try .of(gpa, target, &contact, options) else null;
+    defer if (screen) |*one| one.deinit(gpa);
 
     // Neon and cyber: the ink glows. The glow is the ink's own colour, blurred.
     var glow: [3][]f32 = .{ &.{}, &.{}, &.{} };
@@ -971,11 +1322,11 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     if (glows(look) and !empty and options.glow > 0) {
         const raw = try gpa.alloc(f32, n);
         defer gpa.free(raw);
-        const radius = @max(2, @as(usize, @intFromFloat(0.006 * width_f * options.glow)));
+        const radius = glowRadius(width_f, options.glow);
         for (0..3) |k| {
             for (raw, 0..) |*value, i| {
                 value.* = if (ink[i] > 0)
-                    ink[i] * InkColor.of(look, plain_ink, target.albedo[ink_source[i]], 0, false)[k]
+                    ink[i] * paints.inkBefore(target.albedo[ink_source[i]])[k]
                 else
                     0;
             }
@@ -996,214 +1347,95 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                     var rgb: [3]f32 = undefined;
                     var alpha: f32 = 0;
                     var e = ink[i];
-                    const ink_here: [3]f32 = if (e > 0 and options.ink == null)
-                        (if (look == .hatch and hatch_ink != null) hatch_ink.? else InkColor.of(look, plain_ink, target.albedo[ink_source[i]], options.ink_tint, tinted))
-                    else
-                        plain_ink;
+                    const ink_here = if (e > 0) paints.ink(target.albedo[ink_source[i]]) else paints.plain_ink;
                     if (look == .chalk) e *= 0.60 + 0.40 * grain(x * 2 / ss, y * 2 / ss);
 
                     if (target.id[i] != raster.background and !(cut.len > 0 and cut[i])) {
                         const normal = target.normal[i];
                         const albedo = target.albedo[i];
-                        var base: [3]f32 = .{ @floatFromInt(albedo[0]), @floatFromInt(albedo[1]), @floatFromInt(albedo[2]) };
+                        var base = paints.base(albedo);
                         const lambert = dot(normal, light);
                         const highlight_cos = dot(normal, half_vector);
                         const depth = target.depth[i];
                         const occlusion = options.occlusion * contact.at(tune, i, depth);
-                        var fog = options.fog * (1 - (depth - z_min) / z_range);
+                        const faded_by = options.fog * (1 - (depth - z_min) / z_range);
+                        const fog = faded_by * fogShare(options);
                         // How much of the pixel the lines of `hatch` cover.
                         var lines: f32 = 0;
                         var lit: f32 = 1;
                         var highlight: f32 = 0;
                         var c: [3]f32 = undefined;
-                        const strength = options.saturation;
-                        const pale = look == .sketch or look == .hatch or look == .chalk;
-                        if (!pale and look != .blueprint) base = saturated(base, strength);
+                        const tones = Tones.of(look);
                         switch (look) {
-                            .auto, .toon, .pixel => {
-                                lit = toon_tones[0] + toon_tones[1] * smoothstep(toon_steps[0][0], toon_steps[0][1], lambert) + toon_tones[2] * smoothstep(toon_steps[1][0], toon_steps[1][1], lambert);
-                                highlight = toon_gloss * smoothstep(toon_gloss_step[0], toon_gloss_step[1], highlight_cos);
+                            .auto, .toon, .pixel, .sticker, .sketch => {
+                                lit = tones.?.lit(lambert);
+                                highlight = tones.?.highlight(highlight_cos);
                             },
-                            .silhouette, .cutout => fog = 0,
-                            .sticker => {
-                                // Cel shading, brighter and with little
-                                // depth fade: print colours.
-                                lit = 0.74 + 0.16 * smoothstep(0.24, 0.30, lambert) + 0.10 * smoothstep(0.66, 0.72, lambert);
-                                highlight = 0.30 * smoothstep(0.972, 0.985, highlight_cos);
-                                fog *= 0.35;
-                            },
+                            .silhouette, .cutout => {},
                             .flat => lit = flatLit(normal[2]),
                             // The ascii look reads its tones from `soft`.
                             .soft, .ascii => {
-                                lit = 0.40 + 0.60 * @max(lambert, 0);
-                                highlight = 0.45 * std.math.pow(f32, @max(highlight_cos, 0), 48);
-                            },
-                            .sketch => {
-                                // Grey tones on paper, with a hint of the colour.
-                                const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
-                                const kept = @min(0.20 * strength, 1);
-                                for (0..3) |k| base[k] = (1 - kept) * (0.5 * 255 + 0.5 * grey) + kept * base[k];
-                                lit = 0.78 + 0.14 * smoothstep(0.20, 0.30, lambert) + 0.10 * smoothstep(0.62, 0.72, lambert);
+                                lit = softLit(lambert);
+                                highlight = softHighlight(highlight_cos);
                             },
                             .comic => {
-                                // Saturated flat colour; shade is a screen of
-                                // dots that grow where the surface turns
-                                // from the light: lit faces are clear.
-                                // Two tones are the colour given itself.
-                                if (!options.dots_pure) {
-                                    const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
-                                    for (0..3) |k| base[k] = std.math.clamp(grey + (base[k] - grey) * 1.30, 0, 255);
-                                }
-                                // The screen's rows run at `dot_angle`.
-                                const u = xf * dot_cos + yf * dot_sin;
-                                const v = xf * dot_sin - yf * dot_cos;
-                                const cell_u = @floor(u / dot_cell);
-                                const cell_v = @floor(v / dot_cell);
-                                // Each dot is a disc about its cell's
-                                // centre, as large as the tone there says:
-                                // the tone is the shade blurred over about
-                                // a cell, so that bumps smaller than a cell
-                                // make no spots. A dot may reach into the
-                                // cells beside it, so the eight around are
-                                // looked at too.
-                                var inked = false;
-                                for ([_]f32{ -1, 0, 1 }) |a| {
-                                    for ([_]f32{ -1, 0, 1 }) |b| {
-                                        const centre_u = (cell_u + 0.5 + a) * dot_cell;
-                                        const centre_v = (cell_v + 0.5 + b) * dot_cell;
-                                        const du = u - centre_u;
-                                        const dv = v - centre_v;
-                                        // Only a dot past half a cell reaches here.
-                                        if ((a != 0 or b != 0) and du * du + dv * dv > 0.5 * dot_cell * dot_cell) continue;
-                                        const cx = @round(centre_u * dot_cos + centre_v * dot_sin);
-                                        const cy = @round(centre_u * dot_sin - centre_v * dot_cos);
-                                        // A centre off what is drawn takes
-                                        // the tone here.
-                                        var tone = comic_tone[i];
-                                        if (cx >= 0 and cy >= 0 and cx < @as(f32, @floatFromInt(w)) and cy < @as(f32, @floatFromInt(h))) {
-                                            const at = @as(usize, @intFromFloat(cy)) * w + @as(usize, @intFromFloat(cx));
-                                            if (target.id[at] != raster.background) tone = comic_tone[at];
-                                        }
-                                        // With a colour of their own the
-                                        // dots spread with the contrast;
-                                        // without, they darken with it up
-                                        // to black, near 2.5, and spread
-                                        // above 2 as well, so that 4 is
-                                        // still more than 2.
-                                        if (dot_ink != null or options.dots_pure)
-                                            tone = std.math.clamp(tone * options.contrast, 0, 1)
-                                        else if (options.contrast > 2)
-                                            tone = std.math.clamp(tone * options.contrast / 2, 0, 1);
-                                        if (tone <= 0.02) continue;
-                                        const r = comicRadius(tone) * dot_cell;
-                                        if (du * du + dv * dv < r * r) inked = true;
-                                    }
-                                }
+                                // Shade is a screen of dots that grow where
+                                // the surface turns from the light: lit
+                                // faces are clear.
+                                const inked = screen.?.inked(i, xf, yf);
                                 if (options.dots_pure) {
                                     // Two tones: flat colour and ink.
-                                    if (inked) base = dot_ink orelse plain_ink;
-                                    fog = 0;
+                                    if (inked) base = dot_ink orelse paints.plain_ink;
                                 } else {
-                                    // Under the dots, faces turned from the
-                                    // light are a shade darker, as a
-                                    // colourist lays a flat second tone: the
-                                    // form of what is smaller than a cell.
-                                    lit = 0.88 + 0.12 * smoothstep(0.24, 0.30, lambert);
+                                    lit = tones.?.lit(lambert);
                                     if (inked) {
                                         if (dot_ink) |given| {
                                             base = given;
                                             lit = 1;
-                                        } else lit = 0.60;
+                                        } else lit = comic_dot_lit;
                                     }
-                                    highlight = 0.55 * smoothstep(0.972, 0.978, highlight_cos);
-                                    fog *= 0.35;
+                                    highlight = tones.?.highlight(highlight_cos);
                                 }
                             },
                             .hatch => {
-                                // An engraving: shade is laid as lines, in
-                                // one direction, then crossed, then a
-                                // third, each swelling from nothing as the
-                                // surface darkens, so that tone changes
-                                // smoothly at any spacing.
-                                const lighted = (0.25 + 0.75 * @max(lambert, 0)) * (1 - occlusion);
-                                const tone = std.math.clamp(lighted + 0.5 * fog, 0, 1);
-                                // Inverted, the lines are laid by the
-                                // light: none in the shade, where it is
-                                // at its floor of 0.25, and fewer into
-                                // the distance, which fades into the
-                                // paper as before.
-                                // Light lines never close up into solid
-                                // light: past `hatch_close` they stay
-                                // apart, however high the contrast.
-                                const shade = if (options.hatch_invert)
-                                    std.math.clamp((lighted - 0.25 - 0.5 * fog) / 0.75 * options.contrast, 0, hatch_close)
-                                else
-                                    std.math.clamp((1 - tone) * options.contrast, 0, 1);
-                                for (0..3) |k| base[k] = hatch_paper[k] + (base[k] - hatch_paper[k]) * @min(0.20 * strength, 1);
-                                const class = if (tags.len > 0) tags[i] & ~raster.fine_tag else 0;
-                                for (hatch_normals[if (class < classes) class else 0], 0..) |across, layer| {
-                                    if (hatchLine(xf * across[0] + yf * across[1], hatch_gap, hatchWidth(shade, @intCast(layer)))) {
-                                        lines = hatchInk(shade);
-                                        break;
-                                    }
-                                }
-                                fog = 0;
+                                const shade = engraving.shade(lambert, occlusion, faded_by);
+                                if (engraving.lined(i, xf, yf, shade)) lines = hatchInk(shade);
                             },
                             .blueprint => {
-                                const step = 0.05 + 0.07 * smoothstep(0.24, 0.30, lambert) + 0.06 * smoothstep(0.66, 0.72, lambert);
+                                const step = tones.?.lit(lambert);
                                 for (0..3) |k| base[k] = paper[k] + (255 - paper[k]) * step;
                             },
                             .chalk => {
-                                const amount = (0.16 + 0.26 * smoothstep(0.20, 0.34, lambert) + 0.20 * smoothstep(0.62, 0.74, lambert)) *
-                                    (0.50 + 0.50 * grain(x * 2 / ss + 7919, y * 2 / ss));
+                                const amount = tones.?.lit(lambert) * (0.50 + 0.50 * grain(x * 2 / ss + 7919, y * 2 / ss));
                                 const laid = @min(amount * options.fill, 1);
-                                for (0..3) |k| {
-                                    const pastel = base[k] + (255 - base[k]) * @min(0.45 / @max(strength, 0.01), 1);
-                                    base[k] = paper[k] + (pastel - paper[k]) * laid;
-                                }
+                                for (0..3) |k| base[k] = paper[k] + (base[k] - paper[k]) * laid;
                             },
-                            .neon => lit = @min((0.10 + 0.07 * smoothstep(0.24, 0.30, lambert) + 0.08 * smoothstep(0.66, 0.72, lambert)) * options.fill, 1),
+                            .neon => lit = @min(tones.?.lit(lambert) * options.fill, 1),
                             .cyber => {
                                 // A hologram: a dim fill, lit where the
                                 // surface turns away from the eye (its
                                 // rim), and crossed by the scan lines.
-                                const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
-                                for (0..3) |k| base[k] = std.math.clamp(grey + (base[k] - grey) * 1.35, 0, 255);
-                                const rim = std.math.pow(f32, 1 - std.math.clamp(normal[2], 0, 1), 2.5);
-                                lit = @min((0.11 + 0.06 * smoothstep(0.24, 0.30, lambert) + 0.08 * smoothstep(0.66, 0.72, lambert)) * options.fill, 1);
+                                const rim = cyberRim(normal[2]);
+                                lit = @min(tones.?.lit(lambert) * options.fill, 1);
                                 lit *= scanLine(yf / ss_f, scan_period);
                                 // The rim's light is added after the
                                 // contrast, as the highlight is.
-                                highlight = 0.70 * rim;
-                                for (0..3) |k| base[k] += (cyber_cyan[k] - base[k]) * 0.15 * rim;
+                                highlight = cyber_rim_light * rim;
+                                for (0..3) |k| base[k] += (cyber_cyan[k] - base[k]) * cyber_rim_tint * rim;
                             },
                         }
                         lit = @max(1 - (1 - lit) * options.contrast, 0);
                         highlight = @min(highlight * options.gloss, 1);
-                        // The contact shade of `hatch` is in its lines,
-                        // and of `comic` mostly in its dots.
-                        const shaded: f32 = @max(if (look == .hatch or (look == .comic and options.dots_pure)) 1 else if (look == .comic) 1 - 0.5 * occlusion else if (dark and !glows(look)) 1 - 0.5 * occlusion else 1 - occlusion, 0);
+                        const share = contactShare(options);
+                        const shaded: f32 = if (share == 0) 1 else @max(if (share == 1) 1 - occlusion else 1 - share * occlusion, 0);
                         // The lines of `hatch` take the colour of what
                         // they lie on, as an outline does.
-                        const line_ink: [3]f32 = if (lines == 0)
-                            plain_ink
-                        else if (hatch_ink) |given|
-                            given
-                        else if (options.ink == null)
-                            InkColor.of(look, plain_ink, albedo, options.ink_tint, tinted)
-                        else
-                            plain_ink;
-                        // Inverted, a crease within a broad shape (a
-                        // cartoon, a surface) is cut in the paper's shade,
-                        // as a scraperboard's lines are grooves: the light
-                        // ink outlines the shapes alone. Between the balls
-                        // and sticks of atoms, which are thin, grooves would
-                        // leave little of them, and the light ink stays.
-                        const fine = tags.len > 0 and e > 0 and ((tags[i] | tags[ink_source[i]]) & raster.fine_tag) != 0;
-                        const crease = if (look == .hatch and options.hatch_invert and options.ink == null and !fine) hatch_paper else ink_here;
+                        const line_ink = if (lines == 0) paints.plain_ink else paints.line(albedo);
+                        const crease = if (e > 0 and isGroove(target, options, i, ink_source[i])) paints.hatch_paper else ink_here;
+                        const shine = if (look == .cyber) cyberRimColor(base) else [3]f32{ 255, 255, 255 };
                         for (0..3) |k| {
                             c[k] = base[k] * lit * shaded;
-                            c[k] += ((if (look == .cyber) base[k] + (255 - base[k]) * 0.35 else 255) - c[k]) * highlight;
+                            c[k] += (shine[k] - c[k]) * highlight;
                             c[k] += (far[k] - c[k]) * fog;
                             if (lines > 0) c[k] += (line_ink[k] - c[k]) * lines;
                             const faded = crease[k] + (far[k] - crease[k]) * fog * 0.8;
@@ -1219,9 +1451,9 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         if (use_shadow) {
                             const cover = cast.at(x, y);
                             // A sticker's shadow is cast by its border.
-                            shade = if (look == .sticker) 0.30 * smoothstep(0, sticker_border_at, cover) else Shadow.strength * cover;
+                            shade = if (look == .sticker) sticker_shadow * smoothstep(0, sticker_border_at, cover) else Shadow.strength * cover;
                         }
-                        if (background != null) {
+                        if (paints.background != null) {
                             var lift: f32 = 0;
                             // What the lift brightens toward.
                             var toward: [3]f32 = .{ 255, 255, 255 };
@@ -1265,7 +1497,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                     }
                     if (glow[0].len > 0) {
                         // A wider glow is thinner: make up some of it.
-                        const reach_gain = 1.35 * @max(1, @sqrt(options.glow));
+                        const reach_gain = glowGain(options.glow);
                         const shine: [3]f32 = .{ reach_gain * glow[0][i], reach_gain * glow[1][i], reach_gain * glow[2][i] };
                         if (alpha < 1) {
                             // Nothing behind to brighten: the shine itself
@@ -1303,7 +1535,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
 /// display whose colours are out of register. Alpha is the most any of
 /// the three has, so that the fringes show over transparency too.
 fn fringe(gpa: Allocator, pixels: []u8, width: usize, height: usize) Allocator.Error!void {
-    const shift: usize = @intFromFloat(@max(1, @round(cyber_fringe_share * @as(f32, @floatFromInt(width)))));
+    const shift = fringeShift(width);
     if (shift >= width) return;
     const row = try gpa.alloc(u8, width * 4);
     defer gpa.free(row);
