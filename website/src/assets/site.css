@@ -833,6 +833,11 @@ zdepict-spin img {
   letter-spacing: -0.02em;
 }
 
+.examples__head p {
+  margin: 14px 0 0;
+  color: var(--ink-2);
+}
+
 .examples__head + .sec {
   padding-top: clamp(36px, 4vw, 56px);
 }
@@ -849,8 +854,19 @@ zdepict-spin img {
   gap: 20px;
 }
 
+/* The rule between sections takes a row of its own, not a place in this one. */
+.examples__yours::before {
+  flex: 0 0 100%;
+}
+
 .examples__yours h2 {
   margin: 0;
+}
+
+.examples__yours p {
+  margin: 8px 0 0;
+  max-width: 60ch;
+  color: var(--ink-2);
 }
 
 /* Commands folded away under a picture. */
