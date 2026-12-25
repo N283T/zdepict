@@ -1476,7 +1476,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
         form = switch (look) {
             // What it mirrors shows every step there is between two columns.
             .metal => try coat.smooth(gpa, target, 3.5, 7),
-            .glaze => try coat.smooth(gpa, target, 1.6, 3),
+            .glaze => try coat.smooth(gpa, target, 1.6, 7),
             else => try coat.smooth(gpa, target, 3, 3),
         };
     var settling: [][3]f32 = &.{};

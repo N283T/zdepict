@@ -199,7 +199,9 @@ const Window = struct {
     height: usize,
 
     /// `values` between its pixels, at sample (`sx`, `sy`) of the picture
-    /// moved by (`dx`, `dy`) pixels; 0 outside.
+    /// moved by (`dx`, `dy`) pixels; 0 outside. Past the picture's own edge
+    /// they go on as they are there: a body does not end where the picture
+    /// cuts it.
     fn at(self: Window, values: []const f32, small: Small, sx: usize, sy: usize, dx: f32, dy: f32) f32 {
         const s: f32 = @floatFromInt(small.ss);
         const fx = (@as(f32, @floatFromInt(sx)) + 0.5) / s - 0.5 - dx - @as(f32, @floatFromInt(self.x));
@@ -208,15 +210,38 @@ const Window = struct {
         const y0 = @floor(fy);
         const tx = fx - x0;
         const ty = fy - y0;
-        return (self.get(values, x0, y0) * (1 - tx) + self.get(values, x0 + 1, y0) * tx) * (1 - ty) +
-            (self.get(values, x0, y0 + 1) * (1 - tx) + self.get(values, x0 + 1, y0 + 1) * tx) * ty;
+        return (self.get(values, small, x0, y0) * (1 - tx) + self.get(values, small, x0 + 1, y0) * tx) * (1 - ty) +
+            (self.get(values, small, x0, y0 + 1) * (1 - tx) + self.get(values, small, x0 + 1, y0 + 1) * tx) * ty;
     }
 
-    fn get(self: Window, values: []const f32, x: f32, y: f32) f32 {
+    fn get(self: Window, values: []const f32, small: Small, at_x: f32, at_y: f32) f32 {
+        const x = within(at_x, self.x, self.width, small.width);
+        const y = within(at_y, self.y, self.height, small.height);
         if (x < 0 or y < 0 or x >= @as(f32, @floatFromInt(self.width)) or y >= @as(f32, @floatFromInt(self.height))) return 0;
         return values[@as(usize, @intFromFloat(y)) * self.width + @as(usize, @intFromFloat(x))];
     }
 };
+
+/// `at` in a window from `from` on, `count` wide, held to it at those of its
+/// ends that are the picture's, which is `whole` wide.
+fn within(at: f32, from: usize, count: usize, whole: usize) f32 {
+    const low = if (from == 0) @max(at, 0) else at;
+    return if (from + count == whole) @min(low, @as(f32, @floatFromInt(count)) - 1) else low;
+}
+
+test "a shadow goes on past the edge of the picture, and not past its window" {
+    const small: Small = .{ .width = 20, .height = 10, .ss = 1, .scale = 1 };
+    const values: [100]f32 = @splat(1);
+    // At the top left corner of the picture.
+    const corner: Window = .{ .x = 0, .y = 0, .width = 10, .height = 10 };
+    try std.testing.expectEqual(@as(f32, 1), corner.at(&values, small, 0, 0, 3, 5));
+    try std.testing.expectEqual(@as(f32, 1), corner.at(&values, small, 5, 9, 0, -3));
+    try std.testing.expectEqual(@as(f32, 0), corner.at(&values, small, 12, 5, 0, 0));
+    // In its middle.
+    const inner: Window = .{ .x = 5, .y = 0, .width = 10, .height = 10 };
+    try std.testing.expectEqual(@as(f32, 0), inner.at(&values, small, 5, 5, 3, 0));
+    try std.testing.expectEqual(@as(f32, 1), inner.at(&values, small, 9, 5, 3, 0));
+}
 
 /// The edges of every body and the shadows between them, into `shade`; and
 /// the frost along the edges into `white`, unless it is empty.
