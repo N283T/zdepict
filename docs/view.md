@@ -238,10 +238,11 @@ zdepict 4hhb.cif.gz --scale 6 --trim --width 4000 --height 4000 -o 4hhb.png
 - `--trim` leaves a margin of `--trim-margin` pixels (default 20).
   `--trim-margin 0` ends the picture where the balls, sticks and spheres
   of its atoms end, and about 2 A past a ribbon, a tube or a surface, with
-  room for the ink and the drop shadow; with `--keep-frame`, `--camera`,
-  `--center-on` or `--pan` about 2 A past the atoms too. With
-  `--trim` the scale is fitted with `--trim-margin` in place of the usual
-  20 pixels.
+  room for the ink and the drop shadow; with `--keep-frame` about 2 A past
+  the atoms too. With `--camera`, `--center-on` or `--pan` it is the picture
+  they give, cut to the box round all that is drawn: what the picture cuts
+  off stays cut. With `--trim` the scale is fitted with `--trim-margin` in
+  place of the usual 20 pixels.
 
 </details>
 

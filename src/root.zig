@@ -1769,12 +1769,20 @@ fn roomOf(options: Options, look: style.Look, cell: f32) [2]f32 {
 /// `options` with the width and height that `trim` asks for: those of
 /// what is drawn at the picture's scale, with its margin, and never more
 /// than the ones given. Without `trim` they are returned as they are.
-pub fn sized(loaded: *const Loaded, options: Options) Options {
+pub fn sized(loaded: *const Loaded, given: Options) Options {
+    if (!given.trim) return given;
+    const options = centered(std.heap.page_allocator, loaded, given) catch given;
     const trimmed = trimmedOf(loaded, options) orelse return options;
     var out = options;
     out.margin = options.trim_margin orelse marginOf(options);
     out.width = @min(options.width, trimmed.width);
     out.height = @min(options.height, trimmed.height);
+    if (trimmed.cropped) |cropped| {
+        out.width = cropped.width;
+        out.height = cropped.height;
+        out.center = cropped.middle;
+        out.pan = .{ 0, 0 };
+    }
     // Keep the scale found for the larger picture, and its lines. The
     // zoom is in that scale already.
     out.scale = trimmed.scale;
@@ -1793,20 +1801,28 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
 }
 
 /// Whether `trim` cuts closely to the atoms: where the frame is that of what
-/// is drawn, and in the middle of the picture. Elsewhere the room around it
-/// is what keeps the picture from being cut.
+/// is drawn.
 fn snugOf(options: Options) bool {
-    if (!options.trim or options.keep_frame or options.camera != null or options.center != null or options.center_on.len > 0) return false;
-    return options.pan[0] == 0 and options.pan[1] == 0;
+    return options.trim and !options.keep_frame;
 }
 
 /// The size, in pixels, of what `trim` makes of `options`, before the
 /// width and height given cut it down; `null` without `trim`.
-pub const Trimmed = struct { width: u32, height: u32, scale: f32, look: style.Look };
+pub const Trimmed = struct {
+    width: u32,
+    height: u32,
+    scale: f32,
+    look: style.Look,
+    /// Where the options say what lies in the middle of the picture, or move
+    /// it (`center`, `camera`, `pan`): the part of that picture that is
+    /// left, and what is in the middle of it, in the structure's
+    /// coordinates.
+    cropped: ?struct { width: u32, height: u32, middle: vec.Vec3 } = null,
+};
 
 pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
     if (!given.trim) return null;
-    var options = given;
+    var options = centered(std.heap.page_allocator, loaded, given) catch given;
     options.margin = given.trim_margin orelse marginOf(given);
     const view = turned(loaded.view, turnOf(options));
     const is_compound = loaded.subject == .compound;
@@ -1828,12 +1844,94 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
     // A picture fitted to its width comes out as wide as that, give or take
     // the rounding of floats, which must not make it a pixel wider.
     const slack = 0.01;
-    return .{
-        .width = @max(@as(u32, @intFromFloat(@min(@ceil(wide - slack), 1e9))), 1),
-        .height = @max(@as(u32, @intFromFloat(@min(@ceil(high - slack), 1e9))), 1),
-        .scale = placed.scale,
-        .look = look,
+    const whole = struct {
+        fn f(pixels: f32) u32 {
+            return @max(@as(u32, @intFromFloat(@min(@ceil(pixels - slack), 1e9))), 1);
+        }
+    }.f;
+    var out: Trimmed = .{ .width = whole(wide), .height = whole(high), .scale = placed.scale, .look = look };
+    const moved = options.pan[0] != 0 or options.pan[1] != 0;
+    if (options.center == null and options.camera == null and !moved) return out;
+
+    // The picture as it is without `trim`, less what is empty of it.
+    const pad = room[0] + room[1] * wide;
+    const size = [2]f32{ @floatFromInt(options.width), @floatFromInt(options.height) };
+    const from = [2]f32{ placed.origin_x + box.min[0] * placed.scale - pad, placed.origin_y - box.max[1] * placed.scale - pad };
+    const to = [2]f32{ placed.origin_x + box.max[0] * placed.scale + pad, placed.origin_y - box.min[1] * placed.scale + pad };
+    var left: [2]f32 = undefined;
+    var middle: [2]f32 = undefined;
+    var needs: [2]f32 = undefined;
+    for (0..2) |k| {
+        const a = @max(from[k], 0);
+        const b = @min(to[k], size[k]);
+        // Nothing of it is in the picture: there is nothing to cut it to.
+        if (b - a <= 2 * pad) return null;
+        left[k] = b - a;
+        middle[k] = 0.5 * (a + b);
+        // As large as would hold it all with the same point in the middle,
+        // or moved as far.
+        const at = 0.5 + options.pan[k];
+        const still = at * size[k];
+        needs[k] = if (at > 0 and at < 1) @max((still - from[k]) / at, (to[k] - still) / (1 - at)) else to[k] - from[k];
+    }
+    // A fitted scale would grow with the picture, so no size is said for it.
+    const fixed = options.scale != null or options.camera != null;
+    out.width = whole(if (fixed) needs[0] else left[0]);
+    out.height = whole(if (fixed) needs[1] else left[1]);
+    const x = (middle[0] - placed.origin_x) / placed.scale;
+    const y = (placed.origin_y - middle[1]) / placed.scale;
+    const across = vec.add(vec.scale(view.rotation[0], x), vec.scale(view.rotation[1], y));
+    out.cropped = .{
+        .width = @min(whole(left[0]), options.width),
+        .height = @min(whole(left[1]), options.height),
+        .middle = vec.add(view.center, across),
     };
+    return out;
+}
+
+test "a trimmed picture of a camera is the camera's picture without what is empty" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const base: Options = .{ .width = 420, .height = 360, .shadow = false, .outline = 0, .colors = 0, .supersample = 1, .trim_margin = 7 };
+    var all: [4]Options = @splat(base);
+    all[0].camera = .{ .center = .{ -6, 5, 1 }, .rotation = vec.identity, .scale = 9 };
+    all[1].pan = .{ 0.2, -0.1 };
+    all[1].scale = 9;
+    all[2].center = .{ 5, 1, 0 };
+    all[2].scale = 9;
+    // Nearer than all of it fits.
+    all[3].camera = .{ .center = .{ -2, 1, 0 }, .rotation = vec.identity, .scale = 60 };
+    for (all, 0..) |given, i| {
+        errdefer std.debug.print("case {d}\n", .{i});
+        var options = given;
+        // Without `trim` the margin is the picture's own, for a fitted scale.
+        options.margin = 7;
+        var usual = try rasterize(gpa, &loaded, options);
+        defer usual.deinit(gpa);
+        options.trim = true;
+        const fitted = sized(&loaded, options);
+        var trimmed = try rasterize(gpa, &loaded, fitted);
+        defer trimmed.deinit(gpa);
+        try std.testing.expectApproxEqRel(usual.scale, trimmed.scale, 1e-4);
+        const before = usual.body orelse return error.NothingDrawn;
+        const after = trimmed.body orelse return error.NothingDrawn;
+        // As much of it is there, and where all of it is, no more round it
+        // than the room of a ribbon.
+        for (0..2) |k| {
+            const was: f32 = @floatFromInt(before[k + 2] - before[k]);
+            const is: f32 = @floatFromInt(after[k + 2] - after[k]);
+            try std.testing.expectApproxEqAbs(was, is, 2);
+            const sides = [2]f32{ @floatFromInt(after[k]), @floatFromInt((if (k == 0) trimmed.width else trimmed.height) - after[k + 2]) };
+            if (i < 3) for (sides) |empty| try std.testing.expect(empty <= 9 + 2.1 * trimmed.scale);
+        }
+        if (i < 3) try std.testing.expect(trimmed.width < usual.width and trimmed.height < usual.height);
+    }
+    // One that shows nothing stays as large as it is.
+    var away = base;
+    away.trim = true;
+    away.camera = .{ .center = .{ 500, 0, 0 }, .rotation = vec.identity, .scale = 9 };
+    try std.testing.expectEqual(@as(u32, 420), sized(&loaded, away).width);
 }
 
 /// Pixels per Angstrom of the picture `options` draw of `loaded`, without
