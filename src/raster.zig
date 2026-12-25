@@ -23,6 +23,39 @@ pub const background: u32 = 0;
 /// the chain drawn there (`Target.chain_tags`), 0 for none.
 pub const fine_tag: u8 = 0x80;
 
+/// What a picture is made of, as one would take it apart: its chains, and
+/// its ligands by name and chain.
+pub const Parts = struct {
+    /// Holds the names and the two tables below.
+    names: std.heap.ArenaAllocator,
+    /// The name of each part; part k is the entry before the kth.
+    list: []const Name = &.{},
+    /// The part of a polymer chain by its ordinal, and that of a ligand by
+    /// its residue's.
+    chains: []const u16 = &.{},
+    groups: []const u16 = &.{},
+    /// The part of each pixel, from 1; 0 for one of none.
+    of: []u16,
+    /// That of what is drawn next.
+    now: u16 = 0,
+
+    pub const Name = struct {
+        /// Unique, and fit to be an id in an SVG: `chain-A`.
+        id: []const u8,
+        /// For people: `Chain A`.
+        title: []const u8,
+    };
+
+    fn deinit(self: *Parts, gpa: Allocator) void {
+        self.names.deinit();
+        gpa.free(self.of);
+    }
+
+    fn ofChain(self: *const Parts, ordinal: usize) u16 {
+        return if (ordinal < self.chains.len) self.chains[ordinal] else 0;
+    }
+};
+
 pub const Target = struct {
     width: usize,
     height: usize,
@@ -52,6 +85,8 @@ pub const Target = struct {
     /// one, as those of a surface are: each pixel then takes the class of
     /// its own id's chain, where a triangle spans two chains.
     ids_are_chains: bool = false,
+    /// The part each pixel is of, where these are kept (`keepParts`).
+    parts: ?Parts = null,
 
     pub fn init(gpa: Allocator, width: usize, height: usize) Allocator.Error!Target {
         const n = std.math.mul(usize, width, height) catch return error.OutOfMemory;
@@ -99,6 +134,7 @@ pub const Target = struct {
         gpa.free(self.albedo);
         gpa.free(self.id);
         gpa.free(self.tags);
+        if (self.parts) |*parts| parts.deinit(gpa);
     }
 
     /// Keeps a tag for each pixel from now on (see `tags`).
@@ -106,6 +142,14 @@ pub const Target = struct {
         if (self.tags.len > 0 or self.record != null) return;
         self.tags = try gpa.alloc(u8, self.id.len);
         @memset(self.tags, 0);
+    }
+
+    /// Keeps the part of each pixel from now on (see `parts`).
+    pub fn keepParts(self: *Target, gpa: Allocator) Allocator.Error!void {
+        if (self.parts != null or self.record != null) return;
+        const of = try gpa.alloc(u16, self.id.len);
+        @memset(of, 0);
+        self.parts = .{ .names = .init(gpa), .of = of };
     }
 
     /// The class of the chain with this ordinal (`chain_tags`).
@@ -117,6 +161,15 @@ pub const Target = struct {
     /// ordinal, and as fine geometry or not.
     pub fn setChain(self: *Target, ordinal: usize, fine: bool) void {
         self.tag = self.chainTag(ordinal) | (if (fine) fine_tag else 0);
+        if (self.parts) |*parts| parts.now = parts.ofChain(ordinal);
+    }
+
+    /// As `setChain`, for an atom that may be of a ligand.
+    pub fn setAtom(self: *Target, atom: anytype, fine: bool) void {
+        self.setChain(atom.chain, fine);
+        if (self.parts) |*parts| {
+            if (atom.hetero and atom.group < parts.groups.len) parts.now = parts.groups[atom.group];
+        }
     }
 
     /// The tag of a pixel drawn with object id `id`.
@@ -142,6 +195,7 @@ pub const Target = struct {
             self.albedo[i] = other.albedo[i];
             self.id[i] = id;
             if (self.tags.len > 0) self.tags[i] = if (other.tags.len > 0) other.tags[i] else 0;
+            if (self.parts) |*parts| parts.of[i] = if (other.parts) |*given| given.of[i] else 0;
         }
     }
 
@@ -193,6 +247,7 @@ pub const Target = struct {
                 self.albedo[i] = rgb;
                 self.id[i] = id;
                 if (self.tags.len > 0) self.tags[i] = self.tag;
+                if (self.parts) |*parts| parts.of[i] = parts.now;
             }
         }
     }
@@ -272,9 +327,11 @@ pub const Target = struct {
                     self.albedo[i] = colors[nearest];
                     self.id[i] = ids[nearest];
                     if (tagging) self.tags[i] = self.tagOf(ids[nearest]);
+                    if (self.parts) |*parts| parts.of[i] = if (self.ids_are_chains) parts.ofChain(ids[nearest] -| 1) else parts.now;
                     continue;
                 }
                 if (tagging) self.tags[i] = self.tagOf(id);
+                if (self.parts) |*parts| parts.of[i] = if (self.ids_are_chains) parts.ofChain(id -| 1) else parts.now;
                 if (plain) {
                     self.albedo[i] = colors[0];
                 } else {

@@ -572,6 +572,11 @@ pub fn draw(
         target.chain_tags = classes;
     }
 
+    if (target.parts) |*parts| try nameParts(parts, s, options.chain_ids);
+    defer if (target.parts) |*parts| {
+        parts.now = 0;
+    };
+
     for (std.enums.values(style.Style)) |pass| {
         if (!passes.has(pass)) continue;
         if (only.len > 0 and !pass.atomic()) continue;
@@ -692,7 +697,7 @@ pub fn draw(
                     // asked for as sticks or not at all.
                     if (atom.hetero and (chosen != .atoms or options.ligands == .sticks or options.ligands == .none)) continue;
                     const polymer = !atom.hetero and chain_index != null;
-                    target.setChain(atom.chain, chosen != .atoms);
+                    target.setAtom(atom, chosen != .atoms);
                     target.sphere(
                         view.apply(atom.pos),
                         switch (chosen) {
@@ -714,7 +719,7 @@ pub fn draw(
                         const from = view.apply(s.atoms[bond.a].pos);
                         const to = view.apply(s.atoms[bond.b].pos);
                         const id = s.atoms[bond.a].chain + 1;
-                        target.setChain(s.atoms[bond.a].chain, true);
+                        target.setAtom(s.atoms[bond.a], true);
                         if (std.mem.eql(u8, &colors[bond.a], &colors[bond.b])) {
                             cylinder(target, from, to, radius, sides, colors[bond.a], id);
                         } else {
@@ -759,9 +764,9 @@ pub fn draw(
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
                     const mid = vec.lerp(from, to, 0.5);
-                    target.setChain(a.chain, true);
+                    target.setAtom(a, true);
                     halfBond(target, from, mid, radius, sides.of(scheme, s, bond.a), hetero_id_base + a.group);
-                    target.setChain(c.chain, true);
+                    target.setAtom(c, true);
                     halfBond(target, to, mid, radius, sides.of(scheme, s, bond.b), hetero_id_base + c.group);
                 }
             }
@@ -773,7 +778,7 @@ pub fn draw(
                 const on_trace = for ([_][]const u8{ "CA", "P", "C4'" }) |name| {
                     if (atom.name_key == structure.nameKey(name)) break true;
                 } else false;
-                target.setChain(atom.chain, true);
+                target.setAtom(atom, true);
                 target.sphere(
                     anchors.place(s, view, index),
                     if (on_trace) 0.24 else 0.45,
@@ -789,11 +794,82 @@ pub fn draw(
             // bond's stick, so that a thicker stick is not a chain of balls.
             const ball: f32 = if (options.ligands == .sticks) ligand_stick_radius else 0.45;
             const radius = options.heteroScale(atom) * if (spheres) style.vdwRadius(atom.element) else if (lone) loneRadius(atom) else ball;
-            target.setChain(atom.chain, !spheres);
+            target.setAtom(atom, !spheres);
             target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);
         }
     }
     return .{ .style = chosen };
+}
+
+/// Names the parts of `s` (`raster.Parts`): `chain-A`, `HEM-A` for the haems
+/// of chain A and `water` for every water, each with `-2` and on for the
+/// second and later copies of an assembly.
+fn nameParts(parts: *raster.Parts, s: *const structure.Structure, which: structure.ChainIds) Allocator.Error!void {
+    const arena = parts.names.allocator();
+    var index: std.StringArrayHashMapUnmanaged([]const u8) = .empty;
+    const Kind = union(enum) { chain, water, ligand: u32 };
+    const numberOf = struct {
+        fn f(a: Allocator, known: *std.StringArrayHashMapUnmanaged([]const u8), of: *const structure.Structure, ids: structure.ChainIds, ordinal: u32, kind: Kind) Allocator.Error!u16 {
+            const chain = of.chainId(ordinal, ids);
+            const copy = of.copyOf(ordinal);
+            const comp = switch (kind) {
+                .ligand => |key| if (of.componentId(key).len > 0) of.componentId(key) else "ligand",
+                else => "",
+            };
+            const name = switch (kind) {
+                .chain => try std.fmt.allocPrint(a, "chain-{s}", .{chain}),
+                .water => try a.dupe(u8, "water"),
+                // An id does not begin with a digit.
+                .ligand => try std.fmt.allocPrint(a, "{s}{s}-{s}", .{ if (std.ascii.isDigit(comp[0])) "_" else "", comp, chain }),
+            };
+            // What an id in an SVG can hold.
+            for (name) |*c| if (!std.ascii.isAlphanumeric(c.*) and c.* != '-') {
+                c.* = '_';
+            };
+            const id = if (copy > 1) try std.fmt.allocPrint(a, "{s}-{d}", .{ name, copy }) else name;
+            const entry = try known.getOrPut(a, id);
+            if (!entry.found_existing) {
+                var title: std.Io.Writer.Allocating = .init(a);
+                const w = &title.writer;
+                (switch (kind) {
+                    .chain => w.print("Chain {s}", .{chain}),
+                    .water => w.writeAll("Water"),
+                    .ligand => |key| blk: {
+                        const long = of.componentName(key);
+                        break :blk if (long.len > 0) w.print("{s} of chain {s}: {s}", .{ comp, chain, long }) else w.print("{s} of chain {s}", .{ comp, chain });
+                    },
+                }) catch return error.OutOfMemory;
+                if (copy > 1) w.print(" (copy {d})", .{copy}) catch return error.OutOfMemory;
+                entry.value_ptr.* = title.written();
+            }
+            return std.math.cast(u16, entry.index + 1) orelse 0;
+        }
+    }.f;
+    var chain_count: usize = 0;
+    var group_count: usize = 0;
+    for (s.atoms) |atom| {
+        chain_count = @max(chain_count, atom.chain + 1);
+        if (atom.hetero) group_count = @max(group_count, atom.group + 1);
+    }
+    for (s.chains) |chain| chain_count = @max(chain_count, chain.ordinal + 1);
+    const chains = try arena.alloc(u16, chain_count);
+    const groups = try arena.alloc(u16, group_count);
+    @memset(chains, 0);
+    @memset(groups, 0);
+    for (s.chains) |chain| chains[chain.ordinal] = try numberOf(arena, &index, s, which, chain.ordinal, .chain);
+    for (s.atoms) |atom| {
+        if (!atom.hetero) {
+            // A polymer that could not be traced has no chain of its own.
+            if (chains[atom.chain] == 0) chains[atom.chain] = try numberOf(arena, &index, s, which, atom.chain, .chain);
+        } else if (groups[atom.group] == 0) {
+            groups[atom.group] = try numberOf(arena, &index, s, which, atom.chain, if (structure.isWater(atom)) .water else .{ .ligand = atom.comp_key });
+        }
+    }
+    const list = try arena.alloc(raster.Parts.Name, index.count());
+    for (list, index.keys(), index.values()) |*one, id, title| one.* = .{ .id = id, .title = title };
+    parts.chains = chains;
+    parts.groups = groups;
+    parts.list = list;
 }
 
 pub const Box = struct { min: [2]f32, max: [2]f32 };

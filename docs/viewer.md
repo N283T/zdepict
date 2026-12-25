@@ -82,7 +82,8 @@ show.
   browser can write one.
 - **SVG**: a vector drawing from the same direction, fitted to the whole
   structure, with the look, the light and the shadows of the picture as
-  shapes ([PNG or SVG](cli.md#png-or-svg)).
+  shapes ([PNG or SVG](cli.md#png-or-svg)). Groups gathers them by what
+  they are, or by chain and ligand to recolour or move one alone.
 - **GIF** and **MP4**: the trajectory (from a first to a last frame, by a
   step), a full turn, or a rock of 15 to 90 degrees to either side; a
   turn or rock takes one to eight seconds. The longer side is 480, 720 or

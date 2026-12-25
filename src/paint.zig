@@ -830,6 +830,9 @@ pub const Screen = struct {
     /// Whether the dots have a colour of their own.
     own: bool,
     tones: []f32,
+    /// Where in the picture `target` starts, in samples, if it is cut out of
+    /// one.
+    from: [2]usize = .{ 0, 0 },
 
     pub fn of(gpa: Allocator, target: *const Target, contact: *const Contact, options: Options) Allocator.Error!Screen {
         const w = target.width;
@@ -869,8 +872,8 @@ pub const Screen = struct {
     /// The sample under the point (`u`, `v`) of the screen, or `null` where
     /// that is off the picture or nothing is drawn.
     pub fn under(self: *const Screen, u: f32, v: f32) ?usize {
-        const x = @round(u * self.cos + v * self.sin);
-        const y = @round(u * self.sin - v * self.cos);
+        const x = @round(u * self.cos + v * self.sin) - @as(f32, @floatFromInt(self.from[0]));
+        const y = @round(u * self.sin - v * self.cos) - @as(f32, @floatFromInt(self.from[1]));
         if (!(x >= 0 and y >= 0 and x < @as(f32, @floatFromInt(self.target.width)) and y < @as(f32, @floatFromInt(self.target.height)))) return null;
         const at = @as(usize, @intFromFloat(y)) * self.target.width + @as(usize, @intFromFloat(x));
         return if (self.target.id[at] != raster.background) at else null;

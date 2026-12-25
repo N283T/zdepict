@@ -38,7 +38,9 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
    them). What a look is made of (`Tones`, `Paints`, `Screen`, `Engraving`)
    is in `src/paint.zig`, for both painters. For `--svg plain`, `src/scene.zig` makes flat primitives
    and `src/svg.zig` paints them far to near, merging primitives that
-   continue each other.
+   continue each other. With
+   `--svg chains` the target also keeps which chain or ligand each sample is of
+   (`raster.Parts`), and each is traced by itself on its own piece of the picture.
 7. The viewer is `src/wasm.zig` (the renderer's WebAssembly exports) and
    `src/viewer/viewer.html`, put together by `src/html.zig`. The page runs
    the renderer in a worker. While the view moves it draws the geometry the

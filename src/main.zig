@@ -103,8 +103,9 @@ pub const usage =
     \\                          widen with the picture (--scale-lines), so
     \\                          that it prints alike at any resolution
     \\      --svg <kind>        How an SVG is drawn: shaded, with the light,
-    \\                          shadows and lines of a PNG as shapes, or
-    \\                          plain, flat shapes in a smaller file
+    \\                          shadows and lines of a PNG as shapes; chains,
+    \\                          the same with a named group for each chain and
+    \\                          ligand; or plain, flat shapes in a smaller file
     \\                          (default: shaded; the looks silhouette,
     \\                          cutout and ascii have a drawing of their own)
     \\      --background <hex>  Background colour such as '#ffffff', or
