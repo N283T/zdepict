@@ -171,6 +171,8 @@ pub const Args = struct {
     style_hidden: bool = false,
     /// Lights by name, under those given one by one.
     lighting: ?zdepict.light.Named = null,
+    /// Whether --background was given, be it `none`.
+    background_given: bool = false,
     /// `--upright-end` was given: it implies `--upright`, unless
     /// `--upright-axis` is given, which it then turns (see `settle`).
     upright_end: bool = false,
@@ -301,7 +303,7 @@ fn takes(name: []const u8) ?[]const u8 {
     if (eql(u8, name, "--ramp")) return "2 to 32 colours, such as '#ffe98a,#d8280c'";
     if (eql(u8, name, "--strand-colors")) return "colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'";
     if (eql(u8, name, "--bend")) return "ring, an angle of up to 360 degrees, or two or more points such as '0,0 50,20 100,0'; with '#2=' before it, for the second structure";
-    if (eql(u8, name, "--lighting")) return "dusk";
+    if (eql(u8, name, "--lighting")) return "dusk or candle";
     if (eql(u8, name, "--light") or eql(u8, name, "--second-light")) return "where the light comes from: x,y,z (right, up, toward the reader), or left or right, top or bottom, front or back, joined as in top-left";
     if (eql(u8, name, "--second-light-strength")) return "a number from 0 to 1";
     if (eql(u8, name, "--move")) return "the number of a structure and Angstroms along x, y and z, such as '#2=40,0,0'";
@@ -526,6 +528,7 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--letter-style")) {
         args.letter_bold = if (eql(u8, value, "bold")) true else if (eql(u8, value, "plain")) false else return false;
     } else if (eql(u8, name, "--background")) {
+        args.background_given = true;
         if (eql(u8, value, "none")) {
             o.background = null;
             o.transparent = true;
@@ -1174,7 +1177,10 @@ pub fn settle(args: *Args) bool {
     if (args.upright_end) {
         if (o.upright_axis != null and !o.upright) o.axis_end = o.stand.thick_up else o.upright = true;
     }
-    if (args.lighting) |named| o.draw.lighting = o.draw.lighting.over(named.options());
+    if (args.lighting) |named| {
+        o.draw.lighting = o.draw.lighting.over(named.options());
+        if (!args.background_given) o.background = named.background();
+    }
     if (!args.style_hidden) return true;
     if (args.chain_style_count == max_chain_colors) return false;
     args.chain_styles[args.chain_style_count] = .{ .asym = "*", .style = null, .ligands = true };

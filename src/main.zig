@@ -669,7 +669,9 @@ pub const usage =
     \\      --second-light-strength <0-1>
     \\                          How far it lights the shade (default: 0.6)
     \\      --lighting <name>   Lights that go together: dusk is a warm light
-    \\                          and a blue shade; any of the options above
+    \\                          and a blue shade; candle a warm light from
+    \\                          below and a little blue from above, on a
+    \\                          dark background. Any of the options above
     \\                          is over it. Best in the soft and toon looks
     \\      --saturation <0-5>  Strength of the colours: 1 is the look's own.
     \\                          sketch, hatch and chalk keep more of the
@@ -2819,7 +2821,7 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--pixel-colors", "#fff,red", "invalid value for --pixel-colors: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--over-style", "surface", "invalid value for --over-style: surface" },
         .{ "--ramp-range", "9,3", "invalid value for --ramp-range: 9,3; it takes a low and a higher number, such as 10,60" },
-        .{ "--lighting", "noon", "invalid value for --lighting: noon; it takes dusk" },
+        .{ "--lighting", "noon", "invalid value for --lighting: noon; it takes dusk or candle" },
         .{ "--light", "up", "invalid value for --light: up; it takes where the light comes from: x,y,z (right, up, toward the reader), or left or right, top or bottom, front or back, joined as in top-left" },
         .{ "--second-light-strength", "2", "invalid value for --second-light-strength: 2; it takes a number from 0 to 1" },
         .{ "--shade-color", "blue", "invalid value for --shade-color: blue; 'blue' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
@@ -2839,6 +2841,26 @@ test "a number out of range is refused with the range, as the help gives it" {
         }
     }
     try std.testing.expect(some > 20);
+}
+
+test "lights by name are under the options given, and a candle has its own background" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const cases = [_]struct { []const []const u8, ?zdepict.style.Rgb }{
+        .{ &.{ "--lighting", "candle" }, zdepict.light.Named.candle.background() },
+        .{ &.{ "--background", "#ffffff", "--lighting", "candle" }, .{ 255, 255, 255 } },
+        .{ &.{ "--lighting", "candle", "--background", "none" }, null },
+        .{ &.{ "--lighting", "dusk" }, null },
+    };
+    for (cases) |case| {
+        var args: Args = .{ .help = usage };
+        try std.testing.expectEqual(cli.Parsed.go, try cli.parse(&args, arena.allocator(), case[0]));
+        try std.testing.expectEqual(case[1], args.options.background);
+        try std.testing.expect(args.options.draw.lighting.color != null);
+    }
+    var args: Args = .{ .help = usage };
+    _ = try cli.parse(&args, arena.allocator(), &.{ "--light-color", "#010203", "--lighting", "dusk" });
+    try std.testing.expectEqual(zdepict.style.Rgb{ 1, 2, 3 }, args.options.draw.lighting.color.?);
 }
 
 test "a style is given to a selection after its last equals sign, and a later one is over an earlier one" {

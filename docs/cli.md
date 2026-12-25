@@ -667,7 +667,9 @@ PNG, and an SVG that is shaded:
       --second-light-strength <0-1>
                           How far it lights the shade (default: 0.6)
       --lighting <name>   Lights that go together: dusk is a warm light
-                          and a blue shade; any of the options above
+                          and a blue shade; candle a warm light from
+                          below and a little blue from above, on a
+                          dark background. Any of the options above
                           is over it. Best in the soft and toon looks
       --saturation <0-5>  Strength of the colours: 1 is the look's own.
                           sketch, hatch and chalk keep more of the
