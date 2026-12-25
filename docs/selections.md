@@ -14,7 +14,7 @@ A selection is written much as in ChimeraX:
 | `:52A`, `:100-100C` | the same with insertion codes; `:52` is 52, 52A and the rest |
 | `:HEM`, `:ALA,GLY` | residues by component id |
 | `@CA`, `@N,CA,C` | atoms by name |
-| `@O*`, `:?A?` | names with wildcards: `*` any letters, `?` one |
+| `@O*`, `:?A?`, `/S*` | names with wildcards: `*` any letters, `?` one |
 | `element O`, `elem FE,ZN` | atoms by element |
 | `#2/A:10-20@CA` | any of these together, in this order, each narrowing the one before |
 | `all`, `protein`, `nucleic`, `polymer` | |
@@ -63,8 +63,9 @@ interfaces and a ligand with its site.
   `auth_asym_id`, so `/A:HEM` is chain A's haem by either ids, and `/A &
   protein` is the chain alone. A ligand's own `label_asym_id` (`/E`) names
   it alone.
-- Wildcards work in atom and residue names alike, and `*` matches none
-  too. Names match whole and ignore letter case: `@O*` is `O`, `OG`,
+- Wildcards work in atom, residue and chain names alike, and `*` matches none
+  too. Names match whole and ignore letter case, but for chain ids,
+  where `A` and `a` are two chains: `@O*` is `O`, `OG`,
   `OD1`, `O1A`; `:H?M` any three-letter name from H to M. `element O` (or
   `elem O`) names atoms by element, which a ligand with oxygens named
   `O1`, `O2A` and `OXT` needs: `:HEM & element FE` is the iron of each
@@ -181,6 +182,11 @@ a usage error (exit status 2).
   hydrophobic (orange).
 - The colour error's message names the value, such as `#1bc50000`.
 - `--chain-color` is over any colouring; `*` is every chain not named.
+- Chain ids take wildcards there too: `'S*=#f0a21a,S*B=#ffd45e'` colours
+  the chains S1A, S1B, S2A and so on in two colours. A chain's own id is
+  over a pattern that fits it, a pattern over `*`, and of two patterns that
+  fit the later counts. Letter case matters. `--chain-style`, `--solid`
+  and `--hatch-angle` read chain ids the same way.
 - `--ligand-color` colours all of a ligand's atoms, over `--ligand-carbon`
   and the element colours (letter case does not matter); `--paint` is over
   it. It applies to every style and to SVG.

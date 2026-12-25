@@ -2702,8 +2702,8 @@ function sayView(what) {
   say(`${what}. The view: rotate ${turnedBy().join(",")} · zoom ${Math.round(zoom * 1000) / 1000} · pan ${pan.map(value => Math.round(value * 1000) / 1000).join(",")}`);
 }
 // The commands of the view, of single chains, and those that tell.
-// How a selection names the chains that a chain's setting does: A, A#2 or
-// *#2.
+// How a selection names the chains that a chain's setting does: A, A#2, S*
+// or *#2.
 function chainSelection(id) {
   const at = id.indexOf("#"), name = at < 0 ? id : id.slice(0, at);
   return (at < 0 ? "" : id.slice(at)) + (name === "*" ? "" : "/" + name);
@@ -3854,6 +3854,22 @@ function labelFound(found) {
   say(`Labelled ${selection}. label ${selection} = <text> says something else; Delete takes it off.`);
 }
 
+// What `map`, the colours or the styles of chains, gives the chain `id`:
+// the entry that names it closest, as chainMatch in style.zig has it.
+function forChain(map, id) {
+  const [chain, copy = "1"] = id.split("#");
+  const wild = name => new RegExp("^" + name.replace(/[^*?]/g, one => "\\u{" + one.codePointAt(0).toString(16) + "}").replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "su");
+  let best, closest = -1;
+  for (const [given, what] of map) {
+    const [name, of] = given.split("#");
+    if (of != null && of !== copy) continue;
+    const pattern = /[*?]/.test(name);
+    const how = name === chain ? 5 : name === "*" ? (of ? 1 : 0) : pattern && wild(name).test(chain) ? 3 : -1;
+    const rank = how < 0 ? how : how < 3 ? how : how + (of ? 1 : 0);
+    if (rank > closest || (rank === closest && pattern && rank > 1)) { best = what; closest = rank; }
+  }
+  return best;
+}
 function showChains() {
   const rows = document.getElementById("chainRows");
   rows.textContent = "";
@@ -3862,7 +3878,7 @@ function showChains() {
   if (all != null) document.getElementById("allChains").value = "#" + hex6(all);
   for (const chain of chains) {
     const row = document.createElement("div");
-    const own = tints.has(chain.id), every = tints.get("*#" + chain.model) ?? all;
+    const own = tints.has(chain.id), every = forChain(tints, chain.id);
     row.className = own ? "row own" : "row";
     const input = document.createElement("input");
     input.type = "color";

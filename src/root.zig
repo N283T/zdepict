@@ -807,7 +807,7 @@ pub const ChainReach = enum {
     any,
 };
 
-/// Whether `name`, a chain as an option names it (`A`, `A#2`, `*#2`),
+/// Whether `name`, a chain as an option names it (`A`, `A#2`, `*#2`, `S*`),
 /// names none of `loaded`. A lone `*` names whatever there is; a chemical
 /// component has no chain.
 pub fn namesNoChain(loaded: *const Loaded, name: []const u8, ids: structure.ChainIds, reach: ChainReach) bool {
@@ -817,14 +817,14 @@ pub fn namesNoChain(loaded: *const Loaded, name: []const u8, ids: structure.Chai
     };
     if (std.mem.eql(u8, name, "*")) return false;
     for (model.chains) |chain| {
-        if (style.chainMatch(name, chain.id(ids), model.copyOf(chain.ordinal)) > 0) return false;
+        if (style.chainMatch(name, chain.id(ids), model.copyOf(chain.ordinal)) != .none) return false;
     }
     if (reach == .polymer) return true;
     var last: ?u32 = null;
     for (model.atoms) |atom| {
         if (last == atom.chain) continue;
         last = atom.chain;
-        if (style.chainMatch(name, model.chainId(atom.chain, ids), model.copyOf(atom.chain)) > 0) return false;
+        if (style.chainMatch(name, model.chainId(atom.chain, ids), model.copyOf(atom.chain)) != .none) return false;
     }
     return true;
 }
@@ -2038,7 +2038,7 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
         const copy = model.copyOf(chain.ordinal);
         const own = options.draw.chainStyle(plain, copy, chosen);
         const kept_solid = for (options.solid) |one| {
-            if (style.chainMatch(one, plain, copy) > 0) break true;
+            if (style.chainMatch(one, plain, copy) != .none) break true;
         } else false;
         // In an assembly each copy of a chain is named apart.
         const id = if (copied) try std.fmt.allocPrint(arena, "{s}#{d}", .{ plain, copy }) else plain;
