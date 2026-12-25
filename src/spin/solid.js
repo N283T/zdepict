@@ -56,6 +56,8 @@ globalThis.zdepictSolid = (() => {
   // before there are more than these, one that is out of sight is let go.
   const MOST = 6;
   const live = [];
+  // How long, in milliseconds, one keeps up before it is drawn finer again.
+  const SOON = 5000;
 
   // Draws the file `bytes` on a canvas in `el`: `show(degrees)`, `rest()`
   // when it goes out of sight, and `gone()` when it is not to draw again.
@@ -69,6 +71,10 @@ globalThis.zdepictSolid = (() => {
     // picture, and how many of the last ones took it too long. Then it is
     // given less to do: fewer samples, then fewer pixels.
     let fence = null, drawnAt = 0, late = false, drawn = 0, slow = 0, level = 0;
+    // Once it has kept up for `patience` milliseconds since `changed` it is
+    // given more again, a level at a time: what held it up may be over. Where
+    // that soon proves too much, the next try waits twice as long.
+    let changed = 0, raised = 0, patience = SOON;
 
     const release = () => {
       const lose = g && g.gl.getExtension("WEBGL_lose_context");
@@ -100,6 +106,22 @@ globalThis.zdepictSolid = (() => {
       live.push(me);
       return true;
     };
+    // After each 30 pictures, `slow` of them late.
+    const pace = (now) => {
+      // Drawn finer for a while and still in time: that was right.
+      const soon = now - raised < 2 * SOON;
+      if (!soon && raised > 0) { patience = SOON; raised = 0; }
+      if (slow > 10) {
+        if (level < 3) level++;
+        if (soon && raised > 0) { patience = Math.min(2 * patience, 60 * SOON); raised = 0; }
+        changed = now;
+      } else if (slow > 2) {
+        changed = now;
+      } else if (level > 0 && now - changed >= patience) {
+        level--;
+        raised = changed = now;
+      }
+    };
     const finished = () => {
       if (!fence) return true;
       const gl = g.gl;
@@ -110,7 +132,7 @@ globalThis.zdepictSolid = (() => {
       if (late && performance.now() - drawnAt > 25) slow++;
       late = false;
       if (drawn >= 30) {
-        if (slow > 10 && level < 3) level++;
+        pace(performance.now());
         drawn = slow = 0;
       }
       return true;
