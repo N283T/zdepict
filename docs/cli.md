@@ -607,8 +607,8 @@ PNG, and an SVG that is shaded:
                           blueprint, chalk, neon, cyber, sticker,
                           silhouette, cutout, line, contour, papercut,
                           stained, engraving, origami, wagara, pixel,
-                          metal, glaze, lantern, velvet or ascii
-                          (default: auto; toon for cartoons, flat
+                          metal, glaze, lantern, velvet, gingerbread or
+                          ascii (default: auto; toon for cartoons, flat
                           otherwise).
                           sticker adds a white border around the whole
                           shape; silhouette is flat shapes; cutout is cut
@@ -625,8 +625,11 @@ PNG, and an SVG that is shaded:
                           glaze is soft under a clear coat; lantern is
                           lit from within, on a dark background; velvet
                           is a smooth surface in a deep colour with its
-                          cartoon laid on it: these are of pixels
-                          alone, not in an SVG. ascii is characters: a
+                          cartoon laid on it; gingerbread is a biscuit
+                          in the shape of the structure, iced in the
+                          colours of its chains, with the cartoon piped
+                          on it in white: these are of pixels alone,
+                          not in an SVG. ascii is characters: a
                           ramp of them for tone and - _ / | \ for
                           edges, set in Noto Sans Mono in a PNG and as
                           rows of text in an SVG, on dark paper.

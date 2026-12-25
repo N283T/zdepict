@@ -295,7 +295,7 @@ with several models gets a player.
   close, and the scraps beside the gaps of `cutout`, which are cleared
   away at rest. The `ascii` look picks each cell's character on the graphics
   processor as the renderer does, and sets it in the renderer's own
-  glyphs. The pixel, metal, glaze, lantern and velvet looks, snow, glass in the sticker and ascii looks, `chalk`
+  glyphs. The pixel, metal, glaze, lantern, velvet and gingerbread looks, snow, glass in the sticker and ascii looks, `chalk`
   and `neon` with Fill below full, and a browser without WebGL 2 get a
   small stretched draft instead. The Drop shadow box turns off the drop shadow and the contact
   shadows alike.

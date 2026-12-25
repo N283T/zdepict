@@ -114,6 +114,8 @@ pub const Look = enum {
     lantern,
     /// A body in one deep colour with its fold laid on it (`velvet.zig`).
     velvet,
+    /// A biscuit iced in the colours of the chains (`biscuit.zig`).
+    gingerbread,
     /// Characters, as text art: tone from a ramp of characters, edges
     /// drawn with `- _ / | \`, each in the colour of what it covers (see
     /// `ascii.zig`). A PNG sets them in Noto Sans Mono, an SVG as rows of
@@ -124,7 +126,7 @@ pub const Look = enum {
     /// or for the viewer's painter of the moving view.
     pub fn onlyPixels(self: Look) bool {
         return switch (self) {
-            .metal, .glaze, .lantern, .velvet => true,
+            .metal, .glaze, .lantern, .velvet, .gingerbread => true,
             else => false,
         };
     }
@@ -132,7 +134,7 @@ pub const Look = enum {
     /// Whether the look draws the cartoon of a surface over it, from a
     /// drawing of its own.
     pub fn folds(self: Look) bool {
-        return self == .velvet;
+        return self == .velvet or self == .gingerbread;
     }
 };
 
@@ -614,11 +616,17 @@ pub const Options = struct {
 
     /// These options as a look that brings a style of its own has them: a
     /// surface where none is asked for, and smooth where it is as it comes.
+    /// `gingerbread` has the colours of chains too, and no ligands.
     pub fn dressed(self: Options) Options {
         var out = self;
         if (!self.look.folds()) return out;
         if (out.style == .auto) out.style = .surface;
-        if (out.surface_smooth == 1) out.surface_smooth = 3.5;
+        if (out.surface_smooth == 1) out.surface_smooth = if (self.look == .velvet) 3.5 else 3;
+        if (self.look == .gingerbread) {
+            // Icing is of one colour, and a biscuit has no crumbs beside it.
+            if (out.color == .auto) out.color = .chain;
+            if (out.ligands == .auto) out.ligands = .none;
+        }
         return out;
     }
 

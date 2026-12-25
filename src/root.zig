@@ -30,6 +30,7 @@ pub const lamp = @import("lamp.zig");
 pub const coat = @import("coat.zig");
 pub const snow = @import("snow.zig");
 pub const velvet = @import("velvet.zig");
+pub const biscuit = @import("biscuit.zig");
 pub const gro = @import("gro.zig");
 pub const pdb = @import("pdb.zig");
 pub const png = @import("png.zig");
@@ -1753,6 +1754,8 @@ fn roomOf(options: Options, look: style.Look, cell: f32) [2]f32 {
     if (shadow or fixed) share += 0.02;
     // The sticker's border is as wide as the shadow's blur and a quarter.
     if (((options.room_of orelse look) == .sticker or options.keep_frame) and !options.steady) share += 0.016;
+    // A biscuit is larger than what is drawn on it.
+    if (look == .gingerbread and !options.steady) share += biscuit.reach;
     const outline_room: f32 = if (fixed) 0 else outlineFor(options, look);
     return .{ marginOf(options) / cell + outline_room, share };
 }
@@ -2527,9 +2530,13 @@ fn unionOf(a: ?[2]f32, b: ?[2]f32) ?[2]f32 {
     return .{ @min(x[0], y[0]), @max(x[1], y[1]) };
 }
 
-fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Drawn {
+fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, asked: Options) std.mem.Allocator.Error!Drawn {
+    var options = asked;
     const view = turned(loaded.view, turnOf(options));
     const is_compound = loaded.subject == .compound;
+    // The colours of chains that the look brings (`style.Options.dressed`)
+    // are not for a molecule by itself, whose carbon is grey.
+    if (is_compound and options.draw.look == .gingerbread and options.draw.color == .chain) options.draw.color = .auto;
     const chosen: style.Style = switch (loaded.subject) {
         .entry => |*model| solid.resolveStyle(model, options.draw.style),
         .compound => compoundStyle(options.draw.style),
@@ -2680,6 +2687,8 @@ fn painted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth:
     painting.place = drawn.place;
     const pixels = if (look == .velvet)
         try velvet.finish(gpa, target, if (drawn.fold) |*fold| fold else null, painting, options.rime)
+    else if (look == .gingerbread)
+        try biscuit.finish(gpa, target, if (drawn.fold) |*fold| fold else null, painting)
     else
         try paint.finish(gpa, target, painting);
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * grid.wide;
@@ -5600,7 +5609,7 @@ test "the light has a direction in the looks that are shaded, and colours in som
             .flat, .silhouette, .cutout, .line, .contour, .papercut => true,
             else => false,
         };
-        for ([_]Options{ moved, colored, two }, [_]bool{ !unlit, paint.takesColor(.{ .look = look }), !unlit }) |given, changes| {
+        for ([_]Options{ moved, colored, two }, [_]bool{ !unlit, paint.takesColor(.{ .look = look }), !unlit and look != .gingerbread }) |given, changes| {
             var plain: std.Io.Writer.Allocating = .init(gpa);
             defer plain.deinit();
             var other: std.Io.Writer.Allocating = .init(gpa);

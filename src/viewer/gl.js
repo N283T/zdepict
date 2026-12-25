@@ -30,12 +30,13 @@ const TUNING = {
   glaze: { ao: [0.40, 0.55, 0.55], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
   lantern: { ao: [0.45, 0.40, 0.50], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
   velvet: { ao: [0.40, 0.55, 0.55], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
+  gingerbread: { ao: [0.40, 0.55, 0.55], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
   // Reads its light from the soft look, as ascii.zig does.
   ascii: { ao: [0.40, 0.55, 0.55], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
 };
 const LOOKS = ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "chalk", "neon", "sticker", "silhouette", "cyber", "cutout", "line", "contour", "papercut", "stained", "engraving", "origami", "wagara"];
 // The lines of `line` would not show on a dark page.
-const PAPER = { line: [255, 255, 255], lantern: [0x0b, 0x0e, 0x18], blueprint: [0x1c, 0x4a, 0x86], chalk: [0x26, 0x34, 0x2d], neon: [0x06, 0x07, 0x0f], cyber: [0x05, 0x0a, 0x16], hatch: [0xf4, 0xef, 0xe3], engraving: [0xf7, 0xf5, 0xec], ascii: [0x12, 0x14, 0x18] };
+const PAPER = { line: [255, 255, 255], lantern: [0x0b, 0x0e, 0x18], gingerbread: [0xf3, 0xee, 0xe4], blueprint: [0x1c, 0x4a, 0x86], chalk: [0x26, 0x34, 0x2d], neon: [0x06, 0x07, 0x0f], cyber: [0x05, 0x0a, 0x16], hatch: [0xf4, 0xef, 0xe3], engraving: [0xf7, 0xf5, 0xec], ascii: [0x12, 0x14, 0x18] };
 const PLAIN_INK = { sketch: [0x3a, 0x36, 0x33], hatch: [0x3a, 0x36, 0x33], comic: [0x12, 0x12, 0x16], blueprint: [0xee, 0xf4, 0xff], stained: [0x17, 0x17, 0x1b] };
 
 const GLSL = {

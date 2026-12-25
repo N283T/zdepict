@@ -369,6 +369,7 @@ LOOKS = (
     "glaze",
     "lantern",
     "velvet",
+    "gingerbread",
     "pixel",
     "ascii",
 )

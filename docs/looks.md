@@ -33,6 +33,7 @@ zdepict -o 4hhb.png --look comic 4hhb.cif.gz
 | `glaze` | As `soft`, under a clear coat of sugar or enamel: broad highlights that follow the form. |
 | `lantern` | Lit from within: bright, without ink, with a halo on a dark background. |
 | `velvet` | A smooth surface in deep colours with its cartoon laid on it in relief; `--rime` frosts the edges. |
+| `gingerbread` | A biscuit in the shape of the structure, iced in the colours of its chains, with the cartoon piped on it in white. |
 | `ascii` | Characters, as text art: a ramp of them for tone, `- _ / \| \` for edges, on dark paper. |
 
 | ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) | ![cutout](gallery/mix-cartoon-cutout.png) |
@@ -51,9 +52,9 @@ zdepict -o 4hhb.png --look comic 4hhb.cif.gz
 |---|---|---|
 | `--look metal --style surface` | `--look glaze --style surface` | `--look lantern --style surface` |
 
-| ![velvet](gallery/look-velvet.png) | ![velvet with rime](gallery/look-velvet-rime.png) |
-|---|---|
-| `--look velvet` | `--look velvet --rime --background '#0b1712'` |
+| ![velvet](gallery/look-velvet.png) | ![velvet with rime](gallery/look-velvet-rime.png) | ![gingerbread](gallery/look-gingerbread.png) |
+|---|---|---|
+| `--look velvet` | `--look velvet --rime --background '#0b1712'` | `--look gingerbread` |
 
 A look is a preset, and these options adjust it:
 
@@ -141,7 +142,8 @@ many lines, and `--look soft --gloss 2` is shiny.
   cloth does, and suit `--style surface` best. They are laid on the picture,
   not on the molecule: in a movie they slide over a body that turns. `--hatch-lines` makes them
   larger or smaller and `--hatch-color` gives them one colour. Ligands have none.
-- `metal`, `glaze`, `lantern` and `velvet` are drawn in pixels: in a PNG, a movie, the
+- `metal`, `glaze`, `lantern`, `velvet` and `gingerbread` are
+  drawn in pixels: in a PNG, a movie, the
   viewer and `--format spin`. An SVG and the pages of `spin-svg` and
   `spin-3d` have nothing to trace them by, and zdepict says so. The viewer
   moves them as small drafts. Use `--colors 0` for the smoothest tones.
@@ -154,6 +156,15 @@ many lines, and `--look soft --gloss 2` is shiny.
   another style has no fold on it, and `--see-through` is not for this look.
   `--rime` is a white frost about 2 Å wide along the edge of each chain, its
   grain fixed to the molecule; it needs a dark background to show.
+- `gingerbread` draws a surface too, at `--surface-smooth 3`, colours it by
+  chain and leaves the ligands out, unless `--style`, `--color` or `--ligands`
+  says otherwise. One colour of icing is `--chain-color '*=#c8102e'`; on icing
+  that is nearly white the piping is red. The biscuit and its icing are as
+  thick for a picture of any size, so the piping of a very large structure is
+  fine: a protein of a few chains suits it best. A small molecule is a biscuit
+  in its own shape with an icing for each element. The background is a cream
+  cloth, or what `--background` gives, with the shadow of the biscuit on it.
+  `--light` turns the light; there is no second one.
 - `lantern` has `--glow` for the reach of its halo and `--fill` for how white
   it burns; with `--background none` the halo is translucent light.
 - `hatch`, `engraving`, `line`, `blueprint`, `chalk`, `neon` and `cyber`
