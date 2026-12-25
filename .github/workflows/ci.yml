@@ -8,6 +8,10 @@ name: CI
 # Documentation only (Markdown, docs/, examples, logos, the website) runs no
 # CI; docs.yml checks the site. docs/cli.md is the exception: the build job
 # compares its help block with `zdepict --help`.
+#
+# Nor do the scripts that are run by hand to draw or make something: what they
+# write is in src/ or docs/. They are left out by name, as the other scripts
+# are run below, and a new one is checked until it is added here.
 on:
   push:
     branches: [main]
@@ -20,6 +24,10 @@ on:
       - '!logos/**'
       - '!website/**'
       - '!LICENSE'
+      - '!scripts/ccd.py'
+      - '!scripts/font.py'
+      - '!scripts/gallery.sh'
+      - '!scripts/looks.sh'
       - 'docs/cli.md'
   pull_request:
     branches: [main]
@@ -32,6 +40,10 @@ on:
       - '!logos/**'
       - '!website/**'
       - '!LICENSE'
+      - '!scripts/ccd.py'
+      - '!scripts/font.py'
+      - '!scripts/gallery.sh'
+      - '!scripts/looks.sh'
       - 'docs/cli.md'
   workflow_dispatch:
   workflow_call:
