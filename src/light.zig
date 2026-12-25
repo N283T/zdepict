@@ -32,7 +32,32 @@ pub const Options = struct {
     shade_color: ?Rgb = null,
     second: ?Direction = null,
     second_color: ?Rgb = null,
-    second_strength: f32 = default_second_strength,
+    /// `null` is `default_second_strength`.
+    second_strength: ?f32 = null,
+
+    /// What is not given, as `named` has it.
+    pub fn over(self: Options, named: Options) Options {
+        return .{
+            .from = self.from orelse named.from,
+            .color = self.color orelse named.color,
+            .shade_color = self.shade_color orelse named.shade_color,
+            .second = self.second orelse named.second,
+            .second_color = self.second_color orelse named.second_color,
+            .second_strength = self.second_strength orelse named.second_strength,
+        };
+    }
+};
+
+/// Lights that go together, by name.
+pub const Named = enum {
+    dusk,
+
+    pub fn options(self: Named) Options {
+        return switch (self) {
+            // A low sun, and a shade lit by the sky.
+            .dusk => .{ .color = .{ 0xff, 0xeb, 0xcc }, .shade_color = .{ 0x4d, 0x6b, 0xd1 } },
+        };
+    }
 };
 
 pub const default_second_strength: f32 = 0.6;
@@ -130,7 +155,7 @@ pub const Lighting = struct {
         if (options.color) |rgb| out.color = shares(rgb);
         if (options.shade_color) |rgb| out.shade = shares(rgb);
         if (options.second) |from| {
-            const strength = std.math.clamp(options.second_strength, 0, 1);
+            const strength = std.math.clamp(options.second_strength orelse default_second_strength, 0, 1);
             if (strength > 0) out.second = .{
                 .from = normalized(from),
                 .half = halfOf(normalized(from)),
@@ -263,6 +288,14 @@ test "a second light fills the shade and leaves the light alone" {
     try std.testing.expectEqual(@as(f32, 1), two.both(.{ 0, 0, 1 }));
     // Of no strength it is not there.
     try std.testing.expect(!Lighting.of(.{ .second = .{ 0, 0, 1 }, .second_strength = 0 }).colored);
+}
+
+test "lights by name give way to what is given" {
+    const given: Options = .{ .color = .{ 1, 2, 3 } };
+    const both = given.over(Named.dusk.options());
+    try std.testing.expectEqual(Rgb{ 1, 2, 3 }, both.color.?);
+    try std.testing.expectEqual(Named.dusk.options().shade_color, both.shade_color);
+    try std.testing.expectEqual(@as(?Direction, null), both.from);
 }
 
 test "the shadow falls away from the light" {

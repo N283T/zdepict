@@ -2776,7 +2776,7 @@ fn lightFile(given: light.Options) ?meshfile.Paint.Light {
         .from = given.from,
         .color = meshfile.colorOf(given.color),
         .shade = meshfile.colorOf(given.shade_color),
-        .second = if (given.second) |from| .{ .from = from, .color = meshfile.colorOf(given.second_color), .strength = std.math.clamp(given.second_strength, 0, 1) } else null,
+        .second = if (given.second) |from| .{ .from = from, .color = meshfile.colorOf(given.second_color), .strength = std.math.clamp(given.second_strength orelse light.default_second_strength, 0, 1) } else null,
     };
 }
 

@@ -668,6 +668,9 @@ pub const usage =
     \\                          (default: white)
     \\      --second-light-strength <0-1>
     \\                          How far it lights the shade (default: 0.6)
+    \\      --lighting <name>   Lights that go together: dusk is a warm light
+    \\                          and a blue shade; any of the options above
+    \\                          is over it. Best in the soft and toon looks
     \\      --saturation <0-5>  Strength of the colours: 1 is the look's own.
     \\                          sketch, hatch and chalk keep more of the
     \\                          colour as it rises (default: 1)
@@ -2816,6 +2819,7 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--pixel-colors", "#fff,red", "invalid value for --pixel-colors: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--over-style", "surface", "invalid value for --over-style: surface" },
         .{ "--ramp-range", "9,3", "invalid value for --ramp-range: 9,3; it takes a low and a higher number, such as 10,60" },
+        .{ "--lighting", "noon", "invalid value for --lighting: noon; it takes dusk" },
         .{ "--light", "up", "invalid value for --light: up; it takes where the light comes from: x,y,z (right, up, toward the reader), or left or right, top or bottom, front or back, joined as in top-left" },
         .{ "--second-light-strength", "2", "invalid value for --second-light-strength: 2; it takes a number from 0 to 1" },
         .{ "--shade-color", "blue", "invalid value for --shade-color: blue; 'blue' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },

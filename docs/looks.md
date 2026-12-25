@@ -164,8 +164,11 @@ zdepict -o raking.png --look soft --style surface --light=-1,0.2,0.3 4hhb.cif.gz
 zdepict -o two.png --look soft --light-color '#ffd9a0' \
         --second-light bottom-right --second-light-color '#5a8cff' 4hhb.cif.gz
 # the blue shade of dusk
-zdepict -o dusk.png --look soft --light-color '#ffebcc' --shade-color '#4d6bd1' 4hhb.cif.gz
+zdepict -o dusk.png --look soft --lighting dusk 4hhb.cif.gz
 ```
+
+`--lighting dusk` is a warm light with a blue shade: `--light-color '#ffebcc'
+--shade-color '#4d6bd1'`. Any of the options given besides is over it.
 
 A direction is `left` or `right`, `top` or `bottom` and `front` or `back`,
 joined with `-`, or three numbers `x,y,z`: right, up and toward the reader. It
