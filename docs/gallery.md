@@ -96,15 +96,15 @@ A chain, or any selection of residues, in a colour you name.
 
 ## Helices and bases
 
-How a cartoon draws helices, and a nucleic acid its bases.
+How a cartoon draws helices, and a nucleic acid its bases. `dna:` and a sequence is an ideal duplex, and `--bend` lays one along a curve: a drawing, not a determined structure.
 
 <table>
 <tr><td width="25%"><img src="gallery/cartoon-ribbon.png" alt="1mbn"></td><td width="25%"><img src="gallery/cartoon-cylinder.png" alt="1mbn --helix cylinder"></td><td width="25%"><img src="gallery/nucleic-rods.png" alt="1ehz"></td><td width="25%"><img src="gallery/nucleic-slabs.png" alt="1ehz --nucleic slabs"></td></tr>
 <tr><td><code>1mbn</code></td><td><code>1mbn --helix cylinder</code></td><td><code>1ehz</code></td><td><code>1ehz --nucleic slabs</code></td></tr>
-<tr><td width="25%"><img src="gallery/nucleic-rings.png" alt="1bna --nucleic rings"></td><td width="25%"><img src="gallery/nucleic-scale.png" alt="1kx5 --nucleic-scale 1.8"></td><td width="25%"><img src="gallery/nucleic-protein.png" alt="1tgh"></td><td width="25%"><img src="gallery/nucleosome.png" alt="1aoi"></td></tr>
-<tr><td><code>1bna --nucleic rings</code></td><td><code>1kx5 --nucleic-scale 1.8</code></td><td><code>1tgh</code></td><td><code>1aoi</code></td></tr>
-<tr><td width="25%"><img src="gallery/smooth.png" alt="1mbn --smooth 6"></td><td width="25%"></td><td width="25%"></td><td width="25%"></td></tr>
-<tr><td><code>1mbn --smooth 6</code></td><td></td><td></td><td></td></tr>
+<tr><td width="25%"><img src="gallery/nucleic-rings.png" alt="1bna --nucleic rings"></td><td width="25%"><img src="gallery/nucleic-scale.png" alt="1kx5 --nucleic-scale 1.8"></td><td width="25%"><img src="gallery/nucleic-dna.png" alt="'dna:GATTACAGATTACAGATTACA'"></td><td width="25%"><img src="gallery/nucleic-ring.png" alt="'dna:GATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACA' --bend ring"></td></tr>
+<tr><td><code>1bna --nucleic rings</code></td><td><code>1kx5 --nucleic-scale 1.8</code></td><td><code>'dna:GATTACAGATTACAGATTACA'</code></td><td><code>'dna:GATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACA' --bend ring</code></td></tr>
+<tr><td width="25%"><img src="gallery/nucleic-wave.png" alt="'dna:GATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACA' --bend 0,0 20,12 40,0 60,-12 80,0 --style surface --look soft"></td><td width="25%"><img src="gallery/nucleic-protein.png" alt="1tgh"></td><td width="25%"><img src="gallery/nucleosome.png" alt="1aoi"></td><td width="25%"><img src="gallery/smooth.png" alt="1mbn --smooth 6"></td></tr>
+<tr><td><code>'dna:GATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACA' --bend 0,0 20,12 40,0 60,-12 80,0 --style surface --look soft</code></td><td><code>1tgh</code></td><td><code>1aoi</code></td><td><code>1mbn --smooth 6</code></td></tr>
 </table>
 
 ## Ligands and side chains
@@ -176,11 +176,13 @@ Names, a legend and a scale bar on the picture, placed where they cover least. I
 
 ## Several structures
 
-Drawn together with `--with`, and with `--align` laid over the first.
+Drawn together with `--with`, and with `--align` laid over the first. `--move` and `--turn` place each of them.
 
 <table>
-<tr><td width="25%"><img src="gallery/together-haemoglobins.png" alt="4hhb --with 1hho --assembly 1 --align"></td><td width="25%"><img src="gallery/together-globins.png" alt="1mbn --with 4hhb --align --chain-style *#2=hidden,A#2=cartoon --sticks #1:93,64"></td><td width="25%"><img src="gallery/together-gfp.png" alt="1ema --with 1gfl --align --style backbone --palette vivid"></td><td width="25%"><img src="gallery/together-surface.png" alt="4hhb --with 1mbn --align --style cartoon --chain-style *#1=surface --see-through 0.35"></td></tr>
-<tr><td><code>4hhb --with 1hho --assembly 1 --align</code></td><td><code>1mbn --with 4hhb --align --chain-style *#2=hidden,A#2=cartoon --sticks #1:93,64</code></td><td><code>1ema --with 1gfl --align --style backbone --palette vivid</code></td><td><code>4hhb --with 1mbn --align --style cartoon --chain-style *#1=surface --see-through 0.35</code></td></tr>
+<tr><td width="25%"><img src="gallery/together-haemoglobins.png" alt="4hhb --with 1hho --assembly 1 --align"></td><td width="25%"><img src="gallery/together-globins.png" alt="1mbn --with 4hhb --align --chain-style *#2=hidden,A#2=cartoon --sticks #1:93,64"></td><td width="25%"><img src="gallery/together-gfp.png" alt="1ema --with 1gfl --align --style backbone --palette vivid"></td><td width="25%"><img src="gallery/together-placed.png" alt="4hhb --with 1hho --style surface --look soft --turn #2=0,90,0 --move #2=62,-30,20"></td></tr>
+<tr><td><code>4hhb --with 1hho --assembly 1 --align</code></td><td><code>1mbn --with 4hhb --align --chain-style *#2=hidden,A#2=cartoon --sticks #1:93,64</code></td><td><code>1ema --with 1gfl --align --style backbone --palette vivid</code></td><td><code>4hhb --with 1hho --style surface --look soft --turn #2=0,90,0 --move #2=62,-30,20</code></td></tr>
+<tr><td width="25%"><img src="gallery/together-surface.png" alt="4hhb --with 1mbn --align --style cartoon --chain-style *#1=surface --see-through 0.35"></td><td width="25%"></td><td width="25%"></td><td width="25%"></td></tr>
+<tr><td><code>4hhb --with 1mbn --align --style cartoon --chain-style *#1=surface --see-through 0.35</code></td><td></td><td></td><td></td></tr>
 </table>
 
 ## Small molecules
@@ -215,15 +217,15 @@ The sliders of the viewer, as options. Each look starts from values of its own.
 
 ## View
 
-The view is chosen so that the structure shows its broad side; turn, enlarge and move it from there. `--upright` stands its longest extent up the picture instead.
+The view is chosen so that the structure shows its broad side; turn, enlarge and move it from there. `--upright` stands its longest extent up the picture instead. `--depth` and `--normals` write what is under each pixel into files of their own.
 
 <table>
 <tr><td width="25%"><img src="gallery/view-auto.png" alt="1gfl"></td><td width="25%"><img src="gallery/view-upright.png" alt="1ema --upright"></td><td width="25%"><img src="gallery/view-rotate.png" alt="1gfl --rotate 90,0,0"></td><td width="25%"><img src="gallery/view-zoom.png" alt="1gfl --zoom 1.8"></td></tr>
 <tr><td><code>1gfl</code></td><td><code>1ema --upright</code></td><td><code>1gfl --rotate 90,0,0</code></td><td><code>1gfl --zoom 1.8</code></td></tr>
 <tr><td width="25%"><img src="gallery/view-pan.png" alt="1gfl --zoom 1.8 --pan 0.25,0.2"></td><td width="25%"><img src="gallery/view-scale-1ubq.png" alt="1ubq --scale 5"></td><td width="25%"><img src="gallery/view-scale-4hhb.png" alt="4hhb --scale 5"></td><td width="25%"><img src="gallery/view-scale-trim.png" alt="1ubq --scale 5 --trim"></td></tr>
 <tr><td><code>1gfl --zoom 1.8 --pan 0.25,0.2</code></td><td><code>1ubq --scale 5</code></td><td><code>4hhb --scale 5</code></td><td><code>1ubq --scale 5 --trim</code></td></tr>
-<tr><td width="25%"><img src="gallery/view-scale-lines.png" alt="1gfl --outline 3 --scale-lines"></td><td width="25%"></td><td width="25%"></td><td width="25%"></td></tr>
-<tr><td><code>1gfl --outline 3 --scale-lines</code></td><td></td><td></td><td></td></tr>
+<tr><td width="25%"><img src="gallery/view-scale-lines.png" alt="1gfl --outline 3 --scale-lines"></td><td width="25%"><img src="gallery/view-relief.png" alt="4hhb --style surface --depth --normals"></td><td width="25%"><img src="gallery/view-relief.depth.png" alt="4hhb --style surface --depth"></td><td width="25%"><img src="gallery/view-relief.normals.png" alt="4hhb --style surface --normals"></td></tr>
+<tr><td><code>1gfl --outline 3 --scale-lines</code></td><td><code>4hhb --style surface --depth --normals</code></td><td><code>4hhb --style surface --depth</code></td><td><code>4hhb --style surface --normals</code></td></tr>
 </table>
 
 ## Several views
