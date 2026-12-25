@@ -768,6 +768,8 @@ pub fn draw(
                 target.ids_are_chains = !options.one_surface;
                 target.tag = 0;
                 defer target.ids_are_chains = false;
+                target.bumpy = true;
+                defer target.bumpy = false;
                 const places = try scratch.alloc(Vec3, made.positions.len);
                 const facing = try scratch.alloc(Vec3, made.positions.len);
                 for (made.positions, made.normals, places, facing) |p, n, *place, *normal| {

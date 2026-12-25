@@ -88,6 +88,11 @@ pub const Target = struct {
     /// The spacing in Angstroms of the coarsest grid a surface drawn here
     /// was sampled on; 0 where there is none.
     surface_spacing: f32 = 0,
+    /// Whether each pixel is of a molecular surface, whose bumps are those
+    /// of its atoms, where that is kept (`keepBumps`); else empty.
+    bumps: []bool = &.{},
+    /// Whether the triangles drawn now are a molecular surface's.
+    bumpy: bool = false,
     /// The part each pixel is of, where these are kept (`keepParts`).
     parts: ?Parts = null,
 
@@ -137,6 +142,7 @@ pub const Target = struct {
         gpa.free(self.albedo);
         gpa.free(self.id);
         gpa.free(self.tags);
+        gpa.free(self.bumps);
         if (self.parts) |*parts| parts.deinit(gpa);
     }
 
@@ -145,6 +151,13 @@ pub const Target = struct {
         if (self.tags.len > 0 or self.record != null) return;
         self.tags = try gpa.alloc(u8, self.id.len);
         @memset(self.tags, 0);
+    }
+
+    /// Keeps from now on which pixels are of a molecular surface.
+    pub fn keepBumps(self: *Target, gpa: Allocator) Allocator.Error!void {
+        if (self.bumps.len > 0 or self.record != null) return;
+        self.bumps = try gpa.alloc(bool, self.id.len);
+        @memset(self.bumps, false);
     }
 
     /// Keeps the part of each pixel from now on (see `parts`).
@@ -198,6 +211,7 @@ pub const Target = struct {
             self.albedo[i] = other.albedo[i];
             self.id[i] = id;
             if (self.tags.len > 0) self.tags[i] = if (other.tags.len > 0) other.tags[i] else 0;
+            if (self.bumps.len > 0) self.bumps[i] = other.bumps.len > 0 and other.bumps[i];
             if (self.parts) |*parts| parts.of[i] = if (other.parts) |*given| given.of[i] else 0;
         }
     }
@@ -250,6 +264,7 @@ pub const Target = struct {
                 self.albedo[i] = rgb;
                 self.id[i] = id;
                 if (self.tags.len > 0) self.tags[i] = self.tag;
+                if (self.bumps.len > 0) self.bumps[i] = false;
                 if (self.parts) |*parts| parts.of[i] = parts.now;
             }
         }
@@ -325,6 +340,7 @@ pub const Target = struct {
                 if (normal[2] < 0) normal = vec.scale(normal, -1);
                 self.depth[i] = z;
                 self.normal[i] = normal;
+                if (self.bumps.len > 0) self.bumps[i] = self.bumpy;
                 if (shared) {
                     const nearest: usize = if (other) |far|
                         (if (w0 * signed[0] + w1 * signed[1] + w2 * signed[2] >= 0) 0 else far)

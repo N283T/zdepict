@@ -599,16 +599,17 @@ Movies:
   any size and without steps, that looks as --svg plain does. It has no
   looks, surfaces or labels, and needs no ffmpeg. --format spin-3d writes
   the solid geometry, which the element draws with WebGL as the HTML
-  viewer draws its moving view: shaded, in every look but pixel and
-  ascii, surfaces and glass included.
+  viewer draws its moving view: shaded, in every look but those of
+  pixels alone and ascii, surfaces and glass included.
 
 PNG, and an SVG that is shaded:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
                           blueprint, chalk, neon, cyber, sticker,
                           silhouette, cutout, line, contour, papercut,
-                          stained, engraving, origami, wagara, pixel or
-                          ascii (default: auto; toon for cartoons, flat
-                          otherwise).
+                          stained, engraving, origami, wagara, pixel,
+                          metal, glaze, lantern, velvet, gingerbread,
+                          knit or ascii (default: auto; toon for
+                          cartoons, flat otherwise).
                           sticker adds a white border around the whole
                           shape; silhouette is flat shapes; cutout is cut
                           paper, a clear gap where one part passes in
@@ -620,10 +621,23 @@ PNG, and an SVG that is shaded:
                           form, as on a banknote; origami is folded
                           paper in flat faces; wagara gives each chain a
                           pattern of Japanese textiles, told apart
-                          without colour too. ascii is characters: a
+                          without colour too. metal is cast in --metal;
+                          glaze is soft under a clear coat; lantern is
+                          lit from within, on a dark background; velvet
+                          is a smooth surface in a deep colour with its
+                          cartoon laid on it; gingerbread is a biscuit
+                          in the shape of the structure, iced in the
+                          colours of its chains, with the cartoon piped
+                          on it in white; knit is stocking stitch in a
+                          few colours: these are of pixels alone, not
+                          in an SVG. ascii is characters: a
                           ramp of them for tone and - _ / | \ for
                           edges, set in Noto Sans Mono in a PNG and as
                           rows of text in an SVG, on dark paper.
+      --metal <name>      What the metal look is cast in: gold, silver,
+                          copper or bronze (default: gold)
+      --rime              A white frost along the edges of the velvet
+                          look, for a dark background
       --ascii-columns <n> Columns of characters of the ascii look
                           (default: one for every 8 pixels of the
                           width; the rows follow from the height)
@@ -673,6 +687,11 @@ PNG, and an SVG that is shaded:
                           dark background; usual the light as it is.
                           Any of the options above is over it. Best
                           in the soft and toon looks
+      --snow <hex>        A colour settled on what faces up in the
+                          picture, such as '#f1f7fd' for snow or
+                          '#7a9a3a' for moss; in the looks that take
+                          the colours of the light and in metal, but
+                          not in an SVG
       --lamp <selection>=<hex>  Atoms that shine in a colour and light
                           what is around them, such as
                           ':HEM=#ff9a3c'; repeatable. With
@@ -731,20 +750,21 @@ PNG, and an SVG that is shaded:
       --pixel-columns <4-2000>
                           Of the pixel look: so many squares across the
                           picture (default: 110 along its shorter side, or
-                          a little more)
+                          a little more); of knit, stitches (default: 96)
       --pixel-aspect <0.25-4>
                           Of the pixel look: how many times as wide as
                           high a square is, such as 1.3 for a knitted
-                          stitch (default: 1)
+                          stitch (default: 1; a stitch of knit is 1.25)
       --pixel-colors <hex,...>
                           Of the pixel look: only these colours, up to 64,
                           each square in the nearest; the background keeps
-                          its own (default: 28 of the picture's)
+                          its own (default: 28 of the picture's); of knit,
+                          the yarns (default: 16)
       --levels <2-40>     Levels of depth of the contour look (default:
                           16), or sheets of the papercut look (default:
                           7)
-      --glow <0-8>        Reach of the glow of the neon and cyber looks,
-                          as a multiple of their own; 0 is none
+      --glow <0-8>        Reach of the glow of the neon, cyber and lantern
+                          looks, as a multiple of their own; 0 is none
                           (default: 1)
       --no-shadow         No drop shadow
       --occlusion <0-3>   Contact shadows: darkens what lies behind its

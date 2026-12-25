@@ -601,16 +601,17 @@ pub const usage =
     \\  any size and without steps, that looks as --svg plain does. It has no
     \\  looks, surfaces or labels, and needs no ffmpeg. --format spin-3d writes
     \\  the solid geometry, which the element draws with WebGL as the HTML
-    \\  viewer draws its moving view: shaded, in every look but pixel and
-    \\  ascii, surfaces and glass included.
+    \\  viewer draws its moving view: shaded, in every look but those of
+    \\  pixels alone and ascii, surfaces and glass included.
     \\
     \\PNG, and an SVG that is shaded:
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
     \\                          blueprint, chalk, neon, cyber, sticker,
     \\                          silhouette, cutout, line, contour, papercut,
-    \\                          stained, engraving, origami, wagara, pixel or
-    \\                          ascii (default: auto; toon for cartoons, flat
-    \\                          otherwise).
+    \\                          stained, engraving, origami, wagara, pixel,
+    \\                          metal, glaze, lantern, velvet, gingerbread,
+    \\                          knit or ascii (default: auto; toon for
+    \\                          cartoons, flat otherwise).
     \\                          sticker adds a white border around the whole
     \\                          shape; silhouette is flat shapes; cutout is cut
     \\                          paper, a clear gap where one part passes in
@@ -622,10 +623,23 @@ pub const usage =
     \\                          form, as on a banknote; origami is folded
     \\                          paper in flat faces; wagara gives each chain a
     \\                          pattern of Japanese textiles, told apart
-    \\                          without colour too. ascii is characters: a
+    \\                          without colour too. metal is cast in --metal;
+    \\                          glaze is soft under a clear coat; lantern is
+    \\                          lit from within, on a dark background; velvet
+    \\                          is a smooth surface in a deep colour with its
+    \\                          cartoon laid on it; gingerbread is a biscuit
+    \\                          in the shape of the structure, iced in the
+    \\                          colours of its chains, with the cartoon piped
+    \\                          on it in white; knit is stocking stitch in a
+    \\                          few colours: these are of pixels alone, not
+    \\                          in an SVG. ascii is characters: a
     \\                          ramp of them for tone and - _ / | \ for
     \\                          edges, set in Noto Sans Mono in a PNG and as
     \\                          rows of text in an SVG, on dark paper.
+    \\      --metal <name>      What the metal look is cast in: gold, silver,
+    \\                          copper or bronze (default: gold)
+    \\      --rime              A white frost along the edges of the velvet
+    \\                          look, for a dark background
     \\      --ascii-columns <n> Columns of characters of the ascii look
     \\                          (default: one for every 8 pixels of the
     \\                          width; the rows follow from the height)
@@ -675,6 +689,11 @@ pub const usage =
     \\                          dark background; usual the light as it is.
     \\                          Any of the options above is over it. Best
     \\                          in the soft and toon looks
+    \\      --snow <hex>        A colour settled on what faces up in the
+    \\                          picture, such as '#f1f7fd' for snow or
+    \\                          '#7a9a3a' for moss; in the looks that take
+    \\                          the colours of the light and in metal, but
+    \\                          not in an SVG
     \\      --lamp <selection>=<hex>  Atoms that shine in a colour and light
     \\                          what is around them, such as
     \\                          ':HEM=#ff9a3c'; repeatable. With
@@ -733,20 +752,21 @@ pub const usage =
     \\      --pixel-columns <4-2000>
     \\                          Of the pixel look: so many squares across the
     \\                          picture (default: 110 along its shorter side, or
-    \\                          a little more)
+    \\                          a little more); of knit, stitches (default: 96)
     \\      --pixel-aspect <0.25-4>
     \\                          Of the pixel look: how many times as wide as
     \\                          high a square is, such as 1.3 for a knitted
-    \\                          stitch (default: 1)
+    \\                          stitch (default: 1; a stitch of knit is 1.25)
     \\      --pixel-colors <hex,...>
     \\                          Of the pixel look: only these colours, up to 64,
     \\                          each square in the nearest; the background keeps
-    \\                          its own (default: 28 of the picture's)
+    \\                          its own (default: 28 of the picture's); of knit,
+    \\                          the yarns (default: 16)
     \\      --levels <2-40>     Levels of depth of the contour look (default:
     \\                          16), or sheets of the papercut look (default:
     \\                          7)
-    \\      --glow <0-8>        Reach of the glow of the neon and cyber looks,
-    \\                          as a multiple of their own; 0 is none
+    \\      --glow <0-8>        Reach of the glow of the neon, cyber and lantern
+    \\                          looks, as a multiple of their own; 0 is none
     \\                          (default: 1)
     \\      --no-shadow         No drop shadow
     \\      --occlusion <0-3>   Contact shadows: darkens what lies behind its
@@ -1219,6 +1239,20 @@ fn writeRelief(io: std.Io, gpa: std.mem.Allocator, dir: std.Io.Dir, path: []cons
     }
 }
 
+/// Why the look, which is of pixels alone, cannot be drawn in what is asked
+/// for, or `null`. `format` is settled.
+fn pixelsRefusal(args: *const Args, format: @TypeOf(args.options.format)) ?[]const u8 {
+    if (args.options.snow != null) {
+        const paged = if (args.movie) |kind| kind == .@"spin-svg" or kind == .@"spin-3d" else false;
+        if (paged or args.movie == null and format == .svg) return "--snow is laid on pixels: a PNG, a movie or the viewer, not an SVG or the pages of spin-svg and spin-3d";
+    }
+    if (args.options.draw.look.isWhole() and args.options.see_through != null and !args.html) return "this look has no glass, and gingerbread and velvet show the cartoon as they are: leave out --see-through";
+    if (!args.options.draw.look.onlyPixels()) return null;
+    const shapes = "this look is of pixels alone: a PNG, a movie or the viewer, not an SVG (but for --svg plain, which has no looks)";
+    if (args.movie) |kind| return if (kind == .@"spin-svg" or kind == .@"spin-3d") "this look is of pixels alone: for a page, use --format spin" else null;
+    return if (format == .svg and args.options.svg != .plain) shapes else null;
+}
+
 /// What `--lamp` cannot be given with, or `null`. `format` is settled.
 fn lampRefusal(args: *const Args, format: @TypeOf(args.options.format)) ?[]const u8 {
     if (args.options.lamps.len == 0) return null;
@@ -1387,7 +1421,7 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         else if (one.depth or one.normals)
             "--depth and --normals go with one picture, not with a figure"
         else
-            lampRefusal(one, format) orelse try stepsRefusal(arena, one);
+            lampRefusal(one, format) orelse pixelsRefusal(one, format) orelse try stepsRefusal(arena, one);
         if (refused) |text| {
             fail(io, "panel {s}: {s}", .{ name, text });
             return Exit.usage_error;
@@ -2053,7 +2087,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
         fail(io, "{s}", .{text});
         return Exit.usage_error;
     }
-    if (args.show or args.html or args.movie != null or args.trajectory != null or args.models) if (lampRefusal(args, .png)) |text| {
+    if (args.show or args.html or args.movie != null or args.trajectory != null or args.models) if (lampRefusal(args, .png) orelse pixelsRefusal(args, .png)) |text| {
         fail(io, "{s}", .{text});
         return Exit.usage_error;
     };
@@ -2091,7 +2125,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
         return Exit.usage_error;
     }
 
-    if (reliefRefusal(args) orelse lampRefusal(args, args.options.format)) |text| {
+    if (reliefRefusal(args) orelse lampRefusal(args, args.options.format) orelse pixelsRefusal(args, args.options.format)) |text| {
         fail(io, "{s}", .{text});
         return Exit.usage_error;
     }
@@ -2847,6 +2881,7 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--over-style", "surface", "invalid value for --over-style: surface" },
         .{ "--ramp-range", "9,3", "invalid value for --ramp-range: 9,3; it takes a low and a higher number, such as 10,60" },
         .{ "--lighting", "noon", "invalid value for --lighting: noon; it takes usual, dusk, candle or night" },
+        .{ "--metal", "tin", "invalid value for --metal: tin; it takes gold, silver, copper or bronze" },
         .{ "--lamp", ":HEM", "invalid value for --lamp: :HEM; it takes a selection and a colour, such as ':HEM=#ff9a3c'" },
         .{ "--lamp-reach", "0", "invalid value for --lamp-reach: 0; it takes Angstroms, 1 to 500" },
         .{ "--light", "up", "invalid value for --light: up; it takes where the light comes from: x,y,z (right, up, toward the reader), or left or right, top or bottom, front or back, joined as in top-left" },
@@ -2915,6 +2950,24 @@ test "a lamp is lit at night, and only where pixels are drawn" {
         _ = try cli.parse(&other, arena.allocator(), try std.mem.concat(arena.allocator(), []const u8, &.{ &lamp, case[0] }));
         try std.testing.expectEqual(case[1], lampRefusal(&other, .png) != null);
     }
+    var snowy: Args = .{ .help = usage };
+    _ = try cli.parse(&snowy, arena.allocator(), &.{ "--snow", "#f1f7fd" });
+    try std.testing.expect(pixelsRefusal(&snowy, .svg) != null and pixelsRefusal(&snowy, .png) == null);
+    var folded: Args = .{ .help = usage };
+    _ = try cli.parse(&folded, arena.allocator(), &.{ "--look", "velvet", "--rime" });
+    try std.testing.expect(folded.options.rime and pixelsRefusal(&folded, .svg) != null and pixelsRefusal(&folded, .png) == null);
+    try std.testing.expectEqual(zdepict.style.Style.surface, folded.options.draw.style);
+    try std.testing.expectEqual(@as(f32, 3.5), folded.options.draw.surface_smooth);
+    var iced: Args = .{ .help = usage };
+    _ = try cli.parse(&iced, arena.allocator(), &.{ "--look", "gingerbread" });
+    try std.testing.expectEqual(zdepict.style.ColorBy.chain, iced.options.draw.color);
+    try std.testing.expectEqual(zdepict.style.Ligands.none, iced.options.draw.ligands);
+    var glassy: Args = .{ .help = usage };
+    _ = try cli.parse(&glassy, arena.allocator(), &.{ "--look", "knit", "--see-through", "0.4" });
+    try std.testing.expect(pixelsRefusal(&glassy, .png) != null);
+    var cast: Args = .{ .help = usage };
+    _ = try cli.parse(&cast, arena.allocator(), &.{ "--look", "metal", "--metal", "copper" });
+    try std.testing.expect(pixelsRefusal(&cast, .svg) != null and pixelsRefusal(&cast, .png) == null);
     var day: Args = .{ .help = usage };
     _ = try cli.parse(&day, arena.allocator(), &.{ "--lamp", ":HEM=#ff9a3c", "--lighting", "usual" });
     try std.testing.expect(day.options.background == null and day.options.draw.lighting.color == null);

@@ -102,11 +102,48 @@ pub const Look = enum {
     /// Printed cloth: each chain in a pattern of Japanese textiles of its
     /// own (`motif.zig`), told apart without colour too.
     wagara,
+    /// Cast metal: the tones of a ramp from dark to light, by the shade and
+    /// by a studio the smooth form mirrors (`coat.zig`). The colours of the
+    /// structure do not show.
+    metal,
+    /// A clear coat of sugar or enamel: `soft`, with highlights that follow
+    /// the form and not every atom.
+    glaze,
+    /// Lit from within: soft and bright, without ink, whitest where it faces
+    /// the reader, with a halo.
+    lantern,
+    /// A body in one deep colour with its fold laid on it (`velvet.zig`).
+    velvet,
+    /// A biscuit iced in the colours of the chains (`biscuit.zig`).
+    gingerbread,
+    /// Few colours worked in stocking stitch (`knit.zig`).
+    knit,
     /// Characters, as text art: tone from a ramp of characters, edges
     /// drawn with `- _ / | \`, each in the colour of what it covers (see
     /// `ascii.zig`). A PNG sets them in Noto Sans Mono, an SVG as rows of
     /// text that can be copied, and the text format writes them as text.
     ascii,
+
+    /// Whether the look is of pixels alone, with nothing for an SVG to trace
+    /// or for the viewer's painter of the moving view.
+    pub fn onlyPixels(self: Look) bool {
+        return switch (self) {
+            .metal, .glaze, .lantern, .velvet, .gingerbread, .knit => true,
+            else => false,
+        };
+    }
+
+    /// Whether the look is made of the picture as a whole, so that no glass
+    /// is laid over it: what `see_through` asks for is left out.
+    pub fn isWhole(self: Look) bool {
+        return self.folds() or self == .knit;
+    }
+
+    /// Whether the look draws the cartoon of a surface over it, from a
+    /// drawing of its own.
+    pub fn folds(self: Look) bool {
+        return self == .velvet or self == .gingerbread;
+    }
 };
 
 pub const ColorBy = enum {
@@ -585,6 +622,22 @@ pub const Options = struct {
     /// `max_hatch_angles`; the rest keep the picture's own.
     hatch_angles: []const HatchAngle = &.{},
 
+    /// These options as a look that brings a style of its own has them: a
+    /// surface where none is asked for, and smooth where it is as it comes.
+    /// `gingerbread` has the colours of chains too, and no ligands.
+    pub fn dressed(self: Options) Options {
+        var out = self;
+        if (!self.look.folds()) return out;
+        if (out.style == .auto) out.style = .surface;
+        if (out.surface_smooth == 1) out.surface_smooth = if (self.look == .velvet) 3.5 else 3;
+        if (self.look == .gingerbread) {
+            // Icing is of one colour, and a biscuit has no crumbs beside it.
+            if (out.color == .auto) out.color = .chain;
+            if (out.ligands == .auto) out.ligands = .none;
+        }
+        return out;
+    }
+
     /// The entry of `hatch_angles` for the chains with this id in copy
     /// `copy`, counted from 1, chosen as `chainEntry` chooses; 0 for none.
     pub fn hatchClass(self: Options, id: []const u8, copy: u32) u8 {
@@ -892,12 +945,15 @@ pub fn plddt(value: f32) Rgb {
     return .{ 0xff, 0x7d, 0x45 };
 }
 
+/// What `ssColor` gives a loop.
+pub const coil_color: Rgb = .{ 0xa9, 0xb1, 0xba };
+
 pub fn ssColor(ss: structure.SecondaryStructure, kind: structure.ResidueKind) Rgb {
     if (kind == .nucleic) return .{ 0x8e, 0x7c, 0xc3 };
     return switch (ss) {
         .helix => .{ 0xd4, 0x5d, 0x79 },
         .strand => .{ 0xe2, 0xb0, 0x3c },
-        .coil => .{ 0xa9, 0xb1, 0xba },
+        .coil => coil_color,
     };
 }
 

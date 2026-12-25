@@ -25,6 +25,8 @@ const motif = @import("motif.zig");
 const plot = @import("plot.zig");
 const light = @import("light.zig");
 const lamp = @import("lamp.zig");
+const coat = @import("coat.zig");
+const snow = @import("snow.zig");
 
 const Allocator = std.mem.Allocator;
 const Target = raster.Target;
@@ -123,6 +125,12 @@ pub const Options = struct {
     /// How many levels of depth `contour` and sheets `papercut` have;
     /// `null` is the look's own.
     levels: ?u32 = null,
+    /// What the bodies of `metal` are cast in.
+    metal: coat.Metal = .gold,
+    /// The colour of what has settled on top of the bodies, in the looks
+    /// that `takesSnow`; and where they are, which it goes by.
+    snow: ?Rgb = null,
+    place: ?snow.Place = null,
 };
 
 /// Side of a cell of the dot screen of `comic` in a picture this many
@@ -185,6 +193,12 @@ pub fn tuning(look: style.Look) Tuning {
         .wagara => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.35, .ink_from = 0.7, .ink_full = 1.8, .id_ink = 1.0, .ink_strength = 1.0 },
         .engraving => .{ .ao_small = 0.40, .ao_large = 0.60, .ao_limit = 0.55, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 0.8 },
         .sticker => .{ .ao_small = 0.25, .ao_large = 0.35, .ao_limit = 0.36, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.3 },
+        // A polished hollow is dark.
+        .metal => .{ .ao_small = 0.62, .ao_large = 0.85, .ao_limit = 0.80, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
+        .glaze => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
+        .lantern => .{ .ao_small = 0.45, .ao_large = 0.40, .ao_limit = 0.50, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
+        // Painted as `soft` is, in two drawings.
+        .velvet, .gingerbread, .knit => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
         // Its tones are painted as `soft` is, and its edges are characters.
         .ascii => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
     };
@@ -402,6 +416,12 @@ pub fn defaultBackground(look: style.Look) ?Rgb {
         // Dark lines alone would not show on a dark page.
         .line => .{ 0xff, 0xff, 0xff },
         .ascii => ascii_paper,
+        // A light shows in the dark.
+        .lantern => .{ 0x0b, 0x0e, 0x18 },
+        // A cloth on the table.
+        .gingerbread => .{ 0xf3, 0xee, 0xe4 },
+        // Undyed wool.
+        .knit => .{ 0xee, 0xe6, 0xd4 },
         else => null,
     };
 }
@@ -421,7 +441,7 @@ pub fn stickerBorder(cover: f32) f32 {
 }
 
 pub fn isDark(look: style.Look) bool {
-    return look == .blueprint or look == .chalk or look == .neon or look == .cyber;
+    return look == .blueprint or look == .chalk or look == .neon or look == .cyber or look == .lantern;
 }
 
 /// The looks whose ink glows.
@@ -630,7 +650,7 @@ pub const Tones = struct {
             .chalk => .{ .base = 0.16, .add = .{ 0.26, 0.20 }, .at = .{ .{ 0.20, 0.34 }, .{ 0.62, 0.74 } } },
             .neon => .{ .base = 0.10, .add = .{ 0.07, 0.08 } },
             .cyber => .{ .base = 0.11, .add = .{ 0.06, 0.08 } },
-            .soft, .flat, .hatch, .silhouette, .cutout, .ascii, .line, .contour, .papercut, .stained, .engraving, .origami => null,
+            .soft, .flat, .hatch, .silhouette, .cutout, .ascii, .line, .contour, .papercut, .stained, .engraving, .origami, .metal, .glaze, .lantern, .velvet, .gingerbread, .knit => null,
         };
     }
 };
@@ -642,9 +662,14 @@ pub const comic_dot_lit: f32 = 0.60;
 /// others are lines or dots of ink, or have a light of their own.
 pub fn takesColor(options: Options) bool {
     return switch (options.look) {
-        .auto, .toon, .pixel, .soft, .sticker, .sketch, .wagara, .flat => true,
+        .auto, .toon, .pixel, .soft, .sticker, .sketch, .wagara, .flat, .glaze, .velvet, .knit => true,
         else => false,
     };
+}
+
+/// Whether `--snow` settles in this look: where bodies have a shade.
+pub fn takesSnow(look: style.Look) bool {
+    return takesColor(.{ .look = look }) or look == .metal;
 }
 
 /// The light of `options` as its look takes it.
@@ -654,7 +679,7 @@ pub fn lightingOf(options: Options) light.Lighting {
 
 /// What the deepest tone of a look that `takesColor` leaves of a colour.
 pub fn deepest(options: Options) f32 {
-    const lit = if (Tones.of(options.look)) |tones| tones.base else if (options.look == .soft) softLit(0) else 0.5;
+    const lit = if (Tones.of(options.look)) |tones| tones.base else if (options.look == .soft or options.look == .glaze) softLit(0) else 0.5;
     return @max(1 - (1 - lit) * options.contrast, 0);
 }
 
@@ -666,7 +691,7 @@ pub fn secondOn(options: Options, second: light.Lighting.Second, normal: [3]f32)
     const amount, const highlight = if (Tones.of(options.look)) |tones|
         .{ (tones.lit(cosine) - tones.base) / (tones.add[0] + tones.add[1]), tones.highlight(mirrored) }
     else
-        .{ @min(@max(cosine, 0), 1), if (options.look == .soft) softHighlight(mirrored) else 0 };
+        .{ @min(@max(cosine, 0), 1), if (options.look == .soft or options.look == .glaze) softHighlight(mirrored) else 0 };
     return .{ second.strength * amount, @min(second.strength * highlight * options.gloss, 1) };
 }
 
@@ -697,7 +722,8 @@ pub fn cyberRimColor(base: [3]f32) [3]f32 {
 /// mostly in its dots.
 pub fn contactShare(options: Options) f32 {
     return switch (options.look) {
-        .hatch, .engraving => 0,
+        .hatch, .engraving, .metal => 0,
+        .lantern => 0.6,
         .comic => if (options.dots_pure) 0 else 0.5,
         .blueprint, .chalk => 0.5,
         else => 1,
@@ -793,6 +819,7 @@ pub const Paints = struct {
                 out = saturated(given, strength);
                 if (!self.dots_pure) out = vivid(out, 1.30);
             },
+            .lantern => out = vivid(saturated(given, strength), 1.45),
             .cyber => out = vivid(saturated(given, strength), 1.35),
             // Light comes through glass.
             .stained => out = vivid(saturated(given, strength), 1.45),
@@ -1435,7 +1462,18 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
         if (options.glow > 0) try lampGlow(gpa, target, &lamps.?, options, &glow);
     };
     // A wider glow is thinner: make up some of it.
-    const reach_gain = if (lamps != null) 1 else glowGain(options.glow);
+    const reach_gain = if (lamps != null or look == .lantern) 1 else glowGain(options.glow);
+
+    // The form without its bumps, which a polished body mirrors by.
+    var form: [][3]f32 = &.{};
+    defer gpa.free(form);
+    if (!empty and (look == .metal or look == .glaze or look == .lantern))
+        form = try coat.smooth(gpa, target, if (look == .metal) 3.5 else if (look == .glaze) 1.6 else 3);
+    var settling: [][3]f32 = &.{};
+    defer gpa.free(settling);
+    const snowed = !empty and options.snow != null and options.place != null and takesSnow(look);
+    if (snowed) settling = try coat.smooth(gpa, target, 1);
+    if (look == .lantern and !empty and options.glow > 0) try lanternGlow(gpa, target, &paints, options, &glow);
 
     for (0..out_h) |oy| {
         for (0..out_w) |ox| {
@@ -1480,9 +1518,36 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             .line, .contour, .papercut, .stained, .origami => unreachable,
                             .flat => lit = flatLit(normal[2]),
                             // The ascii look reads its tones from `soft`.
-                            .soft, .ascii => {
+                            .soft, .ascii, .velvet, .gingerbread, .knit => {
                                 lit = softLit(lambert);
                                 highlight = softHighlight(highlight_cos);
+                            },
+                            .metal => {
+                                const shade = @max(1 - (1 - softLit(lambert) * (1 - occlusion)) * options.contrast, 0);
+                                var tone = std.math.pow(f32, shade, 1.25) * (0.42 + 0.80 * coat.studio(form[i], lighting.from));
+                                tone += 0.5 * @max(shade - 0.86, 0);
+                                base = options.metal.at(tone);
+                                highlight = 0.45 * std.math.pow(f32, @max(0.5 * lighting.gloss(form[i]) + 0.5 * highlight_cos, 0), 70) * shade;
+                            },
+                            .glaze => {
+                                lit = softLit(lambert);
+                                // Colour gathers in the hollows.
+                                for (0..3) |k| base[k] = 255 * std.math.pow(f32, base[k] / 255, 1 + 0.6 * occlusion);
+                                // The bumps of a surface are evened out; a
+                                // ball, a stick or a ribbon is polished as it is.
+                                const polished = if (target.bumps.len > 0 and target.bumps[i]) form[i] else normal;
+                                const mirrored = @max(lighting.gloss(polished), 0);
+                                const broad = 0.36 * std.math.pow(f32, mirrored, 14);
+                                const tight = 0.85 * smoothstep(0.984, 0.994, mirrored);
+                                const away = 1 - @max(polished[2], 0);
+                                highlight = 1 - (1 - broad) * (1 - tight) * (1 - 0.30 * away * away * away);
+                            },
+                            .lantern => {
+                                const facing = @max(0.6 * form[i][2] + 0.4 * normal[2], 0);
+                                const core = @min(0.42 * options.fill * facing * facing, 1);
+                                for (0..3) |k| base[k] += (255 - base[k]) * core;
+                                lit = 0.84 + 0.16 * @max(lambert, 0);
+                                highlight = 0.45 * std.math.pow(f32, @max(highlight_cos, 0), 110);
                             },
                             .comic => {
                                 // Shade is a screen of dots that grow where
@@ -1554,6 +1619,22 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             field.on(target, x, y, base, if (tinted) lighted else .{ base[0] * lit * shaded, base[1] * lit * shaded, base[2] * lit * shaded }, shaded)
                         else
                             null;
+                        // Snow is matt, and pale in the shade.
+                        var covered: f32 = 0;
+                        var snow_lit: [3]f32 = undefined;
+                        if (snowed) {
+                            covered = snow.cover(settling[i], options.place.?.at(target, x, y), occlusion);
+                            // A flat tone has a hard edge.
+                            if (tones != null) covered = smoothstep(0.42, 0.58, covered);
+                            const own = floats(options.snow.?);
+                            const open = 1 - 0.6 * occlusion;
+                            const bright = 0.5 + 0.5 * softLit(lighting.both(normal));
+                            for (0..3, [3]f32{ 0.62, 0.72, 0.90 }) |k, cool| {
+                                snow_lit[k] = own[k] * (cool + (1 - cool) * (2 * bright - 1)) * open;
+                            }
+                            if (tinted) snow_lit = lighting.on(own, bright * open, floor, second[0] * shaded);
+                            if (lamps) |*field| snow_lit = field.on(target, x, y, own, snow_lit, open);
+                        }
                         // A lamp is not outlined: it shines over its edge.
                         const lamp_share: f32 = if (lamp_seen != null) lamps.?.share[i] else 0;
                         e *= 1 - 0.75 * lamp_share;
@@ -1561,6 +1642,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             c[k] = if (lamp_lit) |all| all[k] else if (tinted) lighted[k] else base[k] * lit * shaded;
                             c[k] += (shine[k] - c[k]) * highlight;
                             if (second[1] > 0) c[k] += (255 * lighting.second.?.color[k] - c[k]) * second[1];
+                            if (covered > 0) c[k] += (snow_lit[k] - c[k]) * covered;
                             c[k] += (far[k] - c[k]) * fog;
                             if (lamp_seen) |color| c[k] += (lamp.Field.shine(color, normal[2])[k] - c[k]) * lamp_share;
                             if (lines > 0) c[k] += (line_ink[k] - c[k]) * lines;
@@ -1658,6 +1740,27 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     }
     if (look == .cyber and !empty) try fringe(gpa, out, out_w, out_h);
     return out;
+}
+
+/// The halo of `lantern` around its bodies: a tight one and a wide, faint
+/// one, by the picture's width.
+fn lanternGlow(gpa: Allocator, target: *const Target, paints: *const Paints, options: Options, glow: *[3][]f32) Allocator.Error!void {
+    const n = target.width * target.height;
+    const raw = try gpa.alloc(f32, n);
+    defer gpa.free(raw);
+    const width: f32 = @floatFromInt(target.width);
+    for (0..3) |k| {
+        for (raw, target.id, target.albedo) |*value, id, albedo| value.* = if (id == raster.background) 0 else paints.base(albedo)[k];
+        glow[k] = try gpa.alloc(f32, n);
+        @memset(glow[k], 0);
+        for ([_][2]f32{ .{ 0.008, 0.70 }, .{ 0.050, 0.55 } }) |halo| {
+            const blurred = try blur(gpa, raw, target.width, target.height, @intFromFloat(std.math.clamp(halo[0] * width * options.glow, 1, width / 4)));
+            defer gpa.free(blurred);
+            for (glow[k], blurred, target.id) |*sum, value, id| {
+                if (id == raster.background) sum.* += halo[1] * value;
+            }
+        }
+    }
 }
 
 /// The light around the lamps that are seen, in two widths: a halo close by
@@ -1823,6 +1926,36 @@ test "a cutout is cut clear through behind what is in front" {
     const cut = try gaps(gpa, &target, .{ .look = .cutout, .supersample = 3, .outline = 0 });
     defer gpa.free(cut);
     try std.testing.expect(std.mem.indexOfScalar(bool, cut, true) == null);
+}
+
+test "a glaze gives each ball a highlight of its own, and evens out a surface" {
+    const gpa = std.testing.allocator;
+    // Two balls that touch, once as they are and once as if a surface's:
+    // where the light is brightest, right of the middle of each.
+    var brightest: [2][2]f32 = undefined;
+    for ([_]bool{ false, true }, &brightest) |bumpy, *of| {
+        var target = try Target.init(gpa, 400, 200);
+        defer target.deinit(gpa);
+        try target.keepBumps(gpa);
+        target.fit(.{ -2, -1 }, .{ 2, 1 }, 10);
+        for ([_]f32{ -0.9, 0.9 }) |x| target.sphere(.{ x, 0, 0 }, 1, .{ 60, 90, 160 }, 1);
+        @memset(target.bumps, bumpy);
+        const pixels = try finish(gpa, &target, .{ .look = .glaze, .supersample = 1, .shadow = false });
+        defer gpa.free(pixels);
+        for (of, 0..) |*at, half| {
+            var most: u8 = 0;
+            for (0..200) |y| for (half * 200..(half + 1) * 200) |x| {
+                if (target.id[y * 400 + x] == raster.background) continue;
+                const level = pixels[(y * 400 + x) * 4];
+                if (level <= most) continue;
+                most = level;
+                const middle = target.origin_x + target.scale * @as(f32, if (half == 0) -0.9 else 0.9);
+                at.* = @as(f32, @floatFromInt(x)) - middle;
+            };
+        }
+    }
+    try std.testing.expectApproxEqAbs(brightest[0][0], brightest[0][1], 4);
+    try std.testing.expect(@abs(brightest[1][0] - brightest[1][1]) > 10);
 }
 
 test "a cutout clears away the scraps its gaps leave" {

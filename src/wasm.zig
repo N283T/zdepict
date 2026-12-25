@@ -80,6 +80,8 @@ const Slot = enum(usize) {
     /// 0xRRGGBB.
     hatch_paper,
     has_outline_color,
+    has_snow,
+    snow,
     /// 0xRRGGBB: the ink of every look's outline (`--outline-color`).
     outline_color,
     /// Read when a file is loaded: the alternate location drawn, its one
@@ -87,6 +89,7 @@ const Slot = enum(usize) {
     altloc,
     /// 1 for the comic look in two tones.
     dots_pure,
+    rime,
     /// 1 to lay the hatch look's lines by the light.
     hatch_invert,
     /// 1 to flip the picture left for right (`--mirror`).
@@ -124,6 +127,8 @@ const Slot = enum(usize) {
     /// The levels of contour and the sheets of papercut (`--levels`); 0
     /// for the look's own.
     levels,
+    /// `coat.Metal` of the metal look.
+    metal,
     /// How many strands the helix of `zs_strand_color` is seen as; 0 for as
     /// many as colours.
     strands,
@@ -1161,7 +1166,7 @@ fn options(width: u32, height: u32) zdepict.Options {
     }
     const bg = int(.background);
     const styles = std.enums.values(zdepict.style.Style);
-    const asked: zdepict.Options = .{
+    var asked: zdepict.Options = .{
         .draw = .{
             .style = enumOf(zdepict.style.Style, .style),
             .look = enumOf(zdepict.style.Look, .look),
@@ -1241,8 +1246,11 @@ fn options(width: u32, height: u32) zdepict.Options {
         .hatch_color = if (int(.has_hatch_color) != 0) rgbOf(int(.hatch_color)) else null,
         .hatch_paper = if (int(.has_hatch_paper) != 0) rgbOf(int(.hatch_paper)) else null,
         .ink = if (int(.has_outline_color) != 0) rgbOf(int(.outline_color)) else null,
+        .snow = if (int(.has_snow) != 0) rgbOf(int(.snow)) else null,
+        .rime = int(.rime) != 0,
         .dots_pure = int(.dots_pure) != 0,
         .hatch_invert = int(.hatch_invert) != 0,
+        .metal = enumOf(zdepict.coat.Metal, .metal),
         .levels = if (int(.levels) > 0) std.math.clamp(int(.levels), 2, 40) else null,
         .hatch_angle = std.math.clamp(float(.hatch_angle, 0), -360, 360),
         .pixel_columns = if (int(.pixel_columns) > 0) std.math.clamp(int(.pixel_columns), zdepict.pixel_look.columns_range[0], zdepict.pixel_look.columns_range[1]) else null,
@@ -1260,6 +1268,7 @@ fn options(width: u32, height: u32) zdepict.Options {
     };
     // The centre is found once here, for the picture, the mesh and a pick
     // alike; a selection that selects nothing leaves the usual middle.
+    asked.draw = asked.draw.dressed();
     const subject = &(loaded orelse return asked);
     return zdepict.centered(gpa, subject, asked) catch asked;
 }

@@ -468,6 +468,12 @@ cmd.auto_arg[0]["zdepict"] = [
             "look=engraving",
             "look=origami",
             "look=wagara",
+            "look=metal",
+            "look=glaze",
+            "look=lantern",
+            "look=velvet",
+            "look=gingerbread",
+            "look=knit",
             "look=pixel",
             "look=cyber",
         ]

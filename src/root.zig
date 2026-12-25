@@ -27,6 +27,11 @@ pub const pixel_look = @import("pixel_look.zig");
 pub const paint = @import("paint.zig");
 pub const light = @import("light.zig");
 pub const lamp = @import("lamp.zig");
+pub const coat = @import("coat.zig");
+pub const snow = @import("snow.zig");
+pub const velvet = @import("velvet.zig");
+pub const biscuit = @import("biscuit.zig");
+pub const knit = @import("knit.zig");
 pub const gro = @import("gro.zig");
 pub const pdb = @import("pdb.zig");
 pub const png = @import("png.zig");
@@ -304,6 +309,12 @@ pub const Options = struct {
     /// Atoms that shine and light what is around them, in pictures of
     /// pixels and the looks that `paint.takesColor`.
     lamps: []const lamp.Given = &.{},
+    /// See `paint.Options.snow`.
+    snow: ?style.Rgb = null,
+    /// A white frost along the edges of the `velvet` look.
+    rime: bool = false,
+    /// See `paint.Options.metal`.
+    metal: coat.Metal = .gold,
     /// How far the light of `lamps` reaches, in Angstroms.
     lamp_reach: f32 = lamp.default_reach,
     /// See `paint.Options.fill`.
@@ -1616,8 +1627,10 @@ pub const Image = struct {
 /// The squares a picture in `look` is made of: large ones in the `pixel`
 /// look, else its pixels.
 fn gridOfLook(options: Options, look: style.Look) pixel_look.Grid {
-    if (look != .pixel) return .plain(options.width, options.height);
-    return .init(options.width, options.height, options.pixel_columns, std.math.clamp(options.pixel_aspect, pixel_look.aspect_range[0], pixel_look.aspect_range[1]));
+    if (look != .pixel and look != .knit) return .plain(options.width, options.height);
+    const aspect = std.math.clamp(options.pixel_aspect, pixel_look.aspect_range[0], pixel_look.aspect_range[1]);
+    if (look == .knit) return knit.gridOf(options.width, options.height, options.pixel_columns, aspect);
+    return .init(options.width, options.height, options.pixel_columns, aspect);
 }
 
 /// How a chemical component is drawn: as spheres, as sticks alone, or as
@@ -1735,7 +1748,7 @@ pub fn marginOf(options: Options) f32 {
 /// one that does not depend on the picture's width and the share of the
 /// width that does.
 fn roomOf(options: Options, look: style.Look, cell: f32) [2]f32 {
-    const shadow = options.shadow and look != .pixel and look != .ascii;
+    const shadow = options.shadow and look != .pixel and look != .knit and look != .ascii;
     // A kept frame leaves the same room in every look, with a shadow or
     // without, and its lines to the margin: pictures in it lie one over
     // another.
@@ -1744,6 +1757,8 @@ fn roomOf(options: Options, look: style.Look, cell: f32) [2]f32 {
     if (shadow or fixed) share += 0.02;
     // The sticker's border is as wide as the shadow's blur and a quarter.
     if (((options.room_of orelse look) == .sticker or options.keep_frame) and !options.steady) share += 0.016;
+    // A biscuit is larger than what is drawn on it.
+    if (look == .gingerbread and !options.steady) share += biscuit.reach;
     const outline_room: f32 = if (fixed) 0 else outlineFor(options, look);
     return .{ marginOf(options) / cell + outline_room, share };
 }
@@ -1788,7 +1803,7 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
         .compound => compoundStyle(options.draw.style),
     };
     const look = resolveLook(options.draw.look, chosen, is_compound);
-    if (look == .pixel) return null;
+    if (look == .pixel or look == .knit) return null;
     const placed = place(loaded, options, view, chosen, look, 1);
     // Cut to what is drawn, however small: the least a component is fitted to
     // is for its scale, which is found.
@@ -2273,7 +2288,7 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
 /// Draws `loaded` as pixels.
 pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
     // Characters have no glass to see through.
-    if (options.see_through == null or options.draw.look == .ascii) return rasterizeOnce(gpa, loaded, options);
+    if (options.see_through == null or options.draw.look == .ascii or options.draw.look.isWhole()) return rasterizeOnce(gpa, loaded, options);
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const layers = try glassOf(arena_state.allocator(), loaded, options) orelse return rasterizeOnce(gpa, loaded, options);
@@ -2489,10 +2504,14 @@ const Drawn = struct {
     /// The large pixels of the `pixel` look, else the picture's own.
     grid: pixel_look.Grid,
     lamps: ?lamp.Placed = null,
+    place: snow.Place,
+    /// The cartoon of what is drawn as a surface, for a look that `folds`.
+    fold: ?raster.Target = null,
 
     fn deinit(self: *Drawn, gpa: std.mem.Allocator) void {
         self.target.deinit(gpa);
         if (self.lamps) |*lamps| lamps.deinit(gpa);
+        if (self.fold) |*fold| fold.deinit(gpa);
     }
 
     /// The nearest and the farthest depth drawn, or `null` if nothing is.
@@ -2513,9 +2532,13 @@ fn unionOf(a: ?[2]f32, b: ?[2]f32) ?[2]f32 {
     return .{ @min(x[0], y[0]), @max(x[1], y[1]) };
 }
 
-fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Drawn {
+fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, asked: Options) std.mem.Allocator.Error!Drawn {
+    var options = asked;
     const view = turned(loaded.view, turnOf(options));
     const is_compound = loaded.subject == .compound;
+    // The colours of chains that the look brings (`style.Options.dressed`)
+    // are not for a molecule by itself, whose carbon is grey.
+    if (is_compound and options.draw.look == .gingerbread and options.draw.color == .chain) options.draw.color = .auto;
     const chosen: style.Style = switch (loaded.subject) {
         .entry => |*model| solid.resolveStyle(model, options.draw.style),
         .compound => compoundStyle(options.draw.style),
@@ -2531,13 +2554,63 @@ fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std
     // The hatch look tells chains of their own angles apart, and inverted
     // the balls and sticks of atoms from broad shapes, by the tags.
     if (look == .hatch and (options.hatch_invert or options.draw.hatch_angles.len > 0) or look == .wagara) try target.keepTags(gpa);
-    if (options.format == .svg and options.svg == .chains and !is_compound) try target.keepParts(gpa);
+    if (look == .glaze) try target.keepBumps(gpa);
+    if ((options.format == .svg and options.svg == .chains or look.folds()) and !is_compound) try target.keepParts(gpa);
     _ = try drawSolid(gpa, loaded, &target, options, view, look, ss * grid.finer());
     var lamps: ?lamp.Placed = null;
     if (options.lamps.len > 0 and loaded.subject == .entry)
         lamps = try .of(gpa, &loaded.subject.entry, view, options.lamps, options.lamp_reach, options.draw.chain_ids, grid.wide / grid.high);
     errdefer if (lamps) |*placed| placed.deinit(gpa);
-    return .{ .target = try grid.sample(gpa, &target, ss), .chosen = chosen, .look = look, .grid = grid, .lamps = lamps };
+    var fold: ?raster.Target = if (look.folds()) try foldOf(gpa, loaded, options, view, chosen, look, ss * grid.finer(), size) else null;
+    errdefer if (fold) |*one| one.deinit(gpa);
+    return .{ .fold = fold, .target = try grid.sample(gpa, &target, ss), .chosen = chosen, .look = look, .grid = grid, .lamps = lamps, .place = .{ .view = view, .aspect = grid.wide / grid.high } };
+}
+
+/// The cartoon of the chains of `loaded` that `options` draws as a surface,
+/// alone and where the surface is, its loops in `style.coil_color`; `null`
+/// where there is none.
+fn foldOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style, look: style.Look, ss: u32, size: [2]usize) std.mem.Allocator.Error!?raster.Target {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return null,
+    };
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const styles = try arena.alloc(style.ChainStyle, model.chains.len);
+    var any = false;
+    const copied = model.copyCount() > 1;
+    for (model.chains, styles) |chain, *one| {
+        const plain = chain.id(options.draw.chain_ids);
+        const copy = model.copyOf(chain.ordinal);
+        const own = options.draw.chainStyle(plain, copy, chosen);
+        const is_surface = own != null and own.? == .surface;
+        any = any or is_surface;
+        one.* = .{ .asym = if (copied) try std.fmt.allocPrint(arena, "{s}#{d}", .{ plain, copy }) else plain, .style = if (is_surface) .cartoon else null, .ligands = true };
+    }
+    for (options.draw.style_where) |one| any = any or (one.style != null and one.style.? == .surface);
+    if (!any) return null;
+
+    var only = options;
+    only.box = boxOf(loaded, options, view, chosen, solid.least_compound);
+    only.draw.style = chosen;
+    only.draw.chain_styles = styles;
+    only.draw.layer = .under;
+    only.draw.layer_within = .cartoon;
+    only.draw.layer_solid = &.{};
+    only.draw.ligands = .none;
+    only.draw.sticks = "";
+    only.draw.pocket = 0;
+    only.draw.color = .ss;
+    only.draw.chain_colors = &.{};
+    only.draw.paints = &.{};
+    only.draw.one_color = null;
+    only.draw.spotlight = .{};
+    var target = try raster.Target.init(gpa, size[0], size[1]);
+    errdefer target.deinit(gpa);
+    try target.keepParts(gpa);
+    _ = try drawSolid(gpa, loaded, &target, only, view, look, ss);
+    return target;
 }
 
 /// What `paint.zig` is asked for by `options` in `look`. `depth` is the range
@@ -2576,6 +2649,8 @@ fn paintingOf(options: Options, look: style.Look, depth: ?[2]f32) paint.Options 
         .hatch_angles = options.draw.hatch_angles,
         .ink = options.ink,
         .levels = options.levels,
+        .metal = options.metal,
+        .snow = options.snow,
     };
 }
 
@@ -2612,7 +2687,14 @@ fn painted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth:
 
     var painting = paintingOf(options, look, depth);
     if (drawn.lamps) |*lamps| painting.lamps = lamps;
-    const pixels = try paint.finish(gpa, target, painting);
+    painting.place = drawn.place;
+    if (look == .knit) return knitted(gpa, drawn, options, painting);
+    const pixels = if (look == .velvet)
+        try velvet.finish(gpa, target, if (drawn.fold) |*fold| fold else null, painting, options.rime)
+    else if (look == .gingerbread)
+        try biscuit.finish(gpa, target, if (drawn.fold) |*fold| fold else null, painting)
+    else
+        try paint.finish(gpa, target, painting);
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * grid.wide;
     const per_sample = grid.wide / @as(f32, @floatFromInt(ss));
     const origin: [2]f32 = .{ target.origin_x * per_sample, target.origin_y * per_sample };
@@ -2623,6 +2705,38 @@ fn painted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth:
     try fewColors(gpa, pixels, options);
     const big = try grid.enlarge(gpa, pixels);
     return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body, .surface_spacing = target.surface_spacing };
+}
+
+/// The `knit` look of what `drawOnce` drew: flat tones without lines, a few
+/// colours, one to a stitch.
+fn knitted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, asked: paint.Options) std.mem.Allocator.Error!Image {
+    const target = &drawn.target;
+    const grid = drawn.grid;
+    const ss = asked.supersample;
+    var painting = asked;
+    painting.look = .pixel;
+    painting.supersample = 1;
+    painting.outline = 0;
+    painting.gloss = 0;
+    painting.shadow = false;
+    painting.transparent = true;
+    painting.background = null;
+    // Into the yarn of the ground, or white where the ground is left out.
+    painting.far = options.far orelse paperOf(options, .knit);
+    const samples = try paint.finish(gpa, target, painting);
+    defer gpa.free(samples);
+    if (options.pixel_colors.len > 0) {
+        pixel_look.hold(samples, options.pixel_colors, null);
+    } else {
+        var reduced = try quantize.reduce(gpa, samples, knit.yarns);
+        defer reduced.deinit(gpa);
+        for (reduced.indices, 0..) |index, i| samples[i * 4 ..][0..4].* = reduced.palette[index];
+    }
+    const stitches = try knit.majority(gpa, samples, grid.columns, grid.rows, ss);
+    defer gpa.free(stitches);
+    const cloth = try knit.work(gpa, grid, stitches, paperOf(options, .knit));
+    const per_sample = grid.wide / @as(f32, @floatFromInt(ss));
+    return .{ .width = options.width, .height = options.height, .rgba = cloth, .style = drawn.chosen, .look = .knit, .scale = target.scale * per_sample, .origin = .{ target.origin_x * per_sample, target.origin_y * per_sample }, .body = bodyOf(target, ss, .{ grid.wide, grid.high }), .surface_spacing = target.surface_spacing };
 }
 
 /// Pixel art has no soft edges and few colours: hardens the alpha of
@@ -3527,7 +3641,8 @@ test "the fog goes into the background, and into white where there is none" {
                     options.far = null;
                     const own = try Written.of(gpa, &loaded, options);
                     defer gpa.free(own);
-                    options.far = white;
+                    // The ground of `knit` is there without being asked for.
+                    options.far = if (look == .knit and background == null) paint.defaultBackground(look) else white;
                     const faded = try Written.of(gpa, &loaded, options);
                     defer gpa.free(faded);
                     try std.testing.expectEqualSlices(u8, faded, own);
@@ -5531,7 +5646,7 @@ test "the light has a direction in the looks that are shaded, and colours in som
             .flat, .silhouette, .cutout, .line, .contour, .papercut => true,
             else => false,
         };
-        for ([_]Options{ moved, colored, two }, [_]bool{ !unlit, paint.takesColor(.{ .look = look }), !unlit }) |given, changes| {
+        for ([_]Options{ moved, colored, two }, [_]bool{ !unlit, paint.takesColor(.{ .look = look }), !unlit and look != .gingerbread }) |given, changes| {
             var plain: std.Io.Writer.Allocating = .init(gpa);
             defer plain.deinit();
             var other: std.Io.Writer.Allocating = .init(gpa);

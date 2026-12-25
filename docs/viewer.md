@@ -160,8 +160,9 @@ does so for every setting and leaves the view.
   `--hatch-color`, Hatch paper `--hatch-paper`, Hatch by light
   `--hatch-invert`; the two colours serve the engraving look too, and Hatch
   colour the figures of wagara.
+  **Metal** `--metal`, with the metal look, and **Rime** `--rime`, with velvet. Snow, under Shading, is `--snow`.
   **Levels** `--levels`, with the contour and papercut looks. Squares,
-  Square width and Square colours, with the pixel look, are
+  Square width and Square colours, with the pixel and knit looks, are
   `--pixel-columns`, `--pixel-aspect` and `--pixel-colors`.
 - **Colour**: the palette is greyed where the colouring does not use it.
   With `bfactor` and `rainbow`, Ramp and Ramp ends are `--ramp` and
@@ -219,7 +220,7 @@ control's name and a value set it (`look sticker`, `pocket 5`, `gloss
 | `ringcolors #d04a4a,#c8c8c8` (`off`), `copycolors #d04a4a,#4a7cd0` (`off`) | `--ring-colors`, `--copy-colors` |
 | `dotscolor #d0306f`, `dotspure on` (`off`), `hatchcolor navy` (`off`), `hatchpaper white` (`off`), `outlinecolor red` (`off`), `hatchinvert on` (`off`) | `--dots-color`, `--dots-pure`, `--hatch-color`, `--hatch-paper`, `--outline-color`, `--hatch-invert` |
 | `hatchangle 30`, `hatchangle A=30,B=120`, `hatchangle chains off` | `--hatch-angle` |
-| `levels 12` (`off`) | `--levels` |
+| `levels 12` (`off`), `metal silver`, `rime on` (`off`), `snow #f1f7fd` (`off`) | `--levels`, `--metal`, `--rime`, `--snow` |
 | `squares 48` (`off`), `squarewidth 1.3`, `squarecolors #d3142a,#ffffff` (`off`) | `--pixel-columns`, `--pixel-aspect`, `--pixel-colors` |
 | `background black` (any CSS colour, or `background auto`) | `--background` |
 | `chaincolor A orange` (`off`), `chainstyle B surface` (`hidden`, `off`), `ligandcarbon green` (`off`) | `--chain-color`, `--chain-style`, `--ligand-carbon` |
@@ -294,7 +295,7 @@ with several models gets a player.
   close, and the scraps beside the gaps of `cutout`, which are cleared
   away at rest. The `ascii` look picks each cell's character on the graphics
   processor as the renderer does, and sets it in the renderer's own
-  glyphs. The pixel look, glass in the sticker and ascii looks, `chalk`
+  glyphs. The pixel, metal, glaze, lantern, velvet, gingerbread and knit looks, snow, glass in the sticker and ascii looks, `chalk`
   and `neon` with Fill below full, and a browser without WebGL 2 get a
   small stretched draft instead. The Drop shadow box turns off the drop shadow and the contact
   shadows alike.

@@ -29,6 +29,12 @@ zdepict -o 4hhb.png --look comic 4hhb.cif.gz
 | `engraving` | Fine lines that bend over the form and swell in the shade, as on a banknote. |
 | `origami` | Folded paper: flat faces lit one by one, a light line where they fold towards you and a dark one where they fold away. |
 | `wagara` | Printed cloth: each chain in a pattern of Japanese textiles, so that chains are told apart without colour too. |
+| `metal` | Cast in gold, silver, copper or bronze (`--metal`), polished; the colours of the structure do not show. |
+| `glaze` | As `soft`, under a clear coat of sugar or enamel: broad highlights that follow the form. |
+| `lantern` | Lit from within: bright, without ink, with a halo on a dark background. |
+| `velvet` | A smooth surface in deep colours with its cartoon laid on it in relief; `--rime` frosts the edges. |
+| `gingerbread` | A biscuit in the shape of the structure, iced in the colours of its chains, with the cartoon piped on it in white. |
+| `knit` | Stocking stitch: a few flat colours, one to a stitch, on a knitted ground. |
 | `ascii` | Characters, as text art: a ramp of them for tone, `- _ / \| \` for edges, on dark paper. |
 
 | ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) | ![cutout](gallery/mix-cartoon-cutout.png) |
@@ -43,6 +49,18 @@ zdepict -o 4hhb.png --look comic 4hhb.cif.gz
 |---|---|---|
 | `--look origami --style surface -o 1ubq.svg` | `--look wagara --style surface` | `--look wagara --style surface --chain-color '*=#5f7d8c'` |
 
+| ![metal](gallery/look-metal.png) | ![glaze](gallery/look-glaze.png) | ![lantern](gallery/look-lantern.png) |
+|---|---|---|
+| `--look metal --style surface` | `--look glaze --style surface` | `--look lantern --style surface` |
+
+| ![velvet](gallery/look-velvet.png) | ![velvet with rime](gallery/look-velvet-rime.png) | ![gingerbread](gallery/look-gingerbread.png) |
+|---|---|---|
+| `--look velvet` | `--look velvet --rime --background '#0b1712'` | `--look gingerbread` |
+
+| ![knit](gallery/look-knit.png) | ![knit on red](gallery/look-knit-red.png) |
+|---|---|
+| `--look knit --style surface` | `--look knit --style surface --pixel-columns 64 --background '#7a1420'` |
+
 A look is a preset, and these options adjust it:
 
 | Option | Adjusts |
@@ -56,8 +74,10 @@ A look is a preset, and these options adjust it:
 | `--light`, `--light-color`, `--shade-color`, `--second-light` | Where the light comes from, and its colours; see [Light](#light). |
 | `--saturation` | Strength of colour; 0 is grey. |
 | `--fill` | How heavily `chalk`, `neon` and `cyber` fill their shapes. |
+| `--rime` | A white frost along the edges of `velvet`. |
+| `--metal` | What `metal` is cast in. |
 | `--levels` | The levels of depth of `contour`, the sheets of `papercut`. |
-| `--pixel-columns`, `--pixel-aspect`, `--pixel-colors` | The squares of `pixel`: how many across, their shape, their colours. |
+| `--pixel-columns`, `--pixel-aspect`, `--pixel-colors` | The squares of `pixel` and the stitches of `knit`: how many across, their shape, their colours. |
 | `--fog` | How far what lies at the back fades into the background. |
 | `--occlusion`, `--no-shadow` | The same in every look. |
 
@@ -127,6 +147,38 @@ many lines, and `--look soft --gloss 2` is shiny.
   cloth does, and suit `--style surface` best. They are laid on the picture,
   not on the molecule: in a movie they slide over a body that turns. `--hatch-lines` makes them
   larger or smaller and `--hatch-color` gives them one colour. Ligands have none.
+- `metal`, `glaze`, `lantern`, `velvet`, `gingerbread` and
+  `knit` are drawn in pixels: in a PNG, a movie, the
+  viewer and `--format spin`. An SVG and the pages of `spin-svg` and
+  `spin-3d` have nothing to trace them by, and zdepict says so. The viewer
+  moves them as small drafts. Use `--colors 0` for the smoothest tones.
+- `metal` takes its tones from the light and the hollows: `--contrast`,
+  `--gloss` and `--occlusion` set them. It suits cages, rings and pores.
+  To tell chains apart, use another look.
+- `velvet` draws a surface if no `--style` is given, at `--surface-smooth 3.5`
+  if no other is, and over each chain the cartoon that is inside it. Chains
+  shade what lies behind them, so that a complex reads as bodies. A chain in
+  another style has no fold on it, and `--see-through` is not for this look.
+  `--rime` is a white frost about 2 Å wide along the edge of each chain, its
+  grain fixed to the molecule; it needs a dark background to show.
+- `gingerbread` draws a surface too, at `--surface-smooth 3`, colours it by
+  chain and leaves the ligands out, unless `--style`, `--color` or `--ligands`
+  says otherwise. One colour of icing is `--chain-color '*=#c8102e'`; on icing
+  that is nearly white the piping is red. The biscuit and its icing are as
+  thick for a picture of any size, so the piping of a very large structure is
+  fine: a protein of a few chains suits it best. A small molecule is a biscuit
+  in its own shape with an icing for each element. The background is a cream
+  cloth, or what `--background` gives, with the shadow of the biscuit on it.
+  `--light` turns the light; there is no second one.
+- `knit` has 96 stitches across and 16 colours at most, without lines or
+  highlights. `--pixel-columns`, `--pixel-aspect` (1 is the look's own shape,
+  1.25 times as wide as high) and `--pixel-colors` change them; from 60 to 200
+  stitches read as knitting, and need a picture of 7 pixels or more for each.
+  `--background` is the yarn of the ground, and `none` leaves the stitches of
+  the structure alone. A surface or a large cartoon suits it. In a movie the
+  stitches stay where they are and change colour. It has no `--see-through`.
+- `lantern` has `--glow` for the reach of its halo and `--fill` for how white
+  it burns; with `--background none` the halo is translucent light.
 - `hatch`, `engraving`, `line`, `blueprint`, `chalk`, `neon` and `cyber`
   bring their own background. `--background` replaces it and `--background none` leaves
   it out; the glow of `neon` and `cyber` is then translucent light, made
@@ -186,6 +238,20 @@ zdepict -o two-lamps.png --look soft --style surface --see-through 0.4 \
         --lamp '/A:HEM=#ff4030' --lamp '/B:HEM=#40a0ff' 4hhb.cif.gz
 ```
 
+`--snow '<hex>'` lays a second colour on what faces up in the picture, less in
+the hollows, with drifts that turn with the molecule:
+
+```bash
+zdepict -o snow.png --look soft --style surface --snow '#f1f7fd' --background '#5b7a9c' 4hhb.cif.gz
+# moss, and a green patina on bronze
+zdepict -o moss.png --style surface --snow '#7a9a3a' 1ubq.cif.gz
+zdepict -o patina.png --look metal --metal bronze --style surface --snow '#4aa08a' 4hhb.cif.gz
+```
+
+| ![snow](gallery/light-snow.png) | ![moss](gallery/light-moss.png) | ![patina](gallery/light-patina.png) |
+|---|---|---|
+| snow | moss | patina |
+
 A direction is `left` or `right`, `top` or `bottom` and `front` or `back`,
 joined with `-`, or three numbers `x,y,z`: right, up and toward the reader. It
 belongs to the picture, and stays when the structure is turned. A light from
@@ -196,8 +262,8 @@ the `back` reaches only edges, and as a second one draws a lit rim.
 - `--light` acts in every look that is shaded by light: not in `flat`,
   `silhouette`, `cutout`, `line` and `contour`, and in `papercut` on the
   shadows alone. The drop shadow falls away from it.
-- `toon`, `soft`, `sticker`, `sketch`, `flat`, `pixel` and `wagara` take the
-  colours. The other looks are lines, dots or panes, or bring a light of their
+- `toon`, `soft`, `glaze`, `velvet`, `sticker`, `sketch`, `flat`, `pixel`,
+  `knit` and `wagara` take the colours. The other looks are lines, dots or panes, or bring a light of their
   own: there a second light only lessens the shade.
 - The light multiplies the colours it falls on, so an orange light leaves
   little of a blue chain. Pale colours show it best.
@@ -216,6 +282,10 @@ the `back` reaches only edges, and as a second one draws a lit rim.
 - Lamps are drawn in a PNG and in movies, and in the looks that take the
   colours. An SVG, the viewer and the pages of `spin-svg` and `spin-3d` have
   none and say so.
+- Snow is laid by direction, so it says nothing of the structure and changes as
+  the view turns: it is for covers and posters. It lies in the looks that take
+  the colours and in `metal`, in a PNG, a movie and the viewer. An SVG and the
+  pages of `spin-svg` and `spin-3d` have none, and zdepict says so.
 - `--contrast 0` has no shade, and so none of this. `--gloss` sets both
   highlights, each in the colour of its light.
 - An SVG, the viewer and the turning pages have all of it but the lamps; an SVG with
