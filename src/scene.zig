@@ -211,8 +211,9 @@ pub fn heteroHiddenBy(s: *const structure.Structure, options: style.Options, def
 
 /// The styles a picture is drawn in. Chains may each have their own, so a
 /// picture is drawn in passes, one per style, each over the chains of that
-/// style. Atoms that belong to no chain, and all hetero atoms, go with the
-/// picture's own style. A hetero atom is hidden when its own chain id is,
+/// style. All hetero atoms go with the
+/// picture's own style; so do those of a polymer chain without a trace,
+/// unless a style was given to it. A hetero atom is hidden when its own chain id is,
 /// and with the hidden chain whose author id it shares: the chain a ligand
 /// was deposited with. A chain may be hidden with its ligands left drawn
 /// (`style.ChainStyle.ligands`). Any residue, polymer or hetero, is hidden
@@ -226,6 +227,11 @@ pub const Passes = struct {
     default: style.Style,
     /// Per chain; `null` for a hidden one.
     per_chain: []?style.Style,
+    /// By the ordinal of an atom's chain: the style of a polymer chain that
+    /// has no trace and so is not among the chains, such as nucleotides
+    /// that are bases alone. Empty where there is none, or the options
+    /// give no chain a style.
+    untraced: []const ?style.Style = &.{},
     /// By the ordinal of an atom's chain (in an assembly, of its copy),
     /// modulo the length: whether the hetero atoms that carry it are
     /// hidden.
@@ -265,8 +271,33 @@ pub const Passes = struct {
             }
         }
         var passes: Passes = .{ .default = default, .per_chain = per_chain, .hetero_hidden = hetero_hidden, .left_out = left_out };
+        if (options.chain_styles.len > 0) passes.untraced = try untracedStyles(scratch, s, options, default);
         if (options.byResidue()) try passes.resolveResidues(scratch, s, options);
         return passes;
+    }
+
+    fn untracedStyles(scratch: Allocator, s: *const structure.Structure, options: style.Options, default: style.Style) Allocator.Error![]const ?style.Style {
+        var styles: []?style.Style = &.{};
+        var last: ?u32 = null;
+        for (s.atoms) |atom| {
+            if (atom.hetero or last == atom.chain) continue;
+            last = atom.chain;
+            if (chainIndexOf(s, atom.chain) != null) continue;
+            if (styles.len == 0) {
+                var top: u32 = 0;
+                for (s.atoms) |one| top = @max(top, one.chain);
+                styles = try scratch.alloc(?style.Style, @as(usize, top) + 1);
+                @memset(styles, default);
+            }
+            styles[atom.chain] = options.chainStyle(s.chainId(atom.chain, options.chain_ids), s.copyOf(atom.chain), default);
+        }
+        return styles;
+    }
+
+    /// The style of the polymer chain with this ordinal, one without a
+    /// trace; `null` where it is hidden.
+    fn untracedStyle(self: Passes, ordinal: u32) ?style.Style {
+        return if (ordinal < self.untraced.len) self.untraced[ordinal] else self.default;
     }
 
     /// Fills `atom_styles`, `residue_styles` and `present`.
@@ -276,7 +307,7 @@ pub const Passes = struct {
         for (s.atoms, own) |atom, *chosen| {
             chosen.* = self.default;
             if (atom.hetero) continue;
-            if (cursor.chainOf(s, atom)) |index| chosen.* = self.per_chain[index];
+            chosen.* = if (cursor.chainOf(s, atom)) |index| self.per_chain[index] else self.untracedStyle(atom.chain);
         }
         for (options.style_where) |one| {
             const mask = try select.lenient(scratch, s, one.selection, options.chain_ids);
@@ -328,6 +359,9 @@ pub const Passes = struct {
         for (self.per_chain) |one| {
             if (one != null and one.? == chosen) return true;
         }
+        for (self.untraced) |one| {
+            if (one != null and one.? == chosen) return true;
+        }
         return false;
     }
 
@@ -339,9 +373,8 @@ pub const Passes = struct {
             const one = self.atom_styles[index] orelse return false;
             return one == chosen;
         }
-        const chain = chain_index orelse return chosen == self.default;
-        const one = self.per_chain[chain] orelse return false;
-        return one == chosen;
+        const own = if (chain_index) |chain| self.per_chain[chain] else self.untracedStyle(atom.chain);
+        return own != null and own.? == chosen;
     }
 
     /// The style residue `residue` of chain `chain` is drawn in; `null`
@@ -353,7 +386,7 @@ pub const Passes = struct {
 
     /// By atom, whether `hides` it; empty where nothing is hidden.
     pub fn hiddenAtoms(self: Passes, scratch: Allocator, s: *const structure.Structure) Allocator.Error![]const bool {
-        const chain_hidden = std.mem.indexOfScalar(?style.Style, self.per_chain, null) != null;
+        const chain_hidden = std.mem.indexOfScalar(?style.Style, self.per_chain, null) != null or std.mem.indexOfScalar(?style.Style, self.untraced, null) != null;
         const residue_hidden = std.mem.indexOfScalar(?style.Style, self.atom_styles, null) != null;
         if (!(self.hetero_hidden.len > 0 or self.left_out.len > 0 or chain_hidden or residue_hidden)) return &.{};
         const out = try scratch.alloc(bool, s.atoms.len);
@@ -367,7 +400,7 @@ pub const Passes = struct {
         const atom = s.atoms[index];
         if (atom.hetero) return self.heteroHidden(atom, index);
         if (self.atom_styles.len > 0) return self.atom_styles[index] == null;
-        const chain = chainIndexOf(s, atom.chain) orelse return false;
+        const chain = chainIndexOf(s, atom.chain) orelse return self.untracedStyle(atom.chain) == null;
         return self.per_chain[chain] == null;
     }
 

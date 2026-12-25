@@ -489,6 +489,10 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
     }.f;
     // Each chain in its own style: by its atoms, or along its trace.
     var any_atomic = chosen.atomic() or (options.byResidue() and own == null);
+    // A chain without a trace is not among the chains.
+    for (options.chain_styles) |one| {
+        if (one.style != null and one.style.?.atomic()) any_atomic = true;
+    }
     // A residue without a trace is in no chain's list and is drawn by its
     // atoms all the same.
     if (own) |passes| for (std.enums.values(style.Style)) |one| {
@@ -525,9 +529,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
                 style_of = passes.atom_styles[index] orelse continue;
             } else if (options.byResidue()) {
                 style_of = .atoms;
-            } else if (cursor.chainOf(s, atom)) |chain| {
-                style_of = options.chainStyle(s.chains[chain].id(options.chain_ids), s.copyOf(s.chains[chain].ordinal), chosen) orelse continue;
-            }
+            } else style_of = chainStyleOf(s, options, chosen, &cursor, atom) orelse continue;
             if (!atom.hetero and !style_of.atomic()) continue;
             const pad: f32 = if (style_of == .surface) surface_pad else 1.9;
             // Large ligands reach farther: a lone ion as far as twice its
@@ -537,6 +539,13 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
     }
     if (min[0] > max[0]) return .{ .min = .{ -1, -1 }, .max = .{ 1, 1 } };
     return .{ .min = min, .max = max };
+}
+
+/// The style of the chain polymer atom `atom` is in, one without a trace
+/// too; `null` where it is hidden.
+fn chainStyleOf(s: *const structure.Structure, options: style.Options, chosen: style.Style, cursor: *scene.ResidueCursor, atom: structure.Atom) ?style.Style {
+    const id = if (cursor.chainOf(s, atom)) |index| s.chains[index].id(options.chain_ids) else s.chainId(atom.chain, options.chain_ids);
+    return options.chainStyle(id, s.copyOf(atom.chain), chosen);
 }
 
 /// How far past the centres of its atoms the surface of `s` reaches in the
@@ -550,10 +559,7 @@ fn surfacePad(s: *const structure.Structure, chosen: style.Style, options: style
     var cursor: scene.ResidueCursor = .{};
     for (s.atoms, 0..) |atom, i| {
         if (atom.hetero) continue;
-        const style_of = if (own) |passes| passes.atom_styles[i] orelse continue else blk: {
-            const index = cursor.chainOf(s, atom) orelse continue;
-            break :blk options.chainStyle(s.chains[index].id(options.chain_ids), s.copyOf(s.chains[index].ordinal), chosen) orelse continue;
-        };
+        const style_of = (if (own) |passes| passes.atom_styles[i] else chainStyleOf(s, options, chosen, &cursor, atom)) orelse continue;
         if (style_of != .surface) continue;
         for (0..3) |k| {
             lo[k] = @min(lo[k], atom.pos[k]);

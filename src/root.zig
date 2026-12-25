@@ -542,6 +542,24 @@ pub fn list(loaded: *const Loaded, w: *std.Io.Writer) std.Io.Writer.Error!void {
         if (residues > 0) try w.print("\taltlocs {f} in {d} residues", .{ letters, residues });
         try w.writeByte('\n');
     }
+    // Polymer chains without a trace: only the styles that draw atoms draw
+    // them.
+    var start: usize = 0;
+    while (start < s.atoms.len) {
+        const ordinal = s.atoms[start].chain;
+        var residues: usize = 0;
+        var group: ?u32 = null;
+        var end = start;
+        while (end < s.atoms.len and s.atoms[end].chain == ordinal) : (end += 1) {
+            if (s.atoms[end].hetero or group == s.atoms[end].group) continue;
+            group = s.atoms[end].group;
+            residues += 1;
+        }
+        start = end;
+        if (residues == 0 or scene.chainIndexOf(s, ordinal) != null) continue;
+        const copy: Copy = .{ .number = if (copied) s.copyOf(ordinal) else 0 };
+        try w.print("chain\t{s}{f}\tauth {s}{f}\tno trace\t{d} residues\n", .{ s.chainId(ordinal, .label), copy, s.chainId(ordinal, .auth), copy, residues });
+    }
     // Hetero atoms of one residue are consecutive, and so are the residues
     // of one chain id.
     var i: usize = 0;
@@ -3287,6 +3305,42 @@ test "a residue without a trace that is drawn is fitted to, with no ligands besi
     const every = [_]style.ChainStyle{.{ .asym = "*", .style = null, .ligands = true }};
     const box = extent(&loaded, .{ .draw = .{ .style = .cartoon, .ligands = .none, .chain_styles = &every, .style_where = &only } });
     try std.testing.expect(box.max[0] - box.min[0] > 20);
+}
+
+test "a chain without a trace takes the style given to it, and is listed" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny_head ++
+        \\C CA ALA A 1 0.0 0.0 0.0
+        \\C CA ALA A 2 3.8 0.0 0.0
+        \\N N1 DG C 1 7.0 20.0 0.0
+        \\C C2 DG C 1 8.3 20.0 0.0
+        \\
+    , .{});
+    defer loaded.deinit();
+    const pixels = struct {
+        fn f(one: *const Loaded, chosen: style.Style, styles: []const style.ChainStyle) !usize {
+            var image = try rasterize(gpa, one, .{ .width = 120, .height = 90, .shadow = false, .draw = .{ .style = chosen, .chain_styles = styles } });
+            defer image.deinit(gpa);
+            return opaqueCount(&image);
+        }
+    }.f;
+    const atoms = try pixels(&loaded, .atoms, &.{});
+    try std.testing.expectEqual(atoms, try pixels(&loaded, .cartoon, &.{.{ .asym = "*", .style = .atoms }}));
+    // By name, over a cartoon that has none of it, and hidden.
+    try std.testing.expect(try pixels(&loaded, .cartoon, &.{.{ .asym = "C", .style = .atoms }}) > 0);
+    const alone = [_]style.ChainStyle{ .{ .asym = "A", .style = null }, .{ .asym = "C", .style = null } };
+    try std.testing.expectEqual(@as(usize, 0), try pixels(&loaded, .atoms, &alone));
+    const box = extent(&loaded, .{ .draw = .{ .style = .cartoon, .chain_styles = &.{.{ .asym = "C", .style = .sticks }} } });
+    try std.testing.expect(box.max[0] - box.min[0] > 15 or box.max[1] - box.min[1] > 15);
+    // Residues in styles of their own leave it its own.
+    const where_ = [_]style.StyleWhere{.{ .selection = "/A:1", .style = .sticks }};
+    var image = try rasterize(gpa, &loaded, .{ .width = 120, .height = 90, .shadow = false, .draw = .{ .style = .cartoon, .chain_styles = &.{ .{ .asym = "A", .style = null }, .{ .asym = "C", .style = .atoms } }, .style_where = &where_ } });
+    defer image.deinit(gpa);
+    try std.testing.expect(opaqueCount(&image) > 0);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try list(&loaded, &out.writer);
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "chain\tC\tauth C\tno trace\t1 residues\n") != null);
 }
 
 test "ligands drawn larger cover more and are fitted to" {

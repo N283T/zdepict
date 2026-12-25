@@ -787,6 +787,9 @@ assembly	1	1 copy
 
 <details><summary>More on --list</summary>
 
+- A chain is `protein`, `nucleic` or `no trace`: one without a `CA`, `P`
+  or `C4'` atom to draw a ribbon along, such as bases alone. Only the
+  styles that draw atoms, and `surface`, draw it.
 - Fields are separated by tabs. The `entry` line (`_entry.id`,
   `_struct.title`) and a ligand's name (`_chem_comp.name`) come from an
   mmCIF or BinaryCIF file only.
