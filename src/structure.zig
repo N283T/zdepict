@@ -933,6 +933,9 @@ pub const AtomRow = struct {
     insertion: u8 = ' ',
     /// `group_PDB` is `ATOM`: an atom of a polymer by what the file says.
     polymer: bool = false,
+    /// A `HETATM` of a PDB file, which may be of a ligand whatever its
+    /// residue looks like.
+    loose: bool = false,
     /// Set by the builder: the row's place among the first model's rows.
     index: usize = 0,
 };
@@ -967,7 +970,13 @@ const Pending = struct {
     n9: ?Vec3 = null,
     b_ca: f32 = 0,
     b_p: f32 = 0,
+    /// Every row so far was `AtomRow.loose`.
+    loose: bool = true,
 };
+
+/// A residue of `AtomRow.loose` rows alone: its place among the residues and
+/// its atoms.
+const LooseResidue = struct { residue: usize, first: usize, end: usize };
 
 const PendingLink = struct { a: u64, b: u64, kind: LinkKind, order: u8 };
 const no_atom = std.math.maxInt(u32);
@@ -1007,6 +1016,7 @@ pub const Builder = struct {
     /// Coordinate rows of the first model seen so far.
     rows: usize = 0,
     trace_rows: std.ArrayList(u32) = .empty,
+    loose_residues: std.ArrayList(LooseResidue) = .empty,
     residues: std.ArrayList(Residue) = .empty,
     spans: std.ArrayList(ChainSpan) = .empty,
     atoms: std.ArrayList(Atom) = .empty,
@@ -1453,6 +1463,7 @@ pub const Builder = struct {
             .b_factor = a.b_factor,
         });
         const p = &self.pending.?;
+        if (!a.loose) p.loose = false;
         const slots = [_]struct { []const u8, *?Vec3 }{
             .{ "CA", &p.ca },  .{ "O", &p.o },   .{ "P", &p.p },   .{ "C4'", &p.c4 },
             .{ "C1'", &p.c1 }, .{ "N1", &p.n1 }, .{ "N3", &p.n3 }, .{ "N9", &p.n9 },
@@ -1521,10 +1532,68 @@ pub const Builder = struct {
                 .len = 1,
             });
         }
+        if (p.loose) try self.loose_residues.append(self.scratch, .{ .residue = self.residues.items.len, .first = p.first_atom, .end = self.atoms.items.len });
         try self.residues.append(self.big(), residue);
         try self.trace_rows.append(self.big(), if (p.ca != null) p.ca_row else if (p.p != null) p.p_row else p.c4_row);
     }
 };
+
+/// How far apart the traces of two residues next to each other in a chain may
+/// be, in Angstroms: those of nucleotides, and with room to spare those of
+/// amino acids.
+const beside_nucleic: f32 = 8.5;
+const beside_protein: f32 = 5;
+
+/// Makes hetero groups of the residues that are `AtomRow.loose` and have no
+/// other residue of their chain next to them.
+fn freeLigands(builder: *Builder) void {
+    const loose = builder.loose_residues.items;
+    if (loose.len == 0) return;
+    const residues = builder.residues.items;
+    const rows = builder.trace_rows.items;
+    var kept: usize = 0;
+    var next: usize = 0;
+    var spans: usize = 0;
+    // The trace before the one at hand, whether that is kept or not: what is
+    // kept is written over what was read.
+    var before: ?Residue = null;
+    for (builder.spans.items) |span| {
+        const start = kept;
+        before = null;
+        for (span.start..span.start + span.len) |at| {
+            const here = residues[at];
+            defer before = here;
+            if (next < loose.len and loose[next].residue == at) {
+                const one = loose[next];
+                next += 1;
+                const limit: f32 = if (here.kind == .protein) beside_protein else beside_nucleic;
+                const after: ?Residue = if (at + 1 < span.start + span.len) residues[at + 1] else null;
+                const joined = for ([_]?Residue{ before, after }) |other| {
+                    if (other) |residue| if (vec.distance(here.trace, residue.trace) <= limit) break true;
+                } else false;
+                if (!joined) {
+                    for (builder.atoms.items[one.first..one.end]) |*atom| {
+                        atom.hetero = true;
+                        atom.seq = 0;
+                    }
+                    builder.hetero_count += one.end - one.first;
+                    continue;
+                }
+            }
+            residues[kept] = here;
+            rows[kept] = rows[at];
+            kept += 1;
+        }
+        if (kept == start) continue;
+        builder.spans.items[spans] = span;
+        builder.spans.items[spans].start = start;
+        builder.spans.items[spans].len = kept - start;
+        spans += 1;
+    }
+    builder.residues.shrinkRetainingCapacity(kept);
+    builder.trace_rows.shrinkRetainingCapacity(kept);
+    builder.spans.shrinkRetainingCapacity(spans);
+}
 
 /// Whether `comp` is one of the twenty amino acids or the eight nucleotides.
 fn isStandardResidue(comp: []const u8) bool {
@@ -1933,6 +2002,7 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     const scratch = builder.scratch;
     try builder.settleAlternates();
     try builder.flush();
+    freeLigands(builder);
 
     if (builder.positions) |positions| {
         if (builder.rows != positions.x.len) return error.AtomCountMismatch;

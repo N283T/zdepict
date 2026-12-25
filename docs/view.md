@@ -236,9 +236,13 @@ zdepict 4hhb.cif.gz --scale 6 --trim --width 4000 --height 4000 -o 4hhb.png
   drop shadow. Where its shorter side is under 400 pixels the margin is a
   twentieth of that side: 4 pixels at 80.
 - `--trim` leaves a margin of `--trim-margin` pixels (default 20).
-  `--trim-margin 0` ends the picture about 2 A past the atoms, with room
-  for the ink and the drop shadow. With `--trim` the scale is fitted with
-  `--trim-margin` in place of the usual 20 pixels.
+  `--trim-margin 0` ends the picture where the balls, sticks and spheres
+  of its atoms end, and about 2 A past a ribbon, a tube or a surface, with
+  room for the ink and the drop shadow; with `--keep-frame` about 2 A past
+  the atoms too. With `--camera`, `--center-on` or `--pan` it is the picture
+  they give, cut to the box round all that is drawn: what the picture cuts
+  off stays cut. With `--trim` the scale is fitted with `--trim-margin` in
+  place of the usual 20 pixels.
 
 </details>
 
@@ -276,7 +280,7 @@ Positions are in the coordinates of `--where` (the top left corner is
 | `1qsu: its longest extent is 88.5 Angstrom, between the centres of the atoms farthest apart` | The true length in three dimensions, of what is drawn. |
 | `4hhb: those atoms are D LYS 120 NZ and B LYS 120 NZ` | The two atoms at its ends, named as `--where` names them (of an assembly, with the copy after `#`). |
 | `1a4y: those centres lie at 731.7,145.1 and 51.0,416.4 pixels from the top left corner, 732.8 pixels apart in the picture` | Those ends in the picture, foreshortened where the extent runs toward the reader. They are atom centres, so may lie a little outside the shapes. |
-| `1hsg: the frame it is fitted to spans 57.4 x 35.7 Angstrom, 725 x 451 pixels` | The box the picture is fitted to (and `--trim` cuts to), about 2 A past the atoms; with `--zoom` or `--scale` it may be larger than the picture. |
+| `1hsg: the frame it is fitted to spans 57.4 x 35.7 Angstrom, 725 x 451 pixels` | The box the picture is fitted to (and `--trim` cuts to), about 2 A past the atoms, or with `--trim` where their balls and sticks end; with `--zoom` or `--scale` it may be larger than the picture. |
 | `1ema: that frame lies 40 pixels from the left and 20 from the top` | Where that box is (negative past the edge). |
 | `1ema: its shapes cover 660 x 482 pixels, 63 from the left and 61 from the top (outline and shadow aside)` | The box of the shapes in pixels. |
 | `1ema: they stand on the point 393.0,543 (the middle of their bottom edge, from the top left corner)` | The base point, to stand the picture on a ground line or hang a label under. |

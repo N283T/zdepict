@@ -17,7 +17,8 @@
 //!   is the component of that id where the structure has it, and `:52A-52A`
 //!   the residue whatever it has.
 //!   `:HEM` or `:ALA,GLY`: residues by component id. A word made of digits
-//!   is a number.
+//!   is a number where a residue has it, else a component id: `:759` is the
+//!   ligand 759 of a structure without a residue 759.
 //! - `@CA` or `@N,CA,C`: atoms by name.
 //! - In a name, of a chain, a residue or an atom, `*` stands for any
 //!   letters and `?` for any one: `@O*` is every atom whose name starts with
@@ -497,7 +498,11 @@ const Parser = struct {
                 const start = self.at;
                 const from = self.place();
                 const ranged = from != null and self.at < self.text.len and self.text[self.at] == '-';
-                if (from != null and (ranged or from.?.code == ' ' or !self.hasComponent(self.text[start..self.at]))) {
+                const is_number = if (from) |residue|
+                    ranged or !self.hasComponent(self.text[start..self.at]) or (residue.code == ' ' and self.hasNumber(residue.number))
+                else
+                    false;
+                if (is_number) {
                     var low = from.?;
                     var high = low;
                     if (ranged) {
@@ -593,6 +598,15 @@ const Parser = struct {
         return false;
     }
 
+    /// Whether a residue of the structure, with any insertion code, has this
+    /// number.
+    fn hasNumber(self: *Parser, wanted: i32) bool {
+        for (self.s.atoms) |atom| {
+            if (atom.number == wanted) return true;
+        }
+        return false;
+    }
+
     /// An integer with nothing but a list's punctuation after it.
     fn number(self: *Parser) ?i32 {
         const start = self.at;
@@ -601,7 +615,7 @@ const Parser = struct {
         const digits = end;
         while (end < self.text.len and std.ascii.isDigit(self.text[end])) end += 1;
         if (end == digits) return null;
-        if (end < self.text.len and (std.ascii.isAlphabetic(self.text[end]) or self.text[end] == '_' or self.text[end] == '\'')) return null;
+        if (end < self.text.len and (std.ascii.isAlphabetic(self.text[end]) or std.mem.indexOfScalar(u8, "_'*?", self.text[end]) != null)) return null;
         const value = std.fmt.parseInt(i32, self.text[start..end], 10) catch return null;
         self.at = end;
         return value;
@@ -773,6 +787,23 @@ test "a residue is named with its insertion code" {
     try expectSelected(&s, ":100A-100A", .label, "001000");
     for ([_][]const u8{ ":52A-", ":52A-B" }) |text| try std.testing.expect(!valid(std.testing.allocator, text));
     for ([_][]const u8{ ":-5A--2", ":52A", ":2MG", ":5MC,6A" }) |text| try std.testing.expect(valid(std.testing.allocator, text));
+}
+
+test "digits name a component where no residue has the number" {
+    const text = "data_T\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n" ++
+        "_atom_site.label_seq_id\n_atom_site.auth_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n" ++
+        "C CA SER A 1 99 0.0 0.0 0.0\nC CA GLY A 2 100 3.8 0.0 0.0\nC C1 759 B . 301 0.0 9.0 0.0\nC C1 100 C . 302 0.0 18.0 0.0\nC C1 017 D . 303 0.0 27.0 0.0\n";
+    var s = try structure.read(std.testing.allocator, text, .{});
+    defer s.deinit();
+    try expectSelected(&s, ":759", .label, "00100");
+    try expectSelected(&s, "/B:759@C1", .label, "00100");
+    try expectSelected(&s, ":99,759", .label, "10100");
+    try expectSelected(&s, ":017", .label, "00001");
+    // A residue's number comes first, and a range is always of numbers.
+    try expectSelected(&s, ":100", .label, "01000");
+    try expectSelected(&s, ":759-759", .label, "00000");
+    // A wildcard makes a name of it.
+    try expectSelected(&s, ":100*", .label, "00010");
 }
 
 test "a word run into an address is not a selection, and the one meant is suggested" {
