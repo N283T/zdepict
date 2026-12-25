@@ -163,11 +163,11 @@ web web-4hhb 4hhb 9.5456 0
 web web-1ema 1ema 11.9185 0.0139 --look comic
 web web-1igt 1igt 3.5242 -0.0361 --style surface --look hatch
 
-# ----- Pieces of docs/artwork, smaller -----
+# ----- Pieces of zdepict-artwork (a checkout beside this one), smaller -----
 
 for piece in pop-comic-cover enzyme-phycocyanin-ring studio-cover-rotary odd-designed-bestiary \
   nucleic-polii-poster glue-stuck-on-you-badge afield-f-kite-day turn-e-scratchboard; do
-  for src in docs/artwork/"$piece".*; do
+  for src in "${ARTWORK:-../zdepict-artwork}"/artwork/"$piece".*; do
     cwebp -quiet -q 78 -alpha_q 80 -m 6 -resize 0 640 "$src" -o "$OUT/art/$piece.webp"
   done
 done
