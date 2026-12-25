@@ -73,6 +73,16 @@ pub const Cache = struct {
     entries: [3]?Entry = @splat(null),
     /// Where the next surface made goes.
     next: usize = 0,
+    /// For callers on several threads: what keeps them apart. What is kept
+    /// then stays, as another may be reading it, and a surface there is no
+    /// room for is the caller's own.
+    guard: ?Guard = null,
+
+    pub const Guard = struct {
+        context: *anyopaque,
+        lock: *const fn (*anyopaque) void,
+        unlock: *const fn (*anyopaque) void,
+    };
 
     const Entry = struct { key: u64, arena: std.heap.ArenaAllocator, mesh: Mesh };
 
@@ -95,7 +105,8 @@ pub const Cache = struct {
 };
 
 /// The surfaces kept for `cached`; `null`, as it is unless a caller sets
-/// it, makes every surface anew. Not for callers on several threads.
+/// it, makes every surface anew. Callers on several threads need its
+/// `guard`.
 pub var cache: ?*Cache = null;
 
 /// What a surface of `build` is made from: whatever else is the same, the
@@ -120,11 +131,14 @@ fn keyOf(atoms: []const structure.Atom, skip: []const bool, sides: []const u64, 
 pub fn cached(arena: Allocator, atoms: []const structure.Atom, skip: []const bool, sides: []const u64, finest: f32, budget: f32, smooth: f32) Allocator.Error!Mesh {
     const store = cache orelse return build(arena, atoms, skip, sides, finest, budget, smooth);
     const key = keyOf(atoms, skip, sides, finest, budget, smooth);
+    if (store.guard) |guard| guard.lock(guard.context);
+    defer if (store.guard) |guard| guard.unlock(guard.context);
     for (store.entries) |entry| {
         if (entry) |kept| {
             if (kept.key == key) return kept.mesh;
         }
     }
+    if (store.guard != null and store.entries[store.next] != null) return build(arena, atoms, skip, sides, finest, budget, smooth);
     var made_arena: std.heap.ArenaAllocator = .init(store.gpa);
     errdefer made_arena.deinit();
     const made = try build(made_arena.allocator(), atoms, skip, sides, finest, budget, smooth);

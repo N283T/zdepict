@@ -380,7 +380,8 @@ Open's ID field, the field on the empty page, and the typed command
 - a chemical component: `ATP`, `HEM`, `A1BJI` or `ccd:ATP`;
 - a UniProt accession, for its AlphaFold model: `P69905` or `afdb:P69905`;
 - a molecule written as SMILES: `smiles:CCO`, or `smiles2d:CCO` to draw it
-  flat, with a name after a space if you like (`smiles:CCO ethanol`).
+  flat, with a name after a space if you like (`smiles:CCO ethanol`);
+- ideal B-DNA of a sequence: `dna:GATTACA`, which Add takes as well.
 
 A molecule is made in the page and nothing is sent anywhere, as
 [`zdepict` makes it](cli.md#input). Everything else the browser fetches
@@ -433,6 +434,8 @@ On the typed line:
 fetch 4hhb
 add 1hho
 align
+turn #2 0,0,90
+move #2 40,0,0
 hide #2
 show #2
 chaincolor *#2 #c8c8c8
@@ -447,6 +450,12 @@ remove 2
   them.
 - The laying over is that of [`--align`](cli.md#several-structures). Without
   it each structure is where its file has it.
+- `turn` and `move` are [`--turn` and `--move`](cli.md#several-structures);
+  each adds to what was asked before, and `move #2 off` takes them back.
+- `bend ring`, `bend 180` and `bend 0,0 50,20 100,0` are
+  [`--bend`](cli.md#a-helix-along-a-curve), for a duplex, a helix or a
+  filament, one alone too: a drawing, not a determined structure. `bend #2
+  ring` bends the second, and `bend off` makes it straight again.
 - The settings of reading (assembly, waters, secondary structure) apply to
   all of them.
 - Small molecules and trajectories are drawn alone. What cannot be added is
@@ -498,7 +507,7 @@ link for what is on show.
   fragment of an open page applies it at once.
 - Options about files and output (`-o`, `--output`, `--out-dir`,
   `--inputs`, `--format`, `-t`, `--trajectory`, `--with`, `--component`, `-j`,
-  `--list`, the `--where` options, `-h`, `-V`, `-v`) and input paths are
+  `--list`, `--depth`, `--normals`, the `--where` options, `-h`, `-V`, `-v`) and input paths are
   left out and named under the command line: `Link: left out, as a link
   opens no file and writes none: -o --where-b foo.cif`. The rest of the
   link applies.

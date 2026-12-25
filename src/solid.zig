@@ -344,7 +344,7 @@ const PieceDrawer = struct {
             t.sphere(p.trace[0], self.scale * if (p.kind == .nucleic) 1.2 * self.nucleic_scale else 0.9, p.color[0], id);
             return;
         }
-        const cylinders = self.helix == .cylinder;
+        const cylinders = self.helix == .cylinder and !p.bent;
         const runs: []const scene.HelixRun = if (cylinders) try scene.straighten(self.scratch, p) else &.{};
         const tube: f32 = self.scale * if (p.kind == .nucleic) nucleic_radius * self.nucleic_scale else self.radius;
         var thickest = tube;
@@ -354,7 +354,7 @@ const PieceDrawer = struct {
         const detail: Detail = .of(thickest, t.scale);
         var params = self.params;
         params.subdivisions *= detail.along;
-        const path = try ribbon.trace(self.scratch, p.trace, p.guide, p.ss, params);
+        const path = try ribbon.trace(self.scratch, p.trace, p.guide, p.ss, params.of(p.closed));
         const sub: usize = params.subdivisions;
 
         if (p.kind == .nucleic) {
@@ -388,8 +388,8 @@ const PieceDrawer = struct {
 
         for (path.segments, 0..) |segment, s| {
             const rgb = p.color[segment.residue];
-            const previous: ?ribbon.Segment = if (s > 0) path.segments[s - 1] else null;
-            const next: ?ribbon.Segment = if (s + 1 < path.segments.len) path.segments[s + 1] else null;
+            const previous: ?ribbon.Segment = if (s > 0) path.segments[s - 1] else if (p.closed) path.segments[path.segments.len - 1] else null;
+            const next: ?ribbon.Segment = if (s + 1 < path.segments.len) path.segments[s + 1] else if (p.closed) path.segments[0] else null;
             const tangent = vec.normalizeOr(vec.sub(path.pos[s + 1], path.pos[s]), .{ 1, 0, 0 });
             var tube0 = tube;
             var tube1 = tube;

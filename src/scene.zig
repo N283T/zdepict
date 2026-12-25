@@ -516,10 +516,15 @@ pub const Piece = struct {
     /// was carried on to its first trace atom and closes the joint: the
     /// piece's own end there is left open.
     open_start: bool = false,
+    /// Whether its chain is laid along a curve, where a helix has no
+    /// straight axis.
+    bent: bool = false,
+    /// Whether it goes round: its last residue is its first, once more.
+    closed: bool = false,
 
     /// Whether residue `i` of the piece is the piece's own.
     pub fn owns(self: Piece, i: usize) bool {
-        return !(self.lead and i == 0) and !(self.tail and i + 1 == self.trace.len);
+        return !(self.lead and i == 0) and !((self.tail or self.closed) and i + 1 == self.trace.len);
     }
 };
 
@@ -718,7 +723,9 @@ pub fn forEachPiece(
         if (skip.chain(chain_index)) continue;
         for (try spans(scratch, chain, chain_index, skip)) |span| {
             const start = span.first;
-            const residues = chain.residues[start .. span.last + 1];
+            const n = chain.residues.len;
+            const closed = chain.closed and n > 2 and !span.lead and !span.tail and start == 0 and span.last + 1 == n and joined(chain.residues[n - 1], chain.residues[0]);
+            const residues = if (closed) try std.mem.concat(scratch, structure.Residue, &.{ chain.residues, chain.residues[0..1] }) else chain.residues[start .. span.last + 1];
             const piece: Piece = .{
                 .trace = try scratch.alloc(Vec3, residues.len),
                 .guide = try scratch.alloc(?Vec3, residues.len),
@@ -730,13 +737,15 @@ pub fn forEachPiece(
                 .lead = span.lead,
                 .tail = span.tail,
                 .open_start = span.open_start,
+                .bent = chain.bent,
+                .closed = closed,
             };
             for (residues, 0..) |residue, i| {
                 piece.trace[i] = view.apply(residue.trace);
                 piece.guide[i] = if (residue.guide) |g| view.apply(g) else null;
                 // A borrowed residue is the joint to the next style: coil.
-                piece.ss[i] = if (coil_only or residue.kind == .nucleic or !piece.owns(i)) .coil else residue.ss;
-                piece.color[i] = scheme.residue(chain, chain_index, start + i);
+                piece.ss[i] = if (coil_only or residue.kind == .nucleic or !(closed or piece.owns(i))) .coil else residue.ss;
+                piece.color[i] = scheme.residue(chain, chain_index, (start + i) % n);
             }
             try context.piece(piece, residues);
         }
@@ -780,7 +789,7 @@ pub const Anchors = struct {
                 for (residues, 0..) |residue, i| {
                     if (!p.owns(i)) continue;
                     const index = self.wanted.get(@bitCast(residue.trace)) orelse continue;
-                    if (path == null) path = try ribbon.curve(self.scratch, p.trace, p.ss, self.params);
+                    if (path == null) path = try ribbon.curve(self.scratch, p.trace, p.ss, self.params.of(p.closed));
                     try self.out.at.put(self.scratch, index, path.?[i]);
                 }
             }
@@ -823,8 +832,8 @@ const PieceDrawer = struct {
         }
         if (p.trace.len == 1) return b.ball(p.trace[0], 0.9 * self.scale * (if (p.kind == .nucleic) self.nucleic_scale else 1), p.color[0]);
 
-        const cylinders: []const HelixRun = if (self.helix == .cylinder) try straighten(b.scratch, p) else &.{};
-        const path = try ribbon.trace(b.scratch, p.trace, p.guide, p.ss, self.params);
+        const cylinders: []const HelixRun = if (self.helix == .cylinder and !p.bent) try straighten(b.scratch, p) else &.{};
+        const path = try ribbon.trace(b.scratch, p.trace, p.guide, p.ss, self.params.of(p.closed));
         const strip = b.strip();
         var width: f32 = self.scale * if (p.kind == .nucleic) nucleic_width * self.nucleic_scale else self.width;
         var previous_run: ?usize = null;
@@ -866,11 +875,11 @@ const PieceDrawer = struct {
 
             // Inside a cylinder the curve is its axis, drawn as the tube
             // that the loops either side continue.
-            if (segment.ss == .coil or (segment.ss == .helix and self.helix == .cylinder)) {
+            if (segment.ss == .coil or (segment.ss == .helix and self.helix == .cylinder and !p.bent)) {
                 // A coil that starts or ends the piece gets a rounded,
                 // outlined end; the tube is outlined along its sides only.
-                if (s == 0 and !p.open_start) try b.cap(a, 0.5 * width, base, middle);
-                if (s + 1 == path.segments.len) try b.cap(c, 0.5 * width, base, middle);
+                if (s == 0 and !p.open_start and !p.closed) try b.cap(a, 0.5 * width, base, middle);
+                if (s + 1 == path.segments.len and !p.closed) try b.cap(c, 0.5 * width, base, middle);
                 previous_run = null;
                 previous_arrow = false;
                 var prim: Prim = .{ .kind = .tube, .z = z, .strip = strip, .index = @intCast(s), .size = width, .base = base };

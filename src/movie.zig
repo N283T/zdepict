@@ -53,6 +53,7 @@ const std = @import("std");
 const zdepict = @import("zdepict");
 const ztraj = @import("zbiokit_traj");
 const console = @import("console.zig");
+const cameras = @import("cameras.zig");
 
 const Allocator = std.mem.Allocator;
 const structure = zdepict.structure;
@@ -128,6 +129,11 @@ pub const Request = struct {
     /// number counts as the next odd one); 1 for none. Takes the jitter out of a simulation.
     smooth: usize = 1,
     turn_frames: usize = 72,
+    /// In place of a turn: a frame of the still structure for each.
+    cameras: []const cameras.Shot = &.{},
+    /// Whether numbered frames have their depth and their normals beside
+    /// them.
+    relief: [2]bool = .{ false, false },
     /// Degrees to either side of the first view drawn at every degree
     /// (`Kind.spin`).
     spin_fine: u32 = 45,
@@ -142,6 +148,16 @@ pub const Report = struct {
     apart: std.StaticBitSet(zdepict.models.max_models) = .empty,
     /// Nothing is drawn in any frame.
     empty: bool = false,
+    /// How the structures were bent, as `Loaded.bends`.
+    bends: [zdepict.models.max_models]?zdepict.bend.Report = @splat(null),
+
+    /// What there is to tell of how `loaded` was put together.
+    fn tell(self: *Report, loaded: *const zdepict.Loaded) void {
+        for (loaded.fits, 0..) |fit, i| {
+            if (fit == null) self.apart.set(i);
+        }
+        @memcpy(self.bends[0..loaded.bends.len], loaded.bends);
+    }
 };
 
 const Trajectory = union(enum) {
@@ -493,6 +509,34 @@ pub fn pack(io: std.Io, gpa: Allocator, request: *const Request) !Packed {
     return .{ .data = data, .frames = frames, .count = count, .orders = try gpa.dupe(u8, orders.buffered()) };
 }
 
+/// The surfaces of one structure drawn again and again by several threads.
+pub const SharedSurfaces = struct {
+    io: std.Io,
+    cache: zdepict.surface.Cache,
+    mutex: std.Io.Mutex = .init,
+
+    /// Not to be moved from here on.
+    pub fn start(self: *SharedSurfaces) void {
+        self.cache.guard = .{ .context = self, .lock = lock, .unlock = unlock };
+        zdepict.surface.cache = &self.cache;
+    }
+
+    pub fn stop(self: *SharedSurfaces) void {
+        zdepict.surface.cache = null;
+        self.cache.deinit();
+    }
+
+    fn lock(context: *anyopaque) void {
+        const self: *SharedSurfaces = @ptrCast(@alignCast(context));
+        self.mutex.lockUncancelable(self.io);
+    }
+
+    fn unlock(context: *anyopaque) void {
+        const self: *SharedSurfaces = @ptrCast(@alignCast(context));
+        self.mutex.unlock(self.io);
+    }
+};
+
 /// One frame to draw and what came of it.
 const Shot = struct {
     x: []f32 = &.{},
@@ -501,7 +545,10 @@ const Shot = struct {
     /// Draw the reference itself instead of building from positions.
     still: bool = false,
     turn: vec.Mat3,
+    camera: ?cameras.Shot = null,
     bytes: []u8 = &.{},
+    /// The depth and the normals of a numbered frame, as files.
+    relief: [2][]u8 = .{ &.{}, &.{} },
     palette: [][4]u8 = &.{},
     /// Nothing is drawn in it.
     empty: bool = false,
@@ -512,6 +559,10 @@ const Shot = struct {
         gpa.free(self.y);
         gpa.free(self.z);
         gpa.free(self.bytes);
+        for (&self.relief) |*one| {
+            gpa.free(one.*);
+            one.* = &.{};
+        }
         gpa.free(self.palette);
         // Freed twice does no harm: a batch is freed shot by shot and, on
         // an error, once more as a whole.
@@ -573,6 +624,7 @@ const Studio = struct {
     options: zdepict.Options,
     topology: ?*const Topology,
     reference: *const zdepict.Loaded,
+    relief: [2]bool = .{ false, false },
     shots: []Shot = &.{},
     next: std.atomic.Value(usize) = .init(0),
 
@@ -590,18 +642,40 @@ const Studio = struct {
         const gpa = self.gpa;
         var built: ?zdepict.Loaded = null;
         defer if (built) |*loaded| loaded.deinit();
-        const loaded: *const zdepict.Loaded = if (shot.still) self.reference else blk: {
+        var seen: zdepict.Loaded = undefined;
+        const loaded: *const zdepict.Loaded = if (shot.camera) |from| blk: {
+            seen = self.reference.seenBy(from.camera);
+            break :blk &seen;
+        } else if (shot.still) self.reference else blk: {
             const model = try self.topology.?.build(gpa, .{ .x = shot.x, .y = shot.y, .z = shot.z });
             built = try zdepict.adopt(gpa, model, self.options, self.reference);
             break :blk &built.?;
         };
         var options = self.options;
         options.turn = shot.turn;
+        if (shot.camera) |from| {
+            options.camera = from.camera;
+            if (from.size) |size| {
+                options.width = size[0];
+                options.height = size[1];
+            }
+        }
 
         if (self.kind == .frames) {
             var out: std.Io.Writer.Allocating = .init(gpa);
             defer out.deinit();
-            shot.empty = (try zdepict.write(gpa, loaded, &out.writer, options)).empty;
+            var relief: ?zdepict.Relief = null;
+            defer if (relief) |*kept| kept.deinit(gpa);
+            shot.empty = (try zdepict.writeKeeping(gpa, loaded, &out.writer, options, if (self.relief[0] or self.relief[1]) &relief else null)).empty;
+            if (relief) |*kept| {
+                for (self.relief, &shot.relief, 0..) |on, *to, i| {
+                    if (!on) continue;
+                    var file: std.Io.Writer.Allocating = .init(gpa);
+                    defer file.deinit();
+                    if (i == 0) try kept.writeDepth(gpa, &file.writer) else try kept.writeNormals(gpa, &file.writer);
+                    to.* = try gpa.dupe(u8, file.written());
+                }
+            }
             shot.bytes = try gpa.dupe(u8, out.written());
             return;
         }
@@ -726,6 +800,11 @@ const Sink = struct {
                 const file_name = try std.fmt.bufPrint(&name, "{s}-{d:0>5}.{s}", .{ self.request.name, self.frames, @tagName(self.request.options.format) });
                 try self.request.out_dir.?.writeFile(self.io, .{ .sub_path = file_name, .data = shot.bytes });
                 self.bytes += shot.bytes.len;
+                for (shot.relief, [_][]const u8{ "depth", "normals" }) |bytes, what| {
+                    if (bytes.len == 0) continue;
+                    const beside = try std.fmt.bufPrint(&name, "{s}-{d:0>5}.{s}.png", .{ self.request.name, self.frames, what });
+                    try self.request.out_dir.?.writeFile(self.io, .{ .sub_path = beside, .data = bytes });
+                }
             },
         }
     }
@@ -891,9 +970,7 @@ fn writeShapedSpin(io: std.Io, gpa: Allocator, request: *const Request, loaded: 
     );
     try dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&buffer, "{s}.html", .{request.name}), .data = page.written() });
     var report: Report = .{ .frames = 1, .bytes = bytes.len, .empty = empty };
-    for (loaded.fits, 0..) |fit, i| {
-        if (fit == null) report.apart.set(i);
-    }
+    report.tell(loaded);
     return report;
 }
 
@@ -946,18 +1023,26 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
         defer loaded.deinit();
         if (request.kind.isShaped()) return writeShapedSpin(io, gpa, request, &loaded);
         // Fit to everything the turn sweeps through.
-        options.box = sweepOf(&loaded, options);
-        var studio: Studio = .{ .gpa = gpa, .kind = request.kind, .options = options, .topology = null, .reference = &loaded };
+        if (request.cameras.len == 0) options.box = sweepOf(&loaded, options);
+        var studio: Studio = .{ .gpa = gpa, .kind = request.kind, .options = options, .topology = null, .reference = &loaded, .relief = request.relief };
+        // The atoms stay where they are: a surface is made once.
+        var surfaces: SharedSurfaces = .{ .io = io, .cache = .init(gpa) };
+        surfaces.start();
+        defer surfaces.stop();
         // A spin's frames are at whole degrees (`spinAngles`); a movie's
         // go evenly once around.
         var spin_buffer: [360]u16 = undefined;
         if (request.kind == .spin) sink.angles = spinAngles(spinStep(request), request.spin_fine, &spin_buffer);
         try sink.begin();
-        const count = if (request.kind == .spin) sink.angles.len else @max(request.turn_frames, 1);
+        const count = if (request.cameras.len > 0) request.cameras.len else if (request.kind == .spin) sink.angles.len else @max(request.turn_frames, 1);
         var done: usize = 0;
         while (done < count) {
             const n = @min(batch, count - done);
             for (0..n) |k| {
+                if (request.cameras.len > 0) {
+                    try shots.append(gpa, .{ .still = true, .turn = request.options.turn, .camera = request.cameras[done + k] });
+                    continue;
+                }
                 const angle: f32 = if (request.kind == .spin)
                     @floatFromInt(sink.angles[done + k])
                 else
@@ -975,9 +1060,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
         }
         try sink.finish();
         var report: Report = .{ .frames = sink.frames, .bytes = sink.bytes, .empty = sink.empty };
-        for (loaded.fits, 0..) |fit, i| {
-            if (fit == null) report.apart.set(i);
-        }
+        report.tell(&loaded);
         return report;
     }
 

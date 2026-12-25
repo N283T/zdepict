@@ -6,6 +6,7 @@ const std = @import("std");
 const zdepict = @import("zdepict");
 const movie = @import("movie.zig");
 const views = @import("views.zig");
+const cameras = @import("cameras.zig");
 const Initial = @import("initial.zig").Initial;
 
 pub const max_chain_colors = 4096;
@@ -194,6 +195,19 @@ pub const Args = struct {
     /// What is drawn together with the input (`--with`).
     with: [zdepict.models.max_models - 1][]const u8 = undefined,
     with_count: usize = 0,
+    /// What `options.turns` and `options.moves` point into.
+    turns: [max_steps]zdepict.models.Step = undefined,
+    moves: [max_steps]zdepict.models.Step = undefined,
+    /// What `options.bends` points into, and the points of its paths.
+    bends: [zdepict.models.max_models]zdepict.bend.Bend = undefined,
+    bend_points: [zdepict.bend.max_points]zdepict.vec.Vec3 = undefined,
+    bend_points_count: usize = 0,
+    /// Whether the depth and the normals are written beside the picture
+    /// (`--depth`, `--normals`).
+    depth: bool = false,
+    normals: bool = false,
+    /// The file of `--cameras`.
+    cameras: ?[]const u8 = null,
     /// The list of `--views`, as given (`views.parse`).
     views: ?[]const u8 = null,
     columns: ?usize = null,
@@ -245,25 +259,26 @@ pub const Args = struct {
 };
 
 pub const valued = [_][]const u8{
-    "-o",               "--output",        "--format",          "--width",          "--height",        "--background",       "--style",
-    "--color",          "--palette",       "--ligands",         "--links",          "--smooth",        "--look",             "--outline",
-    "--fog",            "--supersample",   "--assembly",        "--colors",         "--rotate",        "--zoom",             "--component",
-    "--pan",            "--out-dir",       "--inputs",          "-j",               "--jobs",          "-t",                 "--trajectory",
-    "--fps",            "--first",         "--last",            "--stride",         "--frames",        "--smooth-frames",    "--occlusion",
-    "--spin-fine",      "--chain-color",   "--ligand-carbon",   "--helix",          "--nucleic",       "--chain-style",      "--chain-ids",
-    "--pocket",         "--sticks",        "--paint",           "--ink-tint",       "--detail",        "--contrast",         "--gloss",
-    "--glow",           "--saturation",    "--scale",           "--element-color",  "--see-through",   "--within",           "--fill",
-    "--glass",          "--hide",          "--solid",           "--along",          "--upright-axis",  "--ligand-color",     "--ligand-scale",
-    "--over",           "--trim-margin",   "--where",           "--where-centroid", "--where-copies",  "--where-b",          "--glass-shade",
-    "--glass-rim",      "--glass-ink",     "--glass-rim-color", "--over-color",     "--over-style",    "--over-scale",       "--backbone-scale",
-    "--surface-smooth", "--dots",          "--hatch-lines",     "--waters-within",  "--hatch-angle",   "--hatch-color",      "--dots-color",
-    "--dots-angle",     "--altloc",        "--water-scale",     "--ring-colors",    "--upright-end",   "--copy-colors",      "--hatch-paper",
-    "--style-where",    "--outline-color", "--center-on",       "--waters-where",   "--ss",            "--component-coords", "--views",
-    "--columns",        "--with",          "--label",           "--label-size",     "--label-color",   "--legend",           "--scale-bar",
-    "--scale-bar-at",   "--camera",        "--ascii-columns",   "--terminal",       "--size",          "--dpi",              "--panel",
-    "--gap",            "--letters",       "--letter-size",     "--letter-place",   "--letter-style",  "--show",             "--svg",
-    "--levels",         "--spotlight",     "--spotlight-reach", "--spotlight-dim",  "--nucleic-scale", "--ramp",             "--ramp-range",
-    "--pixel-columns",  "--pixel-aspect",  "--pixel-colors",    "--strand-colors",
+    "-o",               "--output",        "--format",          "--width",           "--height",        "--background",       "--style",
+    "--color",          "--palette",       "--ligands",         "--links",           "--smooth",        "--look",             "--outline",
+    "--fog",            "--supersample",   "--assembly",        "--colors",          "--rotate",        "--zoom",             "--component",
+    "--pan",            "--out-dir",       "--inputs",          "-j",                "--jobs",          "-t",                 "--trajectory",
+    "--fps",            "--first",         "--last",            "--stride",          "--frames",        "--smooth-frames",    "--occlusion",
+    "--spin-fine",      "--chain-color",   "--ligand-carbon",   "--helix",           "--nucleic",       "--chain-style",      "--chain-ids",
+    "--pocket",         "--sticks",        "--paint",           "--ink-tint",        "--detail",        "--contrast",         "--gloss",
+    "--glow",           "--saturation",    "--scale",           "--element-color",   "--see-through",   "--within",           "--fill",
+    "--glass",          "--hide",          "--solid",           "--along",           "--upright-axis",  "--ligand-color",     "--ligand-scale",
+    "--over",           "--trim-margin",   "--where",           "--where-centroid",  "--where-copies",  "--where-b",          "--glass-shade",
+    "--glass-rim",      "--glass-ink",     "--glass-rim-color", "--over-color",      "--over-style",    "--over-scale",       "--backbone-scale",
+    "--surface-smooth", "--dots",          "--hatch-lines",     "--waters-within",   "--hatch-angle",   "--hatch-color",      "--dots-color",
+    "--dots-angle",     "--altloc",        "--water-scale",     "--ring-colors",     "--upright-end",   "--copy-colors",      "--hatch-paper",
+    "--style-where",    "--outline-color", "--center-on",       "--waters-where",    "--ss",            "--component-coords", "--views",
+    "--columns",        "--with",          "--label",           "--label-size",      "--label-color",   "--legend",           "--scale-bar",
+    "--scale-bar-at",   "--camera",        "--cameras",         "--ascii-columns",   "--terminal",      "--size",             "--dpi",
+    "--panel",          "--gap",           "--letters",         "--letter-size",     "--letter-place",  "--letter-style",     "--show",
+    "--svg",            "--levels",        "--spotlight",       "--spotlight-reach", "--spotlight-dim", "--nucleic-scale",    "--ramp",
+    "--ramp-range",     "--pixel-columns", "--pixel-aspect",    "--pixel-colors",    "--move",          "--turn",             "--strand-colors",
+    "--bend",
 };
 
 /// The options whose value is one colour.
@@ -282,6 +297,9 @@ fn takes(name: []const u8) ?[]const u8 {
     const eql = std.mem.eql;
     if (eql(u8, name, "--ramp")) return "2 to 32 colours, such as '#ffe98a,#d8280c'";
     if (eql(u8, name, "--strand-colors")) return "colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'";
+    if (eql(u8, name, "--bend")) return "ring, an angle of up to 360 degrees, or two or more points such as '0,0 50,20 100,0'; with '#2=' before it, for the second structure";
+    if (eql(u8, name, "--move")) return "the number of a structure and Angstroms along x, y and z, such as '#2=40,0,0'";
+    if (eql(u8, name, "--turn")) return "the number of a structure and degrees about x, y and z, such as '#2=0,0,90'";
     if (eql(u8, name, "--pixel-columns")) return "a whole number from 4 to 2000";
     if (eql(u8, name, "--pixel-aspect")) return "a number from 0.25 to 4: how many times as wide as high a square is";
     if (eql(u8, name, "--pixel-colors")) return "up to 64 colours, parted by commas";
@@ -396,24 +414,19 @@ pub fn rangeIn(help: []const u8, name: []const u8) ?[2][]const u8 {
 /// takes; `null` for another option.
 fn cameraCount(name: []const u8, value: []const u8) ?usize {
     if (!std.mem.eql(u8, name, "--camera")) return null;
-    const count = std.mem.countScalar(u8, value, ',') + 1;
-    return if (count == 13) null else count;
+    return switch (cameras.read(value, false)) {
+        .count => |count| count,
+        else => null,
+    };
 }
 
 /// What is wrong with 13 numbers given to `--camera`; `null` where that is
 /// not a matter of what they mean together.
 fn cameraFault(name: []const u8, value: []const u8) ?[]const u8 {
     if (!std.mem.eql(u8, name, "--camera")) return null;
-    var numbers: [13]f32 = undefined;
-    var parts = std.mem.splitScalar(u8, value, ',');
-    for (&numbers) |*n| n.* = std.fmt.parseFloat(f32, std.mem.trim(u8, parts.next() orelse return null, " ")) catch return null;
-    return switch (zdepict.Camera.check(numbers)) {
-        .camera => "the last number, the pixels per Angstrom, is at most 1000",
-        .fault => |fault| switch (fault) {
-            .number => "each has to be finite, and the last, the pixels per Angstrom, above 0",
-            .flat => "the first nine are no rotation: its three rows have to stand square to one another, and one has no length or lies in the plane of the others",
-            .mirror => "the first nine are a mirror image and no rotation: the rows are left-handed, and the third has to be the first cross the second. Turn the signs of the third row round (--mirror flips a finished picture)",
-        },
+    return switch (cameras.read(value, false)) {
+        .bad => |wrong| wrong,
+        else => null,
     };
 }
 
@@ -787,6 +800,20 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.upright_axis = n;
     } else if (eql(u8, name, "--component")) {
         if (eql(u8, value, "all")) args.all_components = true else o.component = value;
+    } else if (eql(u8, name, "--bend")) {
+        if (o.bends.len == args.bends.len) return false;
+        const one = parseBend(value, args.bend_points[args.bend_points_count..]) orelse return false;
+        if (one.path == .points) args.bend_points_count += one.path.points.len;
+        args.bends[o.bends.len] = one;
+        o.bends = args.bends[0 .. o.bends.len + 1];
+    } else if (eql(u8, name, "--move") or eql(u8, name, "--turn")) {
+        const step = parseStep(value) orelse return false;
+        const turning = eql(u8, name, "--turn");
+        const kept = if (turning) &args.turns else &args.moves;
+        const list = if (turning) &o.turns else &o.moves;
+        if (list.len == kept.len) return false;
+        kept[list.len] = step;
+        list.* = kept[0 .. list.len + 1];
     } else if (eql(u8, name, "--rotate")) {
         var degrees: [3]f32 = .{ 0, 0, 0 };
         var parts = std.mem.splitScalar(u8, value, ',');
@@ -798,16 +825,13 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         if (parts.next() != null) return false;
         o.turn = zdepict.turnFromDegrees(degrees);
     } else if (eql(u8, name, "--camera")) {
-        var numbers: [13]f32 = undefined;
-        var parts = std.mem.splitScalar(u8, value, ',');
-        for (&numbers) |*n| {
-            const part = parts.next() orelse return false;
-            n.* = std.fmt.parseFloat(f32, std.mem.trim(u8, part, " ")) catch return false;
+        switch (cameras.read(value, false)) {
+            .shot => |one| o.camera = one.camera,
+            else => return false,
         }
-        if (parts.next() != null) return false;
-        const camera = zdepict.Camera.fromNumbers(numbers) orelse return false;
-        if (camera.scale > 1000) return false;
-        o.camera = camera;
+    } else if (eql(u8, name, "--cameras")) {
+        if (value.len == 0) return false;
+        args.cameras = value;
     } else if (eql(u8, name, "--views")) {
         if (!views.valid(value)) return false;
         args.views = value;
@@ -1012,6 +1036,9 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .color = @tagName(options.draw.color),
         .palette = @tagName(options.draw.palette),
         .superpose = options.superpose,
+        .bends = options.bends,
+        .turns = options.turns,
+        .moves = options.moves,
         .ligands = @tagName(options.draw.ligands),
         .links = @tagName(options.draw.links),
         .helix = @tagName(options.draw.helix),
@@ -1127,6 +1154,39 @@ pub fn settle(args: *Args) bool {
     return true;
 }
 
+/// `ring`, or `#2=ring` for another structure than the first.
+pub fn parseBend(value: []const u8, points: []zdepict.vec.Vec3) ?zdepict.bend.Bend {
+    var how = std.mem.trim(u8, value, " ");
+    var model: u32 = 1;
+    if (how.len > 0 and how[0] == '#') {
+        const equals = std.mem.indexOfScalar(u8, how, '=') orelse return null;
+        model = std.fmt.parseInt(u32, std.mem.trim(u8, how[1..equals], " "), 10) catch return null;
+        if (model < 1 or model > zdepict.models.max_models) return null;
+        how = std.mem.trim(u8, how[equals + 1 ..], " ");
+    }
+    return .{ .model = model, .path = zdepict.bend.parse(how, points) orelse return null, .text = how };
+}
+
+/// The most `--move` and `--turn` options there can be, of each.
+const max_steps = 256;
+
+/// `#2=40,0,0`: the number of a structure and three numbers for it.
+fn parseStep(value: []const u8) ?zdepict.models.Step {
+    const equals = std.mem.indexOfScalar(u8, value, '=') orelse return null;
+    const of = std.mem.trim(u8, value[0..equals], " ");
+    if (of.len < 2 or of[0] != '#') return null;
+    const model = std.fmt.parseInt(u32, of[1..], 10) catch return null;
+    if (model < 1 or model > zdepict.models.max_models) return null;
+    var by: [3]f32 = undefined;
+    var parts = std.mem.splitScalar(u8, value[equals + 1 ..], ',');
+    for (&by) |*one| {
+        one.* = std.fmt.parseFloat(f32, std.mem.trim(u8, parts.next() orelse return null, " ")) catch return null;
+        if (!(@abs(one.*) <= 1e6)) return null;
+    }
+    if (parts.next() != null) return null;
+    return .{ .model = model, .by = by };
+}
+
 /// An angle in degrees, -360 to 360.
 pub fn parseAngle(text: []const u8) ?f32 {
     const v = std.fmt.parseFloat(f32, std.mem.trim(u8, text, " ")) catch return null;
@@ -1224,6 +1284,10 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             args.options.ligands_over = true;
         } else if (eql(u8, arg, "--where-depth")) {
             args.options.where_depth = true;
+        } else if (eql(u8, arg, "--depth")) {
+            args.depth = true;
+        } else if (eql(u8, arg, "--normals")) {
+            args.normals = true;
         } else if (eql(u8, arg, "--steady")) {
             args.options.steady = true;
         } else if (eql(u8, arg, "--keep-frame")) {
@@ -1366,6 +1430,8 @@ pub const about_files = [_][]const u8{
     "--where-copies",
     "--where-b",
     "--where-depth",
+    "--depth",
+    "--normals",
     "-h",
     "--help",
     "-V",
@@ -1380,12 +1446,12 @@ pub const about_files = [_][]const u8{
 /// Options the viewer page does not take: a link leaves them out and says
 /// so.
 pub const not_in_viewer = [_][]const u8{
-    "--width",       "--height",        "--hydrogens",    "--element-color", "--smooth",    "--lengthwise", "--scale",
-    "--keep-frame",  "--trim",          "--trim-margin",  "--models",        "--fps",       "--first",      "--last",
-    "--stride",      "--no-align",      "--no-whole",     "--smooth-frames", "--frames",    "--saturation", "--scale-lines",
-    "--dots-angle",  "--hatch-lines",   "--glow",         "--supersample",   "--colors",    "--views",      "--columns",
-    "--camera",      "--ascii-columns", "--size",         "--dpi",           "--panel",     "--gap",        "--letters",
-    "--letter-size", "--letter-place",  "--letter-style", "--same-scale",    "--spin-fine", "--svg",
+    "--width",      "--height",      "--hydrogens",     "--element-color", "--smooth",     "--lengthwise", "--scale",
+    "--keep-frame", "--trim",        "--trim-margin",   "--models",        "--fps",        "--first",      "--last",
+    "--stride",     "--no-align",    "--no-whole",      "--smooth-frames", "--frames",     "--saturation", "--scale-lines",
+    "--dots-angle", "--hatch-lines", "--glow",          "--supersample",   "--colors",     "--views",      "--columns",
+    "--camera",     "--cameras",     "--ascii-columns", "--size",          "--dpi",        "--panel",      "--gap",
+    "--letters",    "--letter-size", "--letter-place",  "--letter-style",  "--same-scale", "--spin-fine",  "--svg",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {

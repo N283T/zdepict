@@ -37,6 +37,15 @@ pub const Params = struct {
     helix_half_width: f32 = 1.15,
     strand_half_width: f32 = 1.05,
     arrow_half_width: f32 = 1.85,
+    /// The piece goes round: its last point is its first, and the curve
+    /// goes over the two as over any other.
+    closed: bool = false,
+
+    pub fn of(self: Params, closed: bool) Params {
+        var out = self;
+        out.closed = closed;
+        return out;
+    }
 };
 
 pub const Segment = struct {
@@ -92,12 +101,30 @@ fn splinePoint(a: Vec3, b: Vec3, ma: Vec3, mb: Vec3, t: f32) Vec3 {
     return vec.add(vec.lerp(a, b, t), vec.add(vec.scale(ma, ca), vec.scale(mb, cb)));
 }
 
+/// How many residues a closed piece is carried on by past its ends.
+const around = 8;
+
+/// `items`, whose last is its first, with those that come before and after
+/// them on the way round.
+fn goneRound(comptime T: type, arena: Allocator, items: []const T) Allocator.Error![]T {
+    const n = items.len - 1;
+    const out = try arena.alloc(T, items.len + 2 * around);
+    for (out, 0..) |*one, i| one.* = items[(i + n - around) % n];
+    return out;
+}
+
 /// The point the curve passes through at each residue of a piece of at least
 /// two: where the cartoon is, which for strand and coil residues is not
 /// where the trace atom is. `ss` is modified as by `trace`.
 pub fn curve(arena: Allocator, points: []const Vec3, ss: []Ss, params: Params) Allocator.Error![]Vec3 {
     const n = points.len;
     std.debug.assert(n >= 2);
+    if (params.closed and n > around + 1) {
+        const longer = try goneRound(Ss, arena, ss);
+        const out = try curve(arena, try goneRound(Vec3, arena, points), longer, params.of(false));
+        @memcpy(ss, longer[around..][0..n]);
+        return out[around..][0..n];
+    }
     {
         var i: usize = 0;
         while (i < n) {
@@ -135,6 +162,24 @@ pub fn trace(
     const n = points.len;
     std.debug.assert(n >= 2);
     const sub: usize = params.subdivisions;
+    if (params.closed and n > around + 1) {
+        const longer = try goneRound(Ss, arena, ss);
+        const whole = try trace(arena, try goneRound(Vec3, arena, points), try goneRound(?Vec3, arena, guides), longer, params.of(false));
+        @memcpy(ss, longer[around..][0..n]);
+        const stations = (n - 1) * sub + 1;
+        const segments = whole.segments[around * sub ..][0 .. stations - 1];
+        for (segments) |*segment| {
+            segment.residue -= around;
+            segment.run -|= around;
+        }
+        return .{
+            .residues = n,
+            .pos = whole.pos[around * sub ..][0..stations],
+            .side = whole.side[around * sub ..][0..stations],
+            .normal = whole.normal[around * sub ..][0..stations],
+            .segments = segments,
+        };
+    }
 
     const path = try curve(arena, points, ss, params);
     const run_start = try arena.alloc(usize, n);

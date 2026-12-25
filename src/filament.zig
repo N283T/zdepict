@@ -287,6 +287,50 @@ fn onto(gpa: Allocator, first: structure.Chain, other: structure.Chain) Allocato
     return motion;
 }
 
+/// How far, as a root mean square in Angstrom, the residues of a chain that
+/// is one helix may be from where the residue before them goes by a step.
+const off_step = 1.5;
+
+/// The helix a chain itself is, its residues the units: the one motion that
+/// brings every residue nearest to the next. `null` where the chain is no
+/// single helix.
+pub fn ofChain(gpa: Allocator, chain: structure.Chain) Allocator.Error!?Helix {
+    var from: std.ArrayList(Vec3) = .empty;
+    defer from.deinit(gpa);
+    var to: std.ArrayList(Vec3) = .empty;
+    defer to.deinit(gpa);
+    const residues = chain.residues;
+    if (residues.len < 5) return null;
+    for (residues[0 .. residues.len - 1], residues[1..]) |a, b| {
+        if (b.seq != a.seq + 1) continue;
+        try from.append(gpa, a.trace);
+        try to.append(gpa, b.trace);
+    }
+    if (from.items.len < 4) return null;
+    const motion = fit.superpose(to.items, from.items);
+    var sum: f32 = 0;
+    for (to.items, from.items) |b, a| {
+        const d = vec.sub(motion.apply(a), b);
+        sum += vec.dot(d, d);
+    }
+    if (sum > off_step * off_step * @as(f32, @floatFromInt(from.items.len))) return null;
+    const screw: Screw = .of(motion);
+    var axis = axisOf(&.{screw}) orelse return null;
+    var step = measure(screw, axis, null) orelse return null;
+    if (step[1] < 0) {
+        axis = vec.scale(axis, -1);
+        step = .{ -step[0], -step[1] };
+    }
+    if (step[1] < same_height) return null;
+    // As in `find`: what the turn moves the axis by is the shift across it.
+    const across = vec.sub(screw.t, vec.scale(axis, vec.dot(screw.t, axis)));
+    const weight = 2 - 2 * @cos(std.math.degreesToRadians(step[0]));
+    const point = if (weight > 1e-3) vec.scale(vec.sub(across, turned(axis, -step[0], across)), 1 / weight) else motion.from;
+    // As many as fit between the ends, those missing from the file too.
+    const units = residues[residues.len - 1].seq - residues[0].seq + 1;
+    return .{ .axis = axis, .point = point, .twist = step[0], .rise = step[1], .units = @intCast(@max(units, 1)) };
+}
+
 /// The helix the units of `s` lie on: the copies of its assembly, or where
 /// it has one copy the chains of the entity with the most of them (and with
 /// them those of the others, each entity from its own first chain). `null`

@@ -715,7 +715,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <div class="menu" data-menu="open"><div class="body">
     <div class="acts"><button id="addFile" title="Draw structure files together with what is open">Add files…</button><button id="openFile" class="go">Choose files…</button></div>
     <p class="note">Or drop files on the page. Several structures at once are drawn together.</p>
-    <label class="field" title="4 characters, the first a digit: an entry of the Protein Data Bank (4hhb, pdb_00004hhb); 1 to 3 or 5: a chemical component of its dictionary (ATP, HEM, A1BJI); 6 or 10: a UniProt accession, for its AlphaFold model (P69905). pdb:, ccd: and afdb: say which. Or a molecule as SMILES: smiles:CCO, or smiles2d:CCO to draw it flat"><span>ID</span><input id="pdbId" type="text" placeholder="4hhb, ATP, P69905 or SMILES" maxlength="4000" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+    <label class="field" title="4 characters, the first a digit: an entry of the Protein Data Bank (4hhb, pdb_00004hhb); 1 to 3 or 5: a chemical component of its dictionary (ATP, HEM, A1BJI); 6 or 10: a UniProt accession, for its AlphaFold model (P69905). pdb:, ccd: and afdb: say which. Or a molecule as SMILES: smiles:CCO, or smiles2d:CCO to draw it flat; or ideal B-DNA of a sequence: dna:GATTACA"><span>ID</span><input id="pdbId" type="text" placeholder="4hhb, ATP, P69905 or SMILES" maxlength="4000" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
     <div class="acts"><button id="pdbAdd" title="Draw it together with what is open, as another structure">Add</button><button id="pdbGo" class="go">Fetch</button></div>
     <p id="pdbNote" class="note"></p>
   </div>
@@ -995,6 +995,12 @@ const handle = async event => {
     read[slot.altloc] = [...(m.altloc || "")].slice(0, 4).reduce((packed, c, at) => packed | ((c.charCodeAt(0) & 0x7f) << (8 * at)), 0) >>> 0;
     new Float32Array(wasm.memory.buffer, wasm.zs_slots(), wasm.zs_slot_count())[slot.waters_within] = m.watersWithin || 0;
     read[slot.superpose] = m.superpose ? 1 : 0;
+    wasm.zs_steps_clear();
+    for (const one of m.bends || []) {
+      const how = pass(new TextEncoder().encode(one.text));
+      if (how[0]) { wasm.zs_bend(one.model, how[0], how[1]); wasm.zs_free(how[0], how[1]); }
+    }
+    for (const [turning, list] of [[1, m.turns || []], [0, m.moves || []]]) for (const one of list) wasm.zs_step(turning, one.model, ...one.by);
     wasm.zs_with_clear();
     for (const [index, bytes] of (m.more || []).entries()) {
       const one = pass(bytes), added = one[0] ? wasm.zs_with_add(one[0], one[1]) : 0;
@@ -1012,6 +1018,7 @@ const handle = async event => {
     // The structure is up, in the usual view, when it has no such axis.
     const axis = message().includes("NoSymmetryAxis") ? m.along : 0;
     const uprightMissing = message().includes("NoUprightAxis") ? m.uprightAxis : 0;
+    const noHelix = message().includes("NoHelix");
     const coordsFallback = (/CoordsFallback:(\w+)/.exec(message()) || [])[1] || "";
     let frames = 0, note = "";
     shown = -1;
@@ -1021,12 +1028,12 @@ const handle = async event => {
       if (packed[0]) wasm.zs_free(packed[0], packed[1]);
       // The structure stays up when its trajectory cannot be read.
       if (frames) shown = 0; else note = message() || "OutOfMemory";
-    } else if (!m.assembly && !m.component) {
+    } else if (!m.assembly && !m.component && !(m.bends || []).length) {
       // An NMR ensemble plays as a trajectory of its first model.
       frames = wasm.zs_models();
       if (frames) shown = 0;
     }
-    postMessage({ kind: "loaded", ok: true, frames, note, axis, uprightMissing, coordsFallback, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())),
+    postMessage({ kind: "loaded", ok: true, frames, note, axis, uprightMissing, coordsFallback, noHelix, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())),
       models: (size => JSON.parse(text(wasm.zs_report(), size)))(wasm.zs_models_json()) });
   } else if (m.kind === "args") {
     // A link's options, read by the command line's own parser.
@@ -2376,6 +2383,8 @@ function commandLine() {
   const assembly = document.getElementById("assembly").value.trim();
   if (assembly) add("--assembly", assembly);
   if (more.length && document.getElementById("superpose").checked) add("--align");
+  for (const one of bends) add("--bend", one.model > 1 ? `#${one.model}=${one.text}` : one.text);
+  if (more.length) for (const [option, list] of [["--turn", turns], ["--move", moves]]) for (const one of list) add(option, `#${one.model}=${one.by.map(short).join()}`);
   if (document.getElementById("upright").checked) add("--upright");
   if (mirrored()) add("--mirror");
   if (document.getElementById("waters").checked) {
@@ -2473,7 +2482,7 @@ function commandLine() {
   if (frameCount > 1) left.push("the trajectory or the models (add -t, or --models, for a movie)");
   if (picked) left.push("the mark on what is picked");
   const name = fileName || "input.cif", stem = saveBase || name.replace(/\.(gz|zst)$/i, "").replace(/\.[^.]+$/, "") || "picture";
-  return { text: ["zdepict -o " + quote(stem + ".png"), ...out, ...more.map(one => "--with " + quote(one.name)), quote(MOLECULE.test(sourceId) ? sourceId : name)].join(" \\\n  "), left, options: out };
+  return { text: ["zdepict -o " + quote(stem + ".png"), ...out, ...more.map(one => "--with " + quote(MOLECULE.test(one.id || "") ? one.id : one.name)), quote(MOLECULE.test(sourceId) ? sourceId : name)].join(" \\\n  "), left, options: out };
 }
 function showCommand() {
   const box = document.getElementById("saveCommand");
@@ -2594,8 +2603,12 @@ const HELP = `fetch <id>                   an entry of the PDB: fetch 4hhb, fetc
                              or an AlphaFold model: fetch P69905, fetch afdb:P69905
                              or a chemical component: fetch ATP, fetch ccd:A1BJI
                              or a molecule as SMILES: fetch smiles:CCO (smiles2d:CCO, flat)
+                             or ideal B-DNA of a sequence: fetch dna:GATTACA
 add <id> · remove <n>        another structure together with it: add 1hho · out again
 align · align off            each laid over the first, by its most similar chain
+turn #2 0,0,90 · move #2 40,0,0 · move #2 off   one of them turned, moved
+bend ring · bend 180 · bend 0,0 50,20 100,0 · bend off   a helix or duplex laid
+                             along a curve, as a drawing; bend #2 ring, another
 hide #<n> · show #<n>        one of them; #2/A selects chain A of the second,
                              chaincolor *#2 red · chainstyle A#2 surface
 list                         what the file holds: chains, ligands, assemblies
@@ -2761,7 +2774,39 @@ function modelOf(text, verb, form) {
   if (!text || !Number.isInteger(number) || number < 1 || number > models.length) { say(`${verb} takes the number of a structure, 1 to ${models.length}: ${form}`, true); return null; }
   return number;
 }
+// move and turn: one of the structures put elsewhere, or back.
+async function placeModel(rest, verb, turning) {
+  if (loading) await idle();
+  const words = rest.split(/[\s=,]+/).filter(Boolean), form = `${verb} #2 ${turning ? "0,0,90" : "40,0,0"}`;
+  const number = modelOf(words[0] || "", verb, form);
+  if (number == null) return;
+  const back = (words[1] || "").toLowerCase() === "off", by = words.slice(1).map(Number);
+  if (!back && (by.length !== 3 || !by.every(v => Math.abs(v) <= 1e6))) return say(`${verb} takes ${turning ? "degrees about" : "Angstroms along"} x, y and z, or off: ${form}`, true);
+  const list = (turning ? turns : moves).filter(one => !back || one.model !== number);
+  if (!back) list.push({ model: number, by });
+  if (turning) turns = list; else moves = list;
+  load();
+  await idle();
+  say(back ? `#${number} is no longer ${turning ? "turned" : "moved"}.` : `#${number} ${turning ? "turned about its middle by" : "moved by"} ${by.join(", ")}${turning ? " degrees" : " Å"}`);
+}
+// bend: a duplex, a helix or a filament along a curve, or straight again.
+async function bendModel(rest, verb) {
+  if (loading) await idle();
+  const [, given, how] = /^(?:#(\d+)[\s=]+)?(.*)$/.exec(rest.trim()), form = `${verb} ring`;
+  const number = given ? modelOf("#" + given, verb, `${verb} #2 ring`) : 1;
+  if (number == null) return;
+  if (frameBytes) return say("A trajectory is drawn as it is, not bent.", true);
+  if (!/^(off|ring|[\d.]+|[-+\d.,;e\s]+,[-+\d.,;e\s]+)$/i.test(how)) return say(`${verb} takes ring, an angle of up to 360 degrees, points or off: ${form}, ${verb} 180, ${verb} 0,0 50,20 100,0`, true);
+  const before = bends, text = how.toLowerCase();
+  bends = bends.filter(one => one.model !== number);
+  if (text !== "off") bends.push({ model: number, text });
+  load();
+  await idle();
+  if (unbendable) { bends = before; load(); await idle(); return say("It is no helix to lay along a curve: neither one duplex or helix, nor subunits that lie on one.", true); }
+  say(text === "off" ? "Straight, as it was." : "Bent along the curve. The bent coordinates are a drawing, not a determined structure.");
+}
 const VIEW_COMMANDS = {
+  async bend(rest, verb) { return bendModel(rest, verb); },
   async add(rest, verb) {
     if (!rest) return say(`${verb} takes an ID: ${verb} 1hho draws that entry together with what is open`, true);
     say("");
@@ -2775,6 +2820,7 @@ const VIEW_COMMANDS = {
     if (box.checked !== on) { box.checked = on; load(); await idle(); }
     say(on ? models.slice(1).map((one, index) => `#${index + 2} on #1, ${fitText(one)}`).join("\n") : "Each structure where its file has it.");
   },
+  async move(rest, verb) { return placeModel(rest, verb, false); },
   remove(rest, verb) {
     const number = modelOf(rest, verb, `${verb} 2`);
     if (number == null) return;
@@ -2818,6 +2864,7 @@ const VIEW_COMMANDS = {
   },
   reset() { turn = identity.slice(); zoom = 1; pan = [0, 0]; sayView("The view as it opened"); },
   turn(rest, verb) {
+    if (/^#/.test(rest)) return placeModel(rest, verb, true);
     const by = numbersOf(rest, 3);
     if (!by) return say(`${verb} takes three angles in degrees: turn 0,90,0`, true);
     rotate(...by.map(angle => angle * Math.PI / 180));
@@ -3255,6 +3302,8 @@ const TYPED = [
   ["frame", "<n>", "Goes to a frame of a trajectory: frame 10", "movie time step"],
   ["add", "<id>", "Draws another structure together with what is open: add 1hho", "several models compare overlay"],
   ["align", "", "Lays the structures drawn together over the first: align", "superpose superimpose matchmaker mm fit overlay rmsd"],
+  ["move", "#<n> <x>,<y>,<z>", "Moves one of the structures drawn together by Angstroms, turn #2 turns it: move #2 40,0,0", "place shift translate scene position"],
+  ["bend", "<curve>", "Lays a duplex, a helix or a filament along a curve, or back: bend ring, bend 180, bend 0,0 50,20 100,0, bend off", "ring circle arc curve path minicircle plasmid"],
   ["remove", "<n>", "Takes one of the structures drawn together out: remove 2", "close model delete"],
   ["hide", "#<n>", "Hides one of the structures drawn together: hide #2, show #2", "model toggle"],
   ["link", "", "Copies a link to this view", "share url address"],
@@ -4039,7 +4088,7 @@ function load() {
   loading = true;
   setStatus(`reading ${fileName}…`);
   worker.postMessage({
-    kind: "load", bytes: fileBytes, more: more.map(one => one.bytes), superpose: document.getElementById("superpose").checked, frames: frameBytes,
+    kind: "load", bytes: fileBytes, more: more.map(one => one.bytes), superpose: document.getElementById("superpose").checked, bends, turns: more.length ? turns : [], moves: more.length ? moves : [], frames: frameBytes,
     chainIds: document.getElementById("chain_ids").selectedIndex,
     // A trajectory moves the deposited atoms, not an assembly's copies.
     assembly: frameBytes ? "" : document.getElementById("assembly").value.trim(), component,
@@ -4195,7 +4244,7 @@ async function fetchModel(accession, how = {}) {
 // three, or five, letters or digits. No PDB ID (four) and no UniProt
 // accession (six or ten) is one.
 const COMPONENT = /^(?:[a-z0-9]{1,3}|[a-z0-9]{5})$/;
-const ID_RULE = "An ID of four characters, the first a digit (4hhb), or pdb_00004hhb, is a PDB entry; of one to three, or five (ATP, HEM, A1BJI), a chemical component; of six or ten (P69905), a UniProt accession, for its AlphaFold model. pdb:, ccd: and afdb: say which. smiles:CCO is a molecule written as SMILES, and smiles2d:CCO the same drawn flat.";
+const ID_RULE = "An ID of four characters, the first a digit (4hhb), or pdb_00004hhb, is a PDB entry; of one to three, or five (ATP, HEM, A1BJI), a chemical component; of six or ten (P69905), a UniProt accession, for its AlphaFold model. pdb:, ccd: and afdb: say which. smiles:CCO is a molecule written as SMILES, and smiles2d:CCO the same drawn flat. dna:GATTACA is an ideal B-DNA duplex of that sequence.";
 // A component's definition, from RCSB whatever Fetch from says: drawn as
 // the command line draws a component file, from its ideal coordinates.
 async function fetchComponent(code, how = {}) {
@@ -4248,6 +4297,12 @@ let sourceId = "", sourceUrl = "", fromPage = false;
 // The structures drawn together with that one: the bytes, the name and the
 // ID of each. The first is #1 to a selection, these #2 and on.
 let more = [], models = [];
+// How each of them is turned about its middle, by degrees, and then moved,
+// by Angstroms: `{ model, by: [x, y, z] }`, the first structure being 1.
+let turns = [], moves = [];
+// Which are laid along curves: `{ model, text }`, as `--bend` has it; and
+// whether the last one read was no helix to be.
+let bends = [], unbendable = false;
 // Adding one is tried: where it cannot be read it is taken out again.
 let trial = 0;
 // The colouring was set by what was fetched, not by hand.
@@ -4274,6 +4329,9 @@ function take(one, how = {}) {
     fromPage = false;
     component = "";
     more = [];
+    turns = [];
+    moves = [];
+    bends = [];
     trial = 0;
     colouredByFetch = false;
     // Another file has other chains.
@@ -4311,6 +4369,10 @@ function removeModel(number) {
     fileBytes = next.bytes; fileName = next.name; sourceId = next.id || ""; sourceUrl = next.url || "";
     fromPage = !!next.fromPage;
   } else more.splice(number - 2, 1);
+  const kept = list => list.filter(one => one.model !== number).map(one => ({ ...one, model: one.model > number ? one.model - 1 : one.model }));
+  turns = kept(turns);
+  moves = kept(moves);
+  bends = kept(bends);
   renameChains(id => {
     const at = id.indexOf("#");
     if (at < 0) return id;
@@ -4381,10 +4443,10 @@ function showModel(number, on) {
   refresh();
 }
 // A molecule written as SMILES, with a name after a space: `smiles:CCO
-// ethanol`. Nothing is fetched: the renderer gives it coordinates, as the
+// ethanol`; or B-DNA as its sequence, `dna:GATTACA`. Nothing is fetched: the renderer gives it coordinates, as the
 // program does. Without the prefix a text is one by a character that no
 // ID has and SMILES does.
-const MOLECULE = /^smiles(2d)?:/i, LIKE_SMILES = /^[A-Za-z0-9@+\-\[\]()=#$%./\\*]*[()=#[\]@][^\s]*(\s|$)/;
+const MOLECULE = /^(smiles(2d)?|dna):/i, DNA = /^dna:/i, LIKE_SMILES = /^[A-Za-z0-9@+\-\[\]()=#$%./\\*]*[()=#[\]@][^\s]*(\s|$)/;
 async function makeMolecule(written, how = {}) {
   if (fetching) return false;
   fetching = true;
@@ -4398,10 +4460,10 @@ async function makeMolecule(written, how = {}) {
       worker.postMessage({ kind: "molecule", text: written, serial });
     });
   } finally { fetching = false; }
-  if (!made.bytes) { notice = `not a molecule: ${made.why}`; setStatus(null); return false; }
+  if (!made.bytes) { notice = DNA.test(written) ? `no DNA: ${made.why}` : `not a molecule: ${made.why}`; setStatus(null); return false; }
   const [smiles, ...name] = written.replace(MOLECULE, "").trim().split(/\s+/);
   // As the program names the picture (`fileName` in `src/molecule.zig`).
-  const called = (name.join(" ") || smiles).slice(0, 64).replace(/[^A-Za-z0-9-]/g, "_") + ".mol";
+  const called = (name.join(" ") || smiles).slice(0, 64).replace(/[^A-Za-z0-9-]/g, "_") + (DNA.test(written) ? ".cif" : ".mol");
   return take({ bytes: made.bytes, name: called, id: written }, how);
 }
 async function fetchEntry(given, how = {}) {
@@ -4410,7 +4472,7 @@ async function fetchEntry(given, how = {}) {
   const alone = `${typed} is a small molecule: structures are drawn together`;
   if (how.add && !how.several && cannotAdd()) return refuse(cannotAdd());
   if (MOLECULE.test(typed) || LIKE_SMILES.test(typed)) {
-    if (how.add) return refuse(alone);
+    if (how.add && !DNA.test(typed)) return refuse(alone);
     return makeMolecule(MOLECULE.test(typed) ? typed : "smiles:" + typed, how);
   }
   let id = typed.toLowerCase();
@@ -5144,6 +5206,7 @@ function answered(m) {
       return;
     }
     trial = 0;
+    unbendable = !!m.noHelix;
     models = m.ok ? m.models : [];
     chains = [];
     chainsFor = "";
@@ -5161,6 +5224,8 @@ function answered(m) {
       notice = `cannot play ${frameName || "the trajectory"}: ${explain(m.note)}`;
     } else if (m.axis) {
       notice = `${fileName} has no ${m.axis}-fold axis: shown in the usual view`;
+    } else if (m.noHelix) {
+      notice = `${fileName} is no helix to lay along a curve: it is drawn as it is`;
     } else if (m.coordsFallback) {
       notice = `${fileName} has no ${m.coordsFallback === "model" ? "ideal" : "model"} coordinates for every atom: drawn from its ${m.coordsFallback} ones`;
     } else if (m.uprightMissing) {
@@ -5478,6 +5543,10 @@ function wire() {
       if (box.checked !== wanted) read = true;
       box.checked = wanted;
     }
+    for (const [now, given] of [[bends, startWith.bends || []], [turns, startWith.turns || []], [moves, startWith.moves || []]]) if (JSON.stringify(now) !== JSON.stringify(given)) read = true;
+    bends = (startWith.bends || []).map(one => ({ ...one }));
+    turns = (startWith.turns || []).map(one => ({ ...one }));
+    moves = (startWith.moves || []).map(one => ({ ...one }));
     for (const [id, given] of [["watersWithin", startWith.waters_within], ["along", startWith.along], ["altloc", startWith.altloc],
       ["watersWhere", startWith.waters_where || ""], ["uprightAxis", startWith.upright_axis], ["uprightEnd", startWith.upright_end || ""], ["ss", startWith.ss || "auto"], ["componentCoords", startWith.component_coords || "ideal"]]) {
       const field = document.getElementById(id), wanted = typeof given === "string" ? given : given > 0 ? String(given) : "";

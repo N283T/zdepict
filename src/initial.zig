@@ -4,6 +4,8 @@
 const std = @import("std");
 const style = @import("zdepict").style;
 const annotate = @import("zdepict").annotate;
+const models = @import("zdepict").models;
+const bend = @import("zdepict").bend;
 
 pub const Initial = struct {
     /// Name shown for the embedded file.
@@ -15,6 +17,11 @@ pub const Initial = struct {
     /// (`--with`), and whether they are laid over it (`--align`).
     with: []const []const u8 = &.{},
     superpose: bool = false,
+    /// `--bend`: the structure and the path as it was written.
+    bends: []const bend.Bend = &.{},
+    /// `--turn` and `--move`.
+    turns: []const models.Step = &.{},
+    moves: []const models.Step = &.{},
     /// Bonds of their components the page's own table lacks
     /// (`dictionary.write`).
     orders: []const u8 = "",

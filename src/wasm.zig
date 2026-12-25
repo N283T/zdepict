@@ -1288,6 +1288,40 @@ export fn zs_slot_count() usize {
     return slot_count;
 }
 
+/// How the structures drawn together are turned and moved
+/// (`Options.turns`, `Options.moves`), and laid along curves
+/// (`Options.bends`), for the next `zs_load`.
+var turns: std.ArrayList(zdepict.models.Step) = .empty;
+var moves: std.ArrayList(zdepict.models.Step) = .empty;
+
+var bends: std.ArrayList(zdepict.bend.Bend) = .empty;
+
+export fn zs_steps_clear() void {
+    for (bends.items) |one| if (one.path == .points) gpa.free(one.path.points);
+    bends.clearRetainingCapacity();
+    turns.clearRetainingCapacity();
+    moves.clearRetainingCapacity();
+}
+
+/// Lays structure `model`, from 1, along a curve, written as `--bend` has
+/// it. Returns 1, or 0 where it is no curve.
+export fn zs_bend(model: u32, ptr: [*]const u8, len: usize) u32 {
+    const points = gpa.alloc(zdepict.vec.Vec3, zdepict.bend.max_points) catch return 0;
+    defer gpa.free(points);
+    var path = zdepict.bend.parse(ptr[0..len], points) orelse return 0;
+    if (path == .points) path = .{ .points = gpa.dupe(zdepict.vec.Vec3, path.points) catch return 0 };
+    bends.append(gpa, .{ .model = model, .path = path }) catch return 0;
+    return 1;
+}
+
+/// Adds a turn (`turning` not 0) or a move of structure `model`, from 1.
+/// Returns 1, or 0 when there is no memory for it.
+export fn zs_step(turning: u32, model: u32, x: f32, y: f32, z: f32) u32 {
+    for ([_]f32{ x, y, z }) |v| if (!(@abs(v) <= 1e6)) return 1;
+    (if (turning != 0) &turns else &moves).append(gpa, .{ .model = model, .by = .{ x, y, z } }) catch return 0;
+    return 1;
+}
+
 /// Forgets the files of `zs_with_add`.
 export fn zs_with_clear() void {
     for (others.items) |text| gpa.free(text);
@@ -1313,6 +1347,16 @@ export fn zs_with_add(ptr: [*]const u8, len: usize) u32 {
 /// to it and from 1 those added.
 export fn zs_failed_at() usize {
     return failed_at;
+}
+
+/// `loadAll`, but where the structure is no helix to be bent: then without.
+fn loadBent(text: []const u8, reading: *zdepict.Options, missing: *bool) zdepict.LoadError!zdepict.Loaded {
+    return loadAll(text, reading.*) catch |err| {
+        if (err != error.NoHelix) return err;
+        missing.* = true;
+        reading.bends = &.{};
+        return loadAll(text, reading.*);
+    };
 }
 
 /// What the page is given again and again, read with the files added.
@@ -1358,6 +1402,9 @@ export fn zs_load(
         .component = if (component_len > 0) component_ptr[0..component_len] else null,
         .hydrogens = int(.hydrogens) != 0,
         .superpose = int(.superpose) != 0,
+        .bends = bends.items,
+        .turns = turns.items,
+        .moves = moves.items,
         .upright = int(.upright) != 0,
         .waters = int(.waters) != 0,
         .waters_within = if (int(.waters) != 0 and within > 0) @min(within, 100) else null,
@@ -1385,7 +1432,9 @@ export fn zs_load(
     // A structure with no axis of the order asked for is still shown, in
     // the usual view; `zs_message` says that there was none.
     var axis_missing = false;
-    loaded = loadAll(text, reading) catch |err| retry: {
+    // Nor is one that is no helix kept back for that: it stays straight.
+    var no_helix = false;
+    loaded = loadBent(text, &reading, &no_helix) catch |err| retry: {
         if (err != error.NoSymmetryAxis) {
             message = @errorName(err);
             return 0;
@@ -1419,6 +1468,7 @@ export fn zs_load(
     message = if (axis_missing and upright_missing) "NoSymmetryAxis,NoUprightAxis" else if (axis_missing) "NoSymmetryAxis" else if (upright_missing) "NoUprightAxis" else "";
     // A component drawn from the other coordinates than those asked for.
     const summary = loaded.?.summary();
+    if (no_helix) message = "NoHelix";
     if (summary.coords_fallback and message.len == 0) message = if (summary.coords == .model) "CoordsFallback:model" else "CoordsFallback:ideal";
     return 1;
 }

@@ -8,6 +8,7 @@ const movie = @import("movie.zig");
 const molecule = @import("molecule.zig");
 const input_source = @import("source.zig");
 const views = @import("views.zig");
+const cameras = @import("cameras.zig");
 const terminal = @import("terminal.zig");
 const interact = @import("interact.zig");
 const fetch = @import("fetch.zig");
@@ -38,7 +39,8 @@ pub const usage =
     \\gzip or Zstandard. The format is told from the content.
     \\In place of a file, smiles:CCO is a molecule written as SMILES, given a
     \\3D shape, and smiles2d:CCO the same drawn flat. A name may follow the
-    \\SMILES after a space: 'smiles:CCO ethanol'.
+    \\SMILES after a space: 'smiles:CCO ethanol'. dna:GATTACA is a straight,
+    \\ideal B-DNA duplex of that sequence, a structure as from a file.
     \\
     \\zdepict view opens the input in the viewer, in the browser: turn it,
     \\choose how it is drawn, and save pictures or the command that makes
@@ -138,6 +140,22 @@ pub const usage =
     \\                          structure are most alike. -v says how well
     \\                          they fit. For one that is to be measured,
     \\                          align the files beforehand
+    \\      --bend <curve>      Lay a duplex, a helix or a filament along a
+    \\                          curve: 'ring', closed with a whole number of
+    \\                          turns; an arc of this many degrees; or the
+    \\                          curve through two or more points, such as
+    \\                          '0,0 50,20 100,0', scaled to its length and
+    \\                          closed if the last is the first. '#2=ring'
+    \\                          bends the first --with. The bent coordinates
+    \\                          are a drawing, not a determined structure
+    \\      --turn <#n>=<x,y,z> Turn the n-th of the structures drawn together
+    \\                          (#1 the input, #2 the first --with) by these
+    \\                          degrees about the x, y and z axes of the
+    \\                          coordinates, in that order, about its own
+    \\                          middle, such as '#2=0,0,90'. May be repeated
+    \\      --move <#n>=<x,y,z> Move it by these Angstroms along the axes of
+    \\                          the coordinates, such as '#2=40,0,0', after
+    \\                          every --turn and --align. May be repeated
     \\      --component <id>    Draw this chemical component of a dictionary
     \\                          file, or 'all' for every one (default: the
     \\                          first)
@@ -424,6 +442,15 @@ pub const usage =
     \\                          1,0,0,0,1,0,0,0,1,10,5,20,8. The add-ons for
     \\                          ChimeraX and PyMOL write it; --rotate, --zoom
     \\                          and --pan apply after it (PNG)
+    \\      --cameras <file>    Draw a picture for each camera in this file,
+    \\                          one a line as --camera takes it, its numbers
+    \\                          parted by commas or blanks; the input is read
+    \\                          once, and its surface made once. --out-dir
+    \\                          numbers them (4hhb-00001.png), and there a
+    \\                          line may end with a width and a height of its
+    \\                          own; --output x.mp4, .webm, .gif or .apng
+    \\                          makes them a movie. Lines that start with # are
+    \\                          passed over. -v gives the camera of a picture
     \\      --views <list>      Draw several views in one go, all at one
     \\                          scale: front, right, back, left, top,
     \\                          bottom or corner; six for the first six;
@@ -721,6 +748,15 @@ pub const usage =
     \\                          reader in Angstrom from the middle of the
     \\                          structure, of the atom or the mean of the
     \\                          atoms the line places
+    \\      --depth             Also write how near each pixel is, beside the
+    \\                          PNG x.png as x.depth.png: 16-bit greys, 65535
+    \\                          the nearest and 1 the farthest thing drawn, 0
+    \\                          nothing. What these two are in Angstrom, by
+    \\                          the measure of --where-depth, goes to standard
+    \\                          error and into the file (Near, Far)
+    \\      --normals           Also write which way each pixel faces, as
+    \\                          x.normals.png: right, up and toward the reader
+    \\                          from -1 to 1 as red, green and blue
     \\      --list              Write the entry's title, chains, ligands and
     \\                          assemblies, with the ids the options take,
     \\                          and no picture
@@ -764,7 +800,11 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 /// The input's file name without its directory and without the extensions
 /// that say what it is: `dir/4hhb.cif.gz` gives `4hhb`.
 fn stem(path: []const u8) []const u8 {
-    if (molecule.written(path)) |one| return if (one.name.len > 0) one.name else one.smiles;
+    if (molecule.written(path)) |one| {
+        if (one.name.len > 0) return one.name;
+        // A sequence can be thousands of letters long.
+        return if (one.layout == .dna) one.smiles[0..@min(one.smiles.len, 40)] else one.smiles;
+    }
     var name = std.fs.path.basename(path);
     for ([_][]const u8{ ".gz", ".zst" }) |extension| {
         if (std.ascii.endsWithIgnoreCase(name, extension)) name = name[0 .. name.len - extension.len];
@@ -839,6 +879,7 @@ const Others = struct {
 
     /// How `--align` laid them over the input `name`.
     fn report(self: Others, io: std.Io, name: []const u8, loaded: *const zdepict.Loaded, ids: zdepict.structure.ChainIds, verbose: bool) void {
+        for (loaded.bends, 0..) |bent, i| if (bent) |one| tellBend(io, if (i == 0) name else self.shown[i - 1], one);
         for (loaded.fits, self.shown, 1..) |fit, other, model| {
             const one = fit orelse {
                 leftApart(io, name, other);
@@ -867,6 +908,8 @@ const Batch = struct {
     options: zdepict.Options,
     out_dir: std.Io.Dir,
     verbose: bool,
+    /// Whether the depth and the normals are written too.
+    relief: [2]bool = .{ false, false },
     html: bool = false,
     /// What is drawn together with each input.
     others: Others = .{},
@@ -921,7 +964,7 @@ const Batch = struct {
         if (self.views.len > 0) {
             var arena_state: std.heap.ArenaAllocator = .init(gpa);
             defer arena_state.deinit();
-            const shots = try Shot.drawAll(gpa, arena_state.allocator(), &loaded, self.options, self.views, false, self.view_workers);
+            const shots = try Shot.drawAll(gpa, arena_state.allocator(), &loaded, self.options, self.views, false, self.relief[0] or self.relief[1], self.view_workers);
             defer for (shots) |*shot| shot.deinit(gpa);
             warnEmpty(self.io, gpa, job.name, &loaded, self.options, &.{});
             for (shots, self.views, 0..) |*shot, view, i| {
@@ -929,6 +972,7 @@ const Batch = struct {
                 const file_name = try std.fmt.bufPrint(&name_buffer, "{s}-{s}.{s}", .{ job.name, view.name, @tagName(self.options.format) });
                 try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = shot.out.written() });
                 const shown = file_name[0 .. file_name.len - @tagName(self.options.format).len - 1];
+                if (shot.relief) |*relief| try writeRelief(self.io, gpa, self.out_dir, file_name, relief, self.relief);
                 warnCut(self.io, shown, shot.summary);
                 warnSurface(self.io, shown, shot.summary.surface_spacing, shot.summary.surface_cell);
                 warnNothing(self.io, shown, shot.summary.empty, self.options);
@@ -938,12 +982,15 @@ const Batch = struct {
             }
             return;
         }
-        var summary = try zdepict.write(gpa, &loaded, &out.writer, self.options);
+        var relief: ?zdepict.Relief = null;
+        defer if (relief) |*one_| one_.deinit(gpa);
+        var summary = try zdepict.writeKeeping(gpa, &loaded, &out.writer, self.options, if (self.relief[0] or self.relief[1]) &relief else null);
         summary.component = null;
         warnEmpty(self.io, gpa, job.name, &loaded, self.options, &.{});
 
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
         try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = out.written() });
+        if (relief) |*kept| try writeRelief(self.io, gpa, self.out_dir, file_name, kept, self.relief);
         warnCut(self.io, job.name, summary);
         warnSurface(self.io, job.name, summary.surface_spacing, summary.surface_cell);
         warnNothing(self.io, job.name, summary.empty, self.options);
@@ -960,6 +1007,9 @@ const Shot = struct {
     out: std.Io.Writer.Allocating,
     /// The picture, where they are put on one sheet.
     image: ?zdepict.Image = null,
+    /// Its depth and normals, where they are kept.
+    keeping: bool = false,
+    relief: ?zdepict.Relief = null,
     summary: zdepict.Summary = undefined,
     failure: ?anyerror = null,
 
@@ -987,17 +1037,17 @@ const Shot = struct {
             const options = try zdepict.centered(gpa, loaded, self.options);
             self.image = try zdepict.rasterizeAnnotated(gpa, loaded, zdepict.sized(loaded, options), null);
         } else {
-            self.summary = try zdepict.write(gpa, loaded, &self.out.writer, self.options);
+            self.summary = try zdepict.writeKeeping(gpa, loaded, &self.out.writer, self.options, if (self.keeping) &self.relief else null);
             self.summary.component = null;
         }
     }
 
     /// Draws `list` with up to `workers` threads. The shots are in `arena`,
     /// what they hold is `gpa`'s: `deinit` each.
-    fn drawAll(gpa: std.mem.Allocator, arena: std.mem.Allocator, loaded: *const zdepict.Loaded, options: zdepict.Options, list: []const views.View, pictures: bool, workers: usize) ![]Shot {
+    fn drawAll(gpa: std.mem.Allocator, arena: std.mem.Allocator, loaded: *const zdepict.Loaded, options: zdepict.Options, list: []const views.View, pictures: bool, keeping: bool, workers: usize) ![]Shot {
         const each = try views.optionsOf(arena, loaded, options, list);
         const shots = try arena.alloc(Shot, list.len);
-        for (shots, each) |*shot, one| shot.* = .{ .options = one, .out = .init(gpa) };
+        for (shots, each) |*shot, one| shot.* = .{ .options = one, .keeping = keeping, .out = .init(gpa) };
         var round: Round = .{ .gpa = gpa, .loaded = loaded, .shots = shots, .pictures = pictures };
         const threads = try arena.alloc(std.Thread, @max(1, @min(workers, list.len)) - 1);
         var started: usize = 0;
@@ -1012,13 +1062,14 @@ const Shot = struct {
 
     fn deinit(self: *Shot, gpa: std.mem.Allocator) void {
         self.out.deinit();
+        if (self.relief) |*relief| relief.deinit(gpa);
         if (self.image) |*image| image.deinit(gpa);
     }
 };
 
 /// The picture of `loaded`, or with `--views` the sheet of all of them.
-fn drawPicture(io: std.Io, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *const Args, w: *std.Io.Writer) !zdepict.Summary {
-    const text = args.views orelse return zdepict.write(gpa, loaded, w, args.options);
+fn drawPicture(io: std.Io, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *const Args, w: *std.Io.Writer, relief: *?zdepict.Relief) !zdepict.Summary {
+    const text = args.views orelse return zdepict.writeKeeping(gpa, loaded, w, args.options, if (args.depth or args.normals) relief else null);
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1026,7 +1077,7 @@ fn drawPicture(io: std.Io, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded
     const letters = lettersOf(args, .{ args.options.width, args.options.height });
     var options = args.options;
     if (letters) |given| options.margin = @max(zdepict.marginOf(options), given.clearance());
-    const shots = try Shot.drawAll(gpa, arena, loaded, options, list, true, args.jobs orelse (std.Thread.getCpuCount() catch 1));
+    const shots = try Shot.drawAll(gpa, arena, loaded, options, list, true, false, args.jobs orelse (std.Thread.getCpuCount() catch 1));
     defer for (shots) |*shot| shot.deinit(gpa);
     const tiles = try arena.alloc(zdepict.Image, shots.len);
     const papers = try arena.alloc(?zdepict.style.Rgb, shots.len);
@@ -1082,6 +1133,68 @@ fn figureRefused(args: *const Args) ?[]const u8 {
     if (args.panel_count > 0) return "--panel is a panel of a figure: zdepict figure --panel '<input> [options]'";
     if (args.same_scale) return "--same-scale is of a figure: the views of --views are at one scale already";
     if (args.views == null and (args.letters != null or args.gap != null or args.letter_size != null)) return "--letters, --letter-size and --gap are of a figure, or of the sheet of --views";
+    return null;
+}
+
+/// What `--cameras` cannot be given with, or `null`.
+fn camerasRefusal(args: *const Args) ?[]const u8 {
+    if (args.cameras == null) return null;
+    if (args.options.camera != null) return "--camera gives one view and --cameras many: give one of them";
+    if (args.trajectory != null or args.models) return "--cameras looks at a still structure, not at --trajectory or --models";
+    if (args.show or args.html or args.views != null or args.list) return "--cameras draws pictures or a movie: not with a viewer, show, --views or --list";
+    if (args.movie) |kind| {
+        if (kind.isSpin()) return "--cameras cannot make a spin, which turns once around";
+    } else if (args.out_dir == null) return "--cameras needs --out-dir for its numbered pictures, or a movie to write (.gif, .apng, .mp4, .webm)";
+    if (args.format) |format| if (format != .png) return "--cameras draws PNG pictures or a movie";
+    return null;
+}
+
+/// What `--depth` and `--normals` cannot be given with, or `null`.
+/// `args.options.format` is settled.
+fn reliefRefusal(args: *const Args) ?[]const u8 {
+    if (!args.depth and !args.normals) return null;
+    if (args.show or args.html or args.movie != null or args.trajectory != null or (args.models and !args.html) or args.list or args.options.format != .png)
+        return "--depth and --normals go with a PNG: not with an SVG, a viewer, a movie, text, show or --list";
+    if (args.views != null and args.out_dir == null) return "--depth and --normals go with single pictures: give --views an --out-dir";
+    if (args.output == null and args.out_dir == null) return "--depth and --normals are written beside the picture: give --output or --out-dir";
+    return null;
+}
+
+/// Writes the depth and the normals that `args` asks for beside a picture:
+/// `x.depth.png` and `x.normals.png` for the `x` of `path`, in `dir`; and
+/// says what the greys stand for.
+fn writeRelief(io: std.Io, gpa: std.mem.Allocator, dir: std.Io.Dir, path: []const u8, relief: *const zdepict.Relief, wanted: [2]bool) !void {
+    const base = if (std.ascii.endsWithIgnoreCase(path, ".png")) path[0 .. path.len - 4] else path;
+    for (wanted, [_][]const u8{ "depth", "normals" }, 0..) |on, what, i| {
+        if (!on) continue;
+        const name = try std.fmt.allocPrint(gpa, "{s}.{s}.png", .{ base, what });
+        defer gpa.free(name);
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        if (i == 0) try relief.writeDepth(gpa, &out.writer) else try relief.writeNormals(gpa, &out.writer);
+        dir.writeFile(io, .{ .sub_path = name, .data = out.written() }) catch |err| {
+            fail(io, "cannot write {s}: {s}", .{ name, @errorName(err) });
+            return error.Reported;
+        };
+        if (i > 0) continue;
+        if (relief.span()) |span| {
+            fail(io, "{s}: 65535 is {d:.3} A toward the reader from the middle and 1 is {d:.3} A, evenly between; 0 is nothing", .{ name, span[1], span[0] });
+        } else fail(io, "{s}: nothing is drawn", .{name});
+    }
+}
+
+/// Why a `--bend`, `--turn` or `--move` has no structure to place, or `null`.
+fn stepsRefusal(arena: std.mem.Allocator, args: *const Args) !?[]const u8 {
+    if (args.options.bends.len > 0 and (args.trajectory != null or args.models)) return "--bend cannot be combined with --trajectory or --models";
+    for (args.options.bends) |one| {
+        if (one.model > args.with_count + 1) return try std.fmt.allocPrint(arena, "--bend names #{d}, and there {s} {d} structure{s}", .{ one.model, if (args.with_count == 0) "is" else "are", args.with_count + 1, if (args.with_count == 0) "" else "s" });
+    }
+    for ([_][]const zdepict.models.Step{ args.options.turns, args.options.moves }, [_][]const u8{ "--turn", "--move" }) |steps, option| {
+        for (steps) |one| {
+            if (args.with_count == 0) return try std.fmt.allocPrint(arena, "{s} places one of several structures: give the others by --with", .{option});
+            if (one.model > args.with_count + 1) return try std.fmt.allocPrint(arena, "{s} names #{d}, and there are {d} structures", .{ option, one.model, args.with_count + 1 });
+        }
+    }
     return null;
 }
 
@@ -1222,12 +1335,14 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         }
         const refused: ?[]const u8 = if (one.inputs.items.len != 1)
             "give one input in each panel"
-        else if (one.view or one.mcp or one.figure or one.views != null or one.movie != null or one.trajectory != null or one.models or one.list)
-            "a panel is one picture: not a viewer, --views, a movie, --trajectory, --models or --list"
+        else if (one.view or one.mcp or one.figure or one.views != null or one.movie != null or one.trajectory != null or one.cameras != null or one.models or one.list)
+            "a panel is one picture: not a viewer, --views, --cameras, a movie, --trajectory, --models or --list"
         else if (one.where != null or one.where_centroid != null or one.where_copies != null or one.where_b != null)
             "the --where options place atoms in one picture, not in a figure"
+        else if (one.depth or one.normals)
+            "--depth and --normals go with one picture, not with a figure"
         else
-            null;
+            try stepsRefusal(arena, one);
         if (refused) |text| {
             fail(io, "panel {s}: {s}", .{ name, text });
             return Exit.usage_error;
@@ -1326,9 +1441,35 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
 
 /// Why an input could not be read or drawn, in words where the error's
 /// name does not say it.
+/// Says how `--bend` laid a structure along a curve, and that what is drawn
+/// is no longer what was determined.
+fn tellBend(io: std.Io, name: []const u8, one: zdepict.bend.Report) void {
+    var buffer: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    writeBend(&w, one) catch {};
+    fail(io, "{s}: {s}", .{ name, w.buffered() });
+    if (one.radius < one.own_radius)
+        fail(io, "{s}: warning: the curve bends with a radius of {d:.0} A, less than the {d:.0} A the structure reaches from its axis: its inside runs through itself", .{ name, one.radius, one.own_radius });
+}
+
+fn writeBend(w: *std.Io.Writer, one: zdepict.bend.Report) std.Io.Writer.Error!void {
+    try w.print("bent along a {s}curve of {d:.0} A", .{ if (one.closed) "closed " else "", one.length });
+    if (std.math.isFinite(one.radius)) try w.print(" with a radius of {d:.0} A{s}", .{ one.radius, if (one.closed) "" else " at the least" });
+    if (one.closed) try w.print(", each {s} wound by {d:.2} degrees more to make {d:.0} whole turns", .{ if (one.subunits) "subunit" else "residue", one.wound, one.turns });
+    try w.writeAll(". The bent coordinates are a drawing, not a determined structure");
+}
+
+test "a bend is told, and that it is a drawing" {
+    var buffer: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    try writeBend(&w, .{ .closed = true, .length = 353.6, .radius = 56.3, .own_radius = 11, .levels = 104, .subunits = false, .wound = -1.385, .turns = 10 });
+    try std.testing.expectEqualStrings("bent along a closed curve of 354 A with a radius of 56 A, each residue wound by -1.39 degrees more to make 10 whole turns. The bent coordinates are a drawing, not a determined structure", w.buffered());
+}
+
 fn reason(err: anyerror) []const u8 {
     return switch (err) {
         error.SmallMolecule => "it is a small molecule: several files drawn together are structures",
+        error.NoHelix => "--bend lays a helix along a curve, and it is none: neither one duplex or helix, nor subunits that lie on one (--assembly may build a filament of them)",
         error.NoSymmetryAxis => "no symmetry axis of the order --along or --upright-axis asks for: no two operators of the assembly, nor two chains of one entity, differ by that turn",
         else => @errorName(err),
     };
@@ -1642,6 +1783,11 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     reportSurface(io, name, summary);
     if (summary.scale <= 0) return;
     fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
+    if (summary.camera) |camera| {
+        const r = camera.rotation;
+        const c = camera.center;
+        fail(io, "{s}: its view is --camera {d},{d},{d},{d},{d},{d},{d},{d},{d},{d:.3},{d:.3},{d:.3},{d:.4}{s}", .{ name, r[0][0], r[0][1], r[0][2], r[1][0], r[1][1], r[1][2], r[2][0], r[2][1], r[2][2], c[0], c[1], c[2], camera.scale, if (summary.mirror) " --mirror" else "" });
+    }
     if (summary.mirror) fail(io, "{s}: a mirror image, left for right: its handedness is the wrong one", .{name});
     const width: f32 = @floatFromInt(summary.width);
     const height: f32 = @floatFromInt(summary.height);
@@ -1811,11 +1957,15 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
     for (inputs) |path| {
         if (molecule.written(path) == null) continue;
         const why = if (args.trajectory != null) "--trajectory" else if (args.models) "--models" else if (args.options.component != null or args.all_components) "--component" else continue;
-        fail(io, "{s} goes with a file, not with a molecule written as SMILES", .{why});
+        fail(io, "{s} goes with a file, not with a molecule written in place of one", .{why});
         return Exit.usage_error;
     }
     if (args.options.superpose and args.with_count == 0) {
         fail(io, "--align lays the structures of --with over the input: give at least one", .{});
+        return Exit.usage_error;
+    }
+    if (try stepsRefusal(arena, args)) |text| {
+        fail(io, "{s}", .{text});
         return Exit.usage_error;
     }
     if (args.with_count > 0) {
@@ -1830,7 +1980,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
             return Exit.usage_error;
         }
         for ([_][]const []const u8{ inputs, args.with[0..args.with_count] }) |paths| for (paths) |path| {
-            if (molecule.written(path) == null and !movie.isForeign(path)) continue;
+            if (if (molecule.written(path)) |one| one.isStructure() else !movie.isForeign(path)) continue;
             fail(io, "{s} cannot be drawn together with others: --with takes structures in PDBx/mmCIF, BinaryCIF or PDB", .{path});
             return Exit.usage_error;
         };
@@ -1853,9 +2003,17 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
             return Exit.usage_error;
         }
     }
+    if (camerasRefusal(args)) |text| {
+        fail(io, "{s}", .{text});
+        return Exit.usage_error;
+    }
+    if (args.show or args.movie != null or args.trajectory != null or (args.models and !args.html)) if (reliefRefusal(args)) |text| {
+        fail(io, "{s}", .{text});
+        return Exit.usage_error;
+    };
     const others = try Others.read(io, arena, args) orelse return Exit.failure;
     if (args.show) return showInTerminal(io, gpa, args, others, environ);
-    if (args.movie != null or args.trajectory != null or (args.models and !args.html)) return film(io, gpa, args, others);
+    if (args.movie != null or args.trajectory != null or args.cameras != null or (args.models and !args.html)) return film(io, gpa, args, others);
     if (inputs.len == 0) {
         if (args.html and args.out_dir == null) return viewer(io, gpa, args, null, others);
         fail(io, "no input file (see --help)", .{});
@@ -1880,6 +2038,11 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
     };
     if (args.options.format == .text and args.options.annotations.any()) {
         fail(io, "--label, --legend and --scale-bar are drawn on pictures, PNG or SVG: not on text", .{});
+        return Exit.usage_error;
+    }
+
+    if (reliefRefusal(args)) |text| {
+        fail(io, "{s}", .{text});
         return Exit.usage_error;
     }
 
@@ -1940,6 +2103,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
         .options = args.options,
         .out_dir = out_dir,
         .verbose = args.verbose,
+        .relief = .{ args.depth, args.normals },
         .html = args.html,
         .others = others,
         .views = if (args.views) |text| (try views.parse(arena, text)).? else &.{},
@@ -1968,7 +2132,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
 fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !u8 {
     const inputs = args.inputs.items;
     if (inputs.len != 1) {
-        fail(io, "a movie takes one input", .{});
+        fail(io, "{s} takes one input", .{if (args.cameras != null) "--cameras" else "a movie"});
         return Exit.usage_error;
     }
     if (args.with_count > 0 and (args.trajectory != null or args.models)) {
@@ -2000,6 +2164,38 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
         .spin_fine = args.spin_fine,
         .workers = args.jobs orelse (std.Thread.getCpuCount() catch 1),
     };
+    var taken: ?[]cameras.Shot = null;
+    defer if (taken) |list| gpa.free(list);
+    if (args.cameras) |path| {
+        const text = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(1 << 30)) catch |err| {
+            cannotRead(io, path, err);
+            return Exit.failure;
+        };
+        defer gpa.free(text);
+        var fault: cameras.Fault = undefined;
+        taken = try cameras.parse(gpa, text, &fault) orelse {
+            switch (fault.why) {
+                .count => |count| fail(io, "{s}: line {d}: a camera is 13 numbers (a rotation row by row, the point in the middle, pixels per Angstrom), or 15 with the width and height, and {d} {s} given", .{ path, fault.line, count, if (count == 1) "is" else "are" }),
+                .bad => |wrong| fail(io, "{s}: line {d}: this is no camera: {s}", .{ path, fault.line, wrong orelse "not all of it are numbers" }),
+                .shot => fail(io, "{s}: more than {d} cameras", .{ path, cameras.most }),
+            }
+            return Exit.failure;
+        };
+        request.cameras = taken.?;
+        if (request.cameras.len == 0) {
+            fail(io, "{s}: no camera in it", .{path});
+            return Exit.failure;
+        }
+        if (args.movie != null) for (request.cameras, 1..) |one, number| {
+            if (one.size == null) continue;
+            fail(io, "{s}: camera {d} has a size of its own: the frames of a movie are all --width by --height", .{ path, number });
+            return Exit.failure;
+        };
+        // The chains keep one order, as the first camera sees them.
+        request.options.camera = request.cameras[0].camera;
+        request.relief = .{ args.depth, args.normals };
+        if (args.depth) fail(io, "each .depth.png says in itself what its greys stand for (Near, Far): it is not the same for all", .{});
+    }
     if (args.html) {
         // A viewer that plays the trajectory.
         var packed_ = movie.pack(io, gpa, &request) catch |err| {
@@ -2102,6 +2298,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
             error.OneModel => fail(io, "{s} has one model only", .{inputs[0]}),
             error.FileNotFound => fail(io, "cannot make the movie: FileNotFound (the input, the trajectory, or ffmpeg for mp4, webm and spin)", .{}),
             error.Reported => {},
+            error.NoHelix => fail(io, "cannot draw {s}: {s}", .{ inputs[0], reason(err) }),
             error.NoSymmetryAxis => if (input_source.text(gpa, io, inputs[0])) |text| {
                 defer gpa.free(text);
                 noAxis(io, gpa, inputs[0], &.{text}, args.options);
@@ -2114,6 +2311,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
         if (report_.apart.isSet(i)) Others.leftApart(io, stem(inputs[0]), other);
     }
     warnNothing(io, stem(inputs[0]), report_.empty, args.options);
+    for (report_.bends, 0..) |bent, i| if (bent) |one| tellBend(io, if (i == 0) stem(inputs[0]) else others.shown[i - 1], one);
     if (args.verbose) fail(io, "{s}: {d} frames, {d} bytes", .{ stem(inputs[0]), report_.frames, report_.bytes });
     return Exit.success;
 }
@@ -2150,7 +2348,7 @@ fn readable(io: std.Io, gpa: std.mem.Allocator, name: []const u8, source: []cons
 fn nameMolecule(initial: *html.Initial, buffer: *[80]u8, path: []const u8) void {
     const one = molecule.written(path) orelse return;
     var name: [64]u8 = undefined;
-    initial.name = std.fmt.bufPrint(buffer, "{s}.mol", .{molecule.fileName(&name, one)}) catch unreachable;
+    initial.name = std.fmt.bufPrint(buffer, "{s}{s}", .{ molecule.fileName(&name, one), one.extension() }) catch unreachable;
     initial.id = path;
 }
 
@@ -2385,6 +2583,8 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
     var places: std.Io.Writer.Allocating = .init(gpa);
     defer places.deinit();
     var summary: zdepict.Summary = undefined;
+    var relief: ?zdepict.Relief = null;
+    defer if (relief) |*kept| kept.deinit(gpa);
     if (args.list) {
         const source = input_source.text(gpa, io, path) catch |err| {
             cannotRead(io, path, err);
@@ -2406,7 +2606,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
             return Exit.failure;
         };
         defer loaded.deinit();
-        summary = try drawPicture(io, gpa, &loaded, args, &out.writer);
+        summary = try drawPicture(io, gpa, &loaded, args, &out.writer, &relief);
         try writePlaces(gpa, &loaded, args, &places.writer);
         warnEmpty(io, gpa, stem(path), &loaded, args.options, &wheresOf(args));
     } else {
@@ -2418,7 +2618,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
         var loaded = try others.load(io, gpa, path, source, args.options) orelse return Exit.failure;
         defer loaded.deinit();
         others.report(io, stem(path), &loaded, args.options.draw.chain_ids, args.verbose);
-        summary = try drawPicture(io, gpa, &loaded, args, &out.writer);
+        summary = try drawPicture(io, gpa, &loaded, args, &out.writer, &relief);
         summary.component = null;
         try writePlaces(gpa, &loaded, args, &places.writer);
         warnEmpty(io, gpa, stem(path), &loaded, args.options, &wheresOf(args));
@@ -2428,6 +2628,10 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
         std.Io.Dir.cwd().writeFile(io, .{ .sub_path = output, .data = out.written() }) catch |err| {
             fail(io, "cannot write {s}: {s}", .{ output, @errorName(err) });
             return Exit.failure;
+        };
+        if (relief) |*kept| writeRelief(io, gpa, .cwd(), output, kept, .{ args.depth, args.normals }) catch |err| {
+            if (err == error.Reported) return Exit.failure;
+            return err;
         };
     } else {
         try console.out(io, out.written());
@@ -2538,6 +2742,24 @@ test "a refused value too long to read is cut, and the reason is still told" {
     try std.testing.expect(std.mem.indexOf(u8, message, "B=red (1405 characters); 'red' is not a colour") != null);
 }
 
+test "--cameras is told apart from what it cannot go with" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_]struct { []const []const u8, bool }{
+        .{ &.{ "x.cif", "--cameras", "c.txt", "--out-dir", "d" }, true },
+        .{ &.{ "x.cif", "--cameras", "c.txt" }, false },
+        .{ &.{ "x.cif", "--cameras", "c.txt", "--out-dir", "d", "--views", "six" }, false },
+        .{ &.{ "x.cif", "--cameras", "c.txt", "--out-dir", "d", "--models" }, false },
+        .{ &.{ "x.cif", "--cameras", "c.txt", "--out-dir", "d", "--camera", "1,0,0,0,1,0,0,0,1,0,0,0,5" }, false },
+        .{ &.{ "x.cif", "--cameras", "c.txt", "--out-dir", "d", "--format", "spin" }, false },
+    }) |case| {
+        const args = try arena.allocator().create(Args);
+        args.reset();
+        try std.testing.expect(try cli.parse(args, arena.allocator(), case[0]) == .go);
+        try std.testing.expectEqual(case[1], camerasRefusal(args) == null);
+    }
+}
+
 test "a --camera of too few or too many numbers is told how many it takes" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
@@ -2549,8 +2771,8 @@ test "a --camera of too few or too many numbers is told how many it takes" {
         .{ "1,0,0,0,1,0,0,0,x,0,0,0,1", "invalid value for --camera: 1,0,0,0,1,0,0,0,x,0,0,0,1" },
         .{ "1,0,0,0,1,0,0,0,-1,0,0,0,1", "invalid value for --camera: 1,0,0,0,1,0,0,0,-1,0,0,0,1; the first nine are a mirror image and no rotation: the rows are left-handed, and the third has to be the first cross the second. Turn the signs of the third row round (--mirror flips a finished picture)" },
         .{ "1,0,0,2,0,0,0,0,1,0,0,0,1", "invalid value for --camera: 1,0,0,2,0,0,0,0,1,0,0,0,1; the first nine are no rotation: its three rows have to stand square to one another, and one has no length or lies in the plane of the others" },
-        .{ "1,0,0,0,1,0,0,0,1,0,0,0,0", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,0; each has to be finite, and the last, the pixels per Angstrom, above 0" },
-        .{ "1,0,0,0,1,0,0,0,1,0,0,0,2000", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,2000; the last number, the pixels per Angstrom, is at most 1000" },
+        .{ "1,0,0,0,1,0,0,0,1,0,0,0,0", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,0; each has to be finite, and the 13th, the pixels per Angstrom, above 0" },
+        .{ "1,0,0,0,1,0,0,0,1,0,0,0,2000", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,2000; the 13th number, the pixels per Angstrom, is at most 1000" },
     }) |case| {
         var args: Args = .{};
         try std.testing.expectEqualStrings(case[1], (try cli.parse(&args, arena.allocator(), &.{ "--camera", case[0] })).usage);
@@ -2567,6 +2789,9 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--ramp", "#fff,red", "invalid value for --ramp: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--strand-colors", "0:#fff", "invalid value for --strand-colors: 0:#fff; it takes colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'" },
         .{ "--strand-colors", "5:#fff,red", "invalid value for --strand-colors: 5:#fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
+        .{ "--move", "2=1,2,3", "invalid value for --move: 2=1,2,3; it takes the number of a structure and Angstroms along x, y and z, such as '#2=40,0,0'" },
+        .{ "--bend", "round", "invalid value for --bend: round; it takes ring, an angle of up to 360 degrees, or two or more points such as '0,0 50,20 100,0'; with '#2=' before it, for the second structure" },
+        .{ "--turn", "#2=90", "invalid value for --turn: #2=90; it takes the number of a structure and degrees about x, y and z, such as '#2=0,0,90'" },
         .{ "--pixel-columns", "3", "invalid value for --pixel-columns: 3; it takes a whole number from 4 to 2000" },
         .{ "--pixel-colors", "#fff,red", "invalid value for --pixel-colors: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--over-style", "surface", "invalid value for --over-style: surface" },

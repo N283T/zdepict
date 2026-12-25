@@ -37,7 +37,8 @@ MOL2 or XYZ for a small molecule; any of them may be compressed with
 gzip or Zstandard. The format is told from the content.
 In place of a file, smiles:CCO is a molecule written as SMILES, given a
 3D shape, and smiles2d:CCO the same drawn flat. A name may follow the
-SMILES after a space: 'smiles:CCO ethanol'.
+SMILES after a space: 'smiles:CCO ethanol'. dna:GATTACA is a straight,
+ideal B-DNA duplex of that sequence, a structure as from a file.
 
 zdepict view opens the input in the viewer, in the browser: turn it,
 choose how it is drawn, and save pictures or the command that makes
@@ -137,6 +138,22 @@ What to draw:
                           structure are most alike. -v says how well
                           they fit. For one that is to be measured,
                           align the files beforehand
+      --bend <curve>      Lay a duplex, a helix or a filament along a
+                          curve: 'ring', closed with a whole number of
+                          turns; an arc of this many degrees; or the
+                          curve through two or more points, such as
+                          '0,0 50,20 100,0', scaled to its length and
+                          closed if the last is the first. '#2=ring'
+                          bends the first --with. The bent coordinates
+                          are a drawing, not a determined structure
+      --turn <#n>=<x,y,z> Turn the n-th of the structures drawn together
+                          (#1 the input, #2 the first --with) by these
+                          degrees about the x, y and z axes of the
+                          coordinates, in that order, about its own
+                          middle, such as '#2=0,0,90'. May be repeated
+      --move <#n>=<x,y,z> Move it by these Angstroms along the axes of
+                          the coordinates, such as '#2=40,0,0', after
+                          every --turn and --align. May be repeated
       --component <id>    Draw this chemical component of a dictionary
                           file, or 'all' for every one (default: the
                           first)
@@ -423,6 +440,15 @@ Drawing:
                           1,0,0,0,1,0,0,0,1,10,5,20,8. The add-ons for
                           ChimeraX and PyMOL write it; --rotate, --zoom
                           and --pan apply after it (PNG)
+      --cameras <file>    Draw a picture for each camera in this file,
+                          one a line as --camera takes it, its numbers
+                          parted by commas or blanks; the input is read
+                          once, and its surface made once. --out-dir
+                          numbers them (4hhb-00001.png), and there a
+                          line may end with a width and a height of its
+                          own; --output x.mp4, .webm, .gif or .apng
+                          makes them a movie. Lines that start with # are
+                          passed over. -v gives the camera of a picture
       --views <list>      Draw several views in one go, all at one
                           scale: front, right, back, left, top,
                           bottom or corner; six for the first six;
@@ -720,6 +746,15 @@ PNG, and an SVG that is shaded:
                           reader in Angstrom from the middle of the
                           structure, of the atom or the mean of the
                           atoms the line places
+      --depth             Also write how near each pixel is, beside the
+                          PNG x.png as x.depth.png: 16-bit greys, 65535
+                          the nearest and 1 the farthest thing drawn, 0
+                          nothing. What these two are in Angstrom, by
+                          the measure of --where-depth, goes to standard
+                          error and into the file (Near, Far)
+      --normals           Also write which way each pixel faces, as
+                          x.normals.png: right, up and toward the reader
+                          from -1 to 1 as red, green and blue
       --list              Write the entry's title, chains, ligands and
                           assemblies, with the ids the options take,
                           and no picture
@@ -744,6 +779,15 @@ molecule may also be written in place of a file, as SMILES:
 zdepict -o aspirin.png 'smiles:CC(=O)Oc1ccccc1C(=O)O aspirin'
 zdepict -o aspirin-flat.png 'smiles2d:CC(=O)Oc1ccccc1C(=O)O aspirin'
 ```
+
+And DNA, as its sequence from 5' to 3':
+
+```sh
+zdepict -o dna.png dna:GATTACAGATTACAGATTACA
+```
+
+It is a model, an ideal B-DNA duplex that is straight and repeats exactly
+every ten pairs, not a determined structure.
 
 <details><summary>More on input formats</summary>
 
@@ -781,8 +825,20 @@ zdepict -o aspirin-flat.png 'smiles2d:CC(=O)Oc1ccccc1C(=O)O aspirin'
   some seconds; a drug takes a tenth of one. For some molecules, most of them
   metal complexes, none is found, and that is an error: `smiles2d:` draws
   them. Of 991 components of the PDB's dictionary 980 were given a shape.
-- `-t`, `--models` and `--component` go with a file, not with SMILES. A movie
-  of it turning is made as of any input.
+- `-t`, `--models` and `--component` go with a file, not with SMILES or
+  `dna:`. A movie of it turning is made as of any input.
+- `dna:` takes 2 to 10,000 letters, `A`, `C`, `G` and `T`, and a name after
+  a space. Chain `A` is the strand given and `B` its complement, numbered on
+  from it, as in 1BNA. Each pair is turned by 36 degrees and raised by 3.4 A
+  from the one before it; the axis is z, with the middle at 0. The bases are
+  those of the standard reference frame (Olson et al., 2001), and the
+  backbone, C2'-endo, is a mean of crystal structures of B-DNA fitted to
+  usual bond lengths and angles. Every nucleotide has its phosphate, so all
+  are alike. A real duplex bends and varies with its sequence, and proteins,
+  A-DNA and RNA are not made.
+- `dna:` is a structure as from a file: every style and colour applies, and it
+  goes with `--with` and `--move`. A shell repeats a sequence for you:
+  `dna:$(printf 'GATTACA%.0s' {1..10})`.
 - A molfile with 2D coordinates is seen the way it was drawn, never from
   behind.
 - XYZ has no bonds: atoms closer than 1.9 A are bonded, 1.3 A when either
@@ -868,6 +924,58 @@ waters	89	9 more only at another altloc
 
 </details>
 
+## A helix along a curve
+
+A duplex, a single helix or a filament of subunits is laid along a curve
+with `--bend`:
+
+```sh
+zdepict --bend ring -o minicircle.png "dna:$(printf 'GATTACA%.0s' {1..15})"
+zdepict --bend 180 -o half.png "dna:$(printf 'GATTACA%.0s' {1..6})"
+zdepict --bend '0,0 20,10 40,0 60,-10 80,0' -o wave.png "dna:$(printf 'GATTACA%.0s' {1..15})"
+zdepict --assembly 1 --bend 90 -o filament.png 1pfi.cif.gz
+```
+
+**The bent coordinates are a drawing, not a determined structure**, and
+every run says so on standard error. No energy, contact or measured
+curvature is looked at; do not measure from such a picture.
+
+<details><summary>More on --bend</summary>
+
+- `ring` closes it into a circle, and an angle of up to 360 degrees makes an
+  arc. A list of points, `x,y` or `x,y,z` parted by blanks or semicolons, is
+  gone through smoothly, and closed where the last point is the first. Only
+  the shape of the points counts: the curve is scaled to the length of the
+  structure, which is neither stretched nor made longer. A file of points
+  goes in as `--bend "$(cat points.txt)"`.
+- A closed curve joins the last residue to the first, so the helix is wound
+  a little tighter or looser, evenly, to make a whole number of turns: the
+  message says by how much. The 105 pairs above make ten turns, wound by
+  1.71 degrees less a pair. With a multiple of ten pairs of `dna:` nothing is
+  wound in a plane.
+- Every residue and every ligand is moved whole. Between residues the inside
+  of the curve is closer than it was and the outside farther, the more so the
+  sharper the curve; where the radius is less than the structure reaches from
+  its axis, its inside runs through itself, with a warning.
+- The axis is that of the helix the subunits lie on, the copies of an
+  assembly or the chains of one entity (`-v` tells of it), or else that of the
+  longest chain, where that is one helix from end to end. Anything else, such
+  as a globular protein, is an error. A filament is as long as its entry or
+  assembly has it: no subunits are added, and a ring of a few of them is too
+  tight.
+- The curve lies in the plane of the coordinates' x and y axes, about the
+  middle of the structure, and the automatic view looks at it straight on. An
+  arc has its ends down.
+- Helices and strands are those of the straight structure. In a bent chain
+  helices are ribbons even with `--helix cylinder`, as they have no straight
+  axis.
+- Of [several structures](#several-structures) `#2=` before the curve bends
+  the first `--with`, and so on; bending comes before `--align`, `--turn` and
+  `--move`.
+- It does not go with a trajectory, `--models` or a small molecule.
+
+</details>
+
 ## Several structures
 
 ```bash
@@ -887,6 +995,16 @@ The input is `#1`, the first `--with` `#2`, and so on:
 | `--chain-color '*#2=#c8c8c8'` | every chain of the second in grey |
 | `--chain-style 'A#2=surface,*#1=hidden'` | its chain A as a surface, and the first not drawn |
 | `--color chain` | a colour for each chain instead of each structure |
+| `--move '#2=40,0,0'` | the second moved by 40 A along x |
+| `--turn '#2=0,0,90'` | the second turned by 90 degrees about z |
+
+A file may be given more than once, so a scene can be put together from
+its parts:
+
+```bash
+zdepict --style surface 4hhb.cif.gz --with 4hhb.cif.gz --with 1ubq.cif.gz \
+  --move '#2=70,0,0' --turn '#2=0,90,0' --move '#3=35,50,0' -o scene.png
+```
 
 <details><summary>More on several structures</summary>
 
@@ -903,6 +1021,15 @@ The input is `#1`, the first `--with` `#2`, and so on:
   little in common are superposed all the same, with few of the pairs left,
   so look at these numbers. One with no chain of the same kind stays where
   it is, with a warning.
+- `--turn` and `--move` are along and about the axes of the coordinates in
+  the files, not of the picture. A structure is turned about its own
+  middle (the mean of its atoms, waters aside), so it stays where it is;
+  all its turns are made in the order given, then its moves add up. They
+  come after `--align`. Structures are placed as they are, not scaled
+  ([`--bend`](#a-helix-along-a-curve) bends one), and nothing keeps two from running into each other. The parts
+  shade and hide one another as one structure does.
+- The automatic view is chosen anew for the scene. To move a part without
+  the view following, fix it with `--camera`.
 - It is for a picture. To superpose on a chosen domain, by structure alone,
   or to measure from, align the files in a program for that and leave
   `--align` out.

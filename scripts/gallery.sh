@@ -256,13 +256,16 @@ shot own-background.png 1ehz --background '#1b2a41'
 shot own-paint-ss.png 1tim --paint helix=#e0705a --paint strand=#3b6fb6 --paint coil=#d9d2c3
 shot own-chain-families.png 4ug0 --chain-ids auth --chain-color 'L*=#3b6fb6,L5=#a9c4e4,S*=#e08a3c,S2=#f3cf9f' --ligands none
 
-section "Helices and bases" "How a cartoon draws helices, and a nucleic acid its bases."
+section "Helices and bases" "How a cartoon draws helices, and a nucleic acid its bases. \`dna:\` and a sequence is an ideal duplex, and \`--bend\` lays one along a curve: a drawing, not a determined structure."
 shot cartoon-ribbon.png 1mbn
 shot cartoon-cylinder.png 1mbn --helix cylinder
 shot nucleic-rods.png 1ehz
 shot nucleic-slabs.png 1ehz --nucleic slabs
 shot nucleic-rings.png 1bna --nucleic rings
 shot nucleic-scale.png 1kx5 --nucleic-scale 1.8
+molecule nucleic-dna.png 'dna:GATTACAGATTACAGATTACA'
+molecule nucleic-ring.png 'dna:GATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACA' --bend ring
+molecule nucleic-wave.png 'dna:GATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACA' --bend '0,0 20,12 40,0 60,-12 80,0' --style surface --look soft
 shot nucleic-protein.png 1tgh
 shot nucleosome.png 1aoi
 shot smooth.png 1mbn --smooth 6
@@ -338,10 +341,11 @@ shot label-plddt.png AF_AFP04637F1 --color plddt --legend bottom-left --label '/
 shot label-gfp.png 1ema --color ss --legend bottom-right --label ':CRO=chromophore' --label ':222,203,148' --look soft
 shot label-blueprint.png 1hsg --look blueprint --label ':MK1=indinavir' --label ':25' --scale-bar auto
 
-section "Several structures" "Drawn together with \`--with\`, and with \`--align\` laid over the first."
+section "Several structures" "Drawn together with \`--with\`, and with \`--align\` laid over the first. \`--move\` and \`--turn\` place each of them."
 together together-haemoglobins.png 4hhb 1hho --assembly 1 --align
 together together-globins.png 1mbn 4hhb --align --chain-style '*#2=hidden,A#2=cartoon' --sticks '#1:93,64'
 together together-gfp.png 1ema 1gfl --align --style backbone --palette vivid
+together together-placed.png 4hhb 1hho --style surface --look soft --turn '#2=0,90,0' --move '#2=62,-30,20'
 together together-surface.png 4hhb 1mbn --align --style cartoon --chain-style '*#1=surface' --see-through 0.35
 
 section "Small molecules" "A chemical component, an SDF or molfile, MOL2, XYZ or SMILES. Hydrogens are left out unless asked for."
@@ -378,7 +382,7 @@ shot light-glow-0.png 1ubq --look neon --glow 0
 shot light-glow-4.png 1ubq --look neon --glow 4
 shot light-neon-none.png 1ubq --look neon --background none
 
-section "View" "The view is chosen so that the structure shows its broad side; turn, enlarge and move it from there. \`--upright\` stands its longest extent up the picture instead."
+section "View" "The view is chosen so that the structure shows its broad side; turn, enlarge and move it from there. \`--upright\` stands its longest extent up the picture instead. \`--depth\` and \`--normals\` write what is under each pixel into files of their own."
 shot view-auto.png 1gfl
 shot view-upright.png 1ema --upright
 shot view-rotate.png 1gfl --rotate 90,0,0
@@ -388,6 +392,10 @@ shot view-scale-1ubq.png 1ubq --scale 5
 shot view-scale-4hhb.png 4hhb --scale 5
 shot view-scale-trim.png 1ubq --scale 5 --trim
 shot view-scale-lines.png 1gfl --outline 3 --scale-lines
+# Beside the picture, how far each pixel is and which way it faces.
+shot view-relief.png 4hhb --style surface --depth --normals
+cell view-relief.depth.png "4hhb --style surface --depth"
+cell view-relief.normals.png "4hhb --style surface --normals"
 
 section "Several views" "\`--views\` draws a structure from several sides at once, at one scale, on one sheet or as a file each." 1
 "$bin" --width 320 --height 260 --views six -o "$out/views-six.png" "$(entry 4hhb)"

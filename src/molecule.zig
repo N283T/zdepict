@@ -1,8 +1,10 @@
 //! A molecule written as SMILES, given coordinates by zchem and handed on
-//! as the text of a molfile, which is read as any other (`small.zig`).
+//! as the text of a molfile, which is read as any other (`small.zig`); or
+//! B-DNA written as its sequence (`dna.zig` of the library).
 
 const std = @import("std");
 const zchem = @import("zchem");
+const zdepict = @import("zdepict");
 
 const Allocator = std.mem.Allocator;
 
@@ -13,19 +15,33 @@ pub const Layout = enum {
     conformer,
     /// Flat, as on paper.
     flat,
+    /// No SMILES but a sequence: ideal B-DNA.
+    dna,
 };
 
 /// What an input that is a molecule and not a file starts with.
 const prefixes = [_]struct { []const u8, Layout }{
     .{ "smiles:", .conformer },
     .{ "smiles2d:", .flat },
+    .{ "dna:", .dna },
 };
 
 pub const Written = struct {
     layout: Layout,
+    /// Or the sequence.
     smiles: []const u8,
     /// What follows the SMILES after a space; "" for none.
     name: []const u8,
+
+    /// What the name of its file ends with.
+    pub fn extension(self: Written) []const u8 {
+        return if (self.layout == .dna) ".cif" else ".mol";
+    }
+
+    /// Whether it is a structure, to be drawn with others.
+    pub fn isStructure(self: Written) bool {
+        return self.layout == .dna;
+    }
 };
 
 /// Reads `smiles:CCO ethanol`; `null` for a path.
@@ -81,8 +97,24 @@ pub const Trouble = struct {
     }
 };
 
-/// The molfile of a molecule: the caller's, from `gpa`.
+/// The molfile of a molecule, or the mmCIF file of B-DNA: the caller's,
+/// from `gpa`.
 pub fn molfile(gpa: Allocator, one: Written, trouble: *Trouble) Error![]u8 {
+    if (one.layout == .dna) {
+        const n = one.smiles.len;
+        if (n < 2 or n > zdepict.dna.max_pairs) {
+            trouble.* = .{ .message = std.fmt.comptimePrint("a sequence of 2 to {d} letters is expected after the colon, such as dna:GATTACA", .{zdepict.dna.max_pairs}) };
+            return error.InvalidSmiles;
+        }
+        if (zdepict.dna.stranger(one.smiles)) |at| {
+            trouble.* = .{ .message = "a DNA sequence is written with A, C, G and T", .at = at + 1 };
+            return error.InvalidSmiles;
+        }
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        zdepict.dna.write(&out.writer, one.smiles) catch return error.OutOfMemory;
+        return out.toOwnedSlice();
+    }
     var why: zchem.Diagnostic = .{};
     if (one.smiles.len == 0) {
         trouble.* = .{ .message = "there is no SMILES after the colon" };
@@ -103,6 +135,7 @@ pub fn molfile(gpa: Allocator, one: Written, trouble: *Trouble) Error![]u8 {
         return error.InvalidSmiles;
     }
     switch (one.layout) {
+        .dna => unreachable,
         .flat => {
             _ = try zchem.compute2DCoords(gpa, &mol, .{});
             return text(gpa, &mol, one.name, trouble);
@@ -173,4 +206,18 @@ test "what is no molecule is refused with the reason" {
         try std.testing.expectError(error.InvalidSmiles, molfile(gpa, written(bad).?, &trouble));
         try std.testing.expect(trouble.message.len > 0);
     }
+}
+
+test "a sequence is made into B-DNA, and what is none says why" {
+    const gpa = std.testing.allocator;
+    var trouble: Trouble = .{};
+    const one = written("dna:GATTACA lucky").?;
+    try std.testing.expectEqualStrings("lucky", one.name);
+    try std.testing.expect(one.isStructure());
+    const made = try molfile(gpa, one, &trouble);
+    defer gpa.free(made);
+    try std.testing.expect(std.mem.startsWith(u8, made, "data_dna"));
+    try std.testing.expectError(error.InvalidSmiles, molfile(gpa, written("dna:GAUC").?, &trouble));
+    try std.testing.expectEqual(@as(?usize, 3), trouble.at);
+    try std.testing.expectError(error.InvalidSmiles, molfile(gpa, written("dna:").?, &trouble));
 }

@@ -17,6 +17,7 @@ writes `--rotate`, `--zoom` and `--pan` for the view on show.
 | `--mirror` | Flips the view left for right: a mirror image. |
 | `--views six` | Draws several views in one go. |
 | `--camera …` | Gives the whole view outright, as another program's window has it. |
+| `--cameras file` | Draws a [picture for each camera](#many-cameras) of a list. |
 
 <details><summary>More on the view</summary>
 
@@ -36,7 +37,8 @@ writes `--rotate`, `--zoom` and `--pan` for the view on show.
   the middle, and parts nearer or farther are a little smaller or larger
   there than here. The [add-ons for ChimeraX and PyMOL](addons.md) write
   it. It applies to PNG and to an SVG that is shaded; one that is plain
-  takes its turn alone.
+  takes its turn alone. `-v` says which `--camera` a picture was drawn
+  with, whatever chose its view, to draw another file from there.
 - `--pan` applies after the zoom: `0.1,0` is a tenth of the picture's
   width at any zoom.
 - `--center-on` holds at any `--zoom`, so `--zoom 3 --center-on ':VIA'` is
@@ -94,6 +96,46 @@ zdepict 4hhb.cif.gz --views front,right,top --out-dir views
 - `--letters a` letters the views on the sheet as the panels of a
   [figure](#figures) are lettered, with `--letter-size`, `--letter-place`,
   `--letter-style` and `--gap`. Without it the sheet has no names on it.
+
+</details>
+
+## Many cameras
+
+`--cameras` reads a list of views and draws them in one run, for a
+fly-through, a zoom, or layers seen by one path:
+
+```bash
+zdepict 4hhb.cif.gz --cameras path.txt --out-dir frames
+zdepict 4hhb.cif.gz --cameras path.txt --fps 30 --width 1280 --height 720 -o path.mp4
+```
+
+Each line is one camera, as `--camera` takes it, its numbers parted by
+commas or blanks; blank lines and those that start with `#` are passed
+over:
+
+```text
+# rotation              the middle    pixels per Angstrom
+1 0 0  0 1 0  0 0 1     14.5 1.7 13   8
+0.98 0 0.2  0 1 0  -0.2 0 0.98  14.5 1.7 13  8.4
+```
+
+<details><summary>More on --cameras</summary>
+
+- The pictures are numbered in the order of the list: `4hhb-00001.png` and
+  on. Each is the same, byte for byte, as one drawn alone with that
+  `--camera`, except that the chains of a ring take their colours in the
+  order the first camera sees them in, so that none changes on the way.
+- With `--out-dir` a line may end with two more numbers, the width and the
+  height of that picture. The frames of a movie are all of one size.
+- The input is read once, and its surface, which does not depend on the
+  view, is made once. Pictures of a surface so take about half the time
+  that single runs do (4v9d, 640 by 480: 0.34 s each for 0.71 s); in the
+  other styles nearly all the work is the drawing itself, and little is
+  gained but for `-j`, which draws several at a time.
+- `--rotate`, `--zoom`, `--pan` and the rest apply to every camera. With
+  `--depth` and `--normals`, each numbered picture has its own.
+- Not for `--trajectory`, `--models`, `--views`, a spin, an SVG or the
+  viewer; one input at a time, with any number of `--with`.
 
 </details>
 
@@ -325,6 +367,46 @@ D	VIA	1000	528.1	269.2	36.47	1.0
 $ zdepict 4DY.cif --where-centroid all -o 4dy.png
 -	4DY	1	349.5	288.7
 ```
+
+</details>
+
+## Depth and normals
+
+```bash
+zdepict -o 4hhb.png 4hhb.cif.gz --style surface --depth --normals
+```
+
+This also writes `4hhb.depth.png` and `4hhb.normals.png`, the same size as
+the picture and lying on it pixel for pixel, for compositing, relighting,
+fog or depth of field in another program.
+
+| File | Holds |
+|---|---|
+| `4hhb.depth.png` | 16-bit greys: 65535 the nearest thing drawn, 1 the farthest, evenly between; 0 nothing |
+| `4hhb.normals.png` | which way each pixel faces: right, up and toward the reader, from -1 to 1, as red, green and blue from 0 to 255; clear where there is nothing |
+
+What the greys stand for goes to standard error, and into the file as the
+texts `Near` and `Far`:
+
+```text
+zdepict: 4hhb.depth.png: 65535 is 29.279 A toward the reader from the middle and 1 is -14.736 A, evenly between; 0 is nothing
+```
+
+A grey `g` is at `Far + (g - 1) / 65534 * (Near - Far)`.
+
+<details><summary>More on depth and normals</summary>
+
+- Depth is in Angstroms toward the reader from the middle of the structure,
+  or from the point given to `--camera`: the measure of `--where-depth`.
+  Pictures made with one `--camera` can so be laid together by depth, each
+  read with its own `Near` and `Far`.
+- Where a pixel holds an edge, its depth is that of the nearer side; its
+  normal is the mean over the pixel.
+- Under a see-through surface it is the nearest thing that counts, so the
+  glass itself. Outlines, shadows, a sticker's border, labels, the legend
+  and the scale bar have no depth.
+- They go with a PNG, one input or many (`--out-dir`), and with `--views`
+  and `--out-dir`. An SVG, a movie, a figure and the viewer have none.
 
 </details>
 
