@@ -242,13 +242,15 @@
     const [inner, outer] = file.lines, [fogged, inkFogged] = file.fog, light = file.light;
     const rgb = (hex) => [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
     const palette = [...file.colors.map(rgb), rgb(file.ink)], ink = palette.length - 1;
+    // What distance fades into.
+    const paper = file.background ? rgb(file.background) : [255, 255, 255];
     // Colours by number, shade and fade, in steps too fine to see.
     const made = new Map();
     const colour = (index, shade, fog) => {
       const s = Math.round(shade * 100), f = Math.round(fog * 128), key = (index * 128 + s) * 256 + f;
       let css = made.get(key);
       if (!css) {
-        css = `rgb(${palette[index].map((v) => Math.round((v * s) / 100 + (255 - (v * s) / 100) * (f / 128))).join()})`;
+        css = `rgb(${palette[index].map((v, k) => Math.round((v * s) / 100 + (paper[k] - (v * s) / 100) * (f / 128))).join()})`;
         made.set(key, css);
       }
       return css;
