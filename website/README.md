@@ -59,21 +59,24 @@ The structures that turn are `--format spin-3d` meshes in `static/spin/`, with t
 
 `.github/workflows/docs.yml` builds and checks the site on pull requests that touch it, and on pushes to `main` also deploys it to GitHub Pages. Pages must be enabled with GitHub Actions as its source (Settings, Pages, Build and deployment, Source: GitHub Actions).
 
-## Artwork pictures
+## Artwork
 
-The repository's `docs/artwork/` holds small JPEGs, so the page reads on
-GitHub. The site shows better ones: when `website/artwork-web/` exists (it is
-not in git), the build takes each artwork picture from there, a small WebP for
-the grid and a full-size one behind the link. The Docs workflow fetches them
-from the `zdepict-artwork-web.zip` asset of the `artwork-2026-12` release.
+The artwork page is built from another repository,
+[zdepict-artwork](https://github.com/N283T/zdepict-artwork): its `artwork.md`
+has the captions, and each `##` heading there is a section of the page. The
+build looks for a checkout in `website/artwork/` (the Docs workflow makes one;
+it is not in git) and then beside this repository. With neither, the page is
+`docs/artwork.md`, which only says where the pieces are.
 
-To make that archive again after adding artwork, unpack the release's
-`zdepict-artwork-finals.zip` (plus the new originals, as
-`finals/<set>/<name>.png`) and run
+That repository holds small JPEGs. The site shows better pictures, and the
+films, when `website/artwork-web/` has them (not in git either): `thumb/` for
+the grid, `full/` behind it and `film/`. The workflow fetches them from
+`zdepict-artwork-web.zip` of the `artwork-2026-12` release here (the first
+pieces) and from `<tag>-web.zip` of each release of zdepict-artwork. How to
+make them and add a set is in that repository's README. A change there does not
+start the workflow here: run it by hand.
 
-    uv run website/scripts/artwork_web.py <finals> website/artwork-web
-    (cd website/artwork-web && zip -r -0 ../../zdepict-artwork-web.zip full thumb)
-    gh release upload artwork-2026-12 zdepict-artwork-web.zip --clobber
+    gh workflow run docs.yml
 
 ## Larger gallery pictures
 
