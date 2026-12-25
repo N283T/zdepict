@@ -70,6 +70,8 @@ pub const Initial = struct {
     over: []const u8 = "",
     /// 0xRRGGBB: one colour for what `over` draws.
     over_color: ?u32 = null,
+    /// The style of what `over` draws.
+    over_style: style.Style = .sticks,
     /// Multiplies the radius of what `over` draws.
     over_scale: f32 = 1,
     /// With `see_through`: chains whose surface stays opaque.

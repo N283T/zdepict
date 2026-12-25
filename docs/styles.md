@@ -327,8 +327,19 @@ zdepict 1flv.cif --style surface --see-through 0.25 --glass '#dfeaf4' \
 | `--glass-ink '#ffffff'` | The glass's outline colour. |
 | `--ligands-over` | Draws the ligands again over the glass. |
 | `--over ':CRO'` | Draws these residues over the glass too, as sticks. |
-| `--over-color '#e0309a'` | Those sticks in one colour. |
+| `--over-style cartoon` | Draws them in this style instead. |
+| `--over-color '#e0309a'` | Those residues in one colour. |
 | `--over-scale 2` | Multiplies their radius, 0.2 to 5. |
+
+The fold can lie on the surface instead of in it: `--see-through 1` keeps
+the surface opaque, and `--over polymer --over-style cartoon` draws the
+cartoon on top.
+
+```sh
+zdepict 4hhb.cif.gz --style surface --see-through 1 --surface-smooth 3 \
+  --glass '#f2f0ea' --over polymer --over-style cartoon --ligands-over \
+  --look soft -o fold-on-surface.png
+```
 
 <details><summary>More on --see-through</summary>
 
@@ -372,6 +383,12 @@ zdepict 1flv.cif --style surface --see-through 0.25 --glass '#dfeaf4' \
   ligand it names in the ligands' style. With `--ligands-over` both are
   one layer, sorted by depth together. `--paint` is over `--over-color`,
   and `--ligand-scale` does not apply to what `--over` lifts.
+- `--over-style` takes any style but `surface`. A cartoon over the surface
+  has the colours of its chains, as the surface has: tell them apart with
+  `--glass` (one colour for the surface) or `--over-color` (one for the
+  cartoon), or with a smooth surface (`--surface-smooth 3`). All of it is
+  drawn, that of the chains behind too, sorted by depth. `--over-scale`
+  multiplies the tubes of `backbone` there, and does nothing to a cartoon.
 
 </details>
 

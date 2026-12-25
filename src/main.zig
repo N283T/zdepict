@@ -287,12 +287,18 @@ pub const usage =
     \\      --over <selection>  With --see-through: draw these residues over
     \\                          the surface too, as sticks in their own
     \\                          colours, such as ':CRO'
-    \\      --over-color <hex>  With --over: those sticks in this one colour
+    \\      --over-style <style>
+    \\                          With --over: the style of those residues, such
+    \\                          as cartoon; with --over polymer and
+    \\                          --see-through 1 the fold lies on an opaque
+    \\                          surface (default: sticks)
+    \\      --over-color <hex>  With --over: those residues in this one colour
     \\                          (--paint is over it)
     \\      --over-scale <0.2-5>
     \\                          With --over: multiply the radius of those
-    \\                          sticks; --ligand-scale does not apply to
-    \\                          them (default: 1)
+    \\                          sticks, or of a backbone's tubes; --ligand-scale
+    \\                          and --backbone-scale do not apply to them
+    \\                          (default: 1)
     \\      --within <style>    With --see-through: also draw the chains of
     \\                          the surface in this style under it, such as
     \\                          cartoon
@@ -2549,6 +2555,7 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--ramp", "#fff,red", "invalid value for --ramp: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--strand-colors", "0:#fff", "invalid value for --strand-colors: 0:#fff; it takes colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'" },
         .{ "--strand-colors", "5:#fff,red", "invalid value for --strand-colors: 5:#fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
+        .{ "--over-style", "surface", "invalid value for --over-style: surface" },
         .{ "--ramp-range", "9,3", "invalid value for --ramp-range: 9,3; it takes a low and a higher number, such as 10,60" },
         .{ "--see-through", "2", "invalid value for --see-through: 2; it takes a number from 0 to 1" },
     }) |case| {

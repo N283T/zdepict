@@ -127,6 +127,8 @@ const Slot = enum(usize) {
     /// How many strands the helix of `zs_strand_color` is seen as; 0 for as
     /// many as colours.
     strands,
+    /// `style.Style` of what `over` draws, 1 for the first; 0 for sticks.
+    over_style,
     /// f32 from here on.
     outline,
     fog,
@@ -1203,6 +1205,7 @@ fn options(width: u32, height: u32) zdepict.Options {
         .levels = if (int(.levels) > 0) std.math.clamp(int(.levels), 2, 40) else null,
         .hatch_angle = std.math.clamp(float(.hatch_angle, 0), -360, 360),
         .over = over,
+        .over_style = if (int(.over_style) > 0) styles[@min(int(.over_style), styles.len) - 1] else .sticks,
         .over_color = if (int(.has_over_color) != 0) rgbOf(int(.over_color)) else null,
         // A block the page has not written yet holds 0.
         .over_scale = if (float(.over_scale, 0) > 0) std.math.clamp(float(.over_scale, 0), 0.2, 5) else 1,

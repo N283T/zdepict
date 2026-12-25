@@ -598,9 +598,10 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div class="field ink" title="One colour for the outline of the glass, such as a light one on a dark background"><label for="glassInkOn">Glass ink</label><input id="glassInk" type="color" value="#ffffff" title="Colour of the glass's outline"><input id="glassInkOn" type="checkbox"></div>
     <label class="field" title="What is also drawn of the surface's own chains, inside the glass"><span>Within</span><select id="within"></select></label>
     <label class="field on" title="Draw the ligands once more over the glass, in their own colours"><span>Ligands over</span><input id="over" type="checkbox"></label>
-    <label class="field" title="A selection drawn over the glass as sticks, in its own colours, such as :CRO"><span>Over</span><input id="overSel" type="text" spellcheck="false" placeholder=":CRO"></label>
+    <label class="field" title="A selection drawn over the surface, in its own colours, such as :CRO; the word polymer is all of it"><span>Over</span><input id="overSel" type="text" spellcheck="false" placeholder=":CRO"></label>
+    <label class="field" title="The style of what Over draws: cartoon lays the fold on the surface, opaque where See-through is off (--over-style)"><span>Over style</span><select id="overStyle"></select></label>
     <div class="field ink" title="One colour for all that Over draws, every element alike"><label for="overColorOn">Over colour</label><input id="overColor" type="color" value="#ff20c0" title="Colour of what Over draws"><input id="overColorOn" type="checkbox"></div>
-    <label class="field slide" title="Radius of the sticks Over draws, times this"><span>Over size</span><input id="overScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
+    <label class="field slide" title="Radius of the sticks or tubes Over draws, times this"><span>Over size</span><input id="overScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
     <label class="field" title="Ids of chains whose surface stays opaque under the glass of the others, such as A,B"><span>Solid chains</span><input id="solid" type="text" spellcheck="false" placeholder="A,B"></label>
   </div></details>
   <details open data-part="ligands"><summary><svg class="icon"><use href="#i-molecule"/></svg>Ligands</summary><div class="body">
@@ -1483,11 +1484,13 @@ function idleSliders() {
 // The surface as glass: opaque with the slider at the right, where the
 // rest of the box has nothing to act on.
 function seeThrough() { return hasThrough() ? Number(document.getElementById("through").value) : null; }
-function hasThrough() { return Number(document.getElementById("through").value) < 1; }
+// Whether the surface is glass: see-through, or opaque with something of
+// Over on it.
+function hasThrough() { return Number(document.getElementById("through").value) < 1 || !!document.getElementById("overSel").value.trim(); }
 function throughShow() {
   const range = document.getElementById("through"), on = hasThrough();
-  range.parentElement.querySelector("output").textContent = on ? Number(range.value).toFixed(2).replace(/0$/, "") : "off";
-  for (const id of ["within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overSel", "overColorOn", "overColor", "overScale", "solid"]) document.getElementById(id).disabled = !on;
+  range.parentElement.querySelector("output").textContent = Number(range.value) < 1 ? Number(range.value).toFixed(2).replace(/0$/, "") : "off";
+  for (const id of ["within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overStyle", "overColorOn", "overColor", "overScale", "solid"]) document.getElementById(id).disabled = !on;
 }
 // A list of ids as typed, such as "so4, PEG", as the command line has it.
 // What is left out: one selection, which hide and show widen and narrow.
@@ -1568,6 +1571,7 @@ function describe(quality) {
     outline_color: parseInt(document.getElementById("outlineColor").value.slice(1), 16),
     dots_pure: document.getElementById("dotsPure").checked ? 1 : 0,
     hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0, levels: levelsAsked(), strands: strandColors().strands,
+    over_style: names.style.indexOf(document.getElementById("overStyle").value) + 1,
     mirror: mirrored() ? 1 : 0,
     has_label_color: labelColor != null ? 1 : 0, label_color: labelColor ?? 0,
     legend: placeCode(legendAt), has_scale_bar: scaleBar != null ? 1 : 0, scale_bar_at: placeCode(scaleBarAt), annotated: 0,
@@ -1728,9 +1732,10 @@ function stylesShown() {
   const chosen = document.getElementById("style").value;
   const used = new Set([chosen === "auto" ? (mesh && mesh.auto) || "cartoon" : chosen, ...shows.values(), ...styleWheres.map(one => one[1])]);
   if (hasThrough()) used.add(document.getElementById("within").value);
+  if (hasThrough() && document.getElementById("overSel").value.trim()) used.add(document.getElementById("overStyle").value);
   return used;
 }
-const WITH_THROUGH = ["within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overSel", "overColorOn", "overColor", "overScale", "solid"];
+const WITH_THROUGH = ["within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overStyle", "overColorOn", "overColor", "overScale", "solid"];
 function wantedNow() {
   const used = stylesShown(), look = lookShown(), on = id => document.getElementById(id).checked, compound = !!(info && info.component);
   const wanted = {
@@ -1742,7 +1747,8 @@ function wantedNow() {
   wanted.ramp = wanted.rampRange = color === "bfactor" || color === "rainbow" || color === "auto" && (used.has("putty") || !!(info && info.chains === 1));
   for (const id of WITH_THROUGH) wanted[id] = hasThrough() && used.has("surface");
   for (const id of ["glassRimColorOn", "glassRimColor"]) wanted[id] = wanted[id] && slider("glassRim") > 0;
-  for (const id of ["overColorOn", "overColor", "overScale"]) wanted[id] = wanted[id] && !!document.getElementById("overSel").value.trim();
+  wanted.overSel = used.has("surface");
+  for (const id of ["overStyle", "overColorOn", "overColor", "overScale"]) wanted[id] = wanted[id] && !!document.getElementById("overSel").value.trim();
   for (const id of ["waterScale", "watersWithin", "watersWhere", "watersBuried"]) wanted[id] = on("waters");
   for (const id of ["dots", "dotsColorOn", "dotsColor", "dotsPure"]) wanted[id] = look === "comic";
   for (const id of ["hatchAngle", "hatchInvert"]) wanted[id] = look === "hatch";
@@ -2395,6 +2401,7 @@ function commandLine() {
     if (document.getElementById("glassRimColorOn").checked) add("--glass-rim-color", document.getElementById("glassRimColor").value);
     if (m.over) {
       add("--over", m.over);
+      if (document.getElementById("overStyle").value !== "sticks") add("--over-style", document.getElementById("overStyle").value);
       if (document.getElementById("overColorOn").checked) add("--over-color", document.getElementById("overColor").value);
       if (Math.abs(m.floats.over_scale - 1) > 1e-6) add("--over-scale", short(m.floats.over_scale));
     }
@@ -2606,6 +2613,7 @@ outline, fog, detail, tint, shade, light, gloss, fill and a number; preset
 shadow on/off · ligandcarbon <colour> · ligandcarbon off
 through <0-1> the surface as glass; through off
 over <selection> · solid <chains>: over / kept under the glass
+overstyle cartoon: over polymer lays the fold on the surface
 within <style> · within off: what is in the glass · ligandsover on/off
 glass <colour> · glass off: the glass in one colour
 glassshade <0-1> · glassrim <0-1> · glassink <colour> · glassink off
@@ -2909,6 +2917,14 @@ const VIEW_COMMANDS = {
     refresh();
     say((wanted === "off" ? "Nothing more in the glass." : `within: ${wanted}`) + (hasThrough() ? "" : " (once the surface is see-through: through 0.4)"));
   },
+  overstyle(rest, verb) {
+    const box = document.getElementById("overStyle"), wanted = rest.toLowerCase();
+    const styles = [...box.options].map(option => option.value);
+    if (!styles.includes(wanted)) return say(`${verb} takes a style (${styles.join(", ")}).`, true);
+    box.value = wanted;
+    refresh();
+    say(`over style: ${wanted}` + (document.getElementById("overSel").value.trim() ? "" : " (once something is over the surface: over polymer)"));
+  },
   defaults() { document.getElementById("defaults").click(); say("Every setting as the page opened."); },
   async label(rest, verb) {
     if (!rest) return say(`${verb} takes a selection, and = and a text to say something else: label /A:87 · label /A:87 = proximal His · label :HEM @2,-1.5`, true);
@@ -3033,7 +3049,7 @@ function needs(id) {
   if (WITH_THROUGH.includes(id) && !(hasThrough() && stylesShown().has("surface"))) return "a see-through surface (style surface, through 0.4)";
   return {
     helix: "the cartoon style", nucleic: "a cartoon of a nucleic acid", nucleicScale: "a cartoon of a nucleic acid", backboneScale: "the backbone style", surfaceSmooth: "the surface style", through: "the surface style",
-    glassRimColorOn: "Glass rim above 0", glassRimColor: "Glass rim above 0", overColorOn: "a selection in Over", overColor: "a selection in Over", overScale: "a selection in Over",
+    glassRimColorOn: "Glass rim above 0", glassRimColor: "Glass rim above 0", overColorOn: "a selection in Over", overColor: "a selection in Over", overScale: "a selection in Over", overStyle: "a selection in Over", overSel: "the surface style",
     waterScale: "Waters switched on", watersWithin: "Waters switched on", watersWhere: "Waters switched on", watersBuried: "Waters switched on",
     dots: "the comic look", dotsColorOn: "the comic look", dotsColor: "the comic look", dotsPure: "the comic look",
     hatchAngle: "the hatch look", hatchColorOn: "the hatch, engraving or wagara look", hatchColor: "the hatch, engraving or wagara look", hatchPaperOn: "the hatch or engraving look", hatchPaper: "the hatch or engraving look", hatchInvert: "the hatch look",
@@ -3705,7 +3721,8 @@ help shows how one is written.`, true);
     if (rest === "" || rest.toLowerCase() === "off") {
       field.value = "";
       refresh();
-      return say("Nothing drawn over the glass.");
+      throughShow();
+      return say("Nothing drawn over the surface.");
     }
     if (hasModel) {
       const count = await countSelected(rest);
@@ -3714,7 +3731,8 @@ help shows how one is written.`, true);
     }
     field.value = rest;
     refresh();
-    return say(`Over the glass: ${rest}${later}`);
+    throughShow();
+    return say(`Over the surface: ${rest}`);
   }
   if (control === "ligandcolor" || control === "ligandcolour") {
     const words = rest.split(/\s+/).filter(Boolean);
@@ -4800,7 +4818,7 @@ function meshBase() {
     // it is shaded are the painting's.
     ...(hasThrough() ? ["glass", document.getElementById("within").value, document.getElementById("over").checked,
       document.getElementById("glassOn").checked && document.getElementById("glass").value, idList("solid"),
-      document.getElementById("overSel").value.trim(), document.getElementById("overColorOn").checked && document.getElementById("overColor").value,
+      document.getElementById("overSel").value.trim(), document.getElementById("overStyle").value, document.getElementById("overColorOn").checked && document.getElementById("overColor").value,
       document.getElementById("overScale").value] : [])].join();
 }
 
@@ -5221,6 +5239,9 @@ function wire() {
   const within = document.getElementById("within");
   within.add(new Option("nothing", ""));
   for (const value of names.style) if (value !== "auto" && value !== "surface") within.add(new Option(value, value));
+  const overStyle = document.getElementById("overStyle");
+  for (const value of names.style) if (value !== "auto" && value !== "surface") overStyle.add(new Option(value, value));
+  overStyle.value = "sticks";
   for (const name of controls) {
     const select = document.getElementById(name);
     for (const value of names[name]) select.add(new Option(value, value));
@@ -5352,7 +5373,8 @@ function wire() {
     document.getElementById("glassInk").value = "#" + (startWith.glass_ink != null ? hex6(startWith.glass_ink) : "ffffff");
     document.getElementById("glassRimColorOn").checked = startWith.glass_rim_color != null;
     document.getElementById("glassRimColor").value = "#" + (startWith.glass_rim_color != null ? hex6(startWith.glass_rim_color) : "ffffff");
-    document.getElementById("overSel").value = startWith.over || "";
+    document.getElementById("overSel").value = startWith.see_through != null && startWith.over || "";
+    document.getElementById("overStyle").value = startWith.over_style || "sticks";
     document.getElementById("overColorOn").checked = startWith.over_color != null;
     document.getElementById("overColor").value = "#" + (startWith.over_color != null ? hex6(startWith.over_color) : "ff20c0");
     document.getElementById("overScale").value = startWith.over_scale > 0 ? startWith.over_scale : 1;
@@ -5559,9 +5581,10 @@ function wire() {
       else if (count === 0) say(`Nothing matches ${given}.`, true);
       else say("");
     }
+    throughShow();
     refresh();
   });
-  for (const id of ["through", "within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overColorOn", "overColor", "overScale"]) {
+  for (const id of ["through", "within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overStyle", "overColorOn", "overColor", "overScale"]) {
     const live = ["through", "glass", "glassShade", "glassRim", "glassInk", "glassRimColor", "overColor", "overScale"].includes(id);
     document.getElementById(id).addEventListener(live ? "input" : "change", () => {
       throughShow();

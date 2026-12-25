@@ -191,8 +191,10 @@ pub const Options = struct {
     /// With `see_through`: draw the ligands over the glass, untinted.
     ligands_over: bool = false,
     /// With `see_through`: a selection (see `select.zig`) whose residues
-    /// are drawn over the glass as well, as sticks.
+    /// are drawn over the glass as well.
     over: []const u8 = "",
+    /// The style they are drawn in there; not a surface.
+    over_style: style.Style = .sticks,
     /// One colour for what `over` draws, but where it is painted.
     over_color: ?style.Rgb = null,
     /// Multiplies the radius of what `over` draws, in place of the
@@ -2019,7 +2021,7 @@ const Glass = struct {
     /// The glass: the surface of the chains not kept solid.
     above: Options,
     /// Over the glass: the ligands once more, alone, then the residues
-    /// `over` names, as sticks; laid together by depth.
+    /// `over` names, in `over_style`; laid together by depth.
     lifts: [2]?Options,
     /// Whether the look is the sticker, whose border is the glass's alone.
     sticker: bool,
@@ -2063,7 +2065,7 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
             .{ .asym = id, .style = own, .ligands = !options.draw.hidesLigandsOf(plain, copy) };
         over[i] = .{ .asym = id, .style = if (is_surface) .surface else null };
         alone[i] = .{ .asym = id, .style = null, .ligands = !options.draw.hidesLigandsOf(plain, copy) };
-        lifted[i] = .{ .asym = id, .style = if (own == null) null else .sticks, .ligands = alone[i].ligands };
+        lifted[i] = .{ .asym = id, .style = if (own == null) null else options.over_style, .ligands = alone[i].ligands };
         tinted[i] = .{ .asym = id, .rgb = options.glass orelse .{ 0, 0, 0 } };
     }
     // Residues drawn as a surface in a chain of another style.
@@ -2116,7 +2118,7 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
     }
 
     // The ligands once more, alone, over the glass, then the residues
-    // `over` names, as sticks, at their own scale and in their own colour.
+    // `over` names, in a style, a scale and a colour of their own.
     var lifts: [2]?Options = .{ null, null };
     if (options.ligands_over and options.draw.ligands != .none) {
         var last = one;
@@ -2128,7 +2130,18 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
         var last = one;
         last.draw.chain_styles = lifted;
         last.draw.layer = .lifted;
-        last.draw.only = options.over;
+        last.draw.layer_over = options.over_style;
+        if (options.over_style.atomic()) {
+            last.draw.only = options.over;
+        } else {
+            // A cartoon ends where the selection does, as it does where
+            // residues are hidden.
+            const hide = try arena.alloc(style.Hide, options.draw.hide.len + 1);
+            @memcpy(hide[0..options.draw.hide.len], options.draw.hide);
+            hide[options.draw.hide.len] = .{ .selection = try std.fmt.allocPrint(arena, "~({s})", .{options.over}) };
+            last.draw.hide = hide;
+            last.draw.backbone_scale = options.over_scale;
+        }
         last.draw.ligand_scale = options.over_scale;
         last.draw.stick_scale = options.over_scale;
         last.draw.one_color = options.over_color;
@@ -4693,6 +4706,42 @@ test "the chains of a ring take the ring's colours in turn, under a chain's own"
     try std.testing.expectEqual(blue, by_copy.chain(model.chains[1], 1));
     const both = style.Scheme.init(.{ .copy_colors = &ring, .chain_colors = &own }, model, .cartoon);
     try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, both.chain(model.chains[1], 1));
+}
+
+test "a cartoon laid over an opaque surface shows, of the residues named alone" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const green: style.Rgb = .{ 0, 255, 0 };
+    var options: Options = .{
+        .width = 160,
+        .height = 120,
+        .supersample = 1,
+        .see_through = 1,
+        .glass = .{ 200, 0, 0 },
+        .over_style = .cartoon,
+        .over_color = green,
+        .draw = .{ .style = .surface, .look = .silhouette },
+    };
+    const greens = struct {
+        fn count(image: *const Image) usize {
+            var n: usize = 0;
+            var i: usize = 0;
+            while (i < image.rgba.len) : (i += 4) n += @intFromBool(image.rgba[i + 1] > 200 and image.rgba[i] < 60);
+            return n;
+        }
+    }.count;
+    var plain = try rasterize(gpa, &loaded, options);
+    defer plain.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 0), greens(&plain));
+    options.over = "polymer";
+    var whole = try rasterize(gpa, &loaded, options);
+    defer whole.deinit(gpa);
+    options.over = "/A:1-2";
+    var part = try rasterize(gpa, &loaded, options);
+    defer part.deinit(gpa);
+    try std.testing.expect(greens(&part) > 0);
+    try std.testing.expect(greens(&whole) > greens(&part));
 }
 
 test "the chains of a filament take the colours of its strands, under a chain's own" {

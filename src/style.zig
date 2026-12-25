@@ -519,6 +519,8 @@ pub const Options = struct {
     layer: Layer = .whole,
     /// With `layer` `under`: the style of the residues of the surface.
     layer_within: ?Style = null,
+    /// With `layer` `lifted`: the style of the residues laid over the glass.
+    layer_over: Style = .sticks,
     /// With `layer` `under` or `over`: the chains whose surface is kept
     /// solid (`--solid`).
     layer_solid: []const []const u8 = &.{},
@@ -646,7 +648,7 @@ pub const Options = struct {
             .under => if (glass) self.layer_within else own,
             .over => if (glass) .surface else null,
             .bare => null,
-            .lifted => if (own == null) null else .sticks,
+            .lifted => if (own == null) null else self.layer_over,
         };
     }
 
@@ -1337,6 +1339,7 @@ pub const Scheme = struct {
     /// The colour of residue `index` of chain `c` without paint.
     fn unpainted(self: Scheme, c: structure.Chain, chain_index: usize, index: usize) Rgb {
         const r = c.residues[index];
+        if (self.one_color) |one| return one;
         // A colour chosen for the chain is over every colouring.
         if (self.given(c)) |rgb| return rgb;
         return switch (self.by) {
