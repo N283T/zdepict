@@ -679,6 +679,11 @@ PNG, and an SVG that is shaded:
                           dark background; usual the light as it is.
                           Any of the options above is over it. Best
                           in the soft and toon looks
+      --snow <hex>        A colour settled on what faces up in the
+                          picture, such as '#f1f7fd' for snow or
+                          '#7a9a3a' for moss; in the looks that take
+                          the colours of the light and in metal, but
+                          not in an SVG
       --lamp <selection>=<hex>  Atoms that shine in a colour and light
                           what is around them, such as
                           ':HEM=#ff9a3c'; repeatable. With

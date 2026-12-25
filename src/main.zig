@@ -681,6 +681,11 @@ pub const usage =
     \\                          dark background; usual the light as it is.
     \\                          Any of the options above is over it. Best
     \\                          in the soft and toon looks
+    \\      --snow <hex>        A colour settled on what faces up in the
+    \\                          picture, such as '#f1f7fd' for snow or
+    \\                          '#7a9a3a' for moss; in the looks that take
+    \\                          the colours of the light and in metal, but
+    \\                          not in an SVG
     \\      --lamp <selection>=<hex>  Atoms that shine in a colour and light
     \\                          what is around them, such as
     \\                          ':HEM=#ff9a3c'; repeatable. With
@@ -1228,6 +1233,10 @@ fn writeRelief(io: std.Io, gpa: std.mem.Allocator, dir: std.Io.Dir, path: []cons
 /// Why the look, which is of pixels alone, cannot be drawn in what is asked
 /// for, or `null`. `format` is settled.
 fn pixelsRefusal(args: *const Args, format: @TypeOf(args.options.format)) ?[]const u8 {
+    if (args.options.snow != null) {
+        const paged = if (args.movie) |kind| kind == .@"spin-svg" or kind == .@"spin-3d" else false;
+        if (paged or args.movie == null and format == .svg) return "--snow is laid on pixels: a PNG, a movie or the viewer, not an SVG or the pages of spin-svg and spin-3d";
+    }
     if (!args.options.draw.look.onlyPixels()) return null;
     const shapes = "this look is of pixels alone: a PNG, a movie or the viewer, not an SVG (but for --svg plain, which has no looks)";
     if (args.movie) |kind| return if (kind == .@"spin-svg" or kind == .@"spin-3d") "this look is of pixels alone: for a page, use --format spin" else null;
@@ -2931,6 +2940,12 @@ test "a lamp is lit at night, and only where pixels are drawn" {
         _ = try cli.parse(&other, arena.allocator(), try std.mem.concat(arena.allocator(), []const u8, &.{ &lamp, case[0] }));
         try std.testing.expectEqual(case[1], lampRefusal(&other, .png) != null);
     }
+    var snowy: Args = .{ .help = usage };
+    _ = try cli.parse(&snowy, arena.allocator(), &.{ "--snow", "#f1f7fd" });
+    try std.testing.expect(pixelsRefusal(&snowy, .svg) != null and pixelsRefusal(&snowy, .png) == null);
+    var cast: Args = .{ .help = usage };
+    _ = try cli.parse(&cast, arena.allocator(), &.{ "--look", "metal", "--metal", "copper" });
+    try std.testing.expect(pixelsRefusal(&cast, .svg) != null and pixelsRefusal(&cast, .png) == null);
     var day: Args = .{ .help = usage };
     _ = try cli.parse(&day, arena.allocator(), &.{ "--lamp", ":HEM=#ff9a3c", "--lighting", "usual" });
     try std.testing.expect(day.options.background == null and day.options.draw.lighting.color == null);

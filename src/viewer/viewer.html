@@ -656,6 +656,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field slide" title="Contact shadows: the darkening of what lies behind its surroundings"><span>Shade</span><input id="shade" type="range" min="0" max="3" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="Fading with depth"><span>Fog</span><input id="fog" type="range" min="0" max="1" step="0.05" value="0.3"><output></output></label>
     <label class="field slide" title="How much colour fills the shapes of the chalk, neon and cyber looks; lines alone at the left"><span>Fill</span><input id="fill" type="range" min="0" max="8" step="0.1" value="1"><output></output></label>
+    <div class="field ink" title="A colour settled on what faces up, as snow, dust or moss, in the looks that are shaded (--snow)"><label for="snowOn">Snow</label><input id="snow" type="color" value="#f1f7fd" title="Colour of the snow"><input id="snowOn" type="checkbox"></div>
     <label class="field on" title="The shadow the molecule casts on the background"><span>Drop shadow</span><input id="shadow" type="checkbox" checked></label>
     <div class="acts"><button id="preset" title="The sliders of Outline and Shading back to what the look has by itself">Preset</button></div>
   </div></details>
@@ -1647,6 +1648,7 @@ function describe(quality) {
     hatch_color: parseInt(document.getElementById("hatchColor").value.slice(1), 16),
     has_hatch_paper: document.getElementById("hatchPaperOn").checked ? 1 : 0,
     hatch_paper: parseInt(document.getElementById("hatchPaper").value.slice(1), 16),
+    has_snow: document.getElementById("snowOn").checked ? 1 : 0, snow: parseInt(document.getElementById("snow").value.slice(1), 16),
     has_outline_color: document.getElementById("outlineColorOn").checked ? 1 : 0,
     has_light: lightIn(document.getElementById("lightFrom").value) ? 1 : 0, has_second_light: lightIn(document.getElementById("secondFrom").value) ? 1 : 0,
     has_light_color: document.getElementById("lightColorOn").checked ? 1 : 0, light_color: parseInt(document.getElementById("lightColor").value.slice(1), 16),
@@ -1830,6 +1832,9 @@ const TAKES_COLOR = ["toon", "pixel", "soft", "sticker", "sketch", "wagara", "fl
 // The looks of pixels alone (`Look.onlyPixels`): with no shapes for an SVG,
 // and drawn by the renderer while they move.
 const ONLY_PIXELS = ["metal", "glaze", "lantern"];
+function takesSnow(look) { return TAKES_COLOR.includes(look === "auto" ? "toon" : look) || look === "metal"; }
+// Whether there is snow in the picture, which is of pixels too.
+function snowed() { return document.getElementById("snowOn").checked && takesSnow(document.getElementById("look").value); }
 function wantedNow() {
   const used = stylesShown(), look = lookShown(), on = id => document.getElementById(id).checked, compound = !!(info && info.component);
   const wanted = {
@@ -1850,6 +1855,7 @@ function wantedNow() {
   for (const id of ["hatchColorOn", "hatchColor"]) wanted[id] = look === "hatch" || look === "engraving" || look === "wagara";
   wanted.pixelColumns = wanted.pixelAspect = wanted.pixelColors = look === "pixel";
   wanted.metal = look === "metal";
+  wanted.snowOn = wanted.snow = takesSnow(look);
   wanted.levels = look === "contour" || look === "papercut";
   for (const id of ["spotlightReach", "spotlightDim"]) wanted[id] = !!spotlight();
   wanted.secondFrom = !UNLIT.includes(look);
@@ -2289,6 +2295,7 @@ function saveSvg() {
   if (!hasModel || making) return;
   const look = document.getElementById("look").value;
   if (ONLY_PIXELS.includes(look)) return setStatus(`the ${look} look is of pixels: save a PNG`);
+  if (snowed()) return setStatus("snow is of pixels: save a PNG, or turn it off");
   const m = describe("settled");
   m.kind = "svg";
   m.apart = document.getElementById("saveGroups").value === "chains";
@@ -2533,6 +2540,7 @@ function commandLine() {
     if (document.getElementById("secondColorOn").checked) add("--second-light-color", document.getElementById("secondColor").value);
     if (Math.abs(m.floats.second_light_strength - 0.6) > 1e-6) add("--second-light-strength", short(m.floats.second_light_strength));
   }
+  if (document.getElementById("snowOn").checked) add("--snow", document.getElementById("snow").value);
   if (document.getElementById("outlineColorOn").checked) add("--outline-color", document.getElementById("outlineColor").value);
   if (document.getElementById("dotsPure").checked) add("--dots-pure");
   if (document.getElementById("hatchInvert").checked) add("--hatch-invert");
@@ -2762,6 +2770,7 @@ lightfrom <direction> · lightfrom off: top-left, bottom, back-right or x,y,z
 lightcolor <colour> · shadecolor <colour> (off): of the light and the shade
 secondlight <direction> · secondlight off · secondlightcolor <colour> (off)
 secondlightstrength <0-1>: a light that fills the shade of the first
+snow <colour> · snow off: a colour settled on what faces up
 outlinecolor <colour> · outlinecolor off: one ink for every outline
 watersize <0.2-5> · watersize off · altloc <id> · altloc off
 ringcolors <colour>,<colour>… · ringcolors off: a ring's chains in turn
@@ -3225,7 +3234,7 @@ function needs(id) {
     lightFrom: "a look that is shaded", secondFrom: "a look that is shaded", secondStrength: "a second light",
     lightColorOn: "the toon, soft, glaze, sticker, sketch, flat, pixel or wagara look", lightColor: "the toon, soft, glaze, sticker, sketch, flat, pixel or wagara look", shadeColorOn: "the toon, soft, glaze, sticker, sketch, flat, pixel or wagara look", shadeColor: "the toon, soft, glaze, sticker, sketch, flat, pixel or wagara look",
     secondColorOn: "a second light in such a look as toon or soft", secondColor: "a second light in such a look as toon or soft",
-    metal: "the metal look", levels: "the contour or papercut look", pixelColumns: "the pixel look", pixelAspect: "the pixel look", pixelColors: "the pixel look", spotlightReach: "a selection in Light on", spotlightDim: "a selection in Light on",
+    metal: "the metal look", snowOn: "a look that is shaded, such as toon or soft", snow: "a look that is shaded, such as toon or soft", levels: "the contour or papercut look", pixelColumns: "the pixel look", pixelAspect: "the pixel look", pixelColors: "the pixel look", spotlightReach: "a selection in Light on", spotlightDim: "a selection in Light on",
     fill: "the chalk, neon, cyber or lantern look", uprightEnd: "Upright, or an Upright axis", componentCoords: "a chemical component open by itself",
     ss: "a structure with chains", altloc: "a structure with chains", assembly: "a structure with chains",
   }[id] || "";
@@ -3694,6 +3703,7 @@ async function run(line) {
     shadecolour: ["shadeColorOn", "shadeColor", "The shade has no colour of its own.", "shade colour"],
     secondlightcolor: ["secondColorOn", "secondColor", "The second light is white.", "second light colour"],
     secondlightcolour: ["secondColorOn", "secondColor", "The second light is white.", "second light colour"],
+    snow: ["snowOn", "snow", "Nothing settles.", "snow"],
     outlinecolor: ["outlineColorOn", "outlineColor", "The outline in the look's own ink.", "outline colour"],
     outlinecolour: ["outlineColorOn", "outlineColor", "The outline in the look's own ink.", "outline colour"],
   };
@@ -5109,6 +5119,8 @@ function gpuReady() {
   // The fill of the chalk and neon looks is the renderer's own: it moves
   // as drafts.
   if (slider("fill") !== 1) return false;
+  // So is snow.
+  if (snowed()) return false;
   const base = meshBase(), wanted = frameCount > 0 ? frame : -1;
   if ((!mesh || mesh.base !== base || mesh.frame !== wanted) && !meshBusy) {
     meshBusy = true;
@@ -5633,6 +5645,8 @@ function wire() {
       document.getElementById(id + "On").checked = given != null;
       document.getElementById(id).value = "#" + (given != null ? hex6(given) : usual);
     }
+    document.getElementById("snowOn").checked = startWith.snow != null;
+    document.getElementById("snow").value = "#" + (startWith.snow != null ? hex6(startWith.snow) : "f1f7fd");
     document.getElementById("outlineColorOn").checked = startWith.outline_color != null;
     document.getElementById("outlineColor").value = "#" + (startWith.outline_color != null ? hex6(startWith.outline_color) : "222228");
     document.getElementById("waterScale").value = startWith.water_scale > 0 ? String(startWith.water_scale) : "";
@@ -5822,7 +5836,7 @@ function wire() {
   document.getElementById("hatchInvert").addEventListener("change", interact);
   document.getElementById("hatchAngle").addEventListener("input", () => { readouts(); interact(); });
   for (const id of ["levels", "pixelColumns", "pixelAspect"]) document.getElementById(id).addEventListener("input", () => { readouts(); interact(); });
-  for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"], ["hatchPaperOn", "hatchPaper"], ["outlineColorOn", "outlineColor"], ["lightColorOn", "lightColor"], ["shadeColorOn", "shadeColor"], ["secondColorOn", "secondColor"]]) {
+  for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"], ["hatchPaperOn", "hatchPaper"], ["outlineColorOn", "outlineColor"], ["snowOn", "snow"], ["lightColorOn", "lightColor"], ["shadeColorOn", "shadeColor"], ["secondColorOn", "secondColor"]]) {
     document.getElementById(check).addEventListener("change", interact);
     document.getElementById(field).addEventListener("input", () => { document.getElementById(check).checked = true; interact(); });
   }

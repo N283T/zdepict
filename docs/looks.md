@@ -203,6 +203,16 @@ zdepict -o two-lamps.png --look soft --style surface --see-through 0.4 \
         --lamp '/A:HEM=#ff4030' --lamp '/B:HEM=#40a0ff' 4hhb.cif.gz
 ```
 
+`--snow '<hex>'` lays a second colour on what faces up in the picture, less in
+the hollows, with drifts that turn with the molecule:
+
+```bash
+zdepict -o snow.png --look soft --style surface --snow '#f1f7fd' --background '#5b7a9c' 4hhb.cif.gz
+# moss, and a green patina on bronze
+zdepict -o moss.png --style surface --snow '#7a9a3a' 1ubq.cif.gz
+zdepict -o patina.png --look metal --metal bronze --style surface --snow '#4aa08a' 4hhb.cif.gz
+```
+
 A direction is `left` or `right`, `top` or `bottom` and `front` or `back`,
 joined with `-`, or three numbers `x,y,z`: right, up and toward the reader. It
 belongs to the picture, and stays when the structure is turned. A light from
@@ -233,6 +243,10 @@ the `back` reaches only edges, and as a second one draws a lit rim.
 - Lamps are drawn in a PNG and in movies, and in the looks that take the
   colours. An SVG, the viewer and the pages of `spin-svg` and `spin-3d` have
   none and say so.
+- Snow is laid by direction, so it says nothing of the structure and changes as
+  the view turns: it is for covers and posters. It lies in the looks that take
+  the colours and in `metal`, in a PNG, a movie and the viewer. An SVG and the
+  pages of `spin-svg` and `spin-3d` have none, and zdepict says so.
 - `--contrast 0` has no shade, and so none of this. `--gloss` sets both
   highlights, each in the colour of its light.
 - An SVG, the viewer and the turning pages have all of it but the lamps; an SVG with

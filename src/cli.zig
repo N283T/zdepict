@@ -286,14 +286,26 @@ pub const valued = [_][]const u8{
     "--svg",            "--levels",        "--spotlight",       "--spotlight-reach", "--spotlight-dim", "--nucleic-scale",      "--ramp",
     "--ramp-range",     "--pixel-columns", "--pixel-aspect",    "--pixel-colors",    "--move",          "--turn",               "--strand-colors",
     "--bend",           "--light",         "--light-color",     "--shade-color",     "--second-light",  "--second-light-color", "--second-light-strength",
-    "--lighting",       "--lamp",          "--lamp-reach",      "--metal",
+    "--lighting",       "--lamp",          "--lamp-reach",      "--metal",           "--snow",
 };
 
 /// The options whose value is one colour.
 pub const one_color = [_][]const u8{
-    "--background",  "--ligand-carbon", "--glass",       "--glass-ink",          "--glass-rim-color",
-    "--over-color",  "--dots-color",    "--hatch-color", "--hatch-paper",        "--outline-color",
-    "--label-color", "--light-color",   "--shade-color", "--second-light-color",
+    "--snow",
+    "--background",
+    "--ligand-carbon",
+    "--glass",
+    "--glass-ink",
+    "--glass-rim-color",
+    "--over-color",
+    "--dots-color",
+    "--hatch-color",
+    "--hatch-paper",
+    "--outline-color",
+    "--label-color",
+    "--light-color",
+    "--shade-color",
+    "--second-light-color",
 };
 
 /// The options whose value is a list of `id=colour` pairs, or of colours.
@@ -625,6 +637,8 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         args.lamps[args.lamp_count] = .{ .selection = value[0..at], .rgb = rgb };
         args.lamp_count += 1;
         o.lamps = args.lamps[0..args.lamp_count];
+    } else if (eql(u8, name, "--snow")) {
+        o.snow = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--metal")) {
         o.metal = std.meta.stringToEnum(zdepict.coat.Metal, value) orelse return false;
     } else if (eql(u8, name, "--lamp-reach")) {
@@ -1161,6 +1175,7 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .pixel_colors = .{ .list = options.pixel_colors },
         .hatch_angles = options.draw.hatch_angles,
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
+        .snow = if (options.snow) |rgb| zdepict.style.pack(rgb) else null,
         .outline_color = if (options.ink) |rgb| zdepict.style.pack(rgb) else null,
         .over = options.over,
         .over_color = if (options.over_color) |rgb| zdepict.style.pack(rgb) else null,

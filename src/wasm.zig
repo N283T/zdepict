@@ -80,6 +80,8 @@ const Slot = enum(usize) {
     /// 0xRRGGBB.
     hatch_paper,
     has_outline_color,
+    has_snow,
+    snow,
     /// 0xRRGGBB: the ink of every look's outline (`--outline-color`).
     outline_color,
     /// Read when a file is loaded: the alternate location drawn, its one
@@ -1243,6 +1245,7 @@ fn options(width: u32, height: u32) zdepict.Options {
         .hatch_color = if (int(.has_hatch_color) != 0) rgbOf(int(.hatch_color)) else null,
         .hatch_paper = if (int(.has_hatch_paper) != 0) rgbOf(int(.hatch_paper)) else null,
         .ink = if (int(.has_outline_color) != 0) rgbOf(int(.outline_color)) else null,
+        .snow = if (int(.has_snow) != 0) rgbOf(int(.snow)) else null,
         .dots_pure = int(.dots_pure) != 0,
         .hatch_invert = int(.hatch_invert) != 0,
         .metal = enumOf(zdepict.coat.Metal, .metal),

@@ -26,6 +26,7 @@ const plot = @import("plot.zig");
 const light = @import("light.zig");
 const lamp = @import("lamp.zig");
 const coat = @import("coat.zig");
+const snow = @import("snow.zig");
 
 const Allocator = std.mem.Allocator;
 const Target = raster.Target;
@@ -126,6 +127,10 @@ pub const Options = struct {
     levels: ?u32 = null,
     /// What the bodies of `metal` are cast in.
     metal: coat.Metal = .gold,
+    /// The colour of what has settled on top of the bodies, in the looks
+    /// that `takesSnow`; and where they are, which it goes by.
+    snow: ?Rgb = null,
+    place: ?snow.Place = null,
 };
 
 /// Side of a cell of the dot screen of `comic` in a picture this many
@@ -654,6 +659,11 @@ pub fn takesColor(options: Options) bool {
         .auto, .toon, .pixel, .soft, .sticker, .sketch, .wagara, .flat, .glaze => true,
         else => false,
     };
+}
+
+/// Whether `--snow` settles in this look: where bodies have a shade.
+pub fn takesSnow(look: style.Look) bool {
+    return takesColor(.{ .look = look }) or look == .metal;
 }
 
 /// The light of `options` as its look takes it.
@@ -1453,6 +1463,10 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     defer gpa.free(form);
     if (!empty and (look == .metal or look == .glaze or look == .lantern))
         form = try coat.smooth(gpa, target, if (look == .metal) 3.5 else if (look == .glaze) 1.6 else 3);
+    var settling: [][3]f32 = &.{};
+    defer gpa.free(settling);
+    const snowed = !empty and options.snow != null and options.place != null and takesSnow(look);
+    if (snowed) settling = try coat.smooth(gpa, target, 1);
     if (look == .lantern and !empty and options.glow > 0) try lanternGlow(gpa, target, &paints, options, &glow);
 
     for (0..out_h) |oy| {
@@ -1596,6 +1610,22 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             field.on(target, x, y, base, if (tinted) lighted else .{ base[0] * lit * shaded, base[1] * lit * shaded, base[2] * lit * shaded }, shaded)
                         else
                             null;
+                        // Snow is matt, and pale in the shade.
+                        var covered: f32 = 0;
+                        var snow_lit: [3]f32 = undefined;
+                        if (snowed) {
+                            covered = snow.cover(settling[i], options.place.?.at(target, x, y), occlusion);
+                            // A flat tone has a hard edge.
+                            if (tones != null) covered = smoothstep(0.42, 0.58, covered);
+                            const own = floats(options.snow.?);
+                            const open = 1 - 0.6 * occlusion;
+                            const bright = 0.5 + 0.5 * softLit(lighting.both(normal));
+                            for (0..3, [3]f32{ 0.62, 0.72, 0.90 }) |k, cool| {
+                                snow_lit[k] = own[k] * (cool + (1 - cool) * (2 * bright - 1)) * open;
+                            }
+                            if (tinted) snow_lit = lighting.on(own, bright * open, floor, second[0] * shaded);
+                            if (lamps) |*field| snow_lit = field.on(target, x, y, own, snow_lit, open);
+                        }
                         // A lamp is not outlined: it shines over its edge.
                         const lamp_share: f32 = if (lamp_seen != null) lamps.?.share[i] else 0;
                         e *= 1 - 0.75 * lamp_share;
@@ -1603,6 +1633,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             c[k] = if (lamp_lit) |all| all[k] else if (tinted) lighted[k] else base[k] * lit * shaded;
                             c[k] += (shine[k] - c[k]) * highlight;
                             if (second[1] > 0) c[k] += (255 * lighting.second.?.color[k] - c[k]) * second[1];
+                            if (covered > 0) c[k] += (snow_lit[k] - c[k]) * covered;
                             c[k] += (far[k] - c[k]) * fog;
                             if (lamp_seen) |color| c[k] += (lamp.Field.shine(color, normal[2])[k] - c[k]) * lamp_share;
                             if (lines > 0) c[k] += (line_ink[k] - c[k]) * lines;

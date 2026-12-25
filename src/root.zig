@@ -28,6 +28,7 @@ pub const paint = @import("paint.zig");
 pub const light = @import("light.zig");
 pub const lamp = @import("lamp.zig");
 pub const coat = @import("coat.zig");
+pub const snow = @import("snow.zig");
 pub const gro = @import("gro.zig");
 pub const pdb = @import("pdb.zig");
 pub const png = @import("png.zig");
@@ -305,6 +306,8 @@ pub const Options = struct {
     /// Atoms that shine and light what is around them, in pictures of
     /// pixels and the looks that `paint.takesColor`.
     lamps: []const lamp.Given = &.{},
+    /// See `paint.Options.snow`.
+    snow: ?style.Rgb = null,
     /// See `paint.Options.metal`.
     metal: coat.Metal = .gold,
     /// How far the light of `lamps` reaches, in Angstroms.
@@ -2492,6 +2495,7 @@ const Drawn = struct {
     /// The large pixels of the `pixel` look, else the picture's own.
     grid: pixel_look.Grid,
     lamps: ?lamp.Placed = null,
+    place: snow.Place,
 
     fn deinit(self: *Drawn, gpa: std.mem.Allocator) void {
         self.target.deinit(gpa);
@@ -2540,7 +2544,7 @@ fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std
     if (options.lamps.len > 0 and loaded.subject == .entry)
         lamps = try .of(gpa, &loaded.subject.entry, view, options.lamps, options.lamp_reach, options.draw.chain_ids, grid.wide / grid.high);
     errdefer if (lamps) |*placed| placed.deinit(gpa);
-    return .{ .target = try grid.sample(gpa, &target, ss), .chosen = chosen, .look = look, .grid = grid, .lamps = lamps };
+    return .{ .target = try grid.sample(gpa, &target, ss), .chosen = chosen, .look = look, .grid = grid, .lamps = lamps, .place = .{ .view = view, .aspect = grid.wide / grid.high } };
 }
 
 /// What `paint.zig` is asked for by `options` in `look`. `depth` is the range
@@ -2580,6 +2584,7 @@ fn paintingOf(options: Options, look: style.Look, depth: ?[2]f32) paint.Options 
         .ink = options.ink,
         .levels = options.levels,
         .metal = options.metal,
+        .snow = options.snow,
     };
 }
 
@@ -2616,6 +2621,7 @@ fn painted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth:
 
     var painting = paintingOf(options, look, depth);
     if (drawn.lamps) |*lamps| painting.lamps = lamps;
+    painting.place = drawn.place;
     const pixels = try paint.finish(gpa, target, painting);
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * grid.wide;
     const per_sample = grid.wide / @as(f32, @floatFromInt(ss));

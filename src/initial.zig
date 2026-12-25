@@ -179,6 +179,8 @@ pub const Initial = struct {
     pixel_aspect: f32 = 1,
     pixel_colors: Colors = .{},
     metal: coat.Metal = .gold,
+    /// 0xRRGGBB: `--snow`.
+    snow: ?u32 = null,
     /// `--levels`; 0 for the look's own.
     levels: u32 = 0,
     /// 0xRRGGBB: the paper the hatch look prints on.
