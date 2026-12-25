@@ -116,7 +116,8 @@ pub const Options = struct {
     /// given, and then moved, by Angstroms along them; after `superpose`.
     turns: []const models.Step = &.{},
     moves: []const models.Step = &.{},
-    /// Biological assembly to draw, or `null` for the deposited coordinates.
+    /// Biological assembly to draw, or `null` for the deposited coordinates:
+    /// an id, or of several structures those of `models.Assemblies`.
     assembly: ?[]const u8 = null,
     /// The alternate location drawn of a residue that has several, where
     /// it has this one; `null` draws the first of each
@@ -778,7 +779,7 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options, sele
     const cell = placed.cell;
     const width: f32 = @floatFromInt(drawn.width);
     const height: f32 = @floatFromInt(drawn.height);
-    const copies = (options.assembly != null or model.models.len > 0) and model.asym_names.len > 0;
+    const copies = (models.assemblyOf(options.assembly, 1) != null or model.models.len > 0) and model.asym_names.len > 0;
     var scheme = style.Scheme.init(drawn.draw, model, style_drawn);
     scheme.painted = try scene.painted(arena, model, drawn.draw);
 
@@ -1118,7 +1119,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
-    var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null or options.waters_where.len > 0 or options.waters_buried, .altloc = options.altloc };
+    var reading: structure.Options = .{ .assembly = models.assemblyOf(options.assembly, 1), .waters = options.waters or options.waters_within != null or options.waters_where.len > 0 or options.waters_buried, .altloc = options.altloc };
     // The view and the kept frame are those of the first alternate
     // location, whichever is drawn; it also says which residues a
     // selection of `altloc_where` names.
@@ -1214,7 +1215,7 @@ pub fn loadSeveral(gpa: std.mem.Allocator, sources: []const []const u8, options:
     var strands_missing = false;
     for (sources, 0..) |source, i| {
         at.* = i;
-        var reading: structure.Options = .{ .assembly = options.assembly, .waters = options.waters or options.waters_within != null or options.waters_where.len > 0 or options.waters_buried, .altloc = options.altloc };
+        var reading: structure.Options = .{ .assembly = models.assemblyOf(options.assembly, @intCast(i + 1)), .waters = options.waters or options.waters_within != null or options.waters_where.len > 0 or options.waters_buried, .altloc = options.altloc };
         var by_residue: structure.AltlocByResidue = .empty;
         defer by_residue.deinit(gpa);
         if (options.altloc_where.len > 0) {
@@ -3399,7 +3400,7 @@ pub fn writeKeeping(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Wr
             for (longest.ends, longest.at, &summary.longest_ends, &summary.longest_atoms) |end, index, *at, *named| {
                 const p = view.apply(end);
                 at.* = .{ image.origin[0] + p[0] * image.scale, image.origin[1] - p[1] * image.scale };
-                if (longest.length > 0) named.* = .of(loaded, index, options.draw.chain_ids, options.assembly != null or (loaded.subject == .entry and loaded.subject.entry.models.len > 0));
+                if (longest.length > 0) named.* = .of(loaded, index, options.draw.chain_ids, models.assemblyOf(options.assembly, 1) != null or (loaded.subject == .entry and loaded.subject.entry.models.len > 0));
             }
             if (loaded.subject == .entry) {
                 const model = &loaded.subject.entry;
@@ -3496,7 +3497,7 @@ fn pictureOf(loaded: *const Loaded, options: Options, chosen: style.Style, scale
         .width = width,
         .height = height,
         .paper = paper,
-        .copies = if (model) |m| (options.assembly != null or m.models.len > 0) and m.asym_names.len > 0 else false,
+        .copies = if (model) |m| (models.assemblyOf(options.assembly, 1) != null or m.models.len > 0) and m.asym_names.len > 0 else false,
     };
 }
 
@@ -5196,6 +5197,31 @@ test "a structure is bent before it is drawn, and keeps its strands" {
     try std.testing.expect(both.bends[0] == null and both.bends[1] != null);
     try std.testing.expect(!both.subject.entry.chains[0].bent and both.subject.entry.chains[2].bent);
     try std.testing.expectError(error.NoHelix, load(gpa, tiny, .{ .bends = &.{.{ .path = .ring }} }));
+}
+
+test "one of several structures is drawn as an assembly" {
+    const gpa = std.testing.allocator;
+    var at: usize = 0;
+    var counts: [4]usize = undefined;
+    for ([_]?[]const u8{ null, "1", "#1=1", "#2=1" }, &counts) |assembly, *count| {
+        var loaded = try loadSeveral(gpa, &.{ dimer, dimer }, .{ .assembly = assembly }, &at);
+        defer loaded.deinit();
+        const model = &loaded.subject.entry;
+        count.* = model.atoms.len;
+        var of: [2]usize = @splat(0);
+        for (model.atoms) |atom| of[model.copyOf(atom.chain) - 1] += 1;
+        const alone = counts[0] / 2;
+        const first: usize = if (models.assemblyOf(assembly, 1) != null) 2 else 1;
+        const second: usize = if (models.assemblyOf(assembly, 2) != null) 2 else 1;
+        try std.testing.expectEqual([2]usize{ alone * first, alone * second }, of);
+    }
+    try std.testing.expectEqual(counts[0] * 2, counts[1]);
+    // One alone is the first, and which file lacks the assembly is told.
+    var one = try load(gpa, dimer, .{ .assembly = "#1=1" });
+    defer one.deinit();
+    try std.testing.expectEqual(counts[0], one.subject.entry.atoms.len);
+    try std.testing.expectError(error.AssemblyNotFound, loadSeveral(gpa, &.{ dimer, dimer }, .{ .assembly = "#2=7" }, &at));
+    try std.testing.expectEqual(@as(usize, 1), at);
 }
 
 test "one of several structures is turned about its own middle, then moved" {

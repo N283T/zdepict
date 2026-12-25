@@ -209,6 +209,9 @@ pub const Args = struct {
     bends: [zdepict.models.max_models]zdepict.bend.Bend = undefined,
     bend_points: [zdepict.bend.max_points]zdepict.vec.Vec3 = undefined,
     bend_points_count: usize = 0,
+    /// What `options.assembly` points into where it was put together from
+    /// several `--assembly`.
+    assemblies: [1024]u8 = undefined,
     /// Whether the depth and the normals are written beside the picture
     /// (`--depth`, `--normals`).
     depth: bool = false,
@@ -317,6 +320,7 @@ fn takes(name: []const u8) ?[]const u8 {
     const eql = std.mem.eql;
     if (eql(u8, name, "--ramp")) return "2 to 32 colours, such as '#ffe98a,#d8280c'";
     if (eql(u8, name, "--strand-colors")) return "colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'";
+    if (eql(u8, name, "--assembly")) return "an assembly's id, or with the number of a structure before it that of one alone, such as '#2=1'";
     if (eql(u8, name, "--bend")) return "ring, an angle of up to 360 degrees, or two or more points such as '0,0 50,20 100,0'; with '#2=' before it, for the second structure";
     if (eql(u8, name, "--lighting")) return "usual, dusk, candle or night";
     if (eql(u8, name, "--lamp")) return "a selection and a colour, such as ':HEM=#ff9a3c'";
@@ -807,7 +811,7 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         if (n == 1 or n > 256) return false;
         o.colors = n;
     } else if (eql(u8, name, "--assembly")) {
-        o.assembly = value;
+        o.assembly = joinAssembly(&args.assemblies, o.assembly, value) orelse return false;
     } else if (eql(u8, name, "--altloc")) {
         if (std.mem.indexOfScalar(u8, value, '=') == null) {
             if (value.len == 0 or value.len > 4) return false;
@@ -1224,6 +1228,61 @@ pub fn settle(args: *Args) bool {
     args.chain_style_count += 1;
     args.options.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
     return true;
+}
+
+/// `value` of `--assembly` with what was given `before` it: an id for all the
+/// structures takes the place of the one before, and those of one structure
+/// (`#2=1`) are added. `null` where it is none, or there are too many.
+fn joinAssembly(buffer: []u8, before: ?[]const u8, value: []const u8) ?[]const u8 {
+    if (std.mem.trim(u8, value, " ").len == 0) return null;
+    var parts: zdepict.models.Assemblies = .{ .text = value };
+    // Whether it says an id for all of them.
+    var all = false;
+    while (parts.next()) |one| {
+        if (one.id.len == 0 or one.id[0] == '#') return null;
+        if (one.model == null) all = true;
+    }
+    const had = before orelse return value;
+    // Put together apart from `buffer`, which `before` may lie in.
+    var text: [1024]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&text);
+    // The id for all comes first: after another it would be read as its.
+    for ([_][]const u8{ value, had }, [_]bool{ true, !all }) |from, taken| {
+        var those: zdepict.models.Assemblies = .{ .text = from };
+        while (those.next()) |one| {
+            if (one.model == null and taken) w.print("{s}", .{one.id}) catch return null;
+        }
+    }
+    for ([_][]const u8{ had, value }) |from| {
+        var those: zdepict.models.Assemblies = .{ .text = from };
+        while (those.next()) |one| {
+            const model = one.model orelse continue;
+            w.print("{s}#{d}={s}", .{ if (w.end > 0) "," else "", model, one.id }) catch return null;
+        }
+    }
+    if (w.end > buffer.len) return null;
+    @memcpy(buffer[0..w.end], w.buffered());
+    return buffer[0..w.end];
+}
+
+test "several --assembly are one for all and one for each named" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_]struct { []const []const u8, []const u8 }{
+        .{ &.{ "--assembly", "1" }, "1" },
+        .{ &.{ "--assembly", "1", "--assembly", "2" }, "2" },
+        .{ &.{ "--assembly", "#2=1", "--assembly", "#3=2" }, "#2=1,#3=2" },
+        .{ &.{ "--assembly", "#2=1", "--assembly", "1, 2", "--assembly", "#3=2" }, "1, 2,#2=1,#3=2" },
+        .{ &.{ "--assembly", "1,#2=3", "--assembly", "2" }, "2,#2=3" },
+    }) |case| {
+        var args: Args = .{};
+        _ = try parse(&args, arena.allocator(), case[0]);
+        try std.testing.expectEqualStrings(case[1], args.options.assembly.?);
+    }
+    for ([_][]const u8{ "#2", "#2=", "#0=1", "#65=1", "#x=1", "1,#2", "" }) |bad| {
+        var args: Args = .{};
+        try std.testing.expect((try parse(&args, arena.allocator(), &.{ "--assembly", bad })) == .usage);
+    }
 }
 
 /// `ring`, or `#2=ring` for another structure than the first.

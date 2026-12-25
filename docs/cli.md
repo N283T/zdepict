@@ -125,7 +125,9 @@ Output:
 
 What to draw:
       --assembly <id>     Draw this biological assembly instead of the
-                          deposited coordinates
+                          deposited coordinates. '#2=<id>' is that of
+                          the first --with alone, and '#1=<id>' of the
+                          input; may be repeated
       --with <file>       Draw this structure together with the input;
                           may be repeated. Each is coloured apart
                           (--color model) and drawn where its file
@@ -1053,6 +1055,7 @@ The input is `#1`, the first `--with` `#2`, and so on:
 | `--chain-color '*#2=#c8c8c8'` | every chain of the second in grey |
 | `--chain-style 'A#2=surface,*#1=hidden'` | its chain A as a surface, and the first not drawn |
 | `--color chain` | a colour for each chain instead of each structure |
+| `--assembly '#2=1'` | the second as its biological assembly 1, the others as deposited |
 | `--move '#2=40,0,0'` | the second moved by 40 A along x |
 | `--turn '#2=0,0,90'` | the second turned by 90 degrees about z |
 
@@ -1091,8 +1094,12 @@ zdepict --style surface 4hhb.cif.gz --with 4hhb.cif.gz --with 1ubq.cif.gz \
 - It is for a picture. To superpose on a chosen domain, by structure alone,
   or to measure from, align the files in a program for that and leave
   `--align` out.
-- `--assembly`, `--altloc` and the other options of reading apply to every
-  structure. One that lacks the assembly is an error.
+- `--altloc` and the other options of reading apply to every structure, and
+  so does `--assembly 1`. `--assembly '#2=1'` is for the second alone; give
+  the option again for another, or write `'#2=1,#3=2'`. With both,
+  `--assembly 1 --assembly '#3=2'`, those not named get the first. One that
+  lacks its assembly is an error. The copies of an assembly are all of its
+  structure: `A#2` is chain A in every copy of the second.
 - `--list` names each structure, and its chains as `A#1` and `A#2`, as the
   options take them; alternate locations are not listed. With `--where` the
   last field is the number of the structure.
