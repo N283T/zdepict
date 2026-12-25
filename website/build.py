@@ -73,16 +73,37 @@ VIEWER = REPO_DOCS / "viewer.html"
 # website/docs/<id>.md; "index" is the docs landing page.
 NAV: list[tuple[str, list[str]]] = [
     ("Start", ["index"]),
-    ("Reference", ["cli", "viewer", "mcp", "addons", "python", "notes"]),
+    ("Command line", ["cli", "styles", "selections", "looks", "view", "formats"]),
+    ("Reference", ["viewer", "mcp", "addons", "python", "notes"]),
     ("Pictures", ["gallery", "art", "artwork"]),
 ]
 LABELS = {
     "index": "Getting started",
-    "cli": "Command line",
+    "cli": "Input and running",
     "art": "Posters",
     "mcp": "AI assistant",
     "addons": "ChimeraX and PyMOL",
     "python": "Python",
+}
+
+# Sections that left docs/cli.md for a page of their own: old anchor -> (page,
+# anchor). A link to docs/cli/#<old anchor> is sent on by a script on that page.
+MOVED_FROM_CLI = {
+    "styles": ("styles", ""),
+    "selections": ("selections", "selections"),
+    "colours": ("selections", "colours"),
+    "labels": ("view", "labels"),
+    "print-size": ("view", "print-size"),
+    "figures": ("view", "figures"),
+    "looks-png": ("looks", ""),
+    "view": ("view", "view"),
+    "where-atoms-are": ("view", "where-atoms-are"),
+    "movies": ("formats", "movies"),
+    "on-a-web-page": ("formats", "on-a-web-page"),
+    "as-sharp-as-an-svg": ("formats", "as-sharp-as-an-svg"),
+    "as-solid-as-the-viewer": ("formats", "as-solid-as-the-viewer"),
+    "png-or-svg": ("formats", "png-or-svg"),
+    "the-viewer-page": ("formats", "the-viewer-page"),
 }
 
 FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
@@ -426,6 +447,19 @@ class Site:
             for key in ("docs", "examples", "gallery", "artwork")
         }
 
+    def moved_script(self, page: Page) -> str:
+        """Send a link to a section that left this page on to its new place."""
+        moved = {}
+        for old, (doc_id, anchor) in MOVED_FROM_CLI.items():
+            other = self.pages[doc_id]
+            if old in page.anchors or (anchor and anchor not in other.anchors):
+                self.errors.append(f"MOVED_FROM_CLI: '{old}' is wrong")
+            moved[old] = page.root + other.path + (f"#{anchor}" if anchor else "")
+        return (
+            f"<script>{{const to = {json.dumps(moved)}[location.hash.slice(1)];"
+            "if (to) location.replace(to);}</script>\n"
+        )
+
     def write_doc(self, page: Page) -> None:
         order = [doc_id for doc_id, _ in flat_nav()]
         index = order.index(page.doc_id)
@@ -455,7 +489,8 @@ class Site:
         values |= {
             "crumbs": f"<span>{page.group}</span><span>{html.escape(page.label)}</span>",
             "sidebar": self.sidebar(page),
-            "content": page.body,
+            "content": (self.moved_script(page) if page.doc_id == "cli" else "")
+            + page.body,
             "toc": "\n".join(
                 f'<li><a class="d{tag[1]}" href="#{anchor}">{html.escape(text)}</a></li>'
                 for tag, anchor, text in page.toc

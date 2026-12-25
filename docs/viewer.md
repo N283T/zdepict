@@ -82,7 +82,7 @@ show.
   browser can write one.
 - **SVG**: a vector drawing from the same direction, fitted to the whole
   structure, with the look, the light and the shadows of the picture as
-  shapes ([PNG or SVG](cli.md#png-or-svg)). Groups gathers them by what
+  shapes ([PNG or SVG](formats.md#png-or-svg)). Groups gathers them by what
   they are, or by chain and ligand to recolour or move one alone.
 - **GIF** and **MP4**: the trajectory (from a first to a last frame, by a
   step), a full turn, or a rock of 15 to 90 degrees to either side; a
@@ -300,7 +300,7 @@ with several models gets a player.
   on the page, alone or with its structure, plays on the structure that is
   up, whose atoms must come from an mmCIF, BinaryCIF, PDB or `.gro` file. A
   `.prmtop` needs the command line. Molecules that the periodic box has cut
-  are [made whole](cli.md#movies). A damaged file plays up to its last
+  are [made whole](formats.md#movies). A damaged file plays up to its last
   whole frame.
 - A file with several models, such as an NMR ensemble, plays its models.
 - A movie from Save is the trajectory that is up, or one full turn of a
@@ -318,7 +318,7 @@ zdepict view 4hhb.cif.gz --label ':HEM' --legend top-right --scale-bar auto
 ```
 
 The labels, the legend and the scale bar of the
-[command line](cli.md#labels) are drawn over the picture, and placed as a
+[command line](view.md#labels) are drawn over the picture, and placed as a
 PNG of the page's size places them. Typed commands add them: `label /A:87
 = proximal His`, `legend top-right`, `scalebar auto`. As the view turns,
 the labels follow what they name.

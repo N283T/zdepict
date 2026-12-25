@@ -76,8 +76,9 @@ file on it or type a PDB ID.
 
 ## Where next
 
-- {{icon terminal}} [Command line](cli.md): every option, with the styles, selections,
-  colours and looks.
+- {{icon terminal}} [Command line](cli.md): what goes in and how to run it, with the pages on
+  [styles](styles.md), [selections and colours](selections.md), [looks](looks.md),
+  [view and labels](view.md) and [formats and movies](formats.md).
 - {{icon assistant}} [With an AI assistant](mcp.md): the viewer shared with one, over MCP.
 - {{icon package}} [Python](python.md): pictures and the viewer in Jupyter and marimo.
 - {{icon window}} [Viewer](viewer.md): the panels, the typed commands, and links that open

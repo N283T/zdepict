@@ -10,13 +10,12 @@
   <section class="hero">
     <div class="wrap hero__grid">
       <div>
-        <span class="tag">// Molecular depiction · Zig · v{{version}}</span>
-        <h1><span>One line in.</span><span class="y">A picture</span><span class="o">out.</span></h1>
+        <h1>One line in,<br>a picture out</h1>
         <p class="hero__lede">
-          Structure file in, figure out. Drag this one.
+          Pictures of proteins and small molecules, from the command line. Drag this one.
         </p>
         <div class="hero__cta">
-          <a class="cut" href="#install">Install <span class="arrow">→</span></a>
+          <a class="cut" href="#install">Install</a>
           <a class="cut cut--ghost" href="{{root}}viewer/">Open the viewer</a>
         </div>
 <!-- One of these structures is shown, picked at random as the page opens
@@ -85,70 +84,53 @@ zdepict -o 1bl8.png --assembly 1 --along 4 1bl8.cif.gz
 
       <figure class="hero__fig" data-hero="2ms2">
         <zdepict-spin src="{{root}}spin/2ms2.mesh" alt="The capsid of bacteriophage MS2, 180 protein chains, seen down a five-fold axis, each chain in its own colour."><img loading="lazy" srcset="{{root}}img/home/2ms2-600.webp 600w, {{root}}img/home/2ms2.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/2ms2-600.webp" width="1200" height="1200" alt="The capsid of bacteriophage MS2, 180 protein chains, seen down a five-fold axis, each chain in its own colour."></zdepict-spin>
-        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
-        <figcaption class="readout readout--tl label">Entry <b>2MS2</b><br>Assembly <b>1</b><br>Chains <b>180</b><br>Atoms <b>173,700</b></figcaption>
-        <a class="readout readout--br label hero__open" href="{{view 2ms2|--assembly 1 --along 5}}">Open in the viewer <b>→</b></a>
+        <figcaption class="cap"><span><b>Bacteriophage MS2 capsid, 2MS2.</b> 180 chains, 173,700 atoms</span><a href="{{view 2ms2|--assembly 1 --along 5}}">Open in the viewer</a></figcaption>
       </figure>
       <figure class="hero__fig" data-hero="1aon" hidden>
         <zdepict-spin src="{{root}}spin/1aon.mesh" alt="The chaperonin GroEL with its cap GroES, stood upright: two stacked rings of seven chains and a ring of seven on top, each chain in its own colour."><img loading="lazy" srcset="{{root}}img/home/1aon-600.webp 600w, {{root}}img/home/1aon.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/1aon-600.webp" width="1200" height="1200" alt="The chaperonin GroEL with its cap GroES, stood upright: two stacked rings of seven chains and a ring of seven on top, each chain in its own colour."></zdepict-spin>
-        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
-        <figcaption class="readout readout--tl label">Entry <b>1AON</b><br>Chains <b>21</b><br>Atoms <b>58,870</b></figcaption>
-        <a class="readout readout--br label hero__open" href="{{view 1aon|--upright}}">Open in the viewer <b>→</b></a>
+        <figcaption class="cap"><span><b>GroEL–GroES chaperonin, 1AON.</b> 21 chains, 58,870 atoms</span><a href="{{view 1aon|--upright}}">Open in the viewer</a></figcaption>
       </figure>
       <figure class="hero__fig" data-hero="1jb0" hidden>
         <zdepict-spin src="{{root}}spin/1jb0.mesh" alt="Photosystem I of a cyanobacterium, a trimer of 36 chains seen down its three-fold axis, each chain in its own colour."><img loading="lazy" srcset="{{root}}img/home/1jb0-600.webp 600w, {{root}}img/home/1jb0.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/1jb0-600.webp" width="1200" height="1200" alt="Photosystem I of a cyanobacterium, a trimer of 36 chains seen down its three-fold axis, each chain in its own colour."></zdepict-spin>
-        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
-        <figcaption class="readout readout--tl label">Entry <b>1JB0</b><br>Assembly <b>1</b><br>Chains <b>36</b><br>Atoms <b>71,991</b></figcaption>
-        <a class="readout readout--br label hero__open" href="{{view 1jb0|--assembly 1 --along 3}}">Open in the viewer <b>→</b></a>
+        <figcaption class="cap"><span><b>Photosystem I, 1JB0.</b> 36 chains, 71,991 atoms</span><a href="{{view 1jb0|--assembly 1 --along 3}}">Open in the viewer</a></figcaption>
       </figure>
       <figure class="hero__fig" data-hero="1uun" hidden>
         <zdepict-spin src="{{root}}spin/1uun.mesh" alt="The porin MspA of Mycobacterium smegmatis, eight chains seen down the eight-fold axis of the pore, each in its own colour."><img loading="lazy" srcset="{{root}}img/home/1uun-600.webp 600w, {{root}}img/home/1uun.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/1uun-600.webp" width="1200" height="1200" alt="The porin MspA of Mycobacterium smegmatis, eight chains seen down the eight-fold axis of the pore, each in its own colour."></zdepict-spin>
-        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
-        <figcaption class="readout readout--tl label">Entry <b>1UUN</b><br>Assembly <b>1</b><br>Chains <b>8</b><br>Atoms <b>11,032</b></figcaption>
-        <a class="readout readout--br label hero__open" href="{{view 1uun|--assembly 1 --along 8}}">Open in the viewer <b>→</b></a>
+        <figcaption class="cap"><span><b>MspA porin, 1UUN.</b> 8 chains, 11,032 atoms</span><a href="{{view 1uun|--assembly 1 --along 8}}">Open in the viewer</a></figcaption>
       </figure>
       <figure class="hero__fig" data-hero="5ec5" hidden>
         <zdepict-spin src="{{root}}spin/5ec5.mesh" alt="The lysenin pore, nine chains stood on the nine-fold axis: a wide cap over a long beta-barrel stem, each chain in its own colour."><img loading="lazy" srcset="{{root}}img/home/5ec5-600.webp 600w, {{root}}img/home/5ec5.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/5ec5-600.webp" width="1200" height="1200" alt="The lysenin pore, nine chains stood on the nine-fold axis: a wide cap over a long beta-barrel stem, each chain in its own colour."></zdepict-spin>
-        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
-        <figcaption class="readout readout--tl label">Entry <b>5EC5</b><br>Assembly <b>1</b><br>Chains <b>9</b><br>Atoms <b>20,525</b></figcaption>
-        <a class="readout readout--br label hero__open" href="{{view 5ec5|--assembly 1 --upright-axis 9}}">Open in the viewer <b>→</b></a>
+        <figcaption class="cap"><span><b>Lysenin pore, 5EC5.</b> 9 chains, 20,525 atoms</span><a href="{{view 5ec5|--assembly 1 --upright-axis 9}}">Open in the viewer</a></figcaption>
       </figure>
       <figure class="hero__fig" data-hero="6n2y" hidden>
         <zdepict-spin src="{{root}}spin/6n2y.mesh" alt="The ATP synthase of Bacillus PS3, 22 chains stood upright: the membrane ring below, the catalytic head above, each chain in its own colour."><img loading="lazy" srcset="{{root}}img/home/6n2y-600.webp 600w, {{root}}img/home/6n2y.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/6n2y-600.webp" width="1200" height="1200" alt="The ATP synthase of Bacillus PS3, 22 chains stood upright: the membrane ring below, the catalytic head above, each chain in its own colour."></zdepict-spin>
-        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
-        <figcaption class="readout readout--tl label">Entry <b>6N2Y</b><br>Chains <b>22</b><br>Atoms <b>35,043</b></figcaption>
-        <a class="readout readout--br label hero__open" href="{{view 6n2y|--upright}}">Open in the viewer <b>→</b></a>
+        <figcaption class="cap"><span><b>ATP synthase, 6N2Y.</b> 22 chains, 35,043 atoms</span><a href="{{view 6n2y|--upright}}">Open in the viewer</a></figcaption>
       </figure>
       <figure class="hero__fig" data-hero="6vxx" hidden>
         <zdepict-spin src="{{root}}spin/6vxx.mesh" alt="The spike glycoprotein of SARS-CoV-2 in its closed state, three chains stood on the three-fold axis, each in its own colour."><img loading="lazy" srcset="{{root}}img/home/6vxx-600.webp 600w, {{root}}img/home/6vxx.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/6vxx-600.webp" width="1200" height="1200" alt="The spike glycoprotein of SARS-CoV-2 in its closed state, three chains stood on the three-fold axis, each in its own colour."></zdepict-spin>
-        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
-        <figcaption class="readout readout--tl label">Entry <b>6VXX</b><br>Chains <b>3</b><br>Atoms <b>23,694</b></figcaption>
-        <a class="readout readout--br label hero__open" href="{{view 6vxx|--upright-axis 3}}">Open in the viewer <b>→</b></a>
+        <figcaption class="cap"><span><b>SARS-CoV-2 spike, closed, 6VXX.</b> 3 chains, 23,694 atoms</span><a href="{{view 6vxx|--upright-axis 3}}">Open in the viewer</a></figcaption>
       </figure>
       <figure class="hero__fig" data-hero="7k00" hidden>
         <zdepict-spin src="{{root}}spin/7k00.mesh" alt="A bacterial ribosome, 56 chains of RNA and protein, each in its own colour."><img loading="lazy" srcset="{{root}}img/home/7k00-600.webp 600w, {{root}}img/home/7k00.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/7k00-600.webp" width="1200" height="1200" alt="A bacterial ribosome, 56 chains of RNA and protein, each in its own colour."></zdepict-spin>
-        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
-        <figcaption class="readout readout--tl label">Entry <b>7K00</b><br>Chains <b>56</b><br>Atoms <b>142,090</b></figcaption>
-        <a class="readout readout--br label hero__open" href="{{view 7k00|}}">Open in the viewer <b>→</b></a>
+        <figcaption class="cap"><span><b>Bacterial ribosome, 7K00.</b> 56 chains, 142,090 atoms</span><a href="{{view 7k00|}}">Open in the viewer</a></figcaption>
       </figure>
       <figure class="hero__fig" data-hero="1aoi" hidden>
         <zdepict-spin src="{{root}}spin/1aoi.mesh" alt="A nucleosome core particle seen down its two-fold axis: 146 base pairs of DNA wound round eight histone chains."><img loading="lazy" srcset="{{root}}img/home/1aoi-600.webp 600w, {{root}}img/home/1aoi.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/1aoi-600.webp" width="1200" height="1200" alt="A nucleosome core particle seen down its two-fold axis: 146 base pairs of DNA wound round eight histone chains."></zdepict-spin>
-        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
-        <figcaption class="readout readout--tl label">Entry <b>1AOI</b><br>Chains <b>10</b><br>Atoms <b>12,372</b></figcaption>
-        <a class="readout readout--br label hero__open" href="{{view 1aoi|--along 2}}">Open in the viewer <b>→</b></a>
+        <figcaption class="cap"><span><b>Nucleosome core particle, 1AOI.</b> 10 chains, 12,372 atoms</span><a href="{{view 1aoi|--along 2}}">Open in the viewer</a></figcaption>
       </figure>
       <figure class="hero__fig" data-hero="1bl8" hidden>
         <zdepict-spin src="{{root}}spin/1bl8.mesh" alt="The potassium channel KcsA, four chains seen down the four-fold axis of the pore, each in its own colour."><img loading="lazy" srcset="{{root}}img/home/1bl8-600.webp 600w, {{root}}img/home/1bl8.webp 1200w" sizes="(max-width: 900px) 92vw, 600px" src="{{root}}img/home/1bl8-600.webp" width="1200" height="1200" alt="The potassium channel KcsA, four chains seen down the four-fold axis of the pore, each in its own colour."></zdepict-spin>
-        <i class="bk bk--tl"></i><i class="bk bk--tr"></i><i class="bk bk--bl"></i><i class="bk bk--br"></i>
-        <figcaption class="readout readout--tl label">Entry <b>1BL8</b><br>Assembly <b>1</b><br>Chains <b>4</b><br>Atoms <b>2,823</b></figcaption>
-        <a class="readout readout--br label hero__open" href="{{view 1bl8|--assembly 1 --along 4}}">Open in the viewer <b>→</b></a>
+        <figcaption class="cap"><span><b>KcsA potassium channel, 1BL8.</b> 4 chains, 2,823 atoms</span><a href="{{view 1bl8|--assembly 1 --along 4}}">Open in the viewer</a></figcaption>
       </figure>
     </div>
-    <div class="strip label">
-      <div class="wrap">
-        <span><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-picture"/></svg>PNG · SVG</span><span><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-trajectory"/></svg>GIF · APNG · MP4 · WebM</span><span><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-window"/></svg>HTML viewer</span>
-        <span><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-structure"/></svg>mmCIF · BinaryCIF · PDB · GRO</span><span><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-molecule"/></svg>CCD · SDF · MOL2 · XYZ</span>
-      </div>
+    <div class="wrap">
+      <dl class="spec">
+        <div><dt>Pictures</dt><dd>PNG, SVG</dd></div>
+        <div><dt>Movies</dt><dd>GIF, APNG, MP4, WebM</dd></div>
+        <div><dt>Interactive</dt><dd>HTML viewer</dd></div>
+        <div><dt>Reads structures</dt><dd>mmCIF, BinaryCIF, PDB, GRO</dd></div>
+        <div><dt>Reads molecules</dt><dd>CCD, SDF, MOL2, XYZ</dd></div>
+      </dl>
     </div>
   </section>
   <script>
@@ -165,16 +147,15 @@ zdepict -o 1bl8.png --assembly 1 --along 4 1bl8.cif.gz
     <div class="wrap">
       <header class="row">
         <div>
-          <span class="tag">// 01 · Viewer</span>
-          <h2>Turn it in the browser.</h2>
+          <h2>Turn it in the browser</h2>
         </div>
         <div class="row__links">
-          <a class="more" href="{{doc:viewer}}">Viewer guide →</a>
-          <a class="more" href="{{root}}viewer/">Full page →</a>
+          <a class="more" href="{{doc:viewer}}">Viewer guide</a>
+          <a class="more" href="{{root}}viewer/">Full page</a>
         </div>
       </header>
       <div class="live" data-live>
-        <a class="live__start" href="{{view 4hhb|}}"><img src="{{root}}img/home/viewer.webp" width="1800" height="1125" loading="lazy" alt="The viewer with haemoglobin open: the structure in the middle, a toolbar above, and the panel of styles at the right."><span class="cut">Run it here <span class="arrow">→</span></span></a>
+        <a class="live__start" href="{{view 4hhb|}}"><img src="{{root}}img/home/viewer.webp" width="1800" height="1125" loading="lazy" alt="The viewer with haemoglobin open: the structure in the middle, a toolbar above, and the panel of styles at the right."><span class="cut">Run it here</span></a>
       </div>
       <ul class="chips">
         <li><a href="{{view 4hhb|}}" data-live-open><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-structure"/></svg><code>4hhb</code><span>PDB entry</span></a></li>
@@ -200,11 +181,10 @@ zdepict -o 4hhb.html 4hhb.cif.gz
     <div class="wrap">
       <header class="row">
         <div>
-          <span class="tag">// 02 · Looks</span>
-          <h2>Twelve looks, one structure.</h2>
+          <h2>Twelve looks, one structure</h2>
         </div>
         <div class="row__links">
-          <a class="more" href="{{doc:gallery}}">Gallery →</a>
+          <a class="more" href="{{doc:gallery}}">Gallery</a>
         </div>
       </header>
       <ul class="looks">
@@ -227,17 +207,15 @@ zdepict -o 4hhb.html 4hhb.cif.gz
     <div class="wrap">
       <header class="row">
         <div>
-          <span class="tag">// 03 · Uses</span>
-          <h2>From a pocket to a movie.</h2>
+          <h2>From a pocket to a movie</h2>
         </div>
         <div class="row__links">
-          <a class="more" href="{{doc:cli}}">Every option →</a>
+          <a class="more" href="{{doc:cli}}">Every option</a>
         </div>
       </header>
       <div class="uses">
         <article class="use">
           <a class="use__fig" href="{{view 1iep|--assembly 1 --style surface --see-through 0.4 --within cartoon --ligands-over --ligand-carbon #f7a41d --center-on :STI --zoom 1.6}}"><img src="{{root}}img/home/1iep.webp" width="600" height="600" loading="lazy" alt="Imatinib, orange, in the Abl kinase domain, seen through the protein's surface drawn as glass over its cartoon."></a>
-          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-pocket"/></svg>Ligands</span>
           <h3>A drug in its pocket</h3>
           <p>Imatinib in Abl kinase, 1IEP</p>
 <details class="cmd"><summary>Command</summary>
@@ -248,7 +226,6 @@ zdepict -o 1iep.png --width 600 --height 600 --assembly 1 --style surface --see-
         </article>
         <article class="use">
           <a class="use__fig" href="{{view 7ahl|--upright-axis 7}}"><img src="{{root}}img/home/7ahl.webp" width="600" height="600" loading="lazy" alt="The alpha-hemolysin pore, seven chains in seven colours, stood with its seven-fold axis upright."></a>
-          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-structure"/></svg>Assemblies</span>
           <h3>A pore on its axis</h3>
           <p>&alpha;-Hemolysin, 7AHL</p>
 <details class="cmd"><summary>Command</summary>
@@ -259,7 +236,6 @@ zdepict -o 7ahl.png --width 600 --height 600 --upright-axis 7 7ahl.cif.gz
         </article>
         <article class="use">
           <a class="use__fig" href="{{view afdb:P04637|--color plddt}}"><img src="{{root}}img/home/AF-P04637.webp" width="600" height="600" loading="lazy" alt="The AlphaFold model of human p53: a folded core in blue and long loops in yellow and orange."></a>
-          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-protein"/></svg>Predicted models</span>
           <h3>Coloured by confidence</h3>
           <p>Human p53, AlphaFold DB (CC BY 4.0)</p>
 <details class="cmd"><summary>Command</summary>
@@ -270,7 +246,6 @@ zdepict -o AF-P04637.png --width 600 --height 600 --color plddt AF-P04637-F1-mod
         </article>
         <article class="use">
           <a class="use__fig" href="{{view ccd:HEM|}}"><img src="{{root}}img/home/HEM.webp" width="600" height="600" loading="lazy" alt="Haem as balls and sticks, the iron in the middle of the porphyrin ring."></a>
-          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-molecule"/></svg>Small molecules</span>
           <h3>A ligand by its ID</h3>
           <p>Haem. SDF, MOL2 and XYZ work too</p>
 <details class="cmd"><summary>Command</summary>
@@ -281,7 +256,6 @@ zdepict -o HEM.png --width 600 --height 600 --component HEM components.cif.gz
         </article>
         <article class="use">
           <a class="use__fig use__fig--paper" href="{{view 2k39|}}"><video data-autoplay muted loop playsinline preload="none" poster="{{root}}img/home/2k39-poster.webp" width="480" height="480" aria-label="Ubiquitin moving as the 116 models of an NMR ensemble play one after another."><source src="{{root}}img/home/2k39.mp4" type="video/mp4"></video></a>
-          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-trajectory"/></svg>Movies</span>
           <h3>An ensemble in motion</h3>
           <p>116 models of ubiquitin, 2K39. Trajectories too</p>
 <details class="cmd"><summary>Command</summary>
@@ -292,7 +266,6 @@ zdepict -o 2k39.mp4 --models --width 480 --height 480 --background '#f5f5f2' 2k3
         </article>
         <article class="use">
           <a class="use__fig" href="{{view 1ehz|}}"><img src="{{root}}img/home/1ehz.svg" width="600" height="600" loading="lazy" alt="Yeast phenylalanine transfer RNA as an SVG drawing, coloured from one end of the chain to the other."></a>
-          <span class="tag"><svg class="zb-icon" aria-hidden="true"><use href="{{root}}img/zbiokit/icons.svg#zb-picture"/></svg>Vector</span>
           <h3>Sharp at any size</h3>
           <p>A transfer RNA as SVG, 1EHZ</p>
 <details class="cmd"><summary>Command</summary>
@@ -308,12 +281,11 @@ zdepict -o 1ehz.svg --width 600 --height 600 1ehz.cif.gz
     <div class="wrap">
       <header class="row">
         <div>
-          <span class="tag">// 04 · On your page</span>
-          <h2>Three lines of HTML.</h2>
+          <h2>Three lines of HTML</h2>
           <p>Drag them.</p>
         </div>
         <div class="row__links">
-          <a class="more" href="{{doc:cli#on-a-web-page}}">Spins →</a>
+          <a class="more" href="{{doc:formats#on-a-web-page}}">Spins</a>
         </div>
       </header>
       <div class="spins">
@@ -341,11 +313,10 @@ zdepict 4hhb.cif.gz --format spin-3d --out-dir hero
     <div class="wrap">
       <header class="row">
         <div>
-          <span class="tag">// 05 · Examples</span>
-          <h2>In use.</h2>
+          <h2>In use</h2>
         </div>
         <div class="row__links">
-          <a class="more" href="{{root}}examples/">All examples →</a>
+          <a class="more" href="{{root}}examples/">All examples</a>
         </div>
       </header>
       <div class="shots">
@@ -358,12 +329,11 @@ zdepict 4hhb.cif.gz --format spin-3d --out-dir hero
     <div class="wrap">
       <header class="row">
         <div>
-          <span class="tag">// 06 · Artwork</span>
-          <h2>Pictures to make things with.</h2>
+          <h2>Pictures to make things with</h2>
         </div>
         <div class="row__links">
-          <a class="more" href="{{doc:artwork}}">Artwork →</a>
-          <a class="more" href="{{doc:art}}">Posters →</a>
+          <a class="more" href="{{doc:artwork}}">Artwork</a>
+          <a class="more" href="{{doc:art}}">Posters</a>
         </div>
       </header>
       <ul class="artrow">
@@ -384,12 +354,11 @@ zdepict 4hhb.cif.gz --format spin-3d --out-dir hero
     <div class="wrap">
       <header class="row">
         <div>
-          <span class="tag">// 07 · Many files</span>
-          <h2>The whole PDB in 6 min 15 s.</h2>
+          <h2>The whole PDB in 6 min 15 s</h2>
           <p>264,433 entries, a picture each. Here are 640; click one.</p>
         </div>
         <div class="row__links">
-          <a class="more" href="{{doc:cli#many-files}}">Many files →</a>
+          <a class="more" href="{{doc:cli#many-files}}">Many files</a>
         </div>
       </header>
       <a class="archive" href="{{root}}viewer/" data-viewer="{{root}}viewer/" data-archive="{{root}}img/home/archive.json"><img src="{{root}}img/home/archive.webp" width="2560" height="1024" loading="lazy" alt="A wall of 640 small pictures of PDB entries, taken evenly from the whole archive."></a>
@@ -402,10 +371,9 @@ zdepict --inputs pdb.txt --out-dir pictures --width 256 --height 256
   <section class="sec" id="install">
     <div class="wrap sec__grid">
       <header class="sec__head">
-        <span class="tag">// 08 · Install</span>
-        <h2>One binary.</h2>
+        <h2>One binary</h2>
         <p>MP4 and WebM also need <code>ffmpeg</code>.</p>
-        <a class="more" href="{{doc:index}}">Getting started →</a>
+        <a class="more" href="{{doc:index}}">Getting started</a>
       </header>
       <div>
         <span class="sub label">Install</span>
