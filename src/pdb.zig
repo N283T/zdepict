@@ -92,8 +92,14 @@ fn isMetalName(raw: []const u8) bool {
 pub fn looksLike(source: []const u8) bool {
     var lines = std.mem.tokenizeAny(u8, source[0..@min(source.len, 4096)], "\r\n");
     const first = lines.next() orelse return false;
+    // Every record of the format, as any may be first where a program has
+    // left out those before it; and those of older files and of CCP4's.
     const names = [_][]const u8{
-        "HEADER", "TITLE ", "COMPND", "REMARK", "CRYST1", "ATOM  ", "HETATM", "MODEL ", "SEQRES", "OBSLTE", "EXPDTA", "AUTHOR", "KEYWDS",
+        "HEADER", "OBSLTE", "TITLE ", "SPLIT ", "CAVEAT", "COMPND", "SOURCE", "KEYWDS", "EXPDTA", "NUMMDL", "MDLTYP", "AUTHOR",
+        "REVDAT", "SPRSDE", "JRNL  ", "REMARK", "DBREF ", "DBREF1", "DBREF2", "SEQADV", "SEQRES", "MODRES", "HET   ", "HETNAM",
+        "HETSYN", "FORMUL", "HELIX ", "SHEET ", "TURN  ", "SSBOND", "LINK  ", "LINKR ", "HYDBND", "SLTBRG", "CISPEP", "SITE  ",
+        "CRYST1", "ORIGX1", "ORIGX2", "ORIGX3", "SCALE1", "SCALE2", "SCALE3", "MTRIX1", "MTRIX2", "MTRIX3", "TVECT ", "MODEL ",
+        "ATOM  ", "ANISOU", "HETATM", "CONECT", "USER  ",
     };
     for (names) |name| {
         if (std.mem.startsWith(u8, first, name)) return true;
@@ -387,6 +393,26 @@ test "an atom record set apart by spaces is read, with a chain or without" {
     try std.testing.expectEqualStrings(" ", without.chain);
     try std.testing.expectEqual(@as(?i32, -3), without.number);
     try std.testing.expectEqual(@as(?Loose, null), Loose.of(" 2 N ASN 1 1.5 2.5"));
+}
+
+test "a file may begin with any record of the format" {
+    for ([_][]const u8{
+        "HELIX    1   1 ALA A    1  GLY A    2  1                                   2",
+        "SHEET    1   A 2 GLY A  10  THR A  17  0",
+        "SSBOND   1 CYS A    3    CYS A   40",
+        "LINK         NE2 HIS A  57                ZN    ZN A 201",
+        "CISPEP   1 SER A   58    GLY A   59          0         0.20",
+        "SCALE1      0.024414  0.000000 -0.000328        0.00000",
+    }) |first| {
+        var buffer: [512]u8 = undefined;
+        const text = try std.fmt.bufPrint(&buffer, "{s}\n{s}\n", .{ first, "ATOM      1  CA  ALA A   1       1.000   2.000   3.000  1.00 11.00           C" });
+        try std.testing.expect(looksLike(text));
+        var s = try structure.read(std.testing.allocator, text, .{});
+        defer s.deinit();
+        try std.testing.expectEqual(@as(usize, 1), s.chains.len);
+    }
+    try std.testing.expect(!looksLike("data_1ABC\n_entry.id 1ABC\n"));
+    try std.testing.expect(!looksLike("LINKED chains\n"));
 }
 
 test "parse reads atoms, insertion codes, ligands and BIOMT" {

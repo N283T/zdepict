@@ -1726,10 +1726,12 @@ pub fn read(gpa: Allocator, source: []const u8, options: Options) ReadError!Stru
     }
     if (bcif.looksLike(source))
         try bcif.parse(&builder, source)
+    else if (gro.looksLike(source))
+        // Before the PDB format: its title line is free text, and may begin
+        // as one of that format's records does.
+        try gro.parse(&builder, source)
     else if (pdb.looksLike(source))
         try pdb.parse(&builder, source)
-    else if (gro.looksLike(source))
-        try gro.parse(&builder, source)
     else
         try parse(&builder, source);
     return finish(gpa, &builder, options);
