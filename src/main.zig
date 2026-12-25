@@ -2383,6 +2383,21 @@ test "a refused value too long to read is cut, and the reason is still told" {
     try std.testing.expect(std.mem.indexOf(u8, message, "B=red (1405 characters); 'red' is not a colour") != null);
 }
 
+test "a --camera of too few or too many numbers is told how many it takes" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const takes = "invalid value for --camera: it takes 13 numbers (a rotation row by row, the point in the middle, pixels per Angstrom), and ";
+    for ([_][2][]const u8{
+        .{ "1,0,0,0,1,0,0,0,1", takes ++ "9 are given" },
+        .{ "5", takes ++ "1 is given" },
+        .{ "1,0,0,0,1,0,0,0,1,0,0,0,1,1", takes ++ "14 are given" },
+        .{ "1,0,0,0,1,0,0,0,x,0,0,0,1", "invalid value for --camera: 1,0,0,0,1,0,0,0,x,0,0,0,1" },
+    }) |case| {
+        var args: Args = .{};
+        try std.testing.expectEqualStrings(case[1], (try cli.parse(&args, arena.allocator(), &.{ "--camera", case[0] })).usage);
+    }
+}
+
 test "a number out of range is refused with the range, as the help gives it" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();

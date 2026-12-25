@@ -371,6 +371,14 @@ pub fn rangeIn(help: []const u8, name: []const u8) ?[2][]const u8 {
     return null;
 }
 
+/// How many numbers `value` gives `--camera`, where that is not the count it
+/// takes; `null` for another option.
+fn cameraCount(name: []const u8, value: []const u8) ?usize {
+    if (!std.mem.eql(u8, name, "--camera")) return null;
+    const count = std.mem.countScalar(u8, value, ',') + 1;
+    return if (count == 13) null else count;
+}
+
 /// `value` for a message: a long one is cut in the middle.
 fn excerpt(arena: std.mem.Allocator, value: []const u8) std.mem.Allocator.Error![]const u8 {
     const head = 120;
@@ -1154,6 +1162,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
                     try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; '{s}' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a", .{ name, shown, try excerpt(arena, bad) })
                 else if (zdepict.select.suggest(&buffer, value)) |meant|
                     try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ name, shown, meant })
+                else if (cameraCount(name, value)) |given|
+                    try std.fmt.allocPrint(arena, "invalid value for --camera: it takes 13 numbers (a rotation row by row, the point in the middle, pixels per Angstrom), and {d} {s} given", .{ given, if (given == 1) "is" else "are" })
                 else if (rangeIn(args.help, name)) |ends|
                     try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; it takes a number from {s} to {s}", .{ name, shown, ends[0], ends[1] })
                 else
