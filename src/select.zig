@@ -11,6 +11,11 @@
 //! - `:10`, `:10-20`, `:10,15,20-30`: residues by number, the one people know
 //!   them by (`auth_seq_id`, or `label_seq_id` where there is no other),
 //!   whichever ids name the chains.
+//!   `:52A`, `:100-100C`: with insertion codes, in either case. `:52` is
+//!   every residue 52, 52A among them; in a range a number without a code
+//!   comes before those with one, and as its end takes them all in. `:52A`
+//!   is the component of that id where the structure has it, and `:52A-52A`
+//!   the residue whatever it has.
 //!   `:HEM` or `:ALA,GLY`: residues by component id. A word made of digits
 //!   is a number.
 //! - `@CA` or `@N,CA,C`: atoms by name.
@@ -203,6 +208,17 @@ fn wholeGroups(atoms: []const Atom, mask: []bool) void {
 }
 
 const Word = enum { all, protein, nucleic, polymer, ligand, ion, hetero, helix, strand, coil };
+
+/// Where a residue is among those of its chain: its number and its
+/// insertion code, a space where it has none.
+const Place = struct {
+    number: i32,
+    code: u8 = ' ',
+
+    fn before(self: Place, other: Place) bool {
+        return self.number < other.number or (self.number == other.number and self.code < other.code);
+    }
+};
 
 const Parser = struct {
     arena: Allocator,
@@ -458,14 +474,21 @@ const Parser = struct {
                 // A number may be negative, which a plain item would not
                 // tell from a range.
                 const start = self.at;
-                if (self.number()) |low| {
+                const from = self.place();
+                const ranged = from != null and self.at < self.text.len and self.text[self.at] == '-';
+                if (from != null and (ranged or from.?.code == ' ' or !self.hasComponent(self.text[start..self.at]))) {
+                    var low = from.?;
                     var high = low;
-                    if (self.at < self.text.len and self.text[self.at] == '-') {
+                    if (ranged) {
                         self.at += 1;
-                        high = self.number() orelse return error.BadSelection;
+                        high = self.place() orelse return error.BadSelection;
+                        if (high.before(low)) std.mem.swap(Place, &low, &high);
                     }
+                    // Without a code the end is the last of its number.
+                    if (high.code == ' ') high.code = std.math.maxInt(u8);
                     for (s.atoms, keep) |atom, *k| {
-                        if (atom.number >= @min(low, high) and atom.number <= @max(low, high)) k.* = true;
+                        const here: Place = .{ .number = atom.number, .code = std.ascii.toUpper(atom.insertion) };
+                        if (!here.before(low) and !high.before(here)) k.* = true;
                     }
                 } else {
                     self.at = start;
@@ -519,6 +542,32 @@ const Parser = struct {
         if (self.at < self.text.len and self.text[self.at] == ',') {
             self.at += 1;
             return true;
+        }
+        return false;
+    }
+
+    /// A residue's number, with an insertion code or without, and nothing but
+    /// a list's punctuation after it.
+    fn place(self: *Parser) ?Place {
+        if (self.number()) |value| return .{ .number = value };
+        const start = self.at;
+        var end = start;
+        if (end < self.text.len and self.text[end] == '-') end += 1;
+        const digits = end;
+        while (end < self.text.len and std.ascii.isDigit(self.text[end])) end += 1;
+        if (end == digits or end == self.text.len or !std.ascii.isAlphabetic(self.text[end])) return null;
+        const value = std.fmt.parseInt(i32, self.text[start..end], 10) catch return null;
+        const code = std.ascii.toUpper(self.text[end]);
+        end += 1;
+        if (end < self.text.len and !std.ascii.isWhitespace(self.text[end]) and std.mem.indexOfScalar(u8, ",-#/:@()|&~", self.text[end]) == null) return null;
+        self.at = end;
+        return .{ .number = value, .code = code };
+    }
+
+    /// Whether the structure has a component of this id, in either case.
+    fn hasComponent(self: *Parser, id: []const u8) bool {
+        for (self.s.components) |component| {
+            if (std.ascii.eqlIgnoreCase(component.id, id)) return true;
         }
         return false;
     }
@@ -660,6 +709,35 @@ test "residues are selected by their secondary structure" {
     try std.testing.expect(!namesAtoms(std.testing.allocator, "helix"));
     var buffer: [64]u8 = undefined;
     try std.testing.expectEqualStrings("helix & @CA", suggest(&buffer, "helix@CA").?);
+}
+
+test "a residue is named with its insertion code" {
+    const head = "data_T\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n" ++
+        "_atom_site.label_seq_id\n_atom_site.auth_seq_id\n_atom_site.pdbx_PDB_ins_code\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n";
+    const chain = "C CA SER A 1 99 ? 0.0 0.0 0.0\nC CA GLY A 2 100 ? 3.8 0.0 0.0\nC CA ALA A 3 100 A 7.6 0.0 0.0\n" ++
+        "C CA ALA A 4 100 B 11.4 0.0 0.0\nC CA TYR A 5 101 ? 15.2 0.0 0.0\n";
+    {
+        var s = try structure.read(std.testing.allocator, head ++ chain ++ "C C1 LIG B . 5 ? 0.0 9.0 0.0\n", .{});
+        defer s.deinit();
+        try expectSelected(&s, ":100", .label, "011100");
+        try expectSelected(&s, ":100A", .label, "001000");
+        try expectSelected(&s, ":100b@CA", .label, "000100");
+        try expectSelected(&s, "/A:100A,101", .label, "001010");
+        try expectSelected(&s, ":100 & ~:100A-100Z", .label, "010000");
+        try expectSelected(&s, ":100-100A", .label, "011000");
+        try expectSelected(&s, ":100A-101", .label, "001110");
+        try expectSelected(&s, ":99-100", .label, "111100");
+        try expectSelected(&s, ":101-100B", .label, "000110");
+        try expectSelected(&s, ":100C", .label, "000000");
+    }
+    // A component of that id is meant where there is one; a range is always
+    // of numbers.
+    var s = try structure.read(std.testing.allocator, head ++ chain ++ "C C1 100A B . 5 ? 0.0 9.0 0.0\n", .{});
+    defer s.deinit();
+    try expectSelected(&s, ":100A", .label, "000001");
+    try expectSelected(&s, ":100A-100A", .label, "001000");
+    for ([_][]const u8{ ":52A-", ":52A-B" }) |text| try std.testing.expect(!valid(std.testing.allocator, text));
+    for ([_][]const u8{ ":-5A--2", ":52A", ":2MG", ":5MC,6A" }) |text| try std.testing.expect(valid(std.testing.allocator, text));
 }
 
 test "a word run into an address is not a selection, and the one meant is suggested" {

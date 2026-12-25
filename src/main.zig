@@ -289,12 +289,12 @@ pub const usage =
     \\                          residues, their carbon atoms. May be given
     \\                          several times; a later one is over an
     \\                          earlier one.
-    \\                          A selection is /chain, :number, :from-to or
-    \\                          :NAME, @atom, joined as in '/A:10-20@CA';
-    \\                          all, protein, nucleic, polymer, ligand, ion
-    \\                          or hetero; helix, strand or coil;
-    \\                          'element O'; 'within <A> of
-    \\                          <selection>'; and ~ (not), & (and), | (or)
+    \\                          A selection is /chain, :number, :from-to
+    \\                          (:52A with an insertion code) or :NAME, @atom,
+    \\                          joined as in '/A:10-20@CA'; all, protein,
+    \\                          nucleic, polymer, ligand, ion or hetero;
+    \\                          helix, strand or coil; 'element O'; 'within <A>
+    \\                          of <selection>'; and ~ (not), & (and), | (or)
     \\                          with parentheses, as in 'protein & @CA'.
     \\                          Names take wildcards, * and ?, as '@O*'. /A
     \\                          is the label chain id (unless --chain-ids
