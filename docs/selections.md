@@ -12,7 +12,7 @@ A selection is written much as in ChimeraX:
 | `/A`, `/A,B` | chains, by the ids `--chain-ids` chooses |
 | `:10`, `:10-20`, `:10,15,20-30` | residues by the authors' number |
 | `:52A`, `:100-100C` | the same with insertion codes; `:52` is 52, 52A and the rest |
-| `:HEM`, `:ALA,GLY` | residues by component id |
+| `:HEM`, `:ALA,GLY`, `:759` | residues by component id; one of digits alone where no residue has that number |
 | `@CA`, `@N,CA,C` | atoms by name |
 | `@O*`, `:?A?`, `/S*` | names with wildcards: `*` any letters, `?` one |
 | `element O`, `elem FE,ZN` | atoms by element |
@@ -67,6 +67,9 @@ the small one S and something.
 - Some component ids look the same, such as 52A. `:52A` is that component
   where the entry has it, else the residue; `:52A-52A` is always the
   residue.
+- Others are digits alone, such as 759. There the number comes first: `:759`
+  is residue 759 where any chain has one, else the component. With a
+  wildcard it is always the component: `:759*`.
 - In mmCIF a ligand has a `label_asym_id` of its own. A polymer chain
   brings the ligands and waters deposited with it, those that share its
   `auth_asym_id`, so `/A:HEM` is chain A's haem by either ids, and `/A &
