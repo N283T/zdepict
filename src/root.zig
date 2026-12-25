@@ -1174,8 +1174,11 @@ fn settleView(gpa: std.mem.Allocator, loaded: *Loaded, options: Options) LoadErr
         ring_axis = axis;
         looked_down = true;
     }
+    // What stands up is what is drawn, but in a kept frame all there is, as
+    // that is what the picture is fitted to.
+    const standing: ?style.Options = if (options.keep_frame) null else options.draw;
     if (options.upright) {
-        const shape = try shapeOf(gpa, loaded.framing(), options.draw);
+        const shape = try shapeOf(gpa, loaded.framing(), standing);
         defer gpa.free(shape);
         loaded.view = orient.stand(gpa, loaded.view, shape, options.stand);
     }
@@ -1186,7 +1189,7 @@ fn settleView(gpa: std.mem.Allocator, loaded: *Loaded, options: Options) LoadErr
             (try orient.chainAxis(gpa, entry, fold)) orelse return error.NoSymmetryAxis;
         var up = axis;
         if (options.axis_end) |thick_up| {
-            const shape = try shapeOf(gpa, loaded.framing(), options.draw);
+            const shape = try shapeOf(gpa, loaded.framing(), standing);
             defer gpa.free(shape);
             up = orient.thinEnd(loaded.view.center, axis, shape);
             if (thick_up) up = vec.scale(up, -1);
@@ -5461,6 +5464,12 @@ test "upright and lengthwise stand what is drawn, not a hidden chain" {
         const across = @abs(a[0] - b[0]);
         const up = @abs(a[1] - b[1]);
         try std.testing.expect(if (lengthwise) across > 5 * up else up > 5 * across);
+        // In a kept frame a part stands as the whole does.
+        var whole = try load(gpa, text.written(), .{ .keep_frame = true, .upright = true, .stand = .{ .lengthwise = lengthwise } });
+        defer whole.deinit();
+        var part = try load(gpa, text.written(), .{ .keep_frame = true, .upright = true, .stand = .{ .lengthwise = lengthwise }, .draw = .{ .chain_styles = &hidden } });
+        defer part.deinit();
+        try std.testing.expectEqual(whole.view, part.view);
     }
 }
 
