@@ -32,6 +32,7 @@ zdepict -o 4hhb.png --look comic 4hhb.cif.gz
 | `metal` | Cast in gold, silver, copper or bronze (`--metal`), polished; the colours of the structure do not show. |
 | `glaze` | As `soft`, under a clear coat of sugar or enamel: broad highlights that follow the form. |
 | `lantern` | Lit from within: bright, without ink, with a halo on a dark background. |
+| `velvet` | A smooth surface in deep colours with its cartoon laid on it in relief; `--rime` frosts the edges. |
 | `ascii` | Characters, as text art: a ramp of them for tone, `- _ / \| \` for edges, on dark paper. |
 
 | ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) | ![cutout](gallery/mix-cartoon-cutout.png) |
@@ -50,6 +51,10 @@ zdepict -o 4hhb.png --look comic 4hhb.cif.gz
 |---|---|---|
 | `--look metal --style surface` | `--look glaze --style surface` | `--look lantern --style surface` |
 
+| ![velvet](gallery/look-velvet.png) | ![velvet with rime](gallery/look-velvet-rime.png) |
+|---|---|
+| `--look velvet` | `--look velvet --rime --background '#0b1712'` |
+
 A look is a preset, and these options adjust it:
 
 | Option | Adjusts |
@@ -63,6 +68,7 @@ A look is a preset, and these options adjust it:
 | `--light`, `--light-color`, `--shade-color`, `--second-light` | Where the light comes from, and its colours; see [Light](#light). |
 | `--saturation` | Strength of colour; 0 is grey. |
 | `--fill` | How heavily `chalk`, `neon` and `cyber` fill their shapes. |
+| `--rime` | A white frost along the edges of `velvet`. |
 | `--metal` | What `metal` is cast in. |
 | `--levels` | The levels of depth of `contour`, the sheets of `papercut`. |
 | `--pixel-columns`, `--pixel-aspect`, `--pixel-colors` | The squares of `pixel`: how many across, their shape, their colours. |
@@ -135,13 +141,19 @@ many lines, and `--look soft --gloss 2` is shiny.
   cloth does, and suit `--style surface` best. They are laid on the picture,
   not on the molecule: in a movie they slide over a body that turns. `--hatch-lines` makes them
   larger or smaller and `--hatch-color` gives them one colour. Ligands have none.
-- `metal`, `glaze` and `lantern` are drawn in pixels: in a PNG, a movie, the
+- `metal`, `glaze`, `lantern` and `velvet` are drawn in pixels: in a PNG, a movie, the
   viewer and `--format spin`. An SVG and the pages of `spin-svg` and
   `spin-3d` have nothing to trace them by, and zdepict says so. The viewer
   moves them as small drafts. Use `--colors 0` for the smoothest tones.
 - `metal` takes its tones from the light and the hollows: `--contrast`,
   `--gloss` and `--occlusion` set them. It suits cages, rings and pores.
   To tell chains apart, use another look.
+- `velvet` draws a surface if no `--style` is given, at `--surface-smooth 3.5`
+  if no other is, and over each chain the cartoon that is inside it. Chains
+  shade what lies behind them, so that a complex reads as bodies. A chain in
+  another style has no fold on it, and `--see-through` is not for this look.
+  `--rime` is a white frost about 2 Å wide along the edge of each chain, its
+  grain fixed to the molecule; it needs a dark background to show.
 - `lantern` has `--glow` for the reach of its halo and `--fill` for how white
   it burns; with `--background none` the halo is translucent light.
 - `hatch`, `engraving`, `line`, `blueprint`, `chalk`, `neon` and `cyber`
@@ -223,7 +235,7 @@ the `back` reaches only edges, and as a second one draws a lit rim.
 - `--light` acts in every look that is shaded by light: not in `flat`,
   `silhouette`, `cutout`, `line` and `contour`, and in `papercut` on the
   shadows alone. The drop shadow falls away from it.
-- `toon`, `soft`, `glaze`, `sticker`, `sketch`, `flat`, `pixel` and `wagara`
+- `toon`, `soft`, `glaze`, `velvet`, `sticker`, `sketch`, `flat`, `pixel` and `wagara`
   take the colours. The other looks are lines, dots or panes, or bring a light of their
   own: there a second light only lessens the shade.
 - The light multiplies the colours it falls on, so an orange light leaves

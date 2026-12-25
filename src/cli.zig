@@ -1165,6 +1165,7 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .ramp_range = options.draw.ramp_range,
         .background = if (options.background) |rgb| zdepict.style.pack(rgb) else null,
         .dots_pure = options.dots_pure,
+        .rime = options.rime,
         .hatch_invert = options.hatch_invert,
         .mirror = options.mirror,
         .hatch_angle = options.hatch_angle,
@@ -1369,6 +1370,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             args.options.scale_lines = true;
         } else if (eql(u8, arg, "--same-scale")) {
             args.same_scale = true;
+        } else if (eql(u8, arg, "--rime")) {
+            args.options.rime = true;
         } else if (eql(u8, arg, "--dots-pure")) {
             args.options.dots_pure = true;
         } else if (eql(u8, arg, "--hatch-invert")) {
@@ -1434,6 +1437,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
     if (settlePrint(args)) |message| return .{ .usage = message };
     if (args.mcp and list.len > 1) return .{ .usage = "mcp takes no options and no input: the assistant opens the structures" };
     if (!settle(args)) return .{ .usage = "too many --chain-style entries" };
+    // The viewer does this itself, and shows what was asked for.
+    if (!args.html and !args.view and args.options.svg != .plain) args.options.draw = args.options.draw.dressed();
     if (args.options.along != null and args.options.along == args.options.upright_axis) {
         return .{ .usage = try std.fmt.allocPrint(arena, "--along {d} and --upright-axis {d} name one axis, which cannot both point at the viewer and stand up the picture: give one of them", .{ args.options.along.?, args.options.along.? }) };
     }

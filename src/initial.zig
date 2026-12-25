@@ -165,6 +165,7 @@ pub const Initial = struct {
     ramp_range: ?[2]f32 = null,
     /// The comic look in two tones.
     dots_pure: bool = false,
+    rime: bool = false,
     /// A mirror image (`--mirror`).
     mirror: bool = false,
     /// The hatch look's lines laid by the light.

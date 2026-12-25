@@ -609,7 +609,8 @@ pub const usage =
     \\                          blueprint, chalk, neon, cyber, sticker,
     \\                          silhouette, cutout, line, contour, papercut,
     \\                          stained, engraving, origami, wagara, pixel,
-    \\                          metal, glaze, lantern or ascii (default: auto; toon for cartoons, flat
+    \\                          metal, glaze, lantern, velvet or ascii
+    \\                          (default: auto; toon for cartoons, flat
     \\                          otherwise).
     \\                          sticker adds a white border around the whole
     \\                          shape; silhouette is flat shapes; cutout is cut
@@ -624,14 +625,17 @@ pub const usage =
     \\                          pattern of Japanese textiles, told apart
     \\                          without colour too. metal is cast in --metal;
     \\                          glaze is soft under a clear coat; lantern is
-    \\                          lit from within, on a dark background: these
-    \\                          are of pixels alone, not in an SVG. ascii is
-    \\                          characters: a
+    \\                          lit from within, on a dark background; velvet
+    \\                          is a smooth surface in a deep colour with its
+    \\                          cartoon laid on it: these are of pixels
+    \\                          alone, not in an SVG. ascii is characters: a
     \\                          ramp of them for tone and - _ / | \ for
     \\                          edges, set in Noto Sans Mono in a PNG and as
     \\                          rows of text in an SVG, on dark paper.
     \\      --metal <name>      What the metal look is cast in: gold, silver,
     \\                          copper or bronze (default: gold)
+    \\      --rime              A white frost along the edges of the velvet
+    \\                          look, for a dark background
     \\      --ascii-columns <n> Columns of characters of the ascii look
     \\                          (default: one for every 8 pixels of the
     \\                          width; the rows follow from the height)
@@ -1237,6 +1241,7 @@ fn pixelsRefusal(args: *const Args, format: @TypeOf(args.options.format)) ?[]con
         const paged = if (args.movie) |kind| kind == .@"spin-svg" or kind == .@"spin-3d" else false;
         if (paged or args.movie == null and format == .svg) return "--snow is laid on pixels: a PNG, a movie or the viewer, not an SVG or the pages of spin-svg and spin-3d";
     }
+    if (args.options.draw.look.folds() and args.options.see_through != null and !args.html) return "this look lays the cartoon on the surface itself: leave out --see-through";
     if (!args.options.draw.look.onlyPixels()) return null;
     const shapes = "this look is of pixels alone: a PNG, a movie or the viewer, not an SVG (but for --svg plain, which has no looks)";
     if (args.movie) |kind| return if (kind == .@"spin-svg" or kind == .@"spin-3d") "this look is of pixels alone: for a page, use --format spin" else null;
@@ -2943,6 +2948,14 @@ test "a lamp is lit at night, and only where pixels are drawn" {
     var snowy: Args = .{ .help = usage };
     _ = try cli.parse(&snowy, arena.allocator(), &.{ "--snow", "#f1f7fd" });
     try std.testing.expect(pixelsRefusal(&snowy, .svg) != null and pixelsRefusal(&snowy, .png) == null);
+    var folded: Args = .{ .help = usage };
+    _ = try cli.parse(&folded, arena.allocator(), &.{ "--look", "velvet", "--rime" });
+    try std.testing.expect(folded.options.rime and pixelsRefusal(&folded, .svg) != null and pixelsRefusal(&folded, .png) == null);
+    try std.testing.expectEqual(zdepict.style.Style.surface, folded.options.draw.style);
+    try std.testing.expectEqual(@as(f32, 3.5), folded.options.draw.surface_smooth);
+    var glassy: Args = .{ .help = usage };
+    _ = try cli.parse(&glassy, arena.allocator(), &.{ "--look", "velvet", "--see-through", "0.4" });
+    try std.testing.expect(pixelsRefusal(&glassy, .png) != null);
     var cast: Args = .{ .help = usage };
     _ = try cli.parse(&cast, arena.allocator(), &.{ "--look", "metal", "--metal", "copper" });
     try std.testing.expect(pixelsRefusal(&cast, .svg) != null and pixelsRefusal(&cast, .png) == null);

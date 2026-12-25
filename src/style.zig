@@ -112,6 +112,8 @@ pub const Look = enum {
     /// Lit from within: soft and bright, without ink, whitest where it faces
     /// the reader, with a halo.
     lantern,
+    /// A body in one deep colour with its fold laid on it (`velvet.zig`).
+    velvet,
     /// Characters, as text art: tone from a ramp of characters, edges
     /// drawn with `- _ / | \`, each in the colour of what it covers (see
     /// `ascii.zig`). A PNG sets them in Noto Sans Mono, an SVG as rows of
@@ -122,9 +124,15 @@ pub const Look = enum {
     /// or for the viewer's painter of the moving view.
     pub fn onlyPixels(self: Look) bool {
         return switch (self) {
-            .metal, .glaze, .lantern => true,
+            .metal, .glaze, .lantern, .velvet => true,
             else => false,
         };
+    }
+
+    /// Whether the look draws the cartoon of a surface over it, from a
+    /// drawing of its own.
+    pub fn folds(self: Look) bool {
+        return self == .velvet;
     }
 };
 
@@ -604,6 +612,16 @@ pub const Options = struct {
     /// `max_hatch_angles`; the rest keep the picture's own.
     hatch_angles: []const HatchAngle = &.{},
 
+    /// These options as a look that brings a style of its own has them: a
+    /// surface where none is asked for, and smooth where it is as it comes.
+    pub fn dressed(self: Options) Options {
+        var out = self;
+        if (!self.look.folds()) return out;
+        if (out.style == .auto) out.style = .surface;
+        if (out.surface_smooth == 1) out.surface_smooth = 3.5;
+        return out;
+    }
+
     /// The entry of `hatch_angles` for the chains with this id in copy
     /// `copy`, counted from 1, chosen as `chainEntry` chooses; 0 for none.
     pub fn hatchClass(self: Options, id: []const u8, copy: u32) u8 {
@@ -911,12 +929,15 @@ pub fn plddt(value: f32) Rgb {
     return .{ 0xff, 0x7d, 0x45 };
 }
 
+/// What `ssColor` gives a loop.
+pub const coil_color: Rgb = .{ 0xa9, 0xb1, 0xba };
+
 pub fn ssColor(ss: structure.SecondaryStructure, kind: structure.ResidueKind) Rgb {
     if (kind == .nucleic) return .{ 0x8e, 0x7c, 0xc3 };
     return switch (ss) {
         .helix => .{ 0xd4, 0x5d, 0x79 },
         .strand => .{ 0xe2, 0xb0, 0x3c },
-        .coil => .{ 0xa9, 0xb1, 0xba },
+        .coil => coil_color,
     };
 }
 

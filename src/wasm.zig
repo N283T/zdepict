@@ -89,6 +89,7 @@ const Slot = enum(usize) {
     altloc,
     /// 1 for the comic look in two tones.
     dots_pure,
+    rime,
     /// 1 to lay the hatch look's lines by the light.
     hatch_invert,
     /// 1 to flip the picture left for right (`--mirror`).
@@ -1165,7 +1166,7 @@ fn options(width: u32, height: u32) zdepict.Options {
     }
     const bg = int(.background);
     const styles = std.enums.values(zdepict.style.Style);
-    const asked: zdepict.Options = .{
+    var asked: zdepict.Options = .{
         .draw = .{
             .style = enumOf(zdepict.style.Style, .style),
             .look = enumOf(zdepict.style.Look, .look),
@@ -1246,6 +1247,7 @@ fn options(width: u32, height: u32) zdepict.Options {
         .hatch_paper = if (int(.has_hatch_paper) != 0) rgbOf(int(.hatch_paper)) else null,
         .ink = if (int(.has_outline_color) != 0) rgbOf(int(.outline_color)) else null,
         .snow = if (int(.has_snow) != 0) rgbOf(int(.snow)) else null,
+        .rime = int(.rime) != 0,
         .dots_pure = int(.dots_pure) != 0,
         .hatch_invert = int(.hatch_invert) != 0,
         .metal = enumOf(zdepict.coat.Metal, .metal),
@@ -1266,6 +1268,7 @@ fn options(width: u32, height: u32) zdepict.Options {
     };
     // The centre is found once here, for the picture, the mesh and a pick
     // alike; a selection that selects nothing leaves the usual middle.
+    asked.draw = asked.draw.dressed();
     const subject = &(loaded orelse return asked);
     return zdepict.centered(gpa, subject, asked) catch asked;
 }

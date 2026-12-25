@@ -29,6 +29,7 @@ const TUNING = {
   metal: { ao: [0.62, 0.85, 0.80], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
   glaze: { ao: [0.40, 0.55, 0.55], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
   lantern: { ao: [0.45, 0.40, 0.50], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
+  velvet: { ao: [0.40, 0.55, 0.55], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
   // Reads its light from the soft look, as ascii.zig does.
   ascii: { ao: [0.40, 0.55, 0.55], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
 };

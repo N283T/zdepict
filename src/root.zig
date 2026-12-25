@@ -29,6 +29,7 @@ pub const light = @import("light.zig");
 pub const lamp = @import("lamp.zig");
 pub const coat = @import("coat.zig");
 pub const snow = @import("snow.zig");
+pub const velvet = @import("velvet.zig");
 pub const gro = @import("gro.zig");
 pub const pdb = @import("pdb.zig");
 pub const png = @import("png.zig");
@@ -308,6 +309,8 @@ pub const Options = struct {
     lamps: []const lamp.Given = &.{},
     /// See `paint.Options.snow`.
     snow: ?style.Rgb = null,
+    /// A white frost along the edges of the `velvet` look.
+    rime: bool = false,
     /// See `paint.Options.metal`.
     metal: coat.Metal = .gold,
     /// How far the light of `lamps` reaches, in Angstroms.
@@ -2279,7 +2282,8 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
 /// Draws `loaded` as pixels.
 pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
     // Characters have no glass to see through.
-    if (options.see_through == null or options.draw.look == .ascii) return rasterizeOnce(gpa, loaded, options);
+    // A look that lays the fold on the surface shows what is inside already.
+    if (options.see_through == null or options.draw.look == .ascii or options.draw.look.folds()) return rasterizeOnce(gpa, loaded, options);
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const layers = try glassOf(arena_state.allocator(), loaded, options) orelse return rasterizeOnce(gpa, loaded, options);
@@ -2496,10 +2500,13 @@ const Drawn = struct {
     grid: pixel_look.Grid,
     lamps: ?lamp.Placed = null,
     place: snow.Place,
+    /// The cartoon of what is drawn as a surface, for a look that `folds`.
+    fold: ?raster.Target = null,
 
     fn deinit(self: *Drawn, gpa: std.mem.Allocator) void {
         self.target.deinit(gpa);
         if (self.lamps) |*lamps| lamps.deinit(gpa);
+        if (self.fold) |*fold| fold.deinit(gpa);
     }
 
     /// The nearest and the farthest depth drawn, or `null` if nothing is.
@@ -2538,13 +2545,62 @@ fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std
     // The hatch look tells chains of their own angles apart, and inverted
     // the balls and sticks of atoms from broad shapes, by the tags.
     if (look == .hatch and (options.hatch_invert or options.draw.hatch_angles.len > 0) or look == .wagara) try target.keepTags(gpa);
-    if (options.format == .svg and options.svg == .chains and !is_compound) try target.keepParts(gpa);
+    if ((options.format == .svg and options.svg == .chains or look.folds()) and !is_compound) try target.keepParts(gpa);
     _ = try drawSolid(gpa, loaded, &target, options, view, look, ss * grid.finer());
     var lamps: ?lamp.Placed = null;
     if (options.lamps.len > 0 and loaded.subject == .entry)
         lamps = try .of(gpa, &loaded.subject.entry, view, options.lamps, options.lamp_reach, options.draw.chain_ids, grid.wide / grid.high);
     errdefer if (lamps) |*placed| placed.deinit(gpa);
-    return .{ .target = try grid.sample(gpa, &target, ss), .chosen = chosen, .look = look, .grid = grid, .lamps = lamps, .place = .{ .view = view, .aspect = grid.wide / grid.high } };
+    var fold: ?raster.Target = if (look.folds()) try foldOf(gpa, loaded, options, view, chosen, look, ss * grid.finer(), size) else null;
+    errdefer if (fold) |*one| one.deinit(gpa);
+    return .{ .fold = fold, .target = try grid.sample(gpa, &target, ss), .chosen = chosen, .look = look, .grid = grid, .lamps = lamps, .place = .{ .view = view, .aspect = grid.wide / grid.high } };
+}
+
+/// The cartoon of the chains of `loaded` that `options` draws as a surface,
+/// alone and where the surface is, its loops in `style.coil_color`; `null`
+/// where there is none.
+fn foldOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style, look: style.Look, ss: u32, size: [2]usize) std.mem.Allocator.Error!?raster.Target {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return null,
+    };
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const styles = try arena.alloc(style.ChainStyle, model.chains.len);
+    var any = false;
+    const copied = model.copyCount() > 1;
+    for (model.chains, styles) |chain, *one| {
+        const plain = chain.id(options.draw.chain_ids);
+        const copy = model.copyOf(chain.ordinal);
+        const own = options.draw.chainStyle(plain, copy, chosen);
+        const is_surface = own != null and own.? == .surface;
+        any = any or is_surface;
+        one.* = .{ .asym = if (copied) try std.fmt.allocPrint(arena, "{s}#{d}", .{ plain, copy }) else plain, .style = if (is_surface) .cartoon else null, .ligands = true };
+    }
+    for (options.draw.style_where) |one| any = any or (one.style != null and one.style.? == .surface);
+    if (!any) return null;
+
+    var only = options;
+    only.box = boxOf(loaded, options, view, chosen, solid.least_compound);
+    only.draw.style = chosen;
+    only.draw.chain_styles = styles;
+    only.draw.layer = .under;
+    only.draw.layer_within = .cartoon;
+    only.draw.layer_solid = &.{};
+    only.draw.ligands = .none;
+    only.draw.sticks = "";
+    only.draw.pocket = 0;
+    only.draw.color = .ss;
+    only.draw.chain_colors = &.{};
+    only.draw.paints = &.{};
+    only.draw.one_color = null;
+    only.draw.spotlight = .{};
+    var target = try raster.Target.init(gpa, size[0], size[1]);
+    errdefer target.deinit(gpa);
+    try target.keepParts(gpa);
+    _ = try drawSolid(gpa, loaded, &target, only, view, look, ss);
+    return target;
 }
 
 /// What `paint.zig` is asked for by `options` in `look`. `depth` is the range
@@ -2622,7 +2678,10 @@ fn painted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth:
     var painting = paintingOf(options, look, depth);
     if (drawn.lamps) |*lamps| painting.lamps = lamps;
     painting.place = drawn.place;
-    const pixels = try paint.finish(gpa, target, painting);
+    const pixels = if (look == .velvet)
+        try velvet.finish(gpa, target, if (drawn.fold) |*fold| fold else null, painting, options.rime)
+    else
+        try paint.finish(gpa, target, painting);
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * grid.wide;
     const per_sample = grid.wide / @as(f32, @floatFromInt(ss));
     const origin: [2]f32 = .{ target.origin_x * per_sample, target.origin_y * per_sample };
