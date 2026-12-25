@@ -484,6 +484,133 @@ fn closeTunnels(arena: Allocator, density: []f32, owner: []const u32, n: [3]usiz
         const deep = (@sqrt(f) * spacing - probe - probe_slack) * fill_slope;
         if (deep > d.* - 1) d.* = 1 + deep;
     }
+    try closePinholes(arena, density, owner, field, n, clear);
+}
+
+/// Closes the tunnels so short that the slack of `closeTunnels` leaves them
+/// open: where the wall is thin, all of the tunnel is within the slack of
+/// where the probe reaches from one end or the other.
+///
+/// What the probe reaches is open, and spreads into what it does not, the
+/// nearest first, but never through a point where two parts of it would
+/// meet that are apart round that point. Such points are the narrowest
+/// place of a tunnel, and are filled; a crease, which has one side, is left
+/// as it is. `reached` is the squared distance from where the probe's
+/// centre may be, and `clear` the probe's radius, both in grid spacings.
+fn closePinholes(arena: Allocator, density: []f32, owner: []const u32, reached: []const f32, n: [3]usize, clear: f32) Allocator.Error!void {
+    const open = try arena.alloc(bool, density.len);
+    var left: std.ArrayList(u32) = .empty;
+    for (density, reached, open, 0..) |d, f, *is_open, i| {
+        is_open.* = d <= 1 and f <= clear * clear;
+        if (d <= 1 and !is_open.*) try left.append(arena, @intCast(i));
+    }
+    std.mem.sort(u32, left.items, reached, struct {
+        fn nearer(far: []const f32, a: u32, b: u32) bool {
+            return if (far[a] != far[b]) far[a] < far[b] else a < b;
+        }
+    }.nearer);
+    while (true) {
+        const before = left.items.len;
+        var kept: usize = 0;
+        for (left.items) |i| {
+            if (openParts(open, n, i) == 1) {
+                open[i] = true;
+            } else {
+                left.items[kept] = i;
+                kept += 1;
+            }
+        }
+        left.shrinkRetainingCapacity(kept);
+        if (kept == before) break;
+    }
+    for (left.items) |i| {
+        if (owner[i] != none and openParts(open, n, i) > 1) density[i] = pinhole_fill;
+    }
+}
+
+/// The density of a point that closes a pinhole: the skin over it is about
+/// a grid spacing thick.
+const pinhole_fill: f32 = 1.5;
+
+/// How many parts of `open` touch grid point `i` with a face, counted as
+/// one where they meet, face to face, within the points around it.
+fn openParts(open: []const bool, n: [3]usize, i: usize) usize {
+    const at = [3]usize{ i % n[0], i / n[0] % n[1], i / (n[0] * n[1]) };
+    for (at, n) |x, size| if (x == 0 or x + 1 >= size) return 1;
+    // The 27 points around it, itself left out; the corners touch it
+    // through no face or edge and join nothing.
+    var around: [27]bool = undefined;
+    for (&around, 0..) |*is_open, k| {
+        const off = [3]usize{ k % 3, k / 3 % 3, k / 9 };
+        var middle: usize = 0;
+        for (off) |o| middle += @intFromBool(o == 1);
+        const there = ((at[2] + off[2] - 1) * n[1] + (at[1] + off[1] - 1)) * n[0] + (at[0] + off[0] - 1);
+        is_open.* = (middle == 1 or middle == 2) and open[there];
+    }
+    var parts: usize = 0;
+    for ([_]u8{ 4, 10, 12, 14, 16, 22 }) |face| {
+        if (!around[face]) continue;
+        parts += 1;
+        var stack: [27]u8 = undefined;
+        stack[0] = face;
+        var depth: usize = 1;
+        around[face] = false;
+        while (depth > 0) {
+            depth -= 1;
+            const k = stack[depth];
+            for ([_]u8{ 1, 3, 9 }) |step| {
+                const x = k / step % 3;
+                if (x > 0 and around[k - step]) {
+                    around[k - step] = false;
+                    stack[depth] = k - step;
+                    depth += 1;
+                }
+                if (x < 2 and around[k + step]) {
+                    around[k + step] = false;
+                    stack[depth] = k + step;
+                    depth += 1;
+                }
+            }
+        }
+    }
+    return parts;
+}
+
+test "a pinhole through a thin wall is closed, and a wide hole and a dent are not" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const n = [3]usize{ 30, 30, 21 };
+    const density = try arena.alloc(f32, n[0] * n[1] * n[2]);
+    const owner = try arena.alloc(u32, density.len);
+    @memset(owner, 0);
+    const at = struct {
+        fn f(x: usize, y: usize, z: usize) usize {
+            return (z * n[1] + y) * n[0] + x;
+        }
+    }.f;
+    // A wall of two points, with a slanting row of holes of one point
+    // through it, a dent in its upper side and a hole of eight points.
+    for (density, 0..) |*d, i| {
+        const z = i / (n[0] * n[1]);
+        d.* = if (z == 10 or z == 11) 2 else 0.5;
+    }
+    for (0..3) |k| for (10..12) |z| {
+        density[at(5 + k, 5 + k, z)] = 0.5;
+    };
+    density[at(12, 5, 11)] = 0.5;
+    for (16..24) |y| for (16..24) |x| for (10..12) |z| {
+        density[at(x, y, z)] = 0.5;
+    };
+    try closeTunnels(arena, density, owner, n, fine);
+    for (0..3) |k| try std.testing.expect(density[at(5 + k, 5 + k, 10)] > 1 or density[at(5 + k, 5 + k, 11)] > 1);
+    try std.testing.expectEqual(@as(f32, 0.5), density[at(12, 5, 11)]);
+    for (10..12) |z| try std.testing.expectEqual(@as(f32, 0.5), density[at(19, 19, z)]);
+    // Nothing off the wall is filled.
+    for (density, 0..) |d, i| {
+        const z = i / (n[0] * n[1]);
+        if (z < 10 or z > 11) try std.testing.expectEqual(@as(f32, 0.5), d);
+    }
 }
 
 /// Replaces each value of a grid of `n` points, 0 at the points of a set
