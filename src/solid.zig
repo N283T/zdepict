@@ -954,9 +954,13 @@ pub fn loneRadius(atom: structure.Atom) f32 {
     return if (structure.isWater(atom)) 0.55 else 1.25;
 }
 
+/// The least a picture of a component is fitted to each way, in Angstroms: a
+/// lone ion would otherwise fill it.
+pub const least_compound: f32 = 6;
+
 /// View-space extent of what `drawCompound` will draw, `scale` being the
-/// `ligand_scale` of its options.
-pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: style.Style, scale: f32) Box {
+/// `ligand_scale` of its options, and `least` Angstroms each way or more.
+pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: style.Style, scale: f32, least: f32) Box {
     var min: [2]f32 = @splat(std.math.inf(f32));
     var max: [2]f32 = @splat(-std.math.inf(f32));
     for (c.atoms) |atom| {
@@ -967,9 +971,8 @@ pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: st
             max[k] = @max(max[k], p[k] + pad);
         }
     }
-    // A lone ion would otherwise fill the whole picture.
     for (0..2) |k| {
-        const short = 6 - (max[k] - min[k]);
+        const short = least - (max[k] - min[k]);
         if (short > 0) {
             min[k] -= 0.5 * short;
             max[k] += 0.5 * short;

@@ -1487,7 +1487,7 @@ pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
     const view = turned(loaded.view, turnOf(options));
     return switch (loaded.subject) {
         .entry => |*model| solid.extent(framedModel(loaded, options), view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options)),
-        .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style), framed(options).ligand_scale),
+        .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style), framed(options).ligand_scale, if (options.trim) 0 else solid.least_compound),
     };
 }
 
@@ -1635,7 +1635,9 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
     const look = resolveLook(options.draw.look, chosen, is_compound);
     if (look == .pixel) return null;
     const placed = place(loaded, options, view, chosen, look, 1);
-    const box = boxOf(loaded, options, view, chosen);
+    // Cut to what is drawn, however small: the least a component is fitted to
+    // is for its scale, which is found.
+    const box = boxOf(loaded, options, view, chosen, 0);
     const room = roomOf(options, look, 1);
     // The room's share of the width is of the new width: solve for it.
     const wide = ((box.max[0] - box.min[0]) * placed.scale + 2 * room[0]) / (1 - 2 * room[1]);
@@ -1669,10 +1671,12 @@ pub fn fittedScale(loaded: *const Loaded, given: Options) f32 {
     return placed.scale * @as(f32, @floatFromInt(placed.cell));
 }
 
-fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style) solid.Box {
+/// What the picture is fitted to, at least `least` Angstroms each way for a
+/// chemical component.
+fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style, least: f32) solid.Box {
     var box: solid.Box = switch (loaded.subject) {
         .entry => solid.extent(framedModel(loaded, options), view, framedStyle(options, chosen), framed(options)),
-        .compound => |*c| solid.compoundExtent(c, view, chosen, framed(options).ligand_scale),
+        .compound => |*c| solid.compoundExtent(c, view, chosen, framed(options).ligand_scale, least),
     };
     if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
     if (options.box) |given| box = given;
@@ -1685,7 +1689,7 @@ fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: sty
     const w: f32 = @floatFromInt(width * ss);
     const h: f32 = @floatFromInt(@max(options.height / cell, 1) * ss);
     const cell_f: f32 = @floatFromInt(cell);
-    const box = boxOf(loaded, options, view, chosen);
+    const box = boxOf(loaded, options, view, chosen, solid.least_compound);
     // Leave room for the outline and the drop shadow. A steady picture
     // keeps the shadow's room and leaves the outline to the margin, whatever
     // is drawn: its scale must not change as the outline, the shadow or the
@@ -2020,7 +2024,7 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
     over[model.chains.len] = .{ .asym = "*", .style = null };
 
     var one = options;
-    one.box = boxOf(loaded, options, turned(loaded.view, turnOf(options)), chosen);
+    one.box = boxOf(loaded, options, turned(loaded.view, turnOf(options)), chosen, solid.least_compound);
     one.see_through = null;
     one.draw.style = chosen;
     one.draw.layer_within = options.within;
@@ -5221,6 +5225,22 @@ const carbon_dioxide =
     \\C O2 DOUB
     \\
 ;
+
+test "a trimmed picture of a small molecule is as small as it" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, carbon_dioxide, .{});
+    defer loaded.deinit();
+    const options: Options = .{ .width = 400, .height = 400, .scale = 40, .trim = true, .trim_margin = 0, .shadow = false, .outline = 0, .transparent = true };
+    var image = try rasterize(gpa, &loaded, sized(&loaded, options));
+    defer image.deinit(gpa);
+    // No more than a tenth of an Angstrom is empty on any side.
+    const body = image.body.?;
+    for ([_]u32{ body[0], body[1], image.width - body[2], image.height - body[3] }) |empty| try std.testing.expect(empty <= 5);
+    try std.testing.expect(image.height < image.width / 2);
+    // The scale is still that of a picture six Angstroms wide or more.
+    const fitted: Options = .{ .width = 400, .height = 400, .trim = true, .trim_margin = 0, .shadow = false, .outline = 0 };
+    try std.testing.expectApproxEqAbs(400.0 / 6.0, sized(&loaded, fitted).scale.?, 0.1);
+}
 
 test "the options for ligands reach a chemical component" {
     const gpa = std.testing.allocator;
