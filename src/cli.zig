@@ -379,6 +379,23 @@ fn cameraCount(name: []const u8, value: []const u8) ?usize {
     return if (count == 13) null else count;
 }
 
+/// What is wrong with 13 numbers given to `--camera`; `null` where that is
+/// not a matter of what they mean together.
+fn cameraFault(name: []const u8, value: []const u8) ?[]const u8 {
+    if (!std.mem.eql(u8, name, "--camera")) return null;
+    var numbers: [13]f32 = undefined;
+    var parts = std.mem.splitScalar(u8, value, ',');
+    for (&numbers) |*n| n.* = std.fmt.parseFloat(f32, std.mem.trim(u8, parts.next() orelse return null, " ")) catch return null;
+    return switch (zdepict.Camera.check(numbers)) {
+        .camera => "the last number, the pixels per Angstrom, is at most 1000",
+        .fault => |fault| switch (fault) {
+            .number => "each has to be finite, and the last, the pixels per Angstrom, above 0",
+            .flat => "the first nine are no rotation: its three rows have to stand square to one another, and one has no length or lies in the plane of the others",
+            .mirror => "the first nine are a mirror image and no rotation: the rows are left-handed, and the third has to be the first cross the second. Turn the signs of the third row round (--mirror flips a finished picture)",
+        },
+    };
+}
+
 /// `value` for a message: a long one is cut in the middle.
 fn excerpt(arena: std.mem.Allocator, value: []const u8) std.mem.Allocator.Error![]const u8 {
     const head = 120;
@@ -1164,6 +1181,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
                     try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ name, shown, meant })
                 else if (cameraCount(name, value)) |given|
                     try std.fmt.allocPrint(arena, "invalid value for --camera: it takes 13 numbers (a rotation row by row, the point in the middle, pixels per Angstrom), and {d} {s} given", .{ given, if (given == 1) "is" else "are" })
+                else if (cameraFault(name, value)) |wrong|
+                    try std.fmt.allocPrint(arena, "invalid value for --camera: {s}; {s}", .{ shown, wrong })
                 else if (rangeIn(args.help, name)) |ends|
                     try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; it takes a number from {s} to {s}", .{ name, shown, ends[0], ends[1] })
                 else

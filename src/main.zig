@@ -2451,6 +2451,10 @@ test "a --camera of too few or too many numbers is told how many it takes" {
         .{ "5", takes ++ "1 is given" },
         .{ "1,0,0,0,1,0,0,0,1,0,0,0,1,1", takes ++ "14 are given" },
         .{ "1,0,0,0,1,0,0,0,x,0,0,0,1", "invalid value for --camera: 1,0,0,0,1,0,0,0,x,0,0,0,1" },
+        .{ "1,0,0,0,1,0,0,0,-1,0,0,0,1", "invalid value for --camera: 1,0,0,0,1,0,0,0,-1,0,0,0,1; the first nine are a mirror image and no rotation: the rows are left-handed, and the third has to be the first cross the second. Turn the signs of the third row round (--mirror flips a finished picture)" },
+        .{ "1,0,0,2,0,0,0,0,1,0,0,0,1", "invalid value for --camera: 1,0,0,2,0,0,0,0,1,0,0,0,1; the first nine are no rotation: its three rows have to stand square to one another, and one has no length or lies in the plane of the others" },
+        .{ "1,0,0,0,1,0,0,0,1,0,0,0,0", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,0; each has to be finite, and the last, the pixels per Angstrom, above 0" },
+        .{ "1,0,0,0,1,0,0,0,1,0,0,0,2000", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,2000; the last number, the pixels per Angstrom, is at most 1000" },
     }) |case| {
         var args: Args = .{};
         try std.testing.expectEqualStrings(case[1], (try cli.parse(&args, arena.allocator(), &.{ "--camera", case[0] })).usage);

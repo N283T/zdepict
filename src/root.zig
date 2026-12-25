@@ -1149,22 +1149,43 @@ pub const Camera = struct {
     /// Pixels per Angstrom at the picture's width and height.
     scale: f32,
 
+    /// Why 13 numbers are no camera.
+    pub const Fault = enum {
+        /// One is not finite, or the scale is not above 0.
+        number,
+        /// Of the rotation's rows one has no length, or two lie along one
+        /// line.
+        flat,
+        /// The rows are left-handed.
+        mirror,
+    };
+
     /// The camera from 13 numbers: the rotation's rows, the centre and the
     /// scale. The rows are made orthonormal (the first kept, the second
     /// made square to it); null where they cannot be, or where they make a
     /// mirror image.
     pub fn fromNumbers(n: [13]f32) ?Camera {
-        for (n) |v| if (!std.math.isFinite(v)) return null;
-        if (!(n[12] > 0)) return null;
+        return switch (check(n)) {
+            .camera => |camera| camera,
+            .fault => null,
+        };
+    }
+
+    /// `fromNumbers`, or what is wrong with them.
+    pub fn check(n: [13]f32) union(enum) { camera: Camera, fault: Fault } {
+        for (n) |v| if (!std.math.isFinite(v)) return .{ .fault = .number };
+        if (!(n[12] > 0)) return .{ .fault = .number };
         const rows: [3]vec.Vec3 = .{ .{ n[0], n[1], n[2] }, .{ n[3], n[4], n[5] }, .{ n[6], n[7], n[8] } };
-        for (rows) |row| if (!(vec.length(row) > 1e-3)) return null;
+        for (rows) |row| if (!(vec.length(row) > 1e-3)) return .{ .fault = .flat };
         const x = vec.normalizeOr(rows[0], .{ 1, 0, 0 });
         const y_raw = vec.sub(rows[1], vec.scale(x, vec.dot(rows[1], x)));
-        if (!(vec.length(y_raw) > 1e-3 * vec.length(rows[1]))) return null;
+        if (!(vec.length(y_raw) > 1e-3 * vec.length(rows[1]))) return .{ .fault = .flat };
         const y = vec.normalizeOr(y_raw, .{ 0, 1, 0 });
         const z = vec.cross(x, y);
-        if (!(vec.dot(z, rows[2]) > 0)) return null;
-        return .{ .rotation = .{ x, y, z }, .center = .{ n[9], n[10], n[11] }, .scale = n[12] };
+        const along = vec.dot(z, rows[2]);
+        // The third on the far side of the plane of the others, or in it.
+        if (!(along > 0)) return .{ .fault = if (along < -1e-3 * vec.length(rows[2])) .mirror else .flat };
+        return .{ .camera = .{ .rotation = .{ x, y, z }, .center = .{ n[9], n[10], n[11] }, .scale = n[12] } };
     }
 };
 
@@ -3168,6 +3189,8 @@ test "a camera's rows are made orthonormal, and a mirror or a flat one is refuse
     try std.testing.expectApproxEqAbs(@as(f32, 0), vec.dot(bent.rotation[0], bent.rotation[1]), 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 1), bent.rotation[2][2], 1e-6);
     try std.testing.expect(Camera.fromNumbers(.{ 1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0, 1 }) == null);
+    try std.testing.expectEqual(Camera.Fault.mirror, Camera.check(.{ 1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0, 1 }).fault);
+    try std.testing.expectEqual(Camera.Fault.flat, Camera.check(.{ 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1 }).fault);
     try std.testing.expect(Camera.fromNumbers(.{ 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1 }) == null);
     try std.testing.expect(Camera.fromNumbers(.{ 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0 }) == null);
     try std.testing.expect(Camera.fromNumbers(.{ 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, std.math.nan(f32), 1 }) == null);
