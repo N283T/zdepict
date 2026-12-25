@@ -1406,6 +1406,10 @@ export fn zs_svg(width: u32, height: u32) usize {
     var chosen = options(width, height);
     chosen.format = .svg;
     chosen.steady = false;
+    chosen.zoom = 1;
+    chosen.pan = .{ 0, 0 };
+    chosen.center = null;
+    chosen.center_on = "";
     _ = zdepict.write(gpa, subject, &svg_out.?.writer, chosen) catch {
         message = "OutOfMemory";
         return 0;

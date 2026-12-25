@@ -93,6 +93,11 @@ Output:
                           The labels are then 7 pt and the lines
                           widen with the picture (--scale-lines), so
                           that it prints alike at any resolution
+      --svg <kind>        How an SVG is drawn: shaded, with the light,
+                          shadows and lines of a PNG as shapes, or
+                          plain, flat shapes in a smaller file
+                          (default: shaded for the looks toon and
+                          flat; the others and --see-through are plain)
       --background <hex>  Background colour such as '#ffffff', or
                           'none' for a transparent one in every look
                           (default: transparent, or the look's own
@@ -510,13 +515,13 @@ Movies:
   rocks, turns toward the pointer and turns when dragged, and a page
   that shows it. --format spin-svg writes the shapes of an SVG in place
   of the frames, for the element to paint: a far smaller file, sharp at
-  any size and without steps, that looks as an SVG does. It has no
+  any size and without steps, that looks as --svg plain does. It has no
   looks, surfaces or labels, and needs no ffmpeg. --format spin-3d writes
   the solid geometry, which the element draws with WebGL as the HTML
   viewer draws its moving view: shaded, in every look but pixel and
   ascii, surfaces and glass included.
 
-PNG only:
+PNG, and what applies to toon and flat in an SVG that is shaded:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
                           blueprint, chalk, neon, cyber, sticker,
                           silhouette, cutout, pixel or ascii (default:
@@ -524,8 +529,9 @@ PNG only:
                           sticker adds a white border around the whole
                           shape; silhouette is flat shapes; cutout is cut
                           paper, a clear gap where one part passes in
-                          front of another. These three apply
-                          to SVG too. ascii is characters: a ramp of
+                          front of another. An SVG has these three
+                          besides toon and flat, and is plain in the
+                          rest. ascii is characters: a ramp of
                           them for tone and - _ / | \ for edges, set
                           in Noto Sans Mono in a PNG and as rows of
                           text in an SVG, on dark paper.
@@ -800,12 +806,13 @@ The input is `#1`, the first `--with` `#2`, and so on:
 
 <details><summary>More on the styles</summary>
 
-- `auto`: an SVG uses one disc per residue above 6000 residues.
+- `auto`: an SVG that is `--svg plain` uses one disc per residue above
+  6000 residues.
 - `cartoon`: helices are ribbons, strands arrows, coil and nucleic acid
   backbone tubes. With `--helix cylinder` the loops either side of a
   cylinder run to the middle of its ends. `--nucleic slabs` and `rings`
-  need the base's atoms and fall back to the rod without them; an SVG
-  always draws the rod.
+  need the base's atoms and fall back to the rod without them; `--svg
+  plain` always draws the rod.
 - `backbone` draws the tube whatever the secondary structure.
   `--backbone-scale` also applies to `--within backbone`, not to `putty`
   or a cartoon's coil.
@@ -824,7 +831,7 @@ The input is `#1`, the first `--with` `#2`, and so on:
 - The surface grid is 0.8 A, coarser for very large structures. Each patch
   takes the colour of the atom nearest it, so every colouring applies;
   `element` colours it by atom.
-- In an SVG the surface is its faces toward the reader in two tones, with
+- With `--svg plain` the surface is its faces toward the reader in two tones, with
   ink along its outline and where two chains meet, on a grid of 1.2 A or
   more to keep the file near 1 to 2 MB.
 - `--surface-smooth` swells the surface a little; 0.5 follows the atoms
@@ -1608,8 +1615,10 @@ many lines, and `--look soft --gloss 2` is shiny.
   cleared away. `--color auto` is one colour a chain, and
   `--outline-color`, `--ink-tint`, `--contrast`, `--gloss`, `--fog` and
   `--occlusion` have nothing to act on.
-- `sticker`, `silhouette` and `cutout` work in SVG too. An SVG sticker puts the
-  white border, as one path, behind the usual drawing, with a darker copy
+- An SVG has `toon` and `flat` as a PNG does (see
+  [PNG or SVG](#png-or-svg)), and `sticker`, `silhouette`, `cutout` and `ascii`
+  in ways of its own; in the other looks it is drawn plain. An SVG sticker puts the
+  white border, as one path, behind the plain drawing, with a darker copy
   for a shadow (`--no-shadow` leaves it out). An SVG silhouette is one
   smooth path per body in the mean of its colours (a surface of
   haemoglobin is six paths, under 50 kB); `--outline` sets the line's
@@ -1841,13 +1850,15 @@ writes `--rotate`, `--zoom` and `--pan` for the view on show.
   program with a perspective camera matches at the depth of the point in
   the middle, and parts nearer or farther are a little smaller or larger
   there than here. The [add-ons for ChimeraX and PyMOL](addons.md) write
-  it. It applies to PNG; SVG takes its turn alone.
+  it. It applies to PNG and to an SVG that is shaded; one that is plain
+  takes its turn alone.
 - `--pan` applies after the zoom: `0.1,0` is a tenth of the picture's
   width at any zoom.
 - `--center-on` holds at any `--zoom`, so `--zoom 3 --center-on ':VIA'` is
   a close-up; `--pan` moves from there. A selection of nothing is warned
-  of and changes nothing. It applies to PNG (and `--where`), movies, whose
-  every frame has the selection in the middle, and spins, not to SVG.
+  of and changes nothing. It applies to PNG (and `--where`), a shaded SVG,
+  movies, whose every frame has the selection in the middle, and spins, not
+  to an SVG that is plain, nor do `--zoom` and `--pan`.
 - `--mirror` has the wrong handedness (left-handed helices, D amino
   acids): it is for pictures that face each other. It applies after
   `--rotate`, `--upright`, `--along` and the rest of the view, and before
@@ -2265,7 +2276,7 @@ at:
 
 It is sharp at any size and on any screen, turns without steps, and is
 small: for 4HHB about 80 kB as a web server sends it (gzip), where the
-frames are 13 MB. `ffmpeg` is not needed. It looks as `--format svg` does:
+frames are 13 MB. `ffmpeg` is not needed. It looks as an SVG with `--svg plain` does:
 flat ribbons, no shading or shadows. For those, a look, a surface or
 see-through glass use `--format spin-3d`. `step` and `fine` do nothing
 here, nor do `--frames` and `--spin-fine`.
@@ -2292,7 +2303,7 @@ beside itself when there is a mesh to draw: keep the two together.
 
 | | `spin` | `spin-svg` | `spin-3d` |
 |---|---|---|---|
-| Looks like | the PNG, exactly | the SVG | the PNG, nearly |
+| Looks like | the PNG, exactly | the SVG with `--svg plain` | the PNG, nearly |
 | 4HHB, as sent | 13 MB | 80 kB | 320 kB |
 | 1CRN, as sent | | 6 kB | 35 kB |
 | Script, as sent | 7 kB | 7 kB | 29 kB |
@@ -2338,12 +2349,12 @@ beside itself when there is a mesh to draw: keep the two together.
   context; past that, those out of sight give theirs up and are set up
   again when they come back.
 - The picture to put inside a `spin-3d` is a PNG, and inside a `spin-svg`
-  an SVG, drawn at the same `--width` and `--height` with the `--scale` of
+  an SVG with `--svg plain`, drawn at the same `--width` and `--height` with the `--scale` of
   the spin: the number after `"scale"` at the start of its file
   (`gzip -dc 4hhb.mesh | head -c 100`, `head -c 100 4hhb.json`). By itself
   a picture is drawn larger, since it need not hold the whole turn. It may
   be some pixels off to a side, which `--pan` corrects.
-- A `spin-svg` draws the heavier outline around the whole, where an SVG
+- A `spin-svg` draws the heavier outline around the whole, where a plain SVG
   draws it around each chain.
 
 </details>
@@ -2351,15 +2362,44 @@ beside itself when there is a mesh to draw: keep the two together.
 ## PNG or SVG
 
 PNG is the default because it is smaller and looks the same everywhere.
-SVG scales without loss and can be edited, but its ribbons are flat and it
-has no shading, shadows or looks, but for `sticker`, `silhouette`, `cutout` and
-`ascii`. Text (`--format text`, or `-o` ending in `.txt`) is the characters
-of the `ascii` look.
+SVG scales without loss and can be edited in a drawing program.
+
+```bash
+zdepict 4hhb.cif.gz -o 4hhb.svg               # as the PNG, in shapes
+zdepict 4hhb.cif.gz --svg plain -o 4hhb.svg   # flat shapes, a smaller file
+```
+
+An SVG in the looks `toon` and `flat`, which `auto` chooses from, is the
+picture a PNG is: its light, contact shadows, drop shadow, highlights, lines
+and depth fade are shapes, sharp at any size. `--svg plain` draws flat
+ribbons and tubes with an outline instead, without shading or shadows. The
+other looks and `--see-through` are drawn plain, but for `sticker`,
+`silhouette`, `cutout` and `ascii`, which have a drawing of their own. Text
+(`--format text`, or `-o` ending in `.txt`) is the characters of the `ascii`
+look.
 
 <details><summary>More on PNG and SVG</summary>
 
-- For `4hhb` at 640x480 the PNG is about 70 kB and the SVG 610 kB.
-- Lines have two weights, as in a PNG: the edge of each chain or hetero
+- For `4hhb` at 640x480 the PNG is about 70 kB, the shaded SVG 870 kB and
+  the plain one 640 kB; as a web server sends them (gzip) 70, 320 and
+  130 kB.
+- A shaded SVG is in layers, each a group: `shadow`, `fill`, `shade`,
+  `gloss`, `ink` and `fog`, from the back to the front. `fill` has one path
+  for each colour, flat and as it was given, and the light on it is black
+  and white of some opacity in the layers above. So a chain is recoloured by
+  changing the fill of one path, and a layer such as the shadow or the fog
+  goes when its group is deleted. It uses no filters, gradients or masks,
+  which some programs do not draw.
+- A shaded SVG takes the options a PNG does, `--zoom`, `--pan`,
+  `--center-on` and `--camera` among them, but `--trim`. What a PNG fades is
+  in steps: 16 for the shadow, 6 to 7 for the contact shadows and the fog.
+  Of more than 128 colours, such as those of a B-factor scale on a surface,
+  the nearest are drawn alike.
+- It is traced from `--supersample` samples to a pixel, so `--width` and
+  `--height` set how fine its shapes are, and a larger picture has more
+  detail and is a larger file.
+- In a plain SVG each stretch of ribbon and tube is a path of its own, far
+  to near. Its lines have two weights: the edge of each chain or hetero
   group, where it meets another or the background, is heavier than the
   lines within it. The heavy lines are drawn last, one path per chain or
   group, in a group of their own (`<g id="edges">`) that an editor can

@@ -380,8 +380,9 @@ cell figure-same-scale.png "figure 1mbn 4hhb --panel '1gfl --look comic' --panel
 large_at 960 780 figure-views.png "$(entry 1gfl)" --views front,right,top --letters '(a)' --look soft
 cell figure-views.png "1gfl --views front,right,top --letters '(a)' --look soft"
 
-section "SVG" "Flat shapes that stay sharp at any size. The looks \`sticker\`, \`silhouette\`, \`cutout\` and \`ascii\` apply; the characters of \`ascii\` are text that can be copied."
+section "SVG" "The same picture as a PNG in shapes that stay sharp at any size, or flat ones with \`--svg plain\`. The looks \`sticker\`, \`silhouette\`, \`cutout\` and \`ascii\` apply too; the characters of \`ascii\` are text that can be copied."
 shot svg-cartoon.svg 4hhb
+shot svg-plain.svg 4hhb --svg plain
 shot svg-sticker.svg 1ehz --look sticker
 shot svg-silhouette.svg 4hhb --look silhouette --style surface
 shot svg-cutout.svg 1ubq --look cutout

@@ -252,7 +252,7 @@ pub const valued = [_][]const u8{
     "--outline-color", "--center-on",     "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",
     "--with",          "--label",         "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",
     "--camera",        "--ascii-columns", "--terminal",        "--size",           "--dpi",              "--panel",          "--gap",
-    "--letters",       "--letter-size",   "--letter-place",    "--letter-style",   "--show",
+    "--letters",       "--letter-size",   "--letter-place",    "--letter-style",   "--show",             "--svg",
 };
 
 /// The options whose value is one colour.
@@ -479,6 +479,8 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         };
         if (!forEachPair(value, Add{ .args = args })) return false;
         o.draw.element_colors = args.element_colors[0..args.element_color_count];
+    } else if (eql(u8, name, "--svg")) {
+        o.svg = std.meta.stringToEnum(zdepict.SvgKind, value) orelse return false;
     } else if (eql(u8, name, "--component-coords")) {
         o.component_coords = std.meta.stringToEnum(zdepict.compound.Coords, value) orelse return false;
     } else if (eql(u8, name, "--ss")) {
@@ -1207,7 +1209,7 @@ pub const not_in_viewer = [_][]const u8{
     "--stride",      "--no-align",      "--no-whole",     "--smooth-frames", "--frames",    "--saturation", "--scale-lines",
     "--dots-angle",  "--hatch-lines",   "--glow",         "--supersample",   "--colors",    "--views",      "--columns",
     "--camera",      "--ascii-columns", "--size",         "--dpi",           "--panel",     "--gap",        "--letters",
-    "--letter-size", "--letter-place",  "--letter-style", "--same-scale",    "--spin-fine",
+    "--letter-size", "--letter-place",  "--letter-style", "--same-scale",    "--spin-fine", "--svg",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {

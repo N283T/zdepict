@@ -130,7 +130,7 @@ pub fn outlineOf(look: style.Look) f32 {
     return 1.4 * tuning(look).ink_width;
 }
 
-const Tuning = struct {
+pub const Tuning = struct {
     ao_small: f32,
     ao_large: f32,
     ao_limit: f32,
@@ -144,7 +144,7 @@ const Tuning = struct {
     ink_width: f32 = 1,
 };
 
-fn tuning(look: style.Look) Tuning {
+pub fn tuning(look: style.Look) Tuning {
     return switch (look) {
         .auto, .toon => .{ .ao_small = 0.30, .ao_large = 0.40, .ao_limit = 0.42, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 0.9, .ink_strength = 1.0 },
         .flat => .{ .ao_small = 0.45, .ao_large = 0.60, .ao_limit = 0.55, .ink_from = 0.25, .ink_full = 2.6, .id_ink = 1.0, .ink_strength = 1.0 },
@@ -252,7 +252,7 @@ fn hatchLine(at: f32, gap: f32, width: f32) bool {
     return width > 0 and @abs(phase(at, gap) - 0.5) < 0.5 * width;
 }
 
-fn smoothstep(lo: f32, hi: f32, x: f32) f32 {
+pub fn smoothstep(lo: f32, hi: f32, x: f32) f32 {
     if (hi <= lo) return if (x >= hi) 1 else 0;
     const t = std.math.clamp((x - lo) / (hi - lo), 0, 1);
     return t * t * (3 - 2 * t);
@@ -450,20 +450,20 @@ fn phase(x: f32, period: f32) f32 {
     return t - @floor(t);
 }
 
-const light = normalized(.{ -0.42, 0.56, 0.72 });
-const half_vector = normalized(.{ light[0], light[1], light[2] + 1 });
+pub const light = normalized(.{ -0.42, 0.56, 0.72 });
+pub const half_vector = normalized(.{ light[0], light[1], light[2] + 1 });
 
 fn normalized(v: [3]f32) [3]f32 {
     const len = @sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
     return .{ v[0] / len, v[1] / len, v[2] / len };
 }
 
-fn dot(a: [3]f32, b: [3]f32) f32 {
+pub fn dot(a: [3]f32, b: [3]f32) f32 {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 /// The width of the outline in samples, before its two weights.
-fn inkWidth(target: *const Target, options: Options) f32 {
+pub fn inkWidth(target: *const Target, options: Options) f32 {
     // An outline is never wider than 0.6 A of structure: at the scale of a
     // virus capsid a 1.4 px line would be wider than the atoms it outlines
     // and the picture would be all ink.
@@ -476,7 +476,7 @@ fn inkWidth(target: *const Target, options: Options) f32 {
 /// Lays the outline over `target`: how strongly each sample is inked, 0 to
 /// 1, into `ink`, and the sample whose edge inks it, for its tint, into
 /// `ink_source`. `ink` is zero to begin with.
-fn layInk(gpa: Allocator, target: *const Target, tune: Tuning, options: Options, ink: []f32, ink_source: []u32) Allocator.Error!void {
+pub fn layInk(gpa: Allocator, target: *const Target, tune: Tuning, options: Options, ink: []f32, ink_source: []u32) Allocator.Error!void {
     const w = target.width;
     const h = target.height;
     const ss: usize = options.supersample;
@@ -564,6 +564,129 @@ fn layInk(gpa: Allocator, target: *const Target, tune: Tuning, options: Options,
     }
 }
 
+/// How `toon` is lit: what is left of the colour in the shade, and what
+/// the middle and the full tone add to it, each from where the cosine of
+/// the light passes its step; and its highlight. The shaded SVG
+/// (`shaded.zig`) draws the same tones as shapes.
+pub const toon_tones: [3]f32 = .{ 0.66, 0.20, 0.14 };
+pub const toon_steps: [2][2]f32 = .{ .{ 0.24, 0.30 }, .{ 0.66, 0.72 } };
+pub const toon_gloss: f32 = 0.22;
+pub const toon_gloss_step: [2]f32 = .{ 0.972, 0.985 };
+
+/// How `flat` is lit where the surface's normal has this component toward
+/// the viewer.
+pub fn flatLit(toward: f32) f32 {
+    return 0.94 + 0.06 * toward;
+}
+
+/// `base` as strongly coloured as `strength` says: 0 is grey, 1 as it is.
+pub fn saturated(base: [3]f32, strength: f32) [3]f32 {
+    if (strength == 1) return base;
+    const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
+    var out: [3]f32 = undefined;
+    for (0..3) |k| out[k] = std.math.clamp(grey + (base[k] - grey) * strength, 0, 255);
+    return out;
+}
+
+/// `plain` ink leaning by `tint` to a dark shade of the colour it outlines.
+pub fn tintedInk(plain: [3]f32, source: [3]f32, tint: f32) [3]f32 {
+    var out = plain;
+    for (0..3) |k| out[k] += (0.30 * source[k] - out[k]) * tint;
+    return out;
+}
+
+/// The nearest and farthest depth drawn, widened to what `given` spans;
+/// `null` when nothing is drawn.
+pub fn depthSpan(target: *const Target, given: ?[2]f32) ?[2]f32 {
+    var z_min = std.math.inf(f32);
+    var z_max = -std.math.inf(f32);
+    for (target.depth, target.id) |d, id| {
+        if (id == raster.background) continue;
+        z_min = @min(z_min, d);
+        z_max = @max(z_max, d);
+    }
+    if (z_min > z_max) return null;
+    if (given) |g| {
+        z_min = @min(z_min, g[0]);
+        z_max = @max(z_max, g[1]);
+    }
+    return .{ z_min, z_max };
+}
+
+/// The contact shadows: how much deeper each sample lies than what is
+/// around it, at a small and a large reach.
+pub const Contact = struct {
+    small: []f32,
+    large: []f32,
+    small_reach: f32,
+    large_reach: f32,
+
+    /// `z_min` is the depth the background is taken to lie at.
+    pub fn of(gpa: Allocator, target: *const Target, z_min: f32) Allocator.Error!Contact {
+        const w = target.width;
+        const h = target.height;
+        // Depth with the background pushed to the far plane, for the blurs.
+        const filled = try gpa.alloc(f32, w * h);
+        defer gpa.free(filled);
+        for (target.depth, target.id, filled) |d, id, *f| f.* = if (id != raster.background) d else z_min;
+        const width_f: f32 = @floatFromInt(w);
+        const small_px = @max(1.6 * target.scale, 0.004 * width_f);
+        const large_px = @max(6.0 * target.scale, 0.022 * width_f);
+        // A box blur of radius r applied three times has a standard deviation of
+        // about r; use a third of the wanted reach per pass.
+        const small = try blur(gpa, filled, w, h, @max(1, @as(usize, @intFromFloat(small_px / 2))));
+        errdefer gpa.free(small);
+        const large = try blur(gpa, filled, w, h, @max(1, @as(usize, @intFromFloat(large_px / 2))));
+        return .{ .small = small, .large = large, .small_reach = small_px / target.scale, .large_reach = large_px / target.scale };
+    }
+
+    pub fn deinit(self: *Contact, gpa: Allocator) void {
+        gpa.free(self.small);
+        gpa.free(self.large);
+    }
+
+    /// How far sample `i`, at `depth`, is darkened, 0 to `tune.ao_limit`.
+    pub fn at(self: *const Contact, tune: Tuning, i: usize, depth: f32) f32 {
+        return @min(
+            tune.ao_small * @max(self.small[i] - depth, 0) / self.small_reach +
+                tune.ao_large * @max(self.large[i] - depth, 0) / self.large_reach,
+            tune.ao_limit,
+        );
+    }
+};
+
+/// The drop shadow: the cover of the picture, blurred and moved right and
+/// down.
+pub const Shadow = struct {
+    /// How dark it is where the cover is whole.
+    pub const strength: f32 = 0.26;
+
+    cover: []const f32,
+    width: usize,
+    height: usize,
+    dx: isize,
+    dy: isize,
+
+    pub fn of(cover: []const f32, width: usize, height: usize) Shadow {
+        const width_f: f32 = @floatFromInt(width);
+        return .{ .cover = cover, .width = width, .height = height, .dx = @intFromFloat(0.012 * width_f), .dy = @intFromFloat(0.020 * width_f) };
+    }
+
+    /// The radius the cover is blurred with, in a picture this many samples
+    /// wide.
+    pub fn radius(width: usize) usize {
+        return @max(1, @as(usize, @intFromFloat(0.012 * @as(f32, @floatFromInt(width)))));
+    }
+
+    /// The cover that shades sample (`x`, `y`). Past the picture's edge
+    /// the shadow is that of the edge: what is cut off there goes on.
+    pub fn at(self: Shadow, x: usize, y: usize) f32 {
+        const from_x: usize = @intCast(std.math.clamp(@as(isize, @intCast(x)) - self.dx, 0, @as(isize, @intCast(self.width)) - 1));
+        const from_y: usize = @intCast(std.math.clamp(@as(isize, @intCast(y)) - self.dy, 0, @as(isize, @intCast(self.height)) - 1));
+        return self.cover[from_y * self.width + from_x];
+    }
+};
+
 /// What the `cutout` look cuts away of what `target` holds: a gap in the
 /// part behind wherever another passes in front of it. The caller owns the
 /// result, one for each sample.
@@ -638,53 +761,23 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const look: style.Look = if (options.look == .auto) .toon else options.look;
     const tune = tuning(look);
 
-    var z_min = std.math.inf(f32);
-    var z_max = -std.math.inf(f32);
-    for (target.depth, target.id) |d, id| {
-        if (id == raster.background) continue;
-        z_min = @min(z_min, d);
-        z_max = @max(z_max, d);
-    }
-    const empty = z_min > z_max;
-    if (empty) {
-        z_min = 0;
-        z_max = 1;
-    } else if (options.depth) |given| {
-        z_min = @min(z_min, given[0]);
-        z_max = @max(z_max, given[1]);
-    }
+    const span = depthSpan(target, options.depth);
+    const empty = span == null;
+    const z_min, const z_max = span orelse .{ 0, 1 };
     const z_range = @max(z_max - z_min, 1e-3);
 
-    // Depth with the background pushed to the far plane, for the blurs.
-    const filled = try gpa.alloc(f32, n);
-    defer gpa.free(filled);
     const mask = try gpa.alloc(f32, n);
     defer gpa.free(mask);
-    for (target.depth, target.id, filled, mask) |d, id, *f, *m| {
-        const covered = id != raster.background;
-        f.* = if (covered) d else z_min;
-        m.* = if (covered) 1 else 0;
-    }
+    for (target.id, mask) |id, *m| m.* = if (id != raster.background) 1 else 0;
     const width_f: f32 = @floatFromInt(w);
-    const small_px = @max(1.6 * target.scale, 0.004 * width_f);
-    const large_px = @max(6.0 * target.scale, 0.022 * width_f);
-    // A box blur of radius r applied three times has a standard deviation of
-    // about r; use a third of the wanted reach per pass.
-    const small = try blur(gpa, filled, w, h, @max(1, @as(usize, @intFromFloat(small_px / 2))));
-    defer gpa.free(small);
-    const large = try blur(gpa, filled, w, h, @max(1, @as(usize, @intFromFloat(large_px / 2))));
-    defer gpa.free(large);
-    const small_reach = small_px / target.scale;
-    const large_reach = large_px / target.scale;
+    var contact = try Contact.of(gpa, target, z_min);
+    defer contact.deinit(gpa);
 
     var shadow: []f32 = &.{};
     defer gpa.free(shadow);
-    const shadow_dx: isize = @intFromFloat(0.012 * width_f);
-    const shadow_dy: isize = @intFromFloat(0.020 * width_f);
     // The cover, blurred: the drop shadow, and the sticker's border.
-    if (options.shadow or look == .sticker) {
-        shadow = try blur(gpa, mask, w, h, @max(1, @as(usize, @intFromFloat(0.012 * width_f))));
-    }
+    if (options.shadow or look == .sticker) shadow = try blur(gpa, mask, w, h, Shadow.radius(w));
+    const cast: Shadow = .of(shadow, w, h);
 
     // A sticker is cut around its outside only: a gap that the border does
     // not close but that is shut in on every side is border too, unless it
@@ -837,11 +930,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                 value.* = 0;
                 continue;
             }
-            const occlusion = options.occlusion * @min(
-                tune.ao_small * @max(small[i] - target.depth[i], 0) / small_reach +
-                    tune.ao_large * @max(large[i] - target.depth[i], 0) / large_reach,
-                tune.ao_limit,
-            );
+            const occlusion = options.occlusion * contact.at(tune, i, target.depth[i]);
             value.* = comicTone(dot(target.normal[i], light), occlusion);
         }
         const radius = @max(1, @as(usize, @intFromFloat(0.5 * dot_cell)));
@@ -869,7 +958,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                     c[k] = src[k] + (255 - src[k]) * 0.62;
                 },
                 else => if (with_tint and tint > 0) {
-                    for (0..3) |k| c[k] += (0.30 * src[k] - c[k]) * tint;
+                    c = tintedInk(plain, src, tint);
                 },
             }
             return c;
@@ -920,11 +1009,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         const lambert = dot(normal, light);
                         const highlight_cos = dot(normal, half_vector);
                         const depth = target.depth[i];
-                        const occlusion = options.occlusion * @min(
-                            tune.ao_small * @max(small[i] - depth, 0) / small_reach +
-                                tune.ao_large * @max(large[i] - depth, 0) / large_reach,
-                            tune.ao_limit,
-                        );
+                        const occlusion = options.occlusion * contact.at(tune, i, depth);
                         var fog = options.fog * (1 - (depth - z_min) / z_range);
                         // How much of the pixel the lines of `hatch` cover.
                         var lines: f32 = 0;
@@ -933,14 +1018,11 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         var c: [3]f32 = undefined;
                         const strength = options.saturation;
                         const pale = look == .sketch or look == .hatch or look == .chalk;
-                        if (strength != 1 and !pale and look != .blueprint) {
-                            const grey = 0.30 * base[0] + 0.59 * base[1] + 0.11 * base[2];
-                            for (0..3) |k| base[k] = std.math.clamp(grey + (base[k] - grey) * strength, 0, 255);
-                        }
+                        if (!pale and look != .blueprint) base = saturated(base, strength);
                         switch (look) {
                             .auto, .toon, .pixel => {
-                                lit = 0.66 + 0.20 * smoothstep(0.24, 0.30, lambert) + 0.14 * smoothstep(0.66, 0.72, lambert);
-                                highlight = 0.22 * smoothstep(0.972, 0.985, highlight_cos);
+                                lit = toon_tones[0] + toon_tones[1] * smoothstep(toon_steps[0][0], toon_steps[0][1], lambert) + toon_tones[2] * smoothstep(toon_steps[1][0], toon_steps[1][1], lambert);
+                                highlight = toon_gloss * smoothstep(toon_gloss_step[0], toon_gloss_step[1], highlight_cos);
                             },
                             .silhouette, .cutout => fog = 0,
                             .sticker => {
@@ -950,7 +1032,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 highlight = 0.30 * smoothstep(0.972, 0.985, highlight_cos);
                                 fog *= 0.35;
                             },
-                            .flat => lit = 0.94 + 0.06 * normal[2],
+                            .flat => lit = flatLit(normal[2]),
                             // The ascii look reads its tones from `soft`.
                             .soft, .ascii => {
                                 lit = 0.40 + 0.60 * @max(lambert, 0);
@@ -1135,13 +1217,9 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         var border: f32 = 0;
                         if (look == .sticker) border = if (outside[i]) stickerBorder(shadow[i]) else 1;
                         if (use_shadow) {
-                            // Past the picture's edge the shadow is that of
-                            // the edge: what is cut off there goes on.
-                            const from_x: usize = @intCast(std.math.clamp(@as(isize, @intCast(x)) - shadow_dx, 0, @as(isize, @intCast(w)) - 1));
-                            const from_y: usize = @intCast(std.math.clamp(@as(isize, @intCast(y)) - shadow_dy, 0, @as(isize, @intCast(h)) - 1));
-                            const cover = shadow[from_y * w + from_x];
+                            const cover = cast.at(x, y);
                             // A sticker's shadow is cast by its border.
-                            shade = if (look == .sticker) 0.30 * smoothstep(0, sticker_border_at, cover) else 0.26 * cover;
+                            shade = if (look == .sticker) 0.30 * smoothstep(0, sticker_border_at, cover) else Shadow.strength * cover;
                         }
                         if (background != null) {
                             var lift: f32 = 0;
