@@ -26,6 +26,7 @@ pub const filament = @import("filament.zig");
 pub const pixel_look = @import("pixel_look.zig");
 pub const paint = @import("paint.zig");
 pub const light = @import("light.zig");
+pub const lamp = @import("lamp.zig");
 pub const gro = @import("gro.zig");
 pub const pdb = @import("pdb.zig");
 pub const png = @import("png.zig");
@@ -300,6 +301,11 @@ pub const Options = struct {
     gloss: f32 = 1,
     /// Reach of the glow of `neon`, as a multiple of its own.
     glow: f32 = 1,
+    /// Atoms that shine and light what is around them, in pictures of
+    /// pixels and the looks that `paint.takesColor`.
+    lamps: []const lamp.Given = &.{},
+    /// How far the light of `lamps` reaches, in Angstroms.
+    lamp_reach: f32 = lamp.default_reach,
     /// See `paint.Options.fill`.
     fill: f32 = 1,
     /// Strength of the colours (see `paint.Options.saturation`).
@@ -2482,9 +2488,11 @@ const Drawn = struct {
     look: style.Look,
     /// The large pixels of the `pixel` look, else the picture's own.
     grid: pixel_look.Grid,
+    lamps: ?lamp.Placed = null,
 
     fn deinit(self: *Drawn, gpa: std.mem.Allocator) void {
         self.target.deinit(gpa);
+        if (self.lamps) |*lamps| lamps.deinit(gpa);
     }
 
     /// The nearest and the farthest depth drawn, or `null` if nothing is.
@@ -2525,7 +2533,11 @@ fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std
     if (look == .hatch and (options.hatch_invert or options.draw.hatch_angles.len > 0) or look == .wagara) try target.keepTags(gpa);
     if (options.format == .svg and options.svg == .chains and !is_compound) try target.keepParts(gpa);
     _ = try drawSolid(gpa, loaded, &target, options, view, look, ss * grid.finer());
-    return .{ .target = try grid.sample(gpa, &target, ss), .chosen = chosen, .look = look, .grid = grid };
+    var lamps: ?lamp.Placed = null;
+    if (options.lamps.len > 0 and loaded.subject == .entry)
+        lamps = try .of(gpa, &loaded.subject.entry, view, options.lamps, options.lamp_reach, options.draw.chain_ids, grid.wide / grid.high);
+    errdefer if (lamps) |*placed| placed.deinit(gpa);
+    return .{ .target = try grid.sample(gpa, &target, ss), .chosen = chosen, .look = look, .grid = grid, .lamps = lamps };
 }
 
 /// What `paint.zig` is asked for by `options` in `look`. `depth` is the range
@@ -2598,7 +2610,9 @@ fn painted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth:
         return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale, .origin = .{ target.origin_x * per_sample, target.origin_y * per_sample }, .body = bodyOf(target, ss, .{ 1, 1 }), .surface_spacing = target.surface_spacing };
     }
 
-    const pixels = try paint.finish(gpa, target, paintingOf(options, look, depth));
+    var painting = paintingOf(options, look, depth);
+    if (drawn.lamps) |*lamps| painting.lamps = lamps;
+    const pixels = try paint.finish(gpa, target, painting);
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * grid.wide;
     const per_sample = grid.wide / @as(f32, @floatFromInt(ss));
     const origin: [2]f32 = .{ target.origin_x * per_sample, target.origin_y * per_sample };
@@ -5529,6 +5543,35 @@ test "the light has a direction in the looks that are shaded, and colours in som
             errdefer std.debug.print("{t}\n", .{look});
             try std.testing.expectEqual(changes, !std.mem.eql(u8, plain.written(), other.written()));
         }
+    }
+}
+
+test "a lamp shines, lights what is near it, and is nothing in a look without colours of the light" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const base: Options = .{ .width = 80, .height = 60, .supersample = 1, .shadow = false, .background = .{ 0, 0, 0 }, .draw = .{ .style = .surface } };
+    for ([_]style.Look{ .soft, .toon, .hatch }) |look| {
+        var plain = base;
+        plain.draw.look = look;
+        var lit = plain;
+        lit.lamps = &.{.{ .selection = "~:NOT", .rgb = .{ 255, 0, 0 } }};
+        var none = lit;
+        none.lamps = &.{.{ .selection = ":NOT", .rgb = .{ 255, 0, 0 } }};
+        var images: [3]Image = undefined;
+        for (&images, [_]Options{ plain, lit, none }) |*image, given| image.* = try rasterize(gpa, &loaded, given);
+        defer for (&images) |*image| image.deinit(gpa);
+        try std.testing.expectEqualSlices(u8, images[0].rgba, images[2].rgba);
+        try std.testing.expectEqual(look == .hatch, std.mem.eql(u8, images[0].rgba, images[1].rgba));
+        if (look == .hatch) continue;
+        // The halo reaches past the shapes, in the lamp's own colour.
+        var red: usize = 0;
+        for (0..images[0].rgba.len / 4) |i| {
+            const before = images[0].rgba[i * 4 ..][0..3];
+            const after = images[1].rgba[i * 4 ..][0..3];
+            if (before[0] == 0 and before[1] == 0 and before[2] == 0 and after[0] > 20 and after[1] == 0) red += 1;
+        }
+        try std.testing.expect(red > 10);
     }
 }
 

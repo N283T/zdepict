@@ -50,11 +50,14 @@ pub const Options = struct {
 
 /// Lights that go together, by name.
 pub const Named = enum {
+    usual,
     dusk,
     candle,
+    night,
 
     pub fn options(self: Named) Options {
         return switch (self) {
+            .usual => .{},
             // A low sun, and a shade lit by the sky.
             .dusk => .{ .color = .{ 0xff, 0xeb, 0xcc }, .shade_color = .{ 0x4d, 0x6b, 0xd1 } },
             // A flame before and below, and a cool night around it.
@@ -66,14 +69,17 @@ pub const Named = enum {
                 .second_color = .{ 0x6f, 0x8c, 0xe0 },
                 .second_strength = 0.35,
             },
+            // The moon: a dark ground for lamps.
+            .night => .{ .color = .{ 0x62, 0x78, 0xae }, .shade_color = .{ 0x1c, 0x28, 0x52 } },
         };
     }
 
     /// What is behind the picture unless a background is given.
     pub fn background(self: Named) ?Rgb {
         return switch (self) {
-            .dusk => null,
+            .usual, .dusk => null,
             .candle => .{ 0x17, 0x10, 0x12 },
+            .night => .{ 0x0b, 0x10, 0x20 },
         };
     }
 };

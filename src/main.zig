@@ -671,8 +671,19 @@ pub const usage =
     \\      --lighting <name>   Lights that go together: dusk is a warm light
     \\                          and a blue shade; candle a warm light from
     \\                          below and a little blue from above, on a
-    \\                          dark background. Any of the options above
-    \\                          is over it. Best in the soft and toon looks
+    \\                          dark background; night a dim blue one, on a
+    \\                          dark background; usual the light as it is.
+    \\                          Any of the options above is over it. Best
+    \\                          in the soft and toon looks
+    \\      --lamp <selection>=<hex>  Atoms that shine in a colour and light
+    \\                          what is around them, such as
+    \\                          ':HEM=#ff9a3c'; repeatable. With
+    \\                          --lighting night unless another is given;
+    \\                          --glow sets the halo. In PNG and movies,
+    \\                          and the looks that take the colours of
+    \\                          the light
+    \\      --lamp-reach <1-500>  How far the light of a lamp reaches, in
+    \\                          Angstroms (default: 25)
     \\      --saturation <0-5>  Strength of the colours: 1 is the look's own.
     \\                          sketch, hatch and chalk keep more of the
     \\                          colour as it rises (default: 1)
@@ -1208,6 +1219,15 @@ fn writeRelief(io: std.Io, gpa: std.mem.Allocator, dir: std.Io.Dir, path: []cons
     }
 }
 
+/// What `--lamp` cannot be given with, or `null`. `format` is settled.
+fn lampRefusal(args: *const Args, format: @TypeOf(args.options.format)) ?[]const u8 {
+    if (args.options.lamps.len == 0) return null;
+    if (args.html or args.view) return "--lamp lights pictures and movies: the viewer has no lamps";
+    if (args.movie) |kind| if (kind == .@"spin-svg" or kind == .@"spin-3d") return "--lamp lights pictures and movies: for a page, use --format spin";
+    if (args.movie == null and format != .png) return "--lamp lights pictures of pixels: a PNG or a movie, not an SVG or text";
+    return null;
+}
+
 /// Why a `--bend`, `--turn` or `--move` has no structure to place, or `null`.
 fn stepsRefusal(arena: std.mem.Allocator, args: *const Args) !?[]const u8 {
     if (args.options.bends.len > 0 and (args.trajectory != null or args.models)) return "--bend cannot be combined with --trajectory or --models";
@@ -1367,7 +1387,7 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         else if (one.depth or one.normals)
             "--depth and --normals go with one picture, not with a figure"
         else
-            try stepsRefusal(arena, one);
+            lampRefusal(one, format) orelse try stepsRefusal(arena, one);
         if (refused) |text| {
             fail(io, "panel {s}: {s}", .{ name, text });
             return Exit.usage_error;
@@ -1564,6 +1584,7 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     for (options.draw.paints) |paint| Check.one(io, gpa, name, loaded, ids, "--paint", paint.selection);
     for (options.draw.style_where) |one| Check.one(io, gpa, name, loaded, ids, "--style-where", one.selection);
     for (options.draw.hide) |one| Check.one(io, gpa, name, loaded, ids, if (one.shown) "--show" else "--hide", one.selection);
+    for (options.lamps) |one| Check.one(io, gpa, name, loaded, ids, "--lamp", one.selection);
     Check.one(io, gpa, name, loaded, ids, "--over", options.over);
     Check.one(io, gpa, name, loaded, ids, "--center-on", options.center_on);
     Check.one(io, gpa, name, loaded, ids, "--waters-where", options.waters_where);
@@ -2032,6 +2053,10 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
         fail(io, "{s}", .{text});
         return Exit.usage_error;
     }
+    if (args.show or args.html or args.movie != null or args.trajectory != null or args.models) if (lampRefusal(args, .png)) |text| {
+        fail(io, "{s}", .{text});
+        return Exit.usage_error;
+    };
     if (args.show or args.movie != null or args.trajectory != null or (args.models and !args.html)) if (reliefRefusal(args)) |text| {
         fail(io, "{s}", .{text});
         return Exit.usage_error;
@@ -2066,7 +2091,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
         return Exit.usage_error;
     }
 
-    if (reliefRefusal(args)) |text| {
+    if (reliefRefusal(args) orelse lampRefusal(args, args.options.format)) |text| {
         fail(io, "{s}", .{text});
         return Exit.usage_error;
     }
@@ -2821,7 +2846,9 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--pixel-colors", "#fff,red", "invalid value for --pixel-colors: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--over-style", "surface", "invalid value for --over-style: surface" },
         .{ "--ramp-range", "9,3", "invalid value for --ramp-range: 9,3; it takes a low and a higher number, such as 10,60" },
-        .{ "--lighting", "noon", "invalid value for --lighting: noon; it takes dusk or candle" },
+        .{ "--lighting", "noon", "invalid value for --lighting: noon; it takes usual, dusk, candle or night" },
+        .{ "--lamp", ":HEM", "invalid value for --lamp: :HEM; it takes a selection and a colour, such as ':HEM=#ff9a3c'" },
+        .{ "--lamp-reach", "0", "invalid value for --lamp-reach: 0; it takes Angstroms, 1 to 500" },
         .{ "--light", "up", "invalid value for --light: up; it takes where the light comes from: x,y,z (right, up, toward the reader), or left or right, top or bottom, front or back, joined as in top-left" },
         .{ "--second-light-strength", "2", "invalid value for --second-light-strength: 2; it takes a number from 0 to 1" },
         .{ "--shade-color", "blue", "invalid value for --shade-color: blue; 'blue' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
@@ -2861,6 +2888,36 @@ test "lights by name are under the options given, and a candle has its own backg
     var args: Args = .{ .help = usage };
     _ = try cli.parse(&args, arena.allocator(), &.{ "--light-color", "#010203", "--lighting", "dusk" });
     try std.testing.expectEqual(zdepict.style.Rgb{ 1, 2, 3 }, args.options.draw.lighting.color.?);
+}
+
+test "a lamp is lit at night, and only where pixels are drawn" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const lamp = [_][]const u8{ "--lamp", "/A:HEM=#ff9a3c", "--lamp-reach", "40" };
+    var args: Args = .{ .help = usage };
+    _ = try cli.parse(&args, arena.allocator(), &lamp);
+    try std.testing.expectEqualStrings("/A:HEM", args.options.lamps[0].selection);
+    try std.testing.expectEqual(@as(f32, 40), args.options.lamp_reach);
+    try std.testing.expectEqual(zdepict.light.Named.night.background(), args.options.background);
+    try std.testing.expect(lampRefusal(&args, .png) == null);
+    try std.testing.expect(lampRefusal(&args, .svg) != null);
+    try std.testing.expect(lampRefusal(&args, .text) != null);
+
+    const cases = [_]struct { []const []const u8, bool }{
+        .{ &.{ "--format", "html" }, true },
+        .{ &.{ "--format", "spin-3d" }, true },
+        .{ &.{ "--format", "spin-svg" }, true },
+        .{ &.{ "--format", "spin" }, false },
+        .{ &.{ "-o", "turn.mp4" }, false },
+    };
+    for (cases) |case| {
+        var other: Args = .{ .help = usage };
+        _ = try cli.parse(&other, arena.allocator(), try std.mem.concat(arena.allocator(), []const u8, &.{ &lamp, case[0] }));
+        try std.testing.expectEqual(case[1], lampRefusal(&other, .png) != null);
+    }
+    var day: Args = .{ .help = usage };
+    _ = try cli.parse(&day, arena.allocator(), &.{ "--lamp", ":HEM=#ff9a3c", "--lighting", "usual" });
+    try std.testing.expect(day.options.background == null and day.options.draw.lighting.color == null);
 }
 
 test "a style is given to a selection after its last equals sign, and a later one is over an earlier one" {

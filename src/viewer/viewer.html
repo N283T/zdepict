@@ -665,7 +665,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field" title="Where a second light comes from, as Light from; it fills what the first leaves in the shade; empty for none (--second-light)"><span>Second light</span><input id="secondFrom" type="text" spellcheck="false" placeholder="bottom-right"></label>
     <div class="field ink" title="The colour of the second light; otherwise white (--second-light-color)"><label for="secondColorOn">Second colour</label><input id="secondColor" type="color" value="#5a8cff" title="Colour of the second light"><input id="secondColorOn" type="checkbox"></div>
     <label class="field slide" title="How strong the second light is (--second-light-strength)"><span>Second strength</span><input id="secondStrength" type="range" min="0" max="1" step="0.05" value="0.6"><output></output></label>
-    <div class="acts"><button id="lightUsual" title="The usual light: white, from the upper left, and one alone">Usual</button><button data-lighting="dusk" title="A warm light and a blue shade; best in the soft and toon looks (--lighting dusk)">Dusk</button><button data-lighting="candle" title="A warm light from below and a little blue from above, on a dark background (--lighting candle)">Candle</button></div>
+    <div class="acts"><button id="lightUsual" title="The usual light: white, from the upper left, and one alone">Usual</button><button data-lighting="dusk" title="A warm light and a blue shade; best in the soft and toon looks (--lighting dusk)">Dusk</button><button data-lighting="candle" title="A warm light from below and a little blue from above, on a dark background (--lighting candle)">Candle</button><button data-lighting="night" title="A dim blue light, on a dark background (--lighting night)">Night</button></div>
   </div></details>
   </div>
   <div class="menu" data-menu="colour">
@@ -1574,6 +1574,7 @@ const LIGHTING = {
   usual: {},
   dusk: { lightColor: "#ffebcc", shadeColor: "#4d6bd1" },
   candle: { lightFrom: "0.12,-0.62,0.7", lightColor: "#ffcb85", shadeColor: "#4a303c", secondFrom: "-0.6,0.65,0.35", secondColor: "#6f8ce0", secondStrength: 0.35, back: "#171012" },
+  night: { lightColor: "#6278ae", shadeColor: "#1c2852", back: "#0b1020" },
 };
 function lightBy(name) {
   const named = LIGHTING[name];
@@ -2744,7 +2745,7 @@ dotscolor <colour> · hatchcolor <colour> (off): comic's dots, hatch's lines
 hatchpaper <colour> · hatchpaper off: the paper hatch prints on
 squares <4-2000> (off) · squarewidth <0.25-4> · squarecolors <colour>,… (off): the pixel look
 levels <2-40> · levels off: levels of contour, sheets of papercut
-lighting dusk · lighting candle · lighting usual: lights that go together
+lighting dusk · lighting candle · lighting night · lighting usual: lights that go together
 lightfrom <direction> · lightfrom off: top-left, bottom, back-right or x,y,z
 lightcolor <colour> · shadecolor <colour> (off): of the light and the shade
 secondlight <direction> · secondlight off · secondlightcolor <colour> (off)

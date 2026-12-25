@@ -24,6 +24,7 @@ const style = @import("style.zig");
 const motif = @import("motif.zig");
 const plot = @import("plot.zig");
 const light = @import("light.zig");
+const lamp = @import("lamp.zig");
 
 const Allocator = std.mem.Allocator;
 const Target = raster.Target;
@@ -45,6 +46,8 @@ pub const Options = struct {
     shadow: bool = true,
     /// Where the light comes from, and its colours.
     lighting: light.Lighting = .{},
+    /// Lamps in the picture, for the looks that `takesColor`.
+    lamps: ?*const lamp.Placed = null,
     /// Strength of the contact shadows; 0 disables them.
     occlusion: f32 = 1,
     /// 0 disables the depth cue.
@@ -1425,6 +1428,15 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
         }
     }
 
+    var lamps: ?lamp.Field = null;
+    defer if (lamps) |*field| field.deinit(gpa);
+    if (options.lamps) |placed| if (!empty and takesColor(options)) {
+        lamps = try .of(gpa, target, placed);
+        if (options.glow > 0) try lampGlow(gpa, target, &lamps.?, options, &glow);
+    };
+    // A wider glow is thinner: make up some of it.
+    const reach_gain = if (lamps != null) 1 else glowGain(options.glow);
+
     for (0..out_h) |oy| {
         for (0..out_w) |ox| {
             var acc: [4]f32 = .{ 0, 0, 0, 0 }; // premultiplied
@@ -1537,11 +1549,20 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             if (lighting.second) |other| second = secondOn(options, other, normal);
                             lighted = lighting.on(base, lit * shaded, floor, second[0] * shaded);
                         }
+                        const lamp_seen: ?[3]f32 = if (lamps) |*field| field.source(i) else null;
+                        const lamp_lit: ?[3]f32 = if (lamps) |*field|
+                            field.on(target, x, y, base, if (tinted) lighted else .{ base[0] * lit * shaded, base[1] * lit * shaded, base[2] * lit * shaded }, shaded)
+                        else
+                            null;
+                        // A lamp is not outlined: it shines over its edge.
+                        const lamp_share: f32 = if (lamp_seen != null) lamps.?.share[i] else 0;
+                        e *= 1 - 0.75 * lamp_share;
                         for (0..3) |k| {
-                            c[k] = if (tinted) lighted[k] else base[k] * lit * shaded;
+                            c[k] = if (lamp_lit) |all| all[k] else if (tinted) lighted[k] else base[k] * lit * shaded;
                             c[k] += (shine[k] - c[k]) * highlight;
                             if (second[1] > 0) c[k] += (255 * lighting.second.?.color[k] - c[k]) * second[1];
                             c[k] += (far[k] - c[k]) * fog;
+                            if (lamp_seen) |color| c[k] += (lamp.Field.shine(color, normal[2])[k] - c[k]) * lamp_share;
                             if (lines > 0) c[k] += (line_ink[k] - c[k]) * lines;
                             const faded = crease[k] + (far[k] - crease[k]) * fog * 0.8;
                             rgb[k] = c[k] + (faded - c[k]) * e;
@@ -1601,8 +1622,6 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         }
                     }
                     if (glow[0].len > 0) {
-                        // A wider glow is thinner: make up some of it.
-                        const reach_gain = glowGain(options.glow);
                         const shine: [3]f32 = .{ reach_gain * glow[0][i], reach_gain * glow[1][i], reach_gain * glow[2][i] };
                         if (alpha < 1) {
                             // Nothing behind to brighten: the shine itself
@@ -1616,7 +1635,12 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             }
                             alpha = total;
                         } else {
-                            for (0..3) |k| rgb[k] = @min(255, rgb[k] + shine[k]);
+                            // Between lamps the light is laid as through a
+                            // screen, which keeps their colour.
+                            for (0..3) |k| rgb[k] = if (lamps != null)
+                                255 - (255 - rgb[k]) * (1 - @min(shine[k] / 255, 1))
+                            else
+                                @min(255, rgb[k] + shine[k]);
                         }
                     }
                     for (0..3) |k| acc[k] += rgb[k] * alpha;
@@ -1634,6 +1658,26 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     }
     if (look == .cyber and !empty) try fringe(gpa, out, out_w, out_h);
     return out;
+}
+
+/// The light around the lamps that are seen, in two widths: a halo close by
+/// and a haze as far as a quarter of their reach.
+fn lampGlow(gpa: Allocator, target: *const Target, field: *const lamp.Field, options: Options, glow: *[3][]f32) Allocator.Error!void {
+    const n = target.width * target.height;
+    const raw = try gpa.alloc(f32, n);
+    defer gpa.free(raw);
+    const widest: f32 = @floatFromInt(@max(target.width / 6, 1));
+    for (0..3) |k| {
+        for (raw, 0..) |*value, i| value.* = if (field.source(i)) |color| 255 * color[k] * field.share[i] else 0;
+        glow[k] = try gpa.alloc(f32, n);
+        @memset(glow[k], 0);
+        for ([_][2]f32{ .{ 1.2, 0.45 }, .{ 0.16 * options.lamps.?.reach, 1.0 } }) |halo| {
+            const radius: usize = @intFromFloat(std.math.clamp(halo[0] * target.scale * options.glow, 1, widest));
+            const blurred = try blur(gpa, raw, target.width, target.height, radius);
+            defer gpa.free(blurred);
+            for (glow[k], blurred) |*sum, value| sum.* += halo[1] * value;
+        }
+    }
 }
 
 /// The colour fringes of `cyber`: red is moved right and blue left, as a

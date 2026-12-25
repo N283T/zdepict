@@ -669,8 +669,19 @@ PNG, and an SVG that is shaded:
       --lighting <name>   Lights that go together: dusk is a warm light
                           and a blue shade; candle a warm light from
                           below and a little blue from above, on a
-                          dark background. Any of the options above
-                          is over it. Best in the soft and toon looks
+                          dark background; night a dim blue one, on a
+                          dark background; usual the light as it is.
+                          Any of the options above is over it. Best
+                          in the soft and toon looks
+      --lamp <selection>=<hex>  Atoms that shine in a colour and light
+                          what is around them, such as
+                          ':HEM=#ff9a3c'; repeatable. With
+                          --lighting night unless another is given;
+                          --glow sets the halo. In PNG and movies,
+                          and the looks that take the colours of
+                          the light
+      --lamp-reach <1-500>  How far the light of a lamp reaches, in
+                          Angstroms (default: 25)
       --saturation <0-5>  Strength of the colours: 1 is the look's own.
                           sketch, hatch and chalk keep more of the
                           colour as it rises (default: 1)

@@ -10,6 +10,7 @@ const cameras = @import("cameras.zig");
 const Initial = @import("initial.zig").Initial;
 
 pub const max_chain_colors = 4096;
+pub const max_lamps = 256;
 
 /// How a picture is shown in a terminal (`--terminal`, see `terminal.zig`).
 pub const Terminal = enum {
@@ -180,6 +181,8 @@ pub const Args = struct {
     style_where: [256]zdepict.style.StyleWhere = undefined,
     style_where_count: usize = 0,
     paints: [max_chain_colors]zdepict.style.Paint = undefined,
+    lamps: [max_lamps]zdepict.lamp.Given = undefined,
+    lamp_count: usize = 0,
     /// What `options.altloc_where` points into.
     altlocs: [64]zdepict.AltlocWhere = undefined,
     paint_count: usize = 0,
@@ -283,7 +286,7 @@ pub const valued = [_][]const u8{
     "--svg",            "--levels",        "--spotlight",       "--spotlight-reach", "--spotlight-dim", "--nucleic-scale",      "--ramp",
     "--ramp-range",     "--pixel-columns", "--pixel-aspect",    "--pixel-colors",    "--move",          "--turn",               "--strand-colors",
     "--bend",           "--light",         "--light-color",     "--shade-color",     "--second-light",  "--second-light-color", "--second-light-strength",
-    "--lighting",
+    "--lighting",       "--lamp",          "--lamp-reach",
 };
 
 /// The options whose value is one colour.
@@ -294,7 +297,7 @@ pub const one_color = [_][]const u8{
 };
 
 /// The options whose value is a list of `id=colour` pairs, or of colours.
-pub const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors", "--ramp", "--strand-colors", "--pixel-colors" };
+pub const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors", "--ramp", "--strand-colors", "--pixel-colors", "--lamp" };
 
 /// What option `name` takes, for the message that refuses its value;
 /// `null` where the name and the help say enough.
@@ -303,7 +306,9 @@ fn takes(name: []const u8) ?[]const u8 {
     if (eql(u8, name, "--ramp")) return "2 to 32 colours, such as '#ffe98a,#d8280c'";
     if (eql(u8, name, "--strand-colors")) return "colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'";
     if (eql(u8, name, "--bend")) return "ring, an angle of up to 360 degrees, or two or more points such as '0,0 50,20 100,0'; with '#2=' before it, for the second structure";
-    if (eql(u8, name, "--lighting")) return "dusk or candle";
+    if (eql(u8, name, "--lighting")) return "usual, dusk, candle or night";
+    if (eql(u8, name, "--lamp")) return "a selection and a colour, such as ':HEM=#ff9a3c'";
+    if (eql(u8, name, "--lamp-reach")) return "Angstroms, 1 to 500";
     if (eql(u8, name, "--light") or eql(u8, name, "--second-light")) return "where the light comes from: x,y,z (right, up, toward the reader), or left or right, top or bottom, front or back, joined as in top-left";
     if (eql(u8, name, "--second-light-strength")) return "a number from 0 to 1";
     if (eql(u8, name, "--move")) return "the number of a structure and Angstroms along x, y and z, such as '#2=40,0,0'";
@@ -328,7 +333,7 @@ pub fn badColor(name: []const u8, value: []const u8) ?[]const u8 {
     for (color_lists) |list| {
         if (!eql(u8, list, name)) continue;
         // A selection may hold commas: its colour is after the last '='.
-        if (eql(u8, name, "--paint")) {
+        if (eql(u8, name, "--paint") or eql(u8, name, "--lamp")) {
             const at = std.mem.lastIndexOfScalar(u8, value, '=') orelse return null;
             const given = value[at + 1 ..];
             return if (zdepict.style.parseColor(given) == null) given else null;
@@ -612,6 +617,16 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         args.paints[args.paint_count] = .{ .selection = value[0..at], .rgb = rgb };
         args.paint_count += 1;
         o.draw.paints = args.paints[0..args.paint_count];
+    } else if (eql(u8, name, "--lamp")) {
+        const at = std.mem.lastIndexOfScalar(u8, value, '=') orelse return false;
+        if (args.lamp_count == max_lamps or !isSelection(value[0..at])) return false;
+        const rgb = style.parseColor(value[at + 1 ..]) orelse return false;
+        args.lamps[args.lamp_count] = .{ .selection = value[0..at], .rgb = rgb };
+        args.lamp_count += 1;
+        o.lamps = args.lamps[0..args.lamp_count];
+    } else if (eql(u8, name, "--lamp-reach")) {
+        o.lamp_reach = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(o.lamp_reach >= 1 and o.lamp_reach <= zdepict.lamp.max_reach)) return false;
     } else if (eql(u8, name, "--label")) {
         if (args.label_count == args.labels.len) return false;
         args.labels[args.label_count] = zdepict.annotate.Label.parse(value, isSelection) orelse return false;
@@ -1177,7 +1192,9 @@ pub fn settle(args: *Args) bool {
     if (args.upright_end) {
         if (o.upright_axis != null and !o.upright) o.axis_end = o.stand.thick_up else o.upright = true;
     }
-    if (args.lighting) |named| {
+    // A lamp is lit at night.
+    const by_lamp: ?zdepict.light.Named = if (o.lamps.len > 0) .night else null;
+    if (args.lighting orelse by_lamp) |named| {
         o.draw.lighting = o.draw.lighting.over(named.options());
         if (!args.background_given) o.background = named.background();
     }
@@ -1487,6 +1504,7 @@ pub const not_in_viewer = [_][]const u8{
     "--dots-angle", "--hatch-lines", "--glow",          "--supersample",   "--colors",     "--views",      "--columns",
     "--camera",     "--cameras",     "--ascii-columns", "--size",          "--dpi",        "--panel",      "--gap",
     "--letters",    "--letter-size", "--letter-place",  "--letter-style",  "--same-scale", "--spin-fine",  "--svg",
+    "--lamp",       "--lamp-reach",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {
