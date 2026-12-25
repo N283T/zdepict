@@ -566,9 +566,10 @@ PNG, and an SVG that is shaded:
       --ascii-columns <n> Columns of characters of the ascii look
                           (default: one for every 8 pixels of the
                           width; the rows follow from the height)
-      --outline <px>      Ink width, and of cutout the width of the gaps;
-                          0 for none (default: the look's own, 1.4 for
-                          most)
+      --outline <0-8>     Ink width in pixels, and of cutout the width of
+                          the gaps; 0 for none (default: the look's own,
+                          1.4 for most). --scale-lines widens it with
+                          the picture
       --outline-color <hex>
                           Colour of the outline in every look, untinted
                           (default: the look's own ink, tinted as

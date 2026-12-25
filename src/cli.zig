@@ -115,6 +115,9 @@ pub const Panel = struct {
 };
 
 pub const Args = struct {
+    /// What `--help` prints, where the program has it: a message that
+    /// refuses a number takes the option's range from it.
+    help: []const u8 = "",
     inputs: std.ArrayList([]const u8) = .empty,
     output: ?[]const u8 = null,
     out_dir: ?[]const u8 = null,
@@ -347,6 +350,25 @@ pub fn forEachPair(value: []const u8, context: anytype) bool {
         if (!any) return false;
     }
     return count == 0;
+}
+
+/// The least and the greatest number option `name` takes, as `help` gives
+/// them after its name: `<0-8>` or `<0..1>`; `null` where it gives none.
+pub fn rangeIn(help: []const u8, name: []const u8) ?[2][]const u8 {
+    var lines = std.mem.splitScalar(u8, help, '\n');
+    while (lines.next()) |line| {
+        const text = std.mem.trimStart(u8, line, " ");
+        if (!std.mem.startsWith(u8, text, name) or !std.mem.startsWith(u8, text[name.len..], " <")) continue;
+        const from = name.len + 2;
+        const to = std.mem.indexOfScalarPos(u8, text, from, '>') orelse return null;
+        const range = text[from..to];
+        const dots = std.mem.indexOf(u8, range, "..");
+        const at = dots orelse std.mem.indexOfScalar(u8, range, '-') orelse return null;
+        const ends = [2][]const u8{ range[0..at], range[at + @as(usize, if (dots == null) 1 else 2) ..] };
+        for (ends) |end| _ = std.fmt.parseFloat(f32, end) catch return null;
+        return ends;
+    }
+    return null;
 }
 
 /// `value` for a message: a long one is cut in the middle.
@@ -1132,6 +1154,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
                     try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; '{s}' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a", .{ name, shown, try excerpt(arena, bad) })
                 else if (zdepict.select.suggest(&buffer, value)) |meant|
                     try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ name, shown, meant })
+                else if (rangeIn(args.help, name)) |ends|
+                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; it takes a number from {s} to {s}", .{ name, shown, ends[0], ends[1] })
                 else
                     try std.fmt.allocPrint(arena, "invalid value for {s}: {s}", .{ name, shown }) };
             }

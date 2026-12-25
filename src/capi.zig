@@ -87,6 +87,7 @@ fn run(io: std.Io, argv: []const [*:0]const u8) !u8 {
     // Too large for the stack of a thread that is not the main one.
     const args = try arena.create(cli.Args);
     args.reset();
+    args.help = program.usage;
     switch (try cli.parse(args, arena, list)) {
         .go => {},
         .help => {

@@ -567,9 +567,10 @@ pub const usage =
     \\      --ascii-columns <n> Columns of characters of the ascii look
     \\                          (default: one for every 8 pixels of the
     \\                          width; the rows follow from the height)
-    \\      --outline <px>      Ink width, and of cutout the width of the gaps;
-    \\                          0 for none (default: the look's own, 1.4 for
-    \\                          most)
+    \\      --outline <0-8>     Ink width in pixels, and of cutout the width of
+    \\                          the gaps; 0 for none (default: the look's own,
+    \\                          1.4 for most). --scale-lines widens it with
+    \\                          the picture
     \\      --outline-color <hex>
     \\                          Colour of the outline in every look, untinted
     \\                          (default: the look's own ink, tinted as
@@ -1152,6 +1153,7 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         }
         const one = try arena.create(Args);
         one.reset();
+        one.help = usage;
         one.dpi = args.dpi;
         const tokens = try std.mem.concat(arena, []const u8, &.{ shared, own });
         switch (try cli.parse(one, arena, tokens)) {
@@ -1492,7 +1494,7 @@ pub fn main(init: std.process.Init) !u8 {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    var args: Args = .{};
+    var args: Args = .{ .help = usage };
     var list: std.ArrayList([]const u8) = .empty;
     // Windows hands over one command line, which only the allocating
     // iterator can split; it does the same as the plain one elsewhere.
@@ -2321,6 +2323,30 @@ test "a refused value too long to read is cut, and the reason is still told" {
     const message = (try cli.parse(&args, arena.allocator(), &.{ "--chain-color", &value })).usage;
     try std.testing.expect(message.len < 400);
     try std.testing.expect(std.mem.indexOf(u8, message, "B=red (1405 characters); 'red' is not a colour") != null);
+}
+
+test "a number out of range is refused with the range, as the help gives it" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_][3][]const u8{
+        .{ "--outline", "8.1", "invalid value for --outline: 8.1; it takes a number from 0 to 8" },
+        .{ "--dots", "9", "invalid value for --dots: 9; it takes a number from 0.2 to 5" },
+        .{ "--see-through", "2", "invalid value for --see-through: 2; it takes a number from 0 to 1" },
+    }) |case| {
+        var args: Args = .{ .help = usage };
+        try std.testing.expectEqualStrings(case[2], (try cli.parse(&args, arena.allocator(), case[0..2])).usage);
+    }
+    // The ends of every range of the help are taken.
+    var some: usize = 0;
+    for (cli.valued) |name| {
+        const ends = cli.rangeIn(usage, name) orelse continue;
+        some += 1;
+        for (ends) |end| {
+            var args: Args = .{};
+            try std.testing.expect(apply(&args, name, end));
+        }
+    }
+    try std.testing.expect(some > 20);
 }
 
 test "a style is given to a selection after its last equals sign, and a later one is over an earlier one" {
