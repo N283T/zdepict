@@ -725,6 +725,8 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <details open><summary>Picture</summary><div class="body">
     <label class="field"><span>Format</span><select id="saveFormat">
       <option value="png">PNG</option><option value="jpeg">JPEG</option><option value="webp">WebP</option><option value="svg">SVG</option></select></label>
+    <label class="field" data-for="svg" title="How the file's shapes are grouped: by what they are, such as fill, shade and ink, or by chain and ligand, to recolour, hide or animate one alone"><span>Groups</span><select id="saveGroups">
+      <option value="layers">layers</option><option value="chains">chains</option></select></label>
     <label class="field" data-for="png jpeg webp" title="The picture as it is seen, or the whole structure fitted to it whatever the zoom"><span>Framing</span><select id="saveFrame">
       <option value="seen">as seen</option><option value="whole">whole</option></select></label>
     <label class="field" data-for="png jpeg webp" data-shape="ratio" title="How many pixels to each point of the picture on the page, or a width of your own"><span>Size</span><select id="saveSize">
@@ -1071,7 +1073,7 @@ const handle = async event => {
   } else if (m.kind === "svg") {
     if (m.frame >= 0 && m.frame !== shown && wasm.zs_frame(m.frame)) shown = m.frame;
     setSlots(m);
-    const length = wasm.zs_svg(m.width, m.height);
+    const length = wasm.zs_svg(m.width, m.height, m.apart ? 1 : 0);
     if (!length) { postMessage({ kind: "svg", failed: message() }); return; }
     const bytes = new Uint8Array(new Uint8Array(wasm.memory.buffer, wasm.zs_svg_bytes() >>> 0, length));
     postMessage({ kind: "svg", bytes }, [bytes.buffer]);
@@ -2152,6 +2154,7 @@ function saveSvg() {
   if (!hasModel || making) return;
   const m = describe("settled");
   m.kind = "svg";
+  m.apart = document.getElementById("saveGroups").value === "chains";
   const area = saveArea(), own = document.getElementById("saveShape").value === "custom";
   m.width = Math.max(16, Math.round(own ? whole("saveWide", 16, 8192, 1920) : area.w));
   m.height = Math.max(16, Math.round(own ? whole("saveHigh", 16, 8192, 1080) : area.h));
@@ -5119,8 +5122,8 @@ function wire() {
   if (!document.createElement("canvas").toDataURL("image/webp").startsWith("data:image/webp")) {
     for (const option of document.querySelectorAll("#saveFormat [value=webp], #snapFormat [value=webp]")) option.remove();
   }
-  for (const name of ["saveFormat", "filmFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing"]) segment(document.getElementById(name));
-  for (const name of ["saveFormat", "filmFormat", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing", "saveFps",
+  for (const name of ["saveFormat", "filmFormat", "saveGroups", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing"]) segment(document.getElementById(name));
+  for (const name of ["saveFormat", "filmFormat", "saveGroups", "saveFrame", "saveSize", "saveSamples", "saveMotion", "gifSize", "saveSeconds", "saveSwing", "saveFps",
     "saveBack", "saveBackColor", "saveTrim", "saveWidth", "saveFirst", "saveLast", "saveStride", "saveShape", "saveWide", "saveHigh"]) {
     const field = document.getElementById(name);
     field.addEventListener("change", showSave);
@@ -5531,7 +5534,7 @@ function wire() {
   }
   // What was last chosen under Save comes back too; the name and the frames
   // are the file's and do not.
-  for (const name of ["saveFormat", "filmFormat", "saveFrame", "saveShape", "saveWide", "saveHigh", "saveSize", "saveWidth", "saveSamples",
+  for (const name of ["saveFormat", "filmFormat", "saveGroups", "saveFrame", "saveShape", "saveWide", "saveHigh", "saveSize", "saveWidth", "saveSamples",
     "saveMotion", "gifSize", "saveSeconds", "saveSwing", "saveFps", "saveBack", "saveBackColor", "saveTrim"]) remember(name);
   // The bar's own list: each entry on or off, and moved up or down.
   const barNames = { open: "Open", save: "Save", snap: "Snapshot", style: "Style", look: "Look", colour: "Colour", view: "View", pick: "Pick", spin: "Spin", reset: "Reset", clear: "Clear" };

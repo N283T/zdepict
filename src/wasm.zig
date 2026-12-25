@@ -1402,13 +1402,15 @@ var svg_out: ?std.Io.Writer.Allocating = null;
 /// Writes the loaded structure as an SVG of `width` by `height`, as the
 /// options in the slots draw it and from where they look. An SVG is always
 /// fitted to the whole structure: zoom and pan do not apply. Returns its
-/// length, or 0; its bytes are at `zs_svg_bytes` until the next call.
-export fn zs_svg(width: u32, height: u32) usize {
+/// length, or 0; its bytes are at `zs_svg_bytes` until the next call. With
+/// `apart` each chain is a group.
+export fn zs_svg(width: u32, height: u32, apart: bool) usize {
     const subject = &(loaded orelse return 0);
     if (svg_out) |*old| old.deinit();
     svg_out = .init(gpa);
     var chosen = options(width, height);
     chosen.format = .svg;
+    if (apart) chosen.svg = .chains;
     chosen.steady = false;
     chosen.zoom = 1;
     chosen.pan = .{ 0, 0 };

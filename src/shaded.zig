@@ -38,11 +38,15 @@
 //!   at least half a step, one and a half, and so on.
 //! - The lines of ink fade out in a PNG where a step in depth is small; here
 //!   they end where they are half as strong.
+//! - Written apart (`Part.apart`) a picture has such a stack for each chain
+//!   and ligand, of the samples it is seen at, and looks the same: each part
+//!   is painted by itself on the piece of the picture around it.
 //! - `pixel` is no such stack but its squares (`writePixels`). `silhouette`,
 //!   `cutout` and `ascii` are drawn elsewhere (`outline.zig`, `ascii.zig`).
 
 const std = @import("std");
 const raster = @import("raster.zig");
+const overlay = @import("overlay.zig");
 const paint = @import("paint.zig");
 const plot = @import("plot.zig");
 const quantize = @import("quantize.zig");
@@ -106,13 +110,15 @@ pub const Part = struct {
     /// Leave out of the shadow and the border what lies under the bodies,
     /// where these are glass.
     ring: bool = false,
+    /// Write the bodies apart, a group for each of the target's `parts`.
+    apart: bool = false,
 };
 
 /// Writes what `target` holds as an SVG of `options.supersample` samples to
 /// a pixel. Of the options those apply that the look has in a PNG.
-pub fn write(gpa: Allocator, w: *Writer, target: *const Target, options: paint.Options, dpi: ?f32) Error!void {
+pub fn write(gpa: Allocator, w: *Writer, target: *const Target, options: paint.Options, dpi: ?f32, apart: bool) Error!void {
     try open(w, target, options, dpi);
-    try writePart(gpa, w, target, options, .{});
+    try writePart(gpa, w, target, options, .{ .apart = apart });
     try close(w);
 }
 
@@ -135,7 +141,9 @@ pub fn writePart(gpa: Allocator, w: *Writer, target: *const Target, options: pai
     defer arena_state.deinit();
     var painter: Painter = try .of(gpa, arena_state.allocator(), w, target, options, part);
     if (part.behind) try painter.behind();
-    if (part.bodies and painter.span != null) try painter.bodies();
+    if (!part.bodies or painter.span == null) return;
+    const named = if (target.parts) |*parts| parts.list.len > 0 else false;
+    if (part.apart and named) try painter.apart() else try painter.bodies();
 }
 
 /// Glass that is more opaque where it turns away from the viewer.
@@ -193,8 +201,69 @@ pub fn writeRim(gpa: Allocator, w: *Writer, target: *const Target, options: pain
 
 /// Writes `rgba`, a picture `width` squares wide, each of `cell` pixels, into an SVG that is open: the squares of each colour as one
 /// path, those next to each other joined into rectangles. What has the
-/// colour `ground` is left out.
-pub fn writePixels(gpa: Allocator, w: *Writer, rgba: []const u8, width: usize, cell: u32, ground: ?Rgb) Error!void {
+/// colour `ground` is left out. Where `parts` are given there is a group for
+/// each, of a square's.
+pub fn writePixels(gpa: Allocator, w: *Writer, rgba: []const u8, width: usize, cell: u32, ground: ?Rgb, parts: ?PixelParts) Error!void {
+    try w.print("<g id=\"pixels\" shape-rendering=\"crispEdges\" transform=\"scale({d})\">\n", .{cell});
+    if (parts) |given| {
+        const alone = try gpa.alloc(u8, rgba.len);
+        defer gpa.free(alone);
+        for (0..given.names.len + 1) |k| {
+            var any = false;
+            for (given.of, 0..) |part, i| {
+                const is = part == k and rgba[4 * i + 3] > 0;
+                alone[4 * i ..][0..4].* = if (is) rgba[4 * i ..][0..4].* else @splat(0);
+                any = any or is;
+            }
+            if (!any) continue;
+            const name = if (k > 0) given.names[k - 1] else rest;
+            try w.print("<g id=\"{s}\">\n<title>", .{name.id});
+            try overlay.writeEscaped(w, name.title);
+            try w.writeAll("</title>\n");
+            try writeRuns(gpa, w, alone, width, ground);
+            try w.writeAll("</g>\n");
+        }
+    } else try writeRuns(gpa, w, rgba, width, ground);
+    try w.writeAll("</g>\n");
+}
+
+/// The part each square of a picture in pixels is of, 0 for none.
+pub const PixelParts = struct {
+    names: []const raster.Parts.Name,
+    of: []const u16,
+
+    /// Those of `target`, whose squares are `side` samples wide: the part
+    /// that has most of each, and beside the bodies, where their ink runs,
+    /// that of a square next to it.
+    pub fn find(arena: Allocator, target: *const Target, side: usize, width: usize, height: usize) Allocator.Error!PixelParts {
+        const parts = &target.parts.?;
+        const direct = try arena.alloc(u16, width * height);
+        const counts = try arena.alloc(u32, parts.list.len + 1);
+        for (direct, 0..) |*part, i| {
+            @memset(counts, 0);
+            part.* = 0;
+            for (i / width * side..@min((i / width + 1) * side, target.height)) |y| {
+                for (i % width * side..@min((i % width + 1) * side, target.width)) |x| counts[parts.of[y * target.width + x]] += 1;
+            }
+            for (counts[1..], 1..) |count, k| {
+                if (count > 0 and (part.* == 0 or count > counts[part.*])) part.* = @intCast(k);
+            }
+        }
+        const of = try arena.dupe(u16, direct);
+        for (of, 0..) |*part, i| {
+            if (part.* != 0) continue;
+            part.* = for (plot.beside(@intCast(i), width, height)) |near| {
+                if (direct[near orelse continue] != 0) break direct[near.?];
+            } else 0;
+        }
+        return .{ .names = parts.list, .of = of };
+    }
+};
+
+/// What is drawn and has no name of its own.
+const rest: raster.Parts.Name = .{ .id = "rest", .title = "The rest" };
+
+fn writeRuns(gpa: Allocator, w: *Writer, rgba: []const u8, width: usize, ground: ?Rgb) Error!void {
     const height = rgba.len / 4 / width;
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
@@ -231,13 +300,11 @@ pub fn writePixels(gpa: Allocator, w: *Writer, rgba: []const u8, width: usize, c
         std.mem.swap([]?Run, &above, &now);
     }
     for (above) |ended| if (ended) |run| try put(arena, &paths, run, height);
-    try w.print("<g id=\"pixels\" shape-rendering=\"crispEdges\" transform=\"scale({d})\">\n", .{cell});
     for (paths.keys(), paths.values()) |color, *path| {
         try w.print("<path fill=\"{f}\"", .{hex(color[0..3].*)});
         if (color[3] < 255) try w.print(" fill-opacity=\"{d:.3}\"", .{@as(f32, @floatFromInt(color[3])) / 255});
         try w.print(" d=\"{s}\"/>\n", .{path.written()});
     }
-    try w.writeAll("</g>\n");
 }
 
 const black: Rgb = .{ 0, 0, 0 };
@@ -261,6 +328,9 @@ const Painter = struct {
     contact: paint.Contact = undefined,
     ink: []f32 = &.{},
     ink_source: []u32 = &.{},
+    /// The part whose stroke a sample lies under, for the looks of strokes
+    /// written apart.
+    ink_part: []u16 = &.{},
     /// For each sample the one it takes after (`uncovered`).
     seen: []const u32 = &.{},
     /// Whether no ink runs around the bodies, under which the edges of the
@@ -269,8 +339,20 @@ const Painter = struct {
     bare: bool = false,
     /// What a look of lines and flat shapes is made of.
     plan: ?plot.Plan = null,
-    /// The light of the ink at each sample, where it glows.
+    /// The dots of `comic`.
+    screen: ?paint.Screen = null,
+    /// The light of the ink at each sample, where it glows, and how strong
+    /// it is in the mean on the ink itself, as a share of the ink's colour.
     shine: [3][]const f32 = .{ &.{}, &.{}, &.{} },
+    own_light: f32 = 0,
+    /// The whole picture, where `target` is cut out of it around one part
+    /// (`only`), and where in it that starts, in samples.
+    whole: *const Target,
+    from: [2]usize = .{ 0, 0 },
+    /// The one part painted, and the samples its shapes cover: all of it
+    /// that is seen, and some of what lies under the parts painted later.
+    only: ?u16 = null,
+    within: []const bool = &.{},
 
     fn of(gpa: Allocator, arena: Allocator, w: *Writer, target: *const Target, options: paint.Options, part: Part) Allocator.Error!Painter {
         const look: style.Look = if (options.look == .auto) .toon else options.look;
@@ -279,6 +361,7 @@ const Painter = struct {
             .arena = arena,
             .w = w,
             .target = target,
+            .whole = target,
             .options = options,
             .part = part,
             .look = look,
@@ -297,9 +380,19 @@ const Painter = struct {
         if (plot.strokes(look) or look == .papercut) {
             self.plan = try .of(arena, target, options);
             const width = paint.inkWidth(target, options);
+            const parts: ?[]u16 = if (part.apart) try arena.alloc(u16, target.id.len) else null;
+            if (parts) |of_ink| {
+                self.ink_part = try arena.alloc(u16, target.id.len);
+                @memset(of_ink, 0);
+                @memset(self.ink_part, 0);
+            }
             for ([_]plot.Kind{ .fold, .outline }) |kind| {
-                const lines = try plot.cover(arena, self.plan.?.strokes, kind, target.width, target.height, width * plot.Pen.of(look, kind).width);
-                for (self.ink, lines) |*amount, line| amount.* = @max(amount.*, line);
+                const lines = try plot.cover(arena, self.plan.?.strokes, kind, target.width, target.height, width * plot.Pen.of(look, kind).width, parts);
+                for (self.ink, lines, 0..) |*amount, line, i| {
+                    if (line <= amount.*) continue;
+                    amount.* = line;
+                    if (parts) |of_ink| self.ink_part[i] = of_ink[i];
+                }
             }
             // The sheets of paper have edges of their own.
             if (look == .papercut) return self;
@@ -313,6 +406,7 @@ const Painter = struct {
             self.seen = try self.uncovered(arena, none, @intFromFloat(@ceil(5 * 2 * lap * self.ss)));
         } else self.seen = try self.uncovered(arena, self.ink, std.math.maxInt(u32));
         if (paint.glows(look) and options.glow > 0) try self.shineOf();
+        if (look == .comic) self.screen = try .of(arena, target, &self.contact, options);
         return self;
     }
 
@@ -320,8 +414,22 @@ const Painter = struct {
         return self.target.id[i] != raster.background;
     }
 
+    /// Whether the shapes cover sample `i`, which takes after `near`. Those
+    /// that are cut to the bodies at last run on past them.
+    fn covers(self: *const Painter, i: usize, near: usize) bool {
+        const only = self.only orelse return self.drawn(near);
+        if (self.bare) return self.drawn(near) and self.target.parts.?.of[near] == only;
+        return self.within[i];
+    }
+
     fn spot(self: *const Painter, i: usize) [2]f32 {
-        return .{ @floatFromInt(i % self.target.width), @floatFromInt(i / self.target.width) };
+        return .{ @floatFromInt(self.from[0] + i % self.target.width), @floatFromInt(self.from[1] + i / self.target.width) };
+    }
+
+    /// Where in the picture the corner of a field lies that starts at
+    /// (`x`, `y`) of the target.
+    fn corner(self: *const Painter, x: f32, y: f32) trace.Point {
+        return .{ @as(f32, @floatFromInt(self.from[0])) + x, @as(f32, @floatFromInt(self.from[1])) + y };
     }
 
     fn begin(self: *Painter, name: []const u8) Writer.Error!void {
@@ -437,7 +545,7 @@ const Painter = struct {
 
     /// The size of the picture in pixels.
     fn size(self: *const Painter) [2]f32 {
-        return .{ @as(f32, @floatFromInt(self.target.width)) / self.ss, @as(f32, @floatFromInt(self.target.height)) / self.ss };
+        return .{ @as(f32, @floatFromInt(self.whole.width)) / self.ss, @as(f32, @floatFromInt(self.whole.height)) / self.ss };
     }
 
     /// How bright the three tones of the look leave a colour, or how much of
@@ -529,17 +637,198 @@ const Painter = struct {
     /// The bodies: all that is drawn over the background.
     fn bodies(self: *Painter) Error!void {
         if (self.look == .line) return self.strokes();
-        if (self.look == .papercut) return self.sheets();
+        if (self.look == .papercut) return self.sheets(&.{}, &.{});
         if (!self.bare) return self.layers();
         const mask = try self.arena.alloc(f32, self.target.id.len);
-        for (mask, 0..) |*value, i| value.* = if (self.drawn(i)) 1 else 0;
+        for (mask, 0..) |*value, i| value.* = if (if (self.only != null) self.within[i] else self.drawn(i)) 1 else 0;
         const padded = try self.pad(self.arena, mask, 2);
         var path: Writer.Allocating = .init(self.gpa);
         defer path.deinit();
-        try self.outline(self.arena, &path.writer, padded.field, padded.width, padded.height, 0.5, .{ -ring, -ring }, .edge);
+        try self.outline(self.arena, &path.writer, padded.field, padded.width, padded.height, 0.5, self.corner(-ring, -ring), .edge);
         try self.w.print("<clipPath id=\"{s}bodies\"><path d=\"{s}\"/></clipPath>\n<g clip-path=\"url(#{s}bodies)\">\n", .{ self.part.prefix, path.written(), self.part.prefix });
         try self.layers();
         try self.end();
+    }
+
+    /// The bodies, a group for each part, from the farthest to the nearest.
+    /// Each sample is of one part: ink of that it outlines, and all else of
+    /// that seen there. A part's shapes are its own samples, and run on for
+    /// `lap` under those of the parts written after it, as the shapes of one
+    /// layer do. Light and grain, which lie on all, come after the parts, and
+    /// ink that shines after its light.
+    fn apart(self: *Painter) Error!void {
+        const arena = self.arena;
+        const target = self.target;
+        const parts = &target.parts.?;
+        const cut = self.look == .papercut;
+        const owner = try arena.alloc(u16, target.id.len);
+        if (cut) {
+            // The sheets reach a little past what is drawn.
+            const none = try arena.alloc(f32, owner.len);
+            for (none, 0..) |*value, i| value.* = if (self.drawn(i)) 0 else 1;
+            for (owner, try self.uncovered(arena, none, std.math.maxInt(u32))) |*of_sample, near| of_sample.* = parts.of[near];
+        } else for (owner, 0..) |*of_sample, i| of_sample.* = if (self.ink[i] > 0.5) self.inkPart(i) else parts.of[i];
+
+        const found = try self.partsOf(owner);
+        if (cut) return self.sheets(found, owner);
+        // The place of each part in the order they are written.
+        const place = try arena.alloc(u16, parts.list.len + 1);
+        @memset(place, 0);
+        for (found, 1..) |one, k| place[one.part] = @intCast(k);
+
+        const glowing = paint.glows(self.look);
+        for ([2]bool{ false, true }) |lit| {
+            if (lit and !glowing) break;
+            if (lit) try self.glow(try arena.alloc(f32, owner.len), try arena.alloc(Rgb, owner.len));
+            for (found) |one| {
+                var scratch: std.heap.ArenaAllocator = .init(self.gpa);
+                defer scratch.deinit();
+                const inner = scratch.allocator();
+                var alone = try self.cutOut(inner, one, owner, place);
+                const name = if (one.part > 0) parts.list[one.part - 1] else rest;
+                alone.part.prefix = try std.fmt.allocPrint(inner, "{s}{s}-", .{ self.part.prefix, name.id });
+                if (lit) {
+                    try alone.litInk(try inner.alloc(Rgb, alone.ink.len), try inner.alloc(bool, alone.ink.len));
+                    continue;
+                }
+                try self.w.print("<g id=\"{s}{s}\">\n<title>", .{ self.part.prefix, name.id });
+                try overlay.writeEscaped(self.w, name.title);
+                try self.w.writeAll("</title>\n");
+                try alone.bodies();
+                try self.end();
+            }
+        }
+        if (self.look == .chalk) try self.grain(try arena.alloc(f32, owner.len));
+    }
+
+    /// Whose the ink of a sample is.
+    fn inkPart(self: *const Painter, i: usize) u16 {
+        return if (self.ink_part.len > 0) self.ink_part[i] else self.target.parts.?.of[self.ink_source[i]];
+    }
+
+    /// A part that is seen, and the box around its samples.
+    const Seen = struct {
+        part: u16,
+        min: [2]usize,
+        max: [2]usize,
+        depth: f64 = 0,
+        count: usize = 0,
+    };
+
+    /// The parts that are seen, from the farthest in the mean.
+    fn partsOf(self: *Painter, owner: []const u16) Allocator.Error![]Seen {
+        const w = self.target.width;
+        const all = try self.arena.alloc(Seen, self.target.parts.?.list.len + 1);
+        for (all, 0..) |*one, k| one.* = .{ .part = @intCast(k), .min = @splat(std.math.maxInt(usize)), .max = @splat(0) };
+        for (owner, 0..) |part, i| {
+            const inked = self.ink[i] > 0;
+            if (!self.drawn(i) and !inked) continue;
+            // Where the ink fades out it is of a part and the sample may be
+            // of another.
+            for ([2]u16{ part, if (inked) self.inkPart(i) else part }) |k| {
+                const one = &all[k];
+                for (&one.min, &one.max, [2]usize{ i % w, i / w }) |*lo, *hi, at| {
+                    lo.* = @min(lo.*, at);
+                    hi.* = @max(hi.*, at);
+                }
+            }
+            if (!self.drawn(i)) continue;
+            all[part].depth += self.target.depth[i];
+            all[part].count += 1;
+        }
+        var found: std.ArrayList(Seen) = .empty;
+        for (all) |*one| {
+            if (one.count == 0) continue;
+            one.depth /= @floatFromInt(one.count);
+            try found.append(self.arena, one.*);
+        }
+        std.mem.sort(Seen, found.items, {}, struct {
+            fn farther(_: void, a: Seen, b: Seen) bool {
+                return if (a.depth != b.depth) a.depth < b.depth else a.part < b.part;
+            }
+        }.farther);
+        return found.items;
+    }
+
+    /// This painter for one part alone, on the piece of the picture around
+    /// it.
+    fn cutOut(self: *const Painter, arena: Allocator, one: Seen, owner: []const u16, place: []const u16) Allocator.Error!Painter {
+        const target = self.target;
+        const under: usize = @intFromFloat(@ceil(lap * self.ss));
+        // Room for what runs on past the part, in whole pixels.
+        const margin = 6 * under + ring;
+        const box: Box = .around(target, one, margin, self.options.supersample);
+
+        const piece = try arena.create(Target);
+        piece.* = target.*;
+        piece.width = box.size[0];
+        piece.height = box.size[1];
+        piece.depth = try box.cut(f32, arena, target.depth);
+        piece.normal = try box.cut(@TypeOf(target.normal[0]), arena, target.normal);
+        piece.albedo = try box.cut(Rgb, arena, target.albedo);
+        piece.id = try box.cut(u32, arena, target.id);
+        if (target.tags.len > 0) piece.tags = try box.cut(u8, arena, target.tags);
+        const parted = try box.cut(u16, arena, target.parts.?.of);
+        piece.parts.?.of = parted;
+
+        var out = self.*;
+        out.arena = arena;
+        out.target = piece;
+        out.from = box.from;
+        out.only = one.part;
+        out.contact.small = try box.cut(f32, arena, self.contact.small);
+        out.contact.large = try box.cut(f32, arena, self.contact.large);
+        if (self.shine[0].len > 0) for (&out.shine, self.shine) |*channel, given| {
+            channel.* = try box.cut(f32, arena, given);
+        };
+        if (self.screen) |*screen| {
+            out.screen.?.target = piece;
+            out.screen.?.tones = try box.cut(f32, arena, screen.tones);
+            out.screen.?.from = box.from;
+        }
+        if (self.plan) |*plan| if (plan.panes) |*panes| {
+            out.plan.?.panes.?.labels = try box.cut(u32, arena, panes.labels);
+        };
+
+        // Its samples, those painted by others later, and among them its own
+        // colour, the nearest to every sample.
+        const n = parted.len;
+        const mine = try box.cut(u16, arena, owner);
+        const seen = try box.cut(u32, arena, self.seen);
+        out.ink = try box.cut(f32, arena, self.ink);
+        out.ink_source = try box.cut(u32, arena, self.ink_source);
+        const later = try arena.alloc(bool, n);
+        const ink_later = try arena.alloc(bool, n);
+        const within = try arena.alloc(bool, n);
+        const inked = try arena.alloc(bool, n);
+        const away = try arena.alloc(f32, n);
+        const own = place[one.part];
+        var plain: usize = 0;
+        for (0..n) |i| {
+            const at = box.back(i);
+            const near = seen[i];
+            // The shapes of what lies under ink meet in its middle.
+            within[i] = mine[i] == one.part and self.drawn(near) and target.parts.?.of[near] == one.part;
+            later[i] = place[mine[i]] > own and (piece.id[i] != raster.background or out.ink[i] > 0.5);
+            const by = if (out.ink[i] > 0) self.inkPart(at) else 0;
+            inked[i] = out.ink[i] > 0 and by == one.part;
+            ink_later[i] = out.ink[i] > 0 and place[by] > own;
+            away[i] = if (piece.id[i] != raster.background and parted[i] == one.part and out.ink[i] <= 0.5) 0 else 1;
+            if (away[i] == 0) plain += 1;
+        }
+        // A part that is all under ink shows only there.
+        if (plain == 0) for (away, piece.id, parted) |*value, id, part| {
+            value.* = if (id != raster.background and part == one.part) 0 else 1;
+        };
+        try growInto(arena, within, later, null, piece.width, piece.height, under);
+        try growInto(arena, inked, ink_later, out.ink_source, piece.width, piece.height, under);
+        for (out.ink, out.ink_source, inked) |*amount, *source, is| {
+            if (!is) amount.* = 0;
+            source.* = if (is) box.into(source.*) else 0;
+        }
+        out.within = within;
+        out.seen = try out.uncovered(arena, away, if (self.bare) @intFromFloat(@ceil(5 * 2 * lap * self.ss)) else std.math.maxInt(u32));
+        return out;
     }
 
     fn layers(self: *Painter) Error!void {
@@ -551,8 +840,8 @@ const Painter = struct {
         const present = try self.arena.alloc(bool, n);
 
         if (self.plan) |*plan| {
-            for (colors, present, self.seen) |*rgb, *is, i| {
-                is.* = self.drawn(i);
+            for (colors, present, self.seen, 0..) |*rgb, *is, i, k| {
+                is.* = self.covers(k, i);
                 rgb.* = if (is.*) bytes(plan.color(target, i).?) else black;
             }
             try self.begin(if (self.look == .stained) "panes" else "fill");
@@ -561,7 +850,7 @@ const Painter = struct {
             return self.strokes();
         }
         for (colors, present, self.seen, 0..) |*rgb, *is, i, k| {
-            is.* = self.drawn(i);
+            is.* = self.covers(k, i);
             // Neighbours mostly have one colour.
             rgb.* = if (!is.*) black else if (k > 0 and present[k - 1] and std.mem.eql(u8, &target.albedo[i], &target.albedo[self.seen[k - 1]])) colors[k - 1] else bytes(self.fillOf(target.albedo[i]));
         }
@@ -579,9 +868,14 @@ const Painter = struct {
         if (!glowing) try self.inkLayer(colors, present);
         const fog = paint.fogShare(options);
         if (fog > 0) {
-            for (field, self.seen, 0..) |*value, near, i| value.* = fog * self.fogAt(if (self.bare) near else i);
+            for (field, self.seen, 0..) |*value, near, i| {
+                const under = if (self.bare) near else i;
+                value.* = if (self.only == null or self.covers(i, near) or self.ink[i] > 0) fog * self.fogAt(under) else 0;
+            }
             try self.steps("fog", bytes(self.paints.far), field, 6, 1);
         }
+        // Light falls on all parts, and so does the grain (`apart`).
+        if (self.only != null) return;
         if (glowing) {
             try self.glow(field, colors);
             try self.litInk(colors, present);
@@ -603,8 +897,8 @@ const Painter = struct {
                 const opacity = if (level[step + 1] > 0) 1 - level[step] / level[step + 1] else 0;
                 if (opacity <= 0.002) continue;
                 const edge = tones.?.at[step];
-                for (field, self.seen) |*value, i| {
-                    value.* = if (self.drawn(i)) 1 - paint.smoothstep(edge[0], edge[1], paint.dot(target.normal[i], paint.light)) else 0;
+                for (field, self.seen, 0..) |*value, i, k| {
+                    value.* = if (self.covers(k, i)) 1 - paint.smoothstep(edge[0], edge[1], paint.dot(target.normal[i], paint.light)) else 0;
                 }
                 try self.region(under, opacity, field);
             }
@@ -615,8 +909,8 @@ const Painter = struct {
             }
         } else if (pure) return self.dots() else try self.begin("shade");
         const share = paint.contactShare(options);
-        for (field, self.seen) |*value, i| {
-            if (!self.drawn(i)) {
+        for (field, self.seen, 0..) |*value, i, k| {
+            if (!self.covers(k, i)) {
                 value.* = 0;
                 continue;
             }
@@ -638,17 +932,17 @@ const Painter = struct {
         if (strength <= 0) return;
         switch (self.look) {
             .soft => {
-                for (field, self.seen) |*value, i| {
-                    value.* = if (self.drawn(i)) @min(strength * paint.softHighlight(paint.dot(target.normal[i], paint.half_vector)), 1) else 0;
+                for (field, self.seen, 0..) |*value, i, k| {
+                    value.* = if (self.covers(k, i)) @min(strength * paint.softHighlight(paint.dot(target.normal[i], paint.half_vector)), 1) else 0;
                 }
                 try self.steps("gloss", white, field, 8, 1);
             },
             // The rim of a hologram, in a light shade of each colour.
             .cyber => {
-                for (field, colors, self.seen) |*value, *rgb, i| {
+                for (field, colors, self.seen, 0..) |*value, *rgb, i, k| {
                     value.* = 0;
                     rgb.* = black;
-                    if (!self.drawn(i)) continue;
+                    if (!self.covers(k, i)) continue;
                     value.* = @min(strength * paint.cyber_rim_light * paint.cyberRim(target.normal[i][2]), 1);
                     rgb.* = bytes(paint.cyberRimColor(self.paints.base(target.albedo[i])));
                 }
@@ -658,8 +952,8 @@ const Painter = struct {
                 const tones = paint.Tones.of(self.look) orelse return;
                 const opacity = @min(tones.gloss * strength, 1);
                 if (opacity <= 0 or (self.look == .comic and self.options.dots_pure)) return;
-                for (field, self.seen) |*value, i| {
-                    value.* = if (self.drawn(i)) paint.smoothstep(tones.gloss_at[0], tones.gloss_at[1], paint.dot(target.normal[i], paint.half_vector)) else 0;
+                for (field, self.seen, 0..) |*value, i, k| {
+                    value.* = if (self.covers(k, i)) paint.smoothstep(tones.gloss_at[0], tones.gloss_at[1], paint.dot(target.normal[i], paint.half_vector)) else 0;
                 }
                 try self.begin("gloss");
                 try self.region(white, opacity, field);
@@ -674,8 +968,7 @@ const Painter = struct {
     fn dots(self: *Painter) Error!void {
         const target = self.target;
         const options = self.options;
-        var screen: paint.Screen = try .of(self.gpa, target, &self.contact, options);
-        defer screen.deinit(self.gpa);
+        const screen = self.screen.?;
         const level = self.levels(paint.Tones.of(.comic).?);
         const dot_level = darkened(paint.comic_dot_lit, options.contrast);
         const own: ?[3]f32 = if (options.dot_color) |given| floats(given) else if (options.dots_pure) self.paints.plain_ink else null;
@@ -685,12 +978,12 @@ const Painter = struct {
         var scratch: std.heap.ArenaAllocator = .init(self.gpa);
         defer scratch.deinit();
 
-        const width: f32 = @floatFromInt(target.width);
-        const height: f32 = @floatFromInt(target.height);
+        const left, const top = self.corner(0, 0);
+        const right, const bottom = self.corner(@floatFromInt(target.width), @floatFromInt(target.height));
         var low: [2]f32 = .{ std.math.inf(f32), std.math.inf(f32) };
         var high: [2]f32 = .{ -std.math.inf(f32), -std.math.inf(f32) };
-        for ([4][2]f32{ .{ 0, 0 }, .{ width, 0 }, .{ 0, height }, .{ width, height } }) |corner| {
-            for (screen.onto(corner[0], corner[1]), &low, &high) |k, *lo, *hi| {
+        for ([4][2]f32{ .{ left, top }, .{ right, top }, .{ left, bottom }, .{ right, bottom } }) |at| {
+            for (screen.onto(at[0], at[1]), &low, &high) |k, *lo, *hi| {
                 lo.* = @min(lo.*, k);
                 hi.* = @max(hi.*, k);
             }
@@ -704,12 +997,12 @@ const Painter = struct {
                 const v = (row + 0.5) * cell;
                 const x = u * screen.cos + v * screen.sin;
                 const y = u * screen.sin - v * screen.cos;
-                if (x < -cell or y < -cell or x > width + cell or y > height + cell) continue;
+                if (x < left - cell or y < top - cell or x > right + cell or y > bottom + cell) continue;
                 const middle = screen.under(u, v);
                 if (middle) |here| {
                     const r = screen.radius(u, v, here);
                     if (r <= 0) continue;
-                    if (self.whole(x, y, r + 1)) {
+                    if (self.clear(x, y, r + 1)) {
                         const shaded = paint.dot(target.normal[here], paint.light) < mean(paint.Tones.of(.comic).?.at[0]);
                         const k = 1 / self.ss;
                         // From the middles of samples to their corners.
@@ -737,14 +1030,16 @@ const Painter = struct {
 
     /// Whether a circle of `r` samples about a point is all on what is drawn
     /// or past the picture's edge.
-    fn whole(self: *const Painter, x: f32, y: f32, r: f32) bool {
+    fn clear(self: *const Painter, x: f32, y: f32, r: f32) bool {
         const around = 16;
+        const left, const top = self.corner(0, 0);
         for (0..around) |k| {
             const angle = std.math.tau * @as(f32, @floatFromInt(k)) / around;
-            const px = @round(x + r * @cos(angle));
-            const py = @round(y + r * @sin(angle));
+            const px = @round(x + r * @cos(angle)) - left;
+            const py = @round(y + r * @sin(angle)) - top;
             if (px < 0 or py < 0 or px >= @as(f32, @floatFromInt(self.target.width)) or py >= @as(f32, @floatFromInt(self.target.height))) continue;
-            if (!self.drawn(@as(usize, @intFromFloat(py)) * self.target.width + @as(usize, @intFromFloat(px)))) return false;
+            const i = @as(usize, @intFromFloat(py)) * self.target.width + @as(usize, @intFromFloat(px));
+            if (!self.covers(i, i)) return false;
         }
         return true;
     }
@@ -763,9 +1058,11 @@ const Painter = struct {
             value.* = 0;
             const x = from[0] + @as(i64, @intCast(k % side));
             const y = from[1] + @as(i64, @intCast(k / side));
-            if (x < 0 or y < 0 or x >= target.width or y >= target.height) continue;
-            const i = @as(usize, @intCast(y)) * target.width + @as(usize, @intCast(x));
-            if (!self.drawn(i)) continue;
+            const across = x - @as(i64, @intCast(self.from[0]));
+            const down = y - @as(i64, @intCast(self.from[1]));
+            if (across < 0 or down < 0 or across >= target.width or down >= target.height) continue;
+            const i = @as(usize, @intCast(down)) * target.width + @as(usize, @intCast(across));
+            if (!self.covers(i, i)) continue;
             const r = screen.radius(on[0], on[1], i);
             const away = std.math.hypot(@as(f32, @floatFromInt(x)) - centre[0], @as(f32, @floatFromInt(y)) - centre[1]);
             if (r <= 0 or away > r + 0.5) continue;
@@ -780,12 +1077,12 @@ const Painter = struct {
     /// The lines of a look made of them: a group for each kind, which has
     /// their colour and width, and in it a stroke for each line.
     fn strokes(self: *Painter) Error!void {
-        const width = paint.inkWidth(self.target, self.options) / self.ss;
+        const width = paint.inkWidth(self.whole, self.options) / self.ss;
         for (plot.Kind.drawn) |kind| {
             const pen: plot.Pen = .of(self.look, kind);
             var any = false;
             for (self.plan.?.strokes) |stroke| {
-                if (stroke.kind != kind) continue;
+                if (stroke.kind != kind or (self.only != null and stroke.part != self.only.?)) continue;
                 if (!any) {
                     any = true;
                     const name = if (self.look != .stained) @tagName(kind) else if (kind == .outline) "lead" else "crease";
@@ -802,8 +1099,10 @@ const Painter = struct {
     }
 
     /// The sheets of `papercut`, from the farthest: a group for each, with
-    /// its shadow and then its paper, whole under the sheets over it.
-    fn sheets(self: *Painter) Error!void {
+    /// its shadow and then its paper, whole under the sheets over it; the
+    /// paper in a group for each of `found`, the parts, where these are given
+    /// and the `owner` of each sample.
+    fn sheets(self: *Painter, found: []const Seen, owner: []const u16) Error!void {
         const target = self.target;
         const plan = &self.plan.?;
         const stack = &plan.sheets.?;
@@ -823,21 +1122,64 @@ const Painter = struct {
                 try self.end();
             }
             for (colors, present, target.albedo) |*rgb, is, albedo| rgb.* = if (is) bytes(plan.levelColor(albedo, @intCast(k))) else black;
-            try self.colored(colors, present, mask, most_fills, 1);
+            if (found.len == 0) try self.colored(colors, present, mask, most_fills, 1);
+            for (found, 0..) |one, nth| try self.sheetOf(one, found[nth + 1 ..], owner, colors, mask, k);
             try self.end();
         }
+    }
+
+    /// What sheet `k` has of one part, where `mask` is over a half; it runs
+    /// on under the parts of `after`.
+    fn sheetOf(self: *Painter, one: Seen, after: []const Seen, owner: []const u16, colors: []const Rgb, mask: []const f32, k: usize) Error!void {
+        var scratch: std.heap.ArenaAllocator = .init(self.gpa);
+        defer scratch.deinit();
+        const arena = scratch.allocator();
+        const target = self.target;
+        const under: usize = @intFromFloat(@ceil(lap * self.ss));
+        // The sheets reach a little past the samples of a part.
+        const margin = 8 * under + ring;
+        const box: Box = .around(target, one, margin, 1);
+        const mine = try box.cut(u16, arena, owner);
+        const field = try box.cut(f32, arena, mask);
+        const present = try arena.alloc(bool, mine.len);
+        const later = try arena.alloc(bool, mine.len);
+        var any = false;
+        for (present, later, mine, field) |*is, *covered, part, there| {
+            is.* = there >= 0.5 and part == one.part;
+            any = any or is.*;
+            covered.* = there >= 0.5 and for (after) |other| {
+                if (other.part == part) break true;
+            } else false;
+        }
+        if (!any) return;
+        try growInto(arena, present, later, null, box.size[0], box.size[1], under);
+        for (field, present) |*value, is| {
+            // Past its edge the sheet itself says where it ends.
+            if (!is and value.* >= 0.5) value.* = 0;
+        }
+        var piece = target.*;
+        piece.width = box.size[0];
+        piece.height = box.size[1];
+        var alone = self.*;
+        alone.target = &piece;
+        alone.from = box.from;
+        const name = if (one.part > 0) target.parts.?.list[one.part - 1] else rest;
+        try self.w.print("<g id=\"{s}sheet-{d}-{s}\">\n", .{ self.part.prefix, k + 1, name.id });
+        try alone.colored(try box.cut(Rgb, arena, colors), present, field, most_fills, 1);
+        try self.end();
     }
 
     /// The lines of `hatch`, in the colour each has on the body it is on.
     fn hatching(self: *Painter, field: []f32, colors: []Rgb, present: []bool) Error!void {
         const target = self.target;
-        var engraving: paint.Engraving = try .of(self.gpa, target, self.options);
+        var engraving: paint.Engraving = try .of(self.gpa, self.whole, self.options);
         defer engraving.deinit(self.gpa);
+        engraving.target = target;
         for (field, colors, present, self.seen, 0..) |*value, *rgb, *is, i, own| {
             value.* = 0;
             rgb.* = black;
             is.* = false;
-            if (!self.drawn(i)) continue;
+            if (!self.covers(own, i)) continue;
             const lambert = paint.dot(target.normal[i], paint.light);
             const occlusion = self.options.occlusion * self.contact.at(self.tune, i, target.depth[i]);
             const dark = engraving.shade(lambert, occlusion, self.fogAt(i));
@@ -862,7 +1204,9 @@ const Painter = struct {
     /// smooth enlarged, and scraps too small for a line are left out.
     fn burined(self: *Painter, field: []f32, colors: []Rgb, present: []bool) Error!void {
         const target = self.target;
-        const burin: plot.Burin = .of(target, self.options);
+        var burin: plot.Burin = .of(self.whole, self.options);
+        burin.target = target;
+        burin.least = 0.3 * self.ss;
         var scratch: std.heap.ArenaAllocator = .init(self.gpa);
         defer scratch.deinit();
         const arena = scratch.allocator();
@@ -879,7 +1223,7 @@ const Painter = struct {
         const labels = try arena.alloc(u16, field.len);
         for (field, colors, present, labels, 0..) |*value, *rgb, *is, *label, i| {
             const x, const y = self.spot(i);
-            value.* = if (self.drawn(i)) std.math.clamp(burin.inside(i, x, y, normal[i], dark[i]) + 0.5, 0, 1) else 0;
+            value.* = if (self.drawn(i) and self.covers(i, i)) std.math.clamp(burin.inside(i, x, y, normal[i], dark[i]) + 0.5, 0, 1) else 0;
             is.* = value.* > 0;
             rgb.* = if (is.*) bytes(self.paints.line(target.albedo[i])) else black;
             label.* = @intFromBool(is.*);
@@ -929,6 +1273,15 @@ const Painter = struct {
             }
             self.shine[k] = try paint.blur(self.arena, raw, target.width, target.height, radius);
         }
+        // The light is taken to be as strong everywhere on the ink as it is
+        // in the mean, so that a line has one colour.
+        var sum: [2]f64 = .{ 0, 0 };
+        for (self.ink, self.shine[1], self.ink_source) |full, there, source| {
+            if (full <= 0.5) continue;
+            sum[0] += there;
+            sum[1] += self.paints.inkBefore(target.albedo[source])[1];
+        }
+        if (sum[1] > 0) self.own_light = @floatCast(sum[0] / sum[1]);
     }
 
     /// The light of the ink over what is around it, which adds to a colour:
@@ -948,18 +1301,7 @@ const Painter = struct {
     /// its left and the red on its right, under the line itself.
     fn litInk(self: *Painter, colors: []Rgb, present: []bool) Error!void {
         if (self.bare) return;
-        // The light is taken to be as strong everywhere on the ink as it is
-        // in the mean, so that a line has one colour.
-        var light: f32 = 0;
-        if (self.shine[0].len > 0) {
-            var sum: [2]f64 = .{ 0, 0 };
-            for (self.ink, self.shine[1], self.ink_source) |full, there, source| {
-                if (full <= 0.5) continue;
-                sum[0] += there;
-                sum[1] += self.paints.inkBefore(self.target.albedo[source])[1];
-            }
-            if (sum[1] > 0) light = @floatCast(sum[0] / sum[1]);
-        }
+        const light = self.own_light;
         for (colors, present, self.ink, 0..) |*rgb, *is, full, i| {
             is.* = full > 0;
             rgb.* = black;
@@ -982,7 +1324,7 @@ const Painter = struct {
         const w = self.target.width;
         const palette, const labels = try ranked(self.arena, colors, present, most_inks);
         try self.settle(self.arena, labels, w, self.target.height, palette.len, true);
-        const pixels = paint.fringeShift(w / self.options.supersample);
+        const pixels = paint.fringeShift(self.whole.width / self.options.supersample);
         const shift = pixels * self.options.supersample;
         // What is beside a line has some of its light.
         const beside = try self.arena.alloc(Rgb, palette.len);
@@ -1026,17 +1368,18 @@ const Painter = struct {
         try self.w.print("<path fill=\"#000\" fill-opacity=\"{d}\" d=\"", .{paint.scan_dim});
         var y = scan_from * period;
         while (y < height) : (y += period) {
-            const row = @min(@as(usize, @intFromFloat((y + 0.5 * scan_high * period) * self.ss)), target.height - 1);
+            const row = @min(@as(usize, @intFromFloat((y + 0.5 * scan_high * period) * self.ss)), self.whole.height - 1) -% self.from[1];
+            if (row >= target.height) continue;
             var x: usize = 0;
             while (x < target.width) {
-                if (!self.drawn(row * target.width + x)) {
+                if (!self.covers(row * target.width + x, row * target.width + x)) {
                     x += 1;
                     continue;
                 }
                 const start = x;
-                while (x < target.width and self.drawn(row * target.width + x)) x += 1;
+                while (x < target.width and self.covers(row * target.width + x, row * target.width + x)) x += 1;
                 const wide = @as(f32, @floatFromInt(x - start)) / self.ss;
-                try self.w.print("M{d:.1} {d:.2}h{d:.1}v{d:.2}h-{d:.1}z", .{ @as(f32, @floatFromInt(start)) / self.ss, y, wide, scan_high * period, wide });
+                try self.w.print("M{d:.1} {d:.2}h{d:.1}v{d:.2}h-{d:.1}z", .{ @as(f32, @floatFromInt(self.from[0] + start)) / self.ss, y, wide, scan_high * period, wide });
             }
         }
         try self.w.writeAll("\"/>\n");
@@ -1068,7 +1411,7 @@ const Painter = struct {
         const padded = try self.pad(self.arena, field, 1);
         var path: Writer.Allocating = .init(self.gpa);
         defer path.deinit();
-        try self.outline(self.arena, &path.writer, padded.field, padded.width, padded.height, 0.5, .{ -ring, -ring }, .tone);
+        try self.outline(self.arena, &path.writer, padded.field, padded.width, padded.height, 0.5, self.corner(-ring, -ring), .tone);
         try w.print("<path fill=\"url(#{s}specks)\" d=\"{s}\"/>\n", .{ self.part.prefix, path.written() });
         try self.end();
     }
@@ -1174,7 +1517,7 @@ const Painter = struct {
         defer arena_state.deinit();
         var path: Writer.Allocating = .init(self.gpa);
         defer path.deinit();
-        try self.outline(arena_state.allocator(), &path.writer, padded.field, padded.width, padded.height, level, .{ -ring, -ring }, care);
+        try self.outline(arena_state.allocator(), &path.writer, padded.field, padded.width, padded.height, level, self.corner(-ring, -ring), care);
         if (path.written().len == 0) return;
         try self.w.print("<path fill=\"{f}\"", .{hex(color)});
         if (opacity < 0.9995) try self.w.print(" fill-opacity=\"{d:.3}\"", .{opacity});
@@ -1284,7 +1627,7 @@ const Painter = struct {
             try lapOver(scratch, inside, at, labels, one.label, bw, bh, under);
             for (field, inside, at) |*value, is, i| value.* = if (!is) 0 else if (amount) |given| given[i] else 1;
             if (passes > 0) trace.soften(field, try scratch.alloc(f32, field.len), bw, bh, passes);
-            const shift: trace.Point = .{ @as(f32, @floatFromInt(one.min[0])) - @as(f32, @floatFromInt(margin)), @as(f32, @floatFromInt(one.min[1])) - @as(f32, @floatFromInt(margin)) };
+            const shift = self.corner(@as(f32, @floatFromInt(one.min[0])) - @as(f32, @floatFromInt(margin)), @as(f32, @floatFromInt(one.min[1])) - @as(f32, @floatFromInt(margin)));
             try self.outline(scratch, &paths[one.label - 1].writer, field, bw, bh, 0.5, shift, care);
         }
         for (palette, paths) |rgb, *path| {
@@ -1392,6 +1735,67 @@ fn flood(arena: Allocator, stack: *std.ArrayList(u32), labels: []const u16, patc
         }
     }
     return out;
+}
+
+/// A piece of a picture of `stride` samples a row.
+const Box = struct {
+    from: [2]usize,
+    size: [2]usize,
+    stride: usize,
+
+    /// That about a part, with `margin` samples more each way, whose corner
+    /// is at a whole `step`.
+    fn around(target: *const Target, one: Painter.Seen, margin: usize, step: usize) Box {
+        var out: Box = .{ .from = undefined, .size = undefined, .stride = target.width };
+        for (&out.from, &out.size, one.min, one.max, [2]usize{ target.width, target.height }) |*from, *size, lo, hi, most| {
+            from.* = (lo -| margin) / step * step;
+            size.* = @min(hi + 1 + margin, most) - from.*;
+        }
+        return out;
+    }
+
+    fn cut(self: Box, comptime T: type, arena: Allocator, field: []const T) Allocator.Error![]T {
+        const out = try arena.alloc(T, self.size[0] * self.size[1]);
+        for (0..self.size[1]) |y| {
+            @memcpy(out[y * self.size[0] ..][0..self.size[0]], field[(self.from[1] + y) * self.stride + self.from[0] ..][0..self.size[0]]);
+        }
+        return out;
+    }
+
+    /// Where in the picture sample `i` of the piece is, and the way back; a
+    /// sample that is not in it is taken to its edge.
+    fn back(self: Box, i: usize) usize {
+        return (self.from[1] + i / self.size[0]) * self.stride + self.from[0] + i % self.size[0];
+    }
+
+    fn into(self: Box, at: usize) u32 {
+        const x = @min(at % self.stride -| self.from[0], self.size[0] - 1);
+        const y = @min(at / self.stride -| self.from[1], self.size[1] - 1);
+        return @intCast(y * self.size[0] + x);
+    }
+};
+
+/// Grows `inside` by `under` samples into those that are `free`; what grows
+/// takes its `source` along, where these are given.
+fn growInto(arena: Allocator, inside: []bool, free: []const bool, source: ?[]u32, w: usize, h: usize, under: usize) Allocator.Error!void {
+    var front: std.ArrayList(u32) = .empty;
+    var next: std.ArrayList(u32) = .empty;
+    for (inside, 0..) |is, i| {
+        if (is) try front.append(arena, @intCast(i));
+    }
+    for (0..under) |_| {
+        next.clearRetainingCapacity();
+        for (front.items) |i| {
+            for (plot.beside(i, w, h)) |near| {
+                const j = near orelse continue;
+                if (inside[j] or !free[j]) continue;
+                inside[j] = true;
+                if (source) |given| given[j] = given[i];
+                try next.append(arena, j);
+            }
+        }
+        std.mem.swap(std.ArrayList(u32), &front, &next);
+    }
 }
 
 /// Grows `inside` by `under` samples into the samples whose label is

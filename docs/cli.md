@@ -94,8 +94,9 @@ Output:
                           widen with the picture (--scale-lines), so
                           that it prints alike at any resolution
       --svg <kind>        How an SVG is drawn: shaded, with the light,
-                          shadows and lines of a PNG as shapes, or
-                          plain, flat shapes in a smaller file
+                          shadows and lines of a PNG as shapes; chains,
+                          the same with a named group for each chain and
+                          ligand; or plain, flat shapes in a smaller file
                           (default: shaded; the looks silhouette,
                           cutout and ascii have a drawing of their own)
       --background <hex>  Background colour such as '#ffffff', or
@@ -2404,6 +2405,7 @@ SVG scales without loss and can be edited in a drawing program.
 
 ```bash
 zdepict 4hhb.cif.gz -o 4hhb.svg               # as the PNG, in shapes
+zdepict 4hhb.cif.gz --svg chains -o 4hhb.svg  # a group for each chain and ligand
 zdepict 4hhb.cif.gz --svg plain -o 4hhb.svg   # flat shapes, a smaller file
 ```
 
@@ -2416,8 +2418,30 @@ flat ribbons and tubes with an outline instead, without shading or shadows.
 Text (`--format text`, or `-o` ending in `.txt`) is the characters of the
 `ascii` look.
 
+With `--svg chains` the picture is the same and comes apart. All that is seen
+of chain A, its colours, shade and lines, is in the group `chain-A`, and its
+haem, which the file calls chain E, in `HEM-E`, so that a drawing program or a web page can recolour,
+hide or move one alone:
+
+```css
+#chain-B { opacity: .2 }
+#chain-A:hover { filter: brightness(1.2) }
+```
+
 <details><summary>More on PNG and SVG</summary>
 
+- `--svg chains`: the groups go from the farthest to the nearest, each with
+  the layers of its look in it (`chain-A-fill`, `chain-A-shade`,
+  `chain-A-ink`) and a `<title>`, which a browser shows at the pointer. The
+  ids are those of `--chain-ids` (with `auth` the haem is `HEM-A`), with a `_`
+  before a ligand's that begins with a digit; the copies of an assembly end in `-2` and
+  on, and the waters are one group, `water`. A group holds what is seen, so
+  behind a chain moved away there is a gap. The shadow, the glow of `neon`
+  and `cyber` and the grain of `chalk` lie on the whole picture and stay in
+  layers of their own, with the glowing lines in `chain-A-ink` after them.
+  In `papercut` each sheet has the groups (`sheet-1-chain-A`), and with
+  `--see-through` they are `glass-chain-A` and `under-chain-A`. `pixel` with
+  glass has none, nor has a small molecule.
 - For `4hhb` at 640x480 the PNG is about 70 kB, the shaded SVG 870 kB and
   the plain one 640 kB; as a web server sends them (gzip) 70, 320 and
   130 kB.

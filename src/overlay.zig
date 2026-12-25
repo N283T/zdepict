@@ -281,7 +281,7 @@ pub fn along(stops: []const Rgb, t: f32) Rgb {
     return out;
 }
 
-fn writeEscaped(w: *Writer, s: []const u8) Writer.Error!void {
+pub fn writeEscaped(w: *Writer, s: []const u8) Writer.Error!void {
     for (s) |c| switch (c) {
         '<' => try w.writeAll("&lt;"),
         '>' => try w.writeAll("&gt;"),

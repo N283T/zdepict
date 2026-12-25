@@ -62,6 +62,9 @@ pub const SvgKind = enum {
     /// The looks `silhouette`, `cutout` and `ascii` have a drawing of their
     /// own, whichever is asked for.
     shaded,
+    /// As `shaded`, taken apart: the shapes of each chain are a group with
+    /// its name, and so are those of each kind of ligand of a chain.
+    chains,
     /// Flat shapes, painted far to near (`svg.zig`): a smaller file, whose
     /// ribbons and tubes are paths of their own, without a PNG's light.
     plain,
@@ -2266,6 +2269,7 @@ fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std
     // The hatch look tells chains of their own angles apart, and inverted
     // the balls and sticks of atoms from broad shapes, by the tags.
     if (look == .hatch and (options.hatch_invert or options.draw.hatch_angles.len > 0)) try target.keepTags(gpa);
+    if (options.format == .svg and options.svg == .chains and !is_compound) try target.keepParts(gpa);
     _ = try drawSolid(gpa, loaded, &target, options, view, look, ss);
     return .{ .target = target, .chosen = chosen, .look = look, .cell = cell };
 }
@@ -2542,7 +2546,7 @@ fn isShaded(loaded: *const Loaded, options: Options) bool {
 /// Writes what `drawOnce` drew with the same options as a shaded SVG.
 fn writeShaded(gpa: std.mem.Allocator, w: *std.Io.Writer, drawn: *const Drawn, options: Options) shaded.Error!void {
     const painting = paintingOf(options, drawn.look, null);
-    if (drawn.look != .pixel) return shaded.write(gpa, w, &drawn.target, painting, options.dpi);
+    if (drawn.look != .pixel) return shaded.write(gpa, w, &drawn.target, painting, options.dpi, options.svg == .chains);
     // The squares of the finished picture.
     const cell = drawn.cell;
     const pixels = try paint.finish(gpa, &drawn.target, painting);
@@ -2550,16 +2554,23 @@ fn writeShaded(gpa: std.mem.Allocator, w: *std.Io.Writer, drawn: *const Drawn, o
     try fewColors(gpa, pixels);
     const squares = try enlarged(gpa, pixels, @max(options.width / cell, 1), @max(options.height / cell, 1), cell, options.width, options.height, cell);
     defer gpa.free(squares);
-    try writeSquares(gpa, w, squares, cell, options);
+    const across = std.math.divCeil(usize, options.width, cell) catch unreachable;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const parts: ?shaded.PixelParts = if (drawn.target.parts != null and drawn.target.parts.?.list.len > 0)
+        try .find(arena_state.allocator(), &drawn.target, options.supersample, across, squares.len / 4 / across)
+    else
+        null;
+    try writeSquares(gpa, w, squares, cell, options, parts);
 }
 
 /// Writes `squares`, the large pixels of a finished picture of `options`,
 /// each `cell` pixels wide, as an SVG.
-fn writeSquares(gpa: std.mem.Allocator, w: *std.Io.Writer, squares: []const u8, cell: u32, options: Options) shaded.Error!void {
+fn writeSquares(gpa: std.mem.Allocator, w: *std.Io.Writer, squares: []const u8, cell: u32, options: Options, parts: ?shaded.PixelParts) shaded.Error!void {
     const ground: ?style.Rgb = if (options.transparent) null else options.background;
     try svg.writeOpen(w, options.width, options.height, options.dpi);
     if (ground) |rgb| try shaded.writeBackground(w, rgb);
-    try shaded.writePixels(gpa, w, squares, std.math.divCeil(u32, options.width, cell) catch unreachable, cell, ground);
+    try shaded.writePixels(gpa, w, squares, std.math.divCeil(u32, options.width, cell) catch unreachable, cell, ground, parts);
     try shaded.close(w);
 }
 
@@ -2623,7 +2634,7 @@ fn writeGlass(gpa: std.mem.Allocator, w: *std.Io.Writer, loaded: *const Loaded, 
         defer image.deinit(gpa);
         const squares = try enlarged(gpa, image.rgba, image.width, image.height, 1, options.width, options.height, cell);
         defer gpa.free(squares);
-        return writeSquares(gpa, w, squares, cell, options);
+        return writeSquares(gpa, w, squares, cell, options, null);
     }
     const layers = panes.layers;
     const below = paintingOf(layers.below, panes.below.look, panes.depth);
@@ -2638,14 +2649,14 @@ fn writeGlass(gpa: std.mem.Allocator, w: *std.Io.Writer, loaded: *const Loaded, 
         if (paperOf(options, .sticker)) |paper| try shaded.writeBackground(w, paper);
         try shaded.writePart(gpa, w, &panes.glass.target, glass, behind);
     }
-    try shaded.writePart(gpa, w, &panes.below.target, below, .{ .prefix = "under-" });
+    try shaded.writePart(gpa, w, &panes.below.target, below, .{ .prefix = "under-", .apart = options.svg == .chains });
     if (!layers.sticker) try shaded.writePart(gpa, w, &panes.glass.target, glass, behind);
     try w.print("<g id=\"glass\" opacity=\"{d:.3}\">\n", .{face_on});
-    try shaded.writePart(gpa, w, &panes.glass.target, glass, .{ .prefix = "glass-", .behind = false });
+    try shaded.writePart(gpa, w, &panes.glass.target, glass, .{ .prefix = "glass-", .behind = false, .apart = options.svg == .chains });
     try w.writeAll("</g>\n");
     if (rim > 0) try shaded.writeRim(gpa, w, &panes.glass.target, glass, .{ .prefix = "glass-" }, .{ .face_on = face_on, .amount = rim, .color = options.glass_rim_color, .away = glassRim });
     if (panes.over) |*over| {
-        try shaded.writePart(gpa, w, &over[0].target, paintingOf(over[1], over[0].look, panes.depth), .{ .prefix = "over-", .behind = false });
+        try shaded.writePart(gpa, w, &over[0].target, paintingOf(over[1], over[0].look, panes.depth), .{ .prefix = "over-", .behind = false, .apart = options.svg == .chains });
     }
     try shaded.close(w);
 }
@@ -4632,6 +4643,40 @@ test "an SVG has every look in layers of its own" {
         try std.testing.expectEqual(std.mem.count(u8, text, "<g"), std.mem.count(u8, text, "</g>"));
         try std.testing.expect(std.mem.indexOf(u8, text, "nan") == null);
         try std.testing.expect(std.mem.endsWith(u8, text, "</svg>\n"));
+    }
+}
+
+test "an SVG taken apart has a group for each chain and ligand" {
+    const gpa = std.testing.allocator;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for (std.enums.values(style.Look)) |look| {
+        if (!shaded.draws(look)) continue;
+        for ([2]?f32{ null, 0.4 }) |glass| {
+            if (glass != null and look != .toon and look != .soft and look != .pixel) continue;
+            const options: Options = .{ .format = .svg, .svg = .chains, .width = 120, .height = 90, .see_through = glass, .draw = .{ .look = look, .style = if (glass != null) .surface else .cartoon } };
+            var texts: [2]std.Io.Writer.Allocating = .{ .init(arena), .init(arena) };
+            for (&texts) |*text| _ = try render(gpa, tiny, &text.writer, options);
+            const text = texts[0].written();
+            try std.testing.expectEqualStrings(text, texts[1].written());
+            try std.testing.expectEqual(std.mem.count(u8, text, "<g"), std.mem.count(u8, text, "</g>"));
+            // No id is given twice.
+            var ids: std.StringHashMapUnmanaged(void) = .empty;
+            var rest = std.mem.splitSequence(u8, text, " id=\"");
+            _ = rest.next();
+            while (rest.next()) |after| {
+                const entry = try ids.getOrPut(arena, after[0..std.mem.indexOfScalar(u8, after, '"').?]);
+                try std.testing.expect(!entry.found_existing);
+            }
+            if (glass != null) {
+                try std.testing.expect(look == .pixel or ids.contains("glass-chain-A"));
+                continue;
+            }
+            const sheet = look == .papercut;
+            try std.testing.expect(ids.contains(if (sheet) "sheet-1-chain-A" else "chain-A"));
+            try std.testing.expect(!ids.contains("fill") and !ids.contains("rest"));
+        }
     }
 }
 

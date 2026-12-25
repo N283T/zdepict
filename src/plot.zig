@@ -70,6 +70,8 @@ pub const Stroke = struct {
     kind: Kind,
     closed: bool,
     curves: []trace.Cubic,
+    /// The part (`raster.Parts`) it goes with: that in front of it.
+    part: u16 = 0,
 };
 
 /// The kind of line along each crack: that to the right of a sample, and
@@ -243,23 +245,70 @@ pub fn lines(arena: Allocator, target: *const Target, options: paint.Options, sp
         const a, const b = cracks.sides(crack) orelse continue;
         if (given.labels[a] != given.labels[b]) cracks.set(crack, .outline);
     };
-    return join(arena, &cracks, options.look, @floatFromInt(options.supersample));
+    if (panes != null) try cutThrough(arena, &cracks);
+    return join(arena, target, &cracks, @floatFromInt(options.supersample));
+}
+
+/// Takes away the folds that end in the middle of a pane: glass is cut from
+/// one edge to another or not at all.
+fn cutThrough(arena: Allocator, cracks: *Cracks) Allocator.Error!void {
+    var stack: std.ArrayList(u32) = .empty;
+    for (0..2 * cracks.right.len) |crack| {
+        if (cracks.at(crack) == .fold) try stack.append(arena, @intCast(crack));
+    }
+    while (stack.pop()) |crack| {
+        if (cracks.at(crack) != .fold) continue;
+        const loose = for (ends(crack, cracks.width)) |corner| {
+            const joins = for (cracks.around(corner[0], corner[1])) |near| {
+                const next = (near orelse continue).crack;
+                if (next != crack and cracks.at(next) != .none) break true;
+            } else false;
+            if (!joins) break true;
+        } else false;
+        if (!loose) continue;
+        cracks.set(crack, .none);
+        for (ends(crack, cracks.width)) |corner| {
+            for (cracks.around(corner[0], corner[1])) |near| {
+                const next = (near orelse continue).crack;
+                if (cracks.at(next) == .fold) try stack.append(arena, @intCast(next));
+            }
+        }
+    }
+}
+
+/// The part in front along most of a run of cracks through `corners`.
+fn frontOf(target: *const Target, cracks: *const Cracks, corners: []const [2]usize) u16 {
+    const parts = if (target.parts) |*given| given else return 0;
+    // The one that outvotes the others, if any has more than half.
+    var best: u16 = 0;
+    var votes: usize = 0;
+    for (corners[1..], corners[0 .. corners.len - 1]) |a, b| {
+        const crack = for (cracks.around(a[0], a[1])) |near| {
+            const one = near orelse continue;
+            if (std.meta.eql(one.to, b)) break one.crack;
+        } else continue;
+        const pair = cracks.sides(crack) orelse continue;
+        const front = if (target.id[pair[1]] == raster.background or (target.id[pair[0]] != raster.background and target.depth[pair[0]] >= target.depth[pair[1]])) pair[0] else pair[1];
+        const part = parts.of[front];
+        if (votes == 0) best = part;
+        if (part == best) votes += 1 else votes -= 1;
+    }
+    return best;
 }
 
 /// How long a line is at least, in pixels.
-fn shortest(look: style.Look, kind: Kind) f32 {
+fn shortest(kind: Kind) f32 {
     return switch (kind) {
         .none => 0,
         .outline => 2.5,
-        // Lead that parts nothing is only there where it shows the form.
-        .fold => if (look == .stained) 18 else 8,
+        .fold => 8,
         .contour, .index => 4,
     };
 }
 
 /// Joins cracks of a kind into lines as smooth curves. `ss` is samples to a
 /// pixel.
-fn join(arena: Allocator, cracks: *const Cracks, look: style.Look, ss: f32) Allocator.Error![]Stroke {
+fn join(arena: Allocator, target: *const Target, cracks: *const Cracks, ss: f32) Allocator.Error![]Stroke {
     const w = cracks.width;
     var out: std.ArrayList(Stroke) = .empty;
     const seen = try arena.alloc(bool, 2 * w * cracks.height);
@@ -277,15 +326,17 @@ fn join(arena: Allocator, cracks: *const Cracks, look: style.Look, ss: f32) Allo
                 }
             }
         }
-        for (try joined(arena, runs.items)) |corners| {
+        const parts = try arena.alloc(u16, runs.items.len);
+        for (parts, runs.items) |*part, run| part.* = frontOf(target, cracks, run);
+        for (try joined(arena, runs.items, parts)) |corners| {
             const closed = corners.len > 2 and std.meta.eql(corners[0], corners[corners.len - 1]);
             const points = try smoothed(arena, corners, closed, @intFromFloat(3 * ss));
             var length: f32 = 0;
             for (points[1..], points[0 .. points.len - 1]) |p, q| length += std.math.hypot(p[0] - q[0], p[1] - q[1]);
-            if (length < shortest(look, kind) * ss) continue;
+            if (length < shortest(kind) * ss) continue;
             const curves = if (closed) try trace.fit(arena, points, 0.6) else try trace.fitOpen(arena, points, 0.6);
             if (curves.len == 0) continue;
-            try out.append(arena, .{ .kind = kind, .closed = closed, .curves = curves });
+            try out.append(arena, .{ .kind = kind, .closed = closed, .curves = curves, .part = frontOf(target, cracks, corners) });
         }
     }
     return out.items;
@@ -321,8 +372,8 @@ fn walk(arena: Allocator, cracks: *const Cracks, seen: []bool, kind: Kind, start
 }
 
 /// `runs`, those joined at each corner where three or more meet that go on
-/// straightest.
-fn joined(arena: Allocator, runs: []const []const [2]usize) Allocator.Error![]const []const [2]usize {
+/// straightest and are of one of `parts`.
+fn joined(arena: Allocator, runs: []const []const [2]usize, parts: []const u16) Allocator.Error![]const []const [2]usize {
     // The ends of run k are 2k, its first corner, and 2k + 1.
     const none = std.math.maxInt(u32);
     const link = try arena.alloc(u32, 2 * runs.len);
@@ -340,7 +391,7 @@ fn joined(arena: Allocator, runs: []const []const [2]usize) Allocator.Error![]co
             var best: f32 = -0.4;
             var pair: ?[2]u32 = null;
             for (list.items, 0..) |a, i| for (list.items[i + 1 ..]) |b| {
-                if (link[a] != none or link[b] != none) continue;
+                if (link[a] != none or link[b] != none or parts[a / 2] != parts[b / 2]) continue;
                 const from = heading(runs[a / 2], a % 2 == 1);
                 const to = heading(runs[b / 2], b % 2 == 1);
                 const turn = from[0] * to[0] + from[1] * to[1];
@@ -418,8 +469,9 @@ fn floated(corner: [2]usize) Point {
 }
 
 /// How much of each sample the lines of `kind` cover, 0 to 1, where they
-/// are `width` samples wide.
-pub fn cover(arena: Allocator, drawn: []const Stroke, kind: Kind, w: usize, h: usize, width: f32) Allocator.Error![]f32 {
+/// are `width` samples wide. `parts`, where given, takes the part of the
+/// line that covers most of each.
+pub fn cover(arena: Allocator, drawn: []const Stroke, kind: Kind, w: usize, h: usize, width: f32, parts: ?[]u16) Allocator.Error![]f32 {
     const out = try arena.alloc(f32, w * h);
     @memset(out, 0);
     const r = 0.5 * width;
@@ -432,7 +484,7 @@ pub fn cover(arena: Allocator, drawn: []const Stroke, kind: Kind, w: usize, h: u
             var a = p[0];
             for (1..pieces + 1) |k| {
                 const b = curve.at(@as(f32, @floatFromInt(k)) / @as(f32, @floatFromInt(pieces)));
-                stamp(out, w, h, a, b, r);
+                stamp(out, w, h, a, b, r, if (parts) |given| .{ given, stroke.part } else null);
                 a = b;
             }
         }
@@ -441,7 +493,7 @@ pub fn cover(arena: Allocator, drawn: []const Stroke, kind: Kind, w: usize, h: u
 }
 
 /// Lays a straight piece of a line with round ends, `r` to either side.
-fn stamp(out: []f32, w: usize, h: usize, a: Point, b: Point, r: f32) void {
+fn stamp(out: []f32, w: usize, h: usize, a: Point, b: Point, r: f32, part: ?struct { []u16, u16 }) void {
     const x0, const x1 = reached(a[0], b[0], r + 1, w) orelse return;
     const y0, const y1 = reached(a[1], b[1], r + 1, h) orelse return;
     const d: Point = .{ b[0] - a[0], b[1] - a[1] };
@@ -450,7 +502,10 @@ fn stamp(out: []f32, w: usize, h: usize, a: Point, b: Point, r: f32) void {
         const p: Point = .{ @as(f32, @floatFromInt(x)) + 0.5 - a[0], @as(f32, @floatFromInt(y)) + 0.5 - a[1] };
         const t = if (len2 > 0) std.math.clamp((p[0] * d[0] + p[1] * d[1]) / len2, 0, 1) else 0;
         const away = std.math.hypot(p[0] - t * d[0], p[1] - t * d[1]);
-        value.* = @max(value.*, std.math.clamp(r + 0.5 - away, 0, 1));
+        const covered = std.math.clamp(r + 0.5 - away, 0, 1);
+        if (covered <= value.*) continue;
+        value.* = covered;
+        if (part) |given| given[0][y * w + x] = given[1];
     };
 }
 
@@ -615,7 +670,7 @@ pub const Panes = struct {
     }
 };
 
-fn beside(i: u32, w: usize, h: usize) [4]?u32 {
+pub fn beside(i: u32, w: usize, h: usize) [4]?u32 {
     const x = i % w;
     const y = i / w;
     const row: u32 = @intCast(w);
@@ -719,6 +774,9 @@ pub const Burin = struct {
     gap: f32,
     sets: [2][3]f32,
     contrast: f32,
+    /// Half the width of the finest line, in samples: one a little finer is
+    /// drawn as wide as this, and one finer still not at all.
+    least: f32 = 0,
 
     /// How far into the picture the planes are tilted.
     const tilt = 0.85;
@@ -763,7 +821,10 @@ pub const Burin = struct {
             const k = @round(at / every);
             const odd = @mod(k, 2) != 0;
             const width = if (odd) share * (1 - gone) else share * (1 + gone);
-            most = @max(most, (0.5 * width - @abs(at / every - k)) * self.gap * every / rate);
+            const spacing = self.gap * every / rate;
+            const half = 0.5 * width * spacing;
+            if (half < 0.4 * self.least) continue;
+            most = @max(most, @max(half, self.least) - @abs(at / every - k) * spacing);
         }
         return most;
     }
@@ -868,7 +929,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: paint.Options) All
     for (Kind.drawn, &inks) |kind, *ink| {
         for (plan.strokes) |stroke| {
             if (stroke.kind != kind) continue;
-            ink.* = try cover(arena, plan.strokes, kind, w, h, width * Pen.of(options.look, kind).width);
+            ink.* = try cover(arena, plan.strokes, kind, w, h, width * Pen.of(options.look, kind).width, null);
             break;
         }
     }
@@ -968,7 +1029,7 @@ test "the outline of two balls is two lines, that of the nearer one whole" {
         };
     }
     try std.testing.expectEqual(@as(usize, 1), closed);
-    const inked = try cover(arena, found, .outline, 120, 80, 3);
+    const inked = try cover(arena, found, .outline, 120, 80, 3, null);
     try std.testing.expectEqual(@as(f32, 1), inked[40 * 120 + 50]);
     try std.testing.expectEqual(@as(f32, 0), inked[40 * 120 + 75]);
 }
