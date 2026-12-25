@@ -2554,6 +2554,7 @@ fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, asked: Options) std.m
     // The hatch look tells chains of their own angles apart, and inverted
     // the balls and sticks of atoms from broad shapes, by the tags.
     if (look == .hatch and (options.hatch_invert or options.draw.hatch_angles.len > 0) or look == .wagara) try target.keepTags(gpa);
+    if (look == .glaze) try target.keepBumps(gpa);
     if ((options.format == .svg and options.svg == .chains or look.folds()) and !is_compound) try target.keepParts(gpa);
     _ = try drawSolid(gpa, loaded, &target, options, view, look, ss * grid.finer());
     var lamps: ?lamp.Placed = null;

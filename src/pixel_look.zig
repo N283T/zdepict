@@ -137,6 +137,7 @@ pub const Grid = struct {
         var out = try raster.Target.init(gpa, self.columns * ss, rows);
         errdefer out.deinit(gpa);
         if (fine.tags.len > 0) try out.keepTags(gpa);
+        if (fine.bumps.len > 0) try out.keepBumps(gpa);
         const by: f32 = @floatFromInt(finest);
         out.scale = fine.scale / by;
         out.origin_x = fine.origin_x / by;
@@ -154,6 +155,7 @@ pub const Grid = struct {
                 out.albedo[to] = fine.albedo[from];
                 out.id[to] = fine.id[from];
                 if (out.tags.len > 0) out.tags[to] = fine.tags[from];
+                if (out.bumps.len > 0) out.bumps[to] = fine.bumps[from];
                 if (parts) |of| of[to] = fine.parts.?.of[from];
             }
         }

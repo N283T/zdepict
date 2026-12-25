@@ -1533,10 +1533,13 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 lit = softLit(lambert);
                                 // Colour gathers in the hollows.
                                 for (0..3) |k| base[k] = 255 * std.math.pow(f32, base[k] / 255, 1 + 0.6 * occlusion);
-                                const mirrored = @max(lighting.gloss(form[i]), 0);
+                                // The bumps of a surface are evened out; a
+                                // ball, a stick or a ribbon is polished as it is.
+                                const polished = if (target.bumps.len > 0 and target.bumps[i]) form[i] else normal;
+                                const mirrored = @max(lighting.gloss(polished), 0);
                                 const broad = 0.36 * std.math.pow(f32, mirrored, 14);
                                 const tight = 0.85 * smoothstep(0.984, 0.994, mirrored);
-                                const away = 1 - @max(form[i][2], 0);
+                                const away = 1 - @max(polished[2], 0);
                                 highlight = 1 - (1 - broad) * (1 - tight) * (1 - 0.30 * away * away * away);
                             },
                             .lantern => {
@@ -1923,6 +1926,36 @@ test "a cutout is cut clear through behind what is in front" {
     const cut = try gaps(gpa, &target, .{ .look = .cutout, .supersample = 3, .outline = 0 });
     defer gpa.free(cut);
     try std.testing.expect(std.mem.indexOfScalar(bool, cut, true) == null);
+}
+
+test "a glaze gives each ball a highlight of its own, and evens out a surface" {
+    const gpa = std.testing.allocator;
+    // Two balls that touch, once as they are and once as if a surface's:
+    // where the light is brightest, right of the middle of each.
+    var brightest: [2][2]f32 = undefined;
+    for ([_]bool{ false, true }, &brightest) |bumpy, *of| {
+        var target = try Target.init(gpa, 400, 200);
+        defer target.deinit(gpa);
+        try target.keepBumps(gpa);
+        target.fit(.{ -2, -1 }, .{ 2, 1 }, 10);
+        for ([_]f32{ -0.9, 0.9 }) |x| target.sphere(.{ x, 0, 0 }, 1, .{ 60, 90, 160 }, 1);
+        @memset(target.bumps, bumpy);
+        const pixels = try finish(gpa, &target, .{ .look = .glaze, .supersample = 1, .shadow = false });
+        defer gpa.free(pixels);
+        for (of, 0..) |*at, half| {
+            var most: u8 = 0;
+            for (0..200) |y| for (half * 200..(half + 1) * 200) |x| {
+                if (target.id[y * 400 + x] == raster.background) continue;
+                const level = pixels[(y * 400 + x) * 4];
+                if (level <= most) continue;
+                most = level;
+                const middle = target.origin_x + target.scale * @as(f32, if (half == 0) -0.9 else 0.9);
+                at.* = @as(f32, @floatFromInt(x)) - middle;
+            };
+        }
+    }
+    try std.testing.expectApproxEqAbs(brightest[0][0], brightest[0][1], 4);
+    try std.testing.expect(@abs(brightest[1][0] - brightest[1][1]) > 10);
 }
 
 test "a cutout clears away the scraps its gaps leave" {

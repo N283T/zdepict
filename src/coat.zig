@@ -5,7 +5,9 @@
 //! - The smooth normal of a sample is the mean of the normals around it on the
 //!   same body, by a recursive filter that runs along rows and columns and
 //!   stops where another body starts, or where the depth jumps by more than
-//!   `jump` Angstroms. Its reach is that of a Gaussian.
+//!   `jump` Angstroms. Its reach is that of a Gaussian. In a target that
+//!   tells molecular surfaces from the rest (`raster.Target.bumps`) it stops
+//!   between the two.
 //! - The tone of a metal is its shade times what it mirrors: a studio with a
 //!   broad soft light where the light is, a strip at the far side, a dark
 //!   horizon and a warm floor. The tone is looked up in the ramp of the metal.
@@ -62,6 +64,7 @@ fn mix(to: *Vec, from: Vec, keep: f32) void {
 
 fn joined(target: *const raster.Target, a: usize, b: usize) bool {
     return target.id[a] != raster.background and target.id[b] != raster.background and
+        (target.bumps.len == 0 or target.bumps[a] == target.bumps[b]) and
         @abs(target.depth[a] - target.depth[b]) < jump;
 }
 
