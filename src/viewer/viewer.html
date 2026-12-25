@@ -1927,7 +1927,7 @@ function showAbout() {
 }
 
 function label(found) {
-  return `${found.component} ${found.number}` + (found.chain ? ` · chain ${found.chain}` : "") + (found.model ? ` · #${found.model} ${modelNames()[found.model - 1]}` : "");
+  return `${found.component} ${found.number}${found.insertion}` + (found.chain ? ` · chain ${found.chain}` : "") + (found.model ? ` · #${found.model} ${modelNames()[found.model - 1]}` : "");
 }
 
 // What is under a point of the page is picked out: named, and highlighted
@@ -3845,7 +3845,7 @@ function labelAt(clientX, clientY) {
 }
 function labelFound(found) {
   if (!found) return say("Nothing there to label: click on a residue, or drag a label.");
-  const selection = (found.model ? "#" + found.model : "") + (found.chain ? "/" + found.chain : "") + ":" + (found.hetero ? found.component : found.number);
+  const selection = (found.model ? "#" + found.model : "") + (found.chain ? "/" + found.chain : "") + ":" + (found.hetero ? found.component : found.number + found.insertion);
   let index = labels.findIndex(one => one.selection === selection);
   if (index < 0) { labels.push({ selection, text: null, offset: null }); index = labels.length - 1; }
   chosenMark = { role: "label", index };
@@ -4574,7 +4574,7 @@ async function stateNow() {
     together: models.length ? models.map((one, index) => ({ model: "#" + (index + 1), file: modelNames()[index], laid_over_the_first: "fit" in one ? fitText(one) : undefined })) : undefined, atoms: info.atoms,
     holds: list.slice(0, 60), more: list.length > 60 ? `${list.length - 60} lines more: the command list` : undefined,
     chain_ids: document.getElementById("chain_ids").value,
-    picked: picked ? { residue: `${picked.component} ${picked.number}`, chain: picked.chain, model: picked.model || undefined } : null,
+    picked: picked ? { residue: `${picked.component} ${picked.number}${picked.insertion}`, chain: picked.chain, model: picked.model || undefined } : null,
     view: { rotate: turnedBy(), zoom: Math.round(zoom * 1000) / 1000, pan: pan.map(value => Math.round(value * 1000) / 1000), page: viewSize() },
     note: notice || undefined, command: made.text, link: link.link, link_note: link.note || undefined,
   };

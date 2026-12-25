@@ -11,6 +11,7 @@ A selection is written much as in ChimeraX:
 | `#2`, `#1,3` | of [several structures](cli.md#several-structures), those with these numbers; of an assembly, the copies |
 | `/A`, `/A,B` | chains, by the ids `--chain-ids` chooses |
 | `:10`, `:10-20`, `:10,15,20-30` | residues by the authors' number |
+| `:52A`, `:100-100C` | the same with insertion codes; `:52` is 52, 52A and the rest |
 | `:HEM`, `:ALA,GLY` | residues by component id |
 | `@CA`, `@N,CA,C` | atoms by name |
 | `@O*`, `:?A?` | names with wildcards: `*` any letters, `?` one |
@@ -49,6 +50,14 @@ interfaces and a ligand with its site.
   `label_seq_id` where there is no other, whichever ids name the chains.
   So `/A:30-280` is, by default, the chain whose `label_asym_id` is A,
   residues 30 to 280 as the authors number them.
+- An antibody's or a tRNA's residues of one number are told apart by their
+  insertion codes, in either case: `:100A`. `:100` is all of them, `:100 &
+  ~:100A-100Z` the one without a code. In a range the residue without a code
+  comes first, then A, B and so on, and an end without a code takes in
+  all of its number: `:100A-101`.
+- Some component ids look the same, such as 52A. `:52A` is that component
+  where the entry has it, else the residue; `:52A-52A` is always the
+  residue.
 - In mmCIF a ligand has a `label_asym_id` of its own. A polymer chain
   brings the ligands and waters deposited with it, those that share its
   `auth_asym_id`, so `/A:HEM` is chain A's haem by either ids, and `/A &

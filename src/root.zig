@@ -1789,6 +1789,8 @@ pub const Picked = struct {
     component: []const u8,
     /// `auth_seq_id`, or `label_seq_id` where there is none.
     number: i32,
+    /// The insertion code that goes with it (`structure.Atom.insertion`).
+    insertion: u8 = ' ',
     /// The chain's id, of the kind `options.draw.chain_ids` asks for.
     chain: []const u8,
     /// Where in the picture the residue or group is, in pixels, and the
@@ -1898,6 +1900,7 @@ pub fn pickOn(loaded: *const Loaded, options: Options, geometry: *const mesh.Mes
         .hetero = atom.hetero,
         .component = model.componentId(atom.comp_key),
         .number = atom.number,
+        .insertion = atom.insertion,
         .chain = model.chainId(atom.chain, options.draw.chain_ids),
         .at = .{ (placed.origin_x + center[0] * placed.scale) * cell, (placed.origin_y - center[1] * placed.scale) * cell },
         .reach = @max((spread + 2.2) * placed.scale * cell, 10),
