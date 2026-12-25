@@ -658,6 +658,15 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field on" title="The shadow the molecule casts on the background"><span>Drop shadow</span><input id="shadow" type="checkbox" checked></label>
     <div class="acts"><button id="preset" title="The sliders of Outline and Shading back to what the look has by itself">Preset</button></div>
   </div></details>
+  <details open data-part="light"><summary><svg class="icon"><use href="#i-shading"/></svg>Lights</summary><div class="body">
+    <label class="field" title="Where the light comes from: left or right, top or bottom, front or back, joined as in top-left, or x,y,z (right, up, toward you); empty for the usual one (--light)"><span>Light from</span><input id="lightFrom" type="text" spellcheck="false" placeholder="top-left"></label>
+    <div class="field ink" title="The colour of the light, on what it falls on (--light-color)"><label for="lightColorOn">Light colour</label><input id="lightColor" type="color" value="#ffd9a0" title="Colour of the light"><input id="lightColorOn" type="checkbox"></div>
+    <div class="field ink" title="The colour of the shade: blue for dusk (--shade-color)"><label for="shadeColorOn">Shade colour</label><input id="shadeColor" type="color" value="#4d6bd1" title="Colour of the shade"><input id="shadeColorOn" type="checkbox"></div>
+    <label class="field" title="Where a second light comes from, as Light from; it fills what the first leaves in the shade; empty for none (--second-light)"><span>Second light</span><input id="secondFrom" type="text" spellcheck="false" placeholder="bottom-right"></label>
+    <div class="field ink" title="The colour of the second light; otherwise white (--second-light-color)"><label for="secondColorOn">Second colour</label><input id="secondColor" type="color" value="#5a8cff" title="Colour of the second light"><input id="secondColorOn" type="checkbox"></div>
+    <label class="field slide" title="How strong the second light is (--second-light-strength)"><span>Second strength</span><input id="secondStrength" type="range" min="0" max="1" step="0.05" value="0.6"><output></output></label>
+    <div class="acts"><button id="lightUsual" title="The usual light: white, from the upper left, and one alone">Usual</button><button data-lighting="dusk" title="A warm light and a blue shade; best in the soft and toon looks (--lighting dusk)">Dusk</button><button data-lighting="candle" title="A warm light from below and a little blue from above, on a dark background (--lighting candle)">Candle</button><button data-lighting="night" title="A dim blue light, on a dark background (--lighting night)">Night</button></div>
+  </div></details>
   </div>
   <div class="menu" data-menu="colour">
   <details open data-part="colour"><summary><svg class="icon"><use href="#i-colour"/></svg>Colour by</summary><div class="body">
@@ -1538,13 +1547,66 @@ function pixelColors() {
   return given.length <= 64 && !given.includes(null) && !given.includes(undefined) ? given : [];
 }
 function levelsAsked() { const given = document.getElementById("levels").value; return given === "" ? 0 : Math.min(40, Math.max(2, Math.round(Number(given)) || 2)); }
+// Where a light comes from, as `parse` in light.zig reads it; null for what
+// is not a direction.
+function lightIn(text) {
+  const given = text.trim().toLowerCase();
+  let at = [0, 0, 0];
+  if (given.includes(",")) {
+    const parts = given.split(",").map(part => part.trim());
+    if (parts.length !== 3 || parts.includes("")) return null;
+    at = parts.map(Number);
+    if (!at.every(v => Math.abs(v) <= 1e6)) return null;
+  } else {
+    const words = { left: [0, -0.6], right: [0, 0.6], bottom: [1, -0.6], top: [1, 0.6], front: [2, 0.7], back: [2, -1.2] }, used = [];
+    at[2] = 0.7;
+    for (const part of given.split("-")) {
+      if (!Object.hasOwn(words, part) || used.includes(words[part][0])) return null;
+      used.push(words[part][0]);
+      at[words[part][0]] = words[part][1];
+    }
+  }
+  const long = Math.hypot(...at);
+  return long > 1e-6 ? at.map(v => v / long) : null;
+}
+// Lights that go together, as `Named` in light.zig has them.
+const LIGHTING = {
+  usual: {},
+  dusk: { lightColor: "#ffebcc", shadeColor: "#4d6bd1" },
+  candle: { lightFrom: "0.12,-0.62,0.7", lightColor: "#ffcb85", shadeColor: "#4a303c", secondFrom: "-0.6,0.65,0.35", secondColor: "#6f8ce0", secondStrength: 0.35, back: "#171012" },
+  night: { lightColor: "#6278ae", shadeColor: "#1c2852", back: "#0b1020" },
+};
+function lightBy(name) {
+  const named = LIGHTING[name];
+  for (const id of ["lightFrom", "secondFrom"]) document.getElementById(id).value = named[id] || "";
+  for (const id of ["lightColor", "shadeColor", "secondColor"]) {
+    document.getElementById(id + "On").checked = !!named[id];
+    if (named[id]) document.getElementById(id).value = named[id];
+  }
+  document.getElementById("secondStrength").value = named.secondStrength ?? 0.6;
+  if (named.back) {
+    document.getElementById("back").value = "custom";
+    document.getElementById("backColor").value = named.back;
+    document.getElementById("backColor").hidden = false;
+  }
+  readouts();
+  refresh();
+}
+// The lights asked for, as gl.js takes them; null for the usual one.
+function lights() {
+  const chosen = id => document.getElementById(id + "On").checked ? [1, 3, 5].map(at => parseInt(document.getElementById(id).value.slice(at, at + 2), 16)) : null;
+  const from = lightIn(document.getElementById("lightFrom").value), second = lightIn(document.getElementById("secondFrom").value);
+  const color = chosen("lightColor"), shade = chosen("shadeColor");
+  if (!from && !color && !shade && !second) return null;
+  return { from, color, shade, second: second && { from: second, color: chosen("secondColor"), strength: Number(document.getElementById("secondStrength").value) } };
+}
 function idList(id) { return document.getElementById(id).value.split(/[\s,]+/).filter(Boolean).join(","); }
 function spotlight() { return document.getElementById("spotlight").value.trim(); }
 function ligandScale() { return Number(document.getElementById("ligandScale").value); }
 function readouts() {
   idleSliders();
   arrange();
-  for (const id of ["ligandScale", "glassShade", "overScale", "pixelAspect", "glassRim", "backboneScale", "nucleicScale", "dots", "surfaceSmooth", "spotlightReach", "spotlightDim"]) {
+  for (const id of ["ligandScale", "glassShade", "overScale", "pixelAspect", "glassRim", "backboneScale", "nucleicScale", "dots", "surfaceSmooth", "spotlightReach", "spotlightDim", "secondStrength"]) {
     const range = document.getElementById(id);
     range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(2).replace(/0$/, "");
   }
@@ -1585,6 +1647,10 @@ function describe(quality) {
     has_hatch_paper: document.getElementById("hatchPaperOn").checked ? 1 : 0,
     hatch_paper: parseInt(document.getElementById("hatchPaper").value.slice(1), 16),
     has_outline_color: document.getElementById("outlineColorOn").checked ? 1 : 0,
+    has_light: lightIn(document.getElementById("lightFrom").value) ? 1 : 0, has_second_light: lightIn(document.getElementById("secondFrom").value) ? 1 : 0,
+    has_light_color: document.getElementById("lightColorOn").checked ? 1 : 0, light_color: parseInt(document.getElementById("lightColor").value.slice(1), 16),
+    has_shade_color: document.getElementById("shadeColorOn").checked ? 1 : 0, shade_color: parseInt(document.getElementById("shadeColor").value.slice(1), 16),
+    has_second_light_color: document.getElementById("secondColorOn").checked ? 1 : 0, second_light_color: parseInt(document.getElementById("secondColor").value.slice(1), 16),
     outline_color: parseInt(document.getElementById("outlineColor").value.slice(1), 16),
     dots_pure: document.getElementById("dotsPure").checked ? 1 : 0,
     hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0, levels: levelsAsked(), strands: strandColors().strands, pixel_columns: pixelColumns(),
@@ -1594,6 +1660,7 @@ function describe(quality) {
     legend: placeCode(legendAt), has_scale_bar: scaleBar != null ? 1 : 0, scale_bar_at: placeCode(scaleBarAt), annotated: 0,
   };
   for (const name of controls) ints[name] = document.getElementById(name).selectedIndex;
+  const lit = lightIn(document.getElementById("lightFrom").value) || [0, 0, 1], filled = lightIn(document.getElementById("secondFrom").value) || [0, 0, 1];
   const m = {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
@@ -1619,6 +1686,8 @@ function describe(quality) {
       spotlight_reach: Number(document.getElementById("spotlightReach").value),
       spotlight_dim: Number(document.getElementById("spotlightDim").value),
       dots: Number(document.getElementById("dots").value),
+      light_x: lit[0], light_y: lit[1], light_z: lit[2], second_light_x: filled[0], second_light_y: filled[1], second_light_z: filled[2],
+      second_light_strength: Number(document.getElementById("secondStrength").value),
       backbone_scale: Number(document.getElementById("backboneScale").value),
       ramp_low: rampRange() ? rampRange()[0] : 0, ramp_high: rampRange() ? rampRange()[1] : 0,
       nucleic_scale: Number(document.getElementById("nucleicScale").value),
@@ -1754,6 +1823,9 @@ function stylesShown() {
   return used;
 }
 const WITH_THROUGH = ["within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overStyle", "overColorOn", "overColor", "overScale", "solid"];
+// The looks no light falls on, and those that take its colours.
+const UNLIT = ["silhouette", "cutout", "line", "contour"];
+const TAKES_COLOR = ["toon", "pixel", "soft", "sticker", "sketch", "wagara", "flat"];
 function wantedNow() {
   const used = stylesShown(), look = lookShown(), on = id => document.getElementById(id).checked, compound = !!(info && info.component);
   const wanted = {
@@ -1775,6 +1847,11 @@ function wantedNow() {
   wanted.pixelColumns = wanted.pixelAspect = wanted.pixelColors = look === "pixel";
   wanted.levels = look === "contour" || look === "papercut";
   for (const id of ["spotlightReach", "spotlightDim"]) wanted[id] = !!spotlight();
+  wanted.secondFrom = !UNLIT.includes(look);
+  wanted.lightFrom = wanted.secondFrom && look !== "flat";
+  for (const id of ["lightColorOn", "lightColor", "shadeColorOn", "shadeColor"]) wanted[id] = TAKES_COLOR.includes(look);
+  for (const id of ["secondColorOn", "secondColor"]) wanted[id] = TAKES_COLOR.includes(look) && !!lightIn(document.getElementById("secondFrom").value);
+  wanted.secondStrength = !UNLIT.includes(look) && !!lightIn(document.getElementById("secondFrom").value);
   // What cutout cuts away has no colour, and papercut no line.
   for (const id of ["outlineColorOn", "outlineColor"]) wanted[id] = look !== "cutout" && look !== "papercut";
   return wanted;
@@ -2436,6 +2513,16 @@ function commandLine() {
   if (document.getElementById("dotsColorOn").checked) add("--dots-color", document.getElementById("dotsColor").value);
   if (document.getElementById("hatchColorOn").checked) add("--hatch-color", document.getElementById("hatchColor").value);
   if (document.getElementById("hatchPaperOn").checked) add("--hatch-paper", document.getElementById("hatchPaper").value);
+  for (const [id, option] of [["lightFrom", "--light"], ["secondFrom", "--second-light"]]) {
+    const given = document.getElementById(id).value.replace(/\s+/g, "").toLowerCase();
+    if (lightIn(given)) add(option, given);
+  }
+  if (document.getElementById("lightColorOn").checked) add("--light-color", document.getElementById("lightColor").value);
+  if (document.getElementById("shadeColorOn").checked) add("--shade-color", document.getElementById("shadeColor").value);
+  if (m.ints.has_second_light) {
+    if (document.getElementById("secondColorOn").checked) add("--second-light-color", document.getElementById("secondColor").value);
+    if (Math.abs(m.floats.second_light_strength - 0.6) > 1e-6) add("--second-light-strength", short(m.floats.second_light_strength));
+  }
   if (document.getElementById("outlineColorOn").checked) add("--outline-color", document.getElementById("outlineColor").value);
   if (document.getElementById("dotsPure").checked) add("--dots-pure");
   if (document.getElementById("hatchInvert").checked) add("--hatch-invert");
@@ -2658,6 +2745,11 @@ dotscolor <colour> · hatchcolor <colour> (off): comic's dots, hatch's lines
 hatchpaper <colour> · hatchpaper off: the paper hatch prints on
 squares <4-2000> (off) · squarewidth <0.25-4> · squarecolors <colour>,… (off): the pixel look
 levels <2-40> · levels off: levels of contour, sheets of papercut
+lighting dusk · lighting candle · lighting night · lighting usual: lights that go together
+lightfrom <direction> · lightfrom off: top-left, bottom, back-right or x,y,z
+lightcolor <colour> · shadecolor <colour> (off): of the light and the shade
+secondlight <direction> · secondlight off · secondlightcolor <colour> (off)
+secondlightstrength <0-1>: a light that fills the shade of the first
 outlinecolor <colour> · outlinecolor off: one ink for every outline
 watersize <0.2-5> · watersize off · altloc <id> · altloc off
 ringcolors <colour>,<colour>… · ringcolors off: a ring's chains in turn
@@ -3118,6 +3210,9 @@ function needs(id) {
     waterScale: "Waters switched on", watersWithin: "Waters switched on", watersWhere: "Waters switched on", watersBuried: "Waters switched on",
     dots: "the comic look", dotsColorOn: "the comic look", dotsColor: "the comic look", dotsPure: "the comic look",
     hatchAngle: "the hatch look", hatchColorOn: "the hatch, engraving or wagara look", hatchColor: "the hatch, engraving or wagara look", hatchPaperOn: "the hatch or engraving look", hatchPaper: "the hatch or engraving look", hatchInvert: "the hatch look",
+    lightFrom: "a look that is shaded", secondFrom: "a look that is shaded", secondStrength: "a second light",
+    lightColorOn: "the toon, soft, sticker, sketch, flat, pixel or wagara look", lightColor: "the toon, soft, sticker, sketch, flat, pixel or wagara look", shadeColorOn: "the toon, soft, sticker, sketch, flat, pixel or wagara look", shadeColor: "the toon, soft, sticker, sketch, flat, pixel or wagara look",
+    secondColorOn: "a second light in such a look as toon or soft", secondColor: "a second light in such a look as toon or soft",
     levels: "the contour or papercut look", pixelColumns: "the pixel look", pixelAspect: "the pixel look", pixelColors: "the pixel look", spotlightReach: "a selection in Light on", spotlightDim: "a selection in Light on",
     fill: "the chalk, neon or cyber look", uprightEnd: "Upright, or an Upright axis", componentCoords: "a chemical component open by itself",
     ss: "a structure with chains", altloc: "a structure with chains", assembly: "a structure with chains",
@@ -3508,6 +3603,7 @@ async function run(line) {
     backbonescale: ["backboneScale", 0.2, 5, "tube size", false],
     squarewidth: ["pixelAspect", 0.25, 4, "square width", false],
     dots: ["dots", 0.2, 5, "dots", false],
+    secondlightstrength: ["secondStrength", 0, 1, "second light strength", false],
     spotlightreach: ["spotlightReach", 0, 20, "spotlight reach", false],
     spotlightdim: ["spotlightDim", 0, 1, "spotlight dim", false],
     hatchangle: ["hatchAngle", -90, 90, "hatch angle", false],
@@ -3573,6 +3669,12 @@ async function run(line) {
     hatchcolor: ["hatchColorOn", "hatchColor", "The lines in the ink, tinted as Ink tint says.", "hatch colour"],
     hatchcolour: ["hatchColorOn", "hatchColor", "The lines in the ink, tinted as Ink tint says.", "hatch colour"],
     hatchpaper: ["hatchPaperOn", "hatchPaper", "The hatch look prints on the background.", "hatch paper"],
+    lightcolor: ["lightColorOn", "lightColor", "The light is white.", "light colour"],
+    lightcolour: ["lightColorOn", "lightColor", "The light is white.", "light colour"],
+    shadecolor: ["shadeColorOn", "shadeColor", "The shade has no colour of its own.", "shade colour"],
+    shadecolour: ["shadeColorOn", "shadeColor", "The shade has no colour of its own.", "shade colour"],
+    secondlightcolor: ["secondColorOn", "secondColor", "The second light is white.", "second light colour"],
+    secondlightcolour: ["secondColorOn", "secondColor", "The second light is white.", "second light colour"],
     outlinecolor: ["outlineColorOn", "outlineColor", "The outline in the look's own ink.", "outline colour"],
     outlinecolour: ["outlineColorOn", "outlineColor", "The outline in the look's own ink.", "outline colour"],
   };
@@ -3617,6 +3719,19 @@ async function run(line) {
     }
     refresh();
     return say(field.value ? `ramp: ${field.value}` : "The scale has its own colours.");
+  }
+  if (control === "lighting") {
+    const name = rest.toLowerCase() === "off" ? "usual" : rest.toLowerCase();
+    if (!Object.hasOwn(LIGHTING, name)) return say(`lighting takes ${Object.keys(LIGHTING).join(", ")}, or off.`, true);
+    lightBy(name);
+    return say(`lighting: ${name}`);
+  }
+  if (control === "lightfrom" || control === "secondlight") {
+    const off = rest.toLowerCase() === "off", first = control === "lightfrom";
+    if (!off && !lightIn(rest)) return say(`${control} takes left or right, top or bottom, front or back, joined as in top-left; or x,y,z: right, up, toward you; or off.`, true);
+    document.getElementById(first ? "lightFrom" : "secondFrom").value = off ? "" : rest.replace(/\s+/g, "").toLowerCase();
+    refresh();
+    return say(off ? (first ? "The light is where it usually is." : "There is no second light.") : `${first ? "light from" : "second light from"}: ${rest}`);
   }
   if (control === "ramprange") {
     const field = document.getElementById("rampRange");
@@ -3760,7 +3875,7 @@ help shows how one is written.`, true);
     document.getElementById(field).value = "#" + hex6(rgb);
     on.checked = true;
     refresh();
-    return say(`${name}: #${hex6(rgb)}${later}`);
+    return say(`${name}: #${hex6(rgb)}${WITH_THROUGH.includes(field) ? later : ""}`);
   }
   if (control === "background" || control === "bg" || control === "back") {
     const back = document.getElementById("back"), backColor = document.getElementById("backColor");
@@ -4894,7 +5009,7 @@ function gpuDraw(g) {
     // A centre to put at the middle (--center-on), where it is now.
     shift: [2 * pan[0], -2 * pan[1]], center: mesh.center,
     look: mesh.look, outline: value("outline") * devicePixelRatio, detail: value("detail"), tint: value("tint"), shade: value("shade"),
-    contrast: value("contrast"), gloss: value("gloss"), fog: value("fog"), shadow: on("shadow"), paper: paperOf(mesh.look), ink: colour("outlineColor"),
+    contrast: value("contrast"), gloss: value("gloss"), light: lights(), fog: value("fog"), shadow: on("shadow"), paper: paperOf(mesh.look), ink: colour("outlineColor"),
     dots: value("dots"), dotsColor: colour("dotsColor"), dotsPure: on("dotsPure"),
     levels: levelsAsked(), hatchInvert: on("hatchInvert"), hatchAngle: value("hatchAngle"), hatchAngles: hatchAngles.map(([, angle]) => angle),
     hatchColor: colour("hatchColor"), hatchPaper: colour("hatchPaper"),
@@ -5492,6 +5607,13 @@ function wire() {
     document.getElementById("hatchColor").value = "#" + (startWith.hatch_color != null ? hex6(startWith.hatch_color) : "2f4f8f");
     document.getElementById("hatchPaperOn").checked = startWith.hatch_paper != null;
     document.getElementById("hatchPaper").value = "#" + (startWith.hatch_paper != null ? hex6(startWith.hatch_paper) : "ffffff");
+    document.getElementById("lightFrom").value = startWith.light ? startWith.light.map(v => Number(v.toFixed(4))).join(",") : "";
+    document.getElementById("secondFrom").value = startWith.second_light ? startWith.second_light.map(v => Number(v.toFixed(4))).join(",") : "";
+    document.getElementById("secondStrength").value = startWith.second_light_strength ?? 0.6;
+    for (const [id, given, usual] of [["lightColor", startWith.light_color, "ffd9a0"], ["shadeColor", startWith.shade_color, "4d6bd1"], ["secondColor", startWith.second_light_color, "5a8cff"]]) {
+      document.getElementById(id + "On").checked = given != null;
+      document.getElementById(id).value = "#" + (given != null ? hex6(given) : usual);
+    }
     document.getElementById("outlineColorOn").checked = startWith.outline_color != null;
     document.getElementById("outlineColor").value = "#" + (startWith.outline_color != null ? hex6(startWith.outline_color) : "222228");
     document.getElementById("waterScale").value = startWith.water_scale > 0 ? String(startWith.water_scale) : "";
@@ -5643,6 +5765,9 @@ function wire() {
   document.getElementById("backboneScale").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("nucleicScale").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("dots").addEventListener("input", () => { readouts(); interact(); });
+  document.getElementById("lightUsual").addEventListener("click", () => lightBy("usual"));
+  for (const button of document.querySelectorAll("[data-lighting]")) button.addEventListener("click", () => lightBy(button.dataset.lighting));
+  document.getElementById("secondStrength").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("surfaceSmooth").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("upright").addEventListener("change", load);
   document.getElementById("waters").addEventListener("change", load);
@@ -5669,14 +5794,14 @@ function wire() {
   document.getElementById("altloc").addEventListener("change", load);
   document.getElementById("waterScale").addEventListener("change", refresh);
   document.getElementById("ringColors").addEventListener("change", refresh);
-  for (const id of ["ramp", "rampRange", "strandColors", "pixelColors"]) document.getElementById(id).addEventListener("change", refresh);
+  for (const id of ["ramp", "rampRange", "strandColors", "pixelColors", "lightFrom", "secondFrom"]) document.getElementById(id).addEventListener("change", refresh);
   document.getElementById("copyColors").addEventListener("change", refresh);
   document.getElementById("dotsPure").addEventListener("change", interact);
   document.getElementById("mirror").addEventListener("change", interact);
   document.getElementById("hatchInvert").addEventListener("change", interact);
   document.getElementById("hatchAngle").addEventListener("input", () => { readouts(); interact(); });
   for (const id of ["levels", "pixelColumns", "pixelAspect"]) document.getElementById(id).addEventListener("input", () => { readouts(); interact(); });
-  for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"], ["hatchPaperOn", "hatchPaper"], ["outlineColorOn", "outlineColor"]]) {
+  for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"], ["hatchPaperOn", "hatchPaper"], ["outlineColorOn", "outlineColor"], ["lightColorOn", "lightColor"], ["shadeColorOn", "shadeColor"], ["secondColorOn", "secondColor"]]) {
     document.getElementById(check).addEventListener("change", interact);
     document.getElementById(field).addEventListener("input", () => { document.getElementById(check).checked = true; interact(); });
   }

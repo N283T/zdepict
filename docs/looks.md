@@ -53,6 +53,7 @@ A look is a preset, and these options adjust it:
 | `--ink-tint` | How much the ink takes the colour of what it outlines. |
 | `--contrast` | Depth of the shading by light. |
 | `--gloss` | The highlight. |
+| `--light`, `--light-color`, `--shade-color`, `--second-light` | Where the light comes from, and its colours; see [Light](#light). |
 | `--saturation` | Strength of colour; 0 is grey. |
 | `--fill` | How heavily `chalk`, `neon` and `cyber` fill their shapes. |
 | `--levels` | The levels of depth of `contour`, the sheets of `papercut`. |
@@ -146,6 +147,79 @@ many lines, and `--look soft --gloss 2` is shiny.
 - `--saturation`: `sketch`, `hatch` and `chalk` are pale by design and
   keep more colour as it rises (`--look hatch --saturation 3`).
 - `--fill 2` is twice as heavy and bright, 0.5 thinner.
+
+</details>
+
+## Light
+
+The light comes from the upper left. `--light` moves it, `--light-color` and
+`--shade-color` give it and the shade a colour, and `--second-light` adds
+another that fills the shade:
+
+```bash
+zdepict -o lit.png --look soft --style surface --light bottom-left 4hhb.cif.gz
+# a raking light, for the relief of a surface
+zdepict -o raking.png --look soft --style surface --light=-1,0.2,0.3 4hhb.cif.gz
+# a warm light and a blue one from the other side
+zdepict -o two.png --look soft --light-color '#ffd9a0' \
+        --second-light bottom-right --second-light-color '#5a8cff' 4hhb.cif.gz
+# the blue shade of dusk
+zdepict -o dusk.png --look soft --lighting dusk 4hhb.cif.gz
+zdepict -o candle.png --look soft --style surface --lighting candle 4hhb.cif.gz
+# the haems as lamps in the dark
+zdepict -o lamps.png --look soft --lamp ':HEM=#ff9a3c' 4hhb.cif.gz
+```
+
+`--lighting dusk` is a warm light with a blue shade: `--light-color '#ffebcc'
+--shade-color '#4d6bd1'`. `--lighting candle` is a warm light from below and in
+front, with a little blue from the upper left, on a dark background, and `night` is a
+dim blue one. Any of the options given besides is over them.
+
+`--lamp '<selection>=<hex>'` makes chosen atoms shine and light what is around
+them, as far as `--lamp-reach` says: 25 Angstroms unless given. It can be
+repeated, for lamps of several colours. The picture is then lit by
+`--lighting night` unless another is named; `--lighting usual` keeps the light
+of day. An example with a lamp of its own for each haem:
+
+```bash
+zdepict -o two-lamps.png --look soft --style surface --see-through 0.4 \
+        --lamp '/A:HEM=#ff4030' --lamp '/B:HEM=#40a0ff' 4hhb.cif.gz
+```
+
+A direction is `left` or `right`, `top` or `bottom` and `front` or `back`,
+joined with `-`, or three numbers `x,y,z`: right, up and toward the reader. It
+belongs to the picture, and stays when the structure is turned. A light from
+the `back` reaches only edges, and as a second one draws a lit rim.
+
+<details><summary>More on the light</summary>
+
+- `--light` acts in every look that is shaded by light: not in `flat`,
+  `silhouette`, `cutout`, `line` and `contour`, and in `papercut` on the
+  shadows alone. The drop shadow falls away from it.
+- `toon`, `soft`, `sticker`, `sketch`, `flat`, `pixel` and `wagara` take the
+  colours. The other looks are lines, dots or panes, or bring a light of their
+  own: there a second light only lessens the shade.
+- The light multiplies the colours it falls on, so an orange light leaves
+  little of a blue chain. Pale colours show it best.
+- A shade with `--shade-color` is lit by that colour and is not darkened as
+  far, and the contact shadows go the same way: creases turn blue rather
+  than black.
+- `--second-light-strength` is how far the second light lights the shade, 0.6
+  unless given. It adds nothing where the first is full, so nothing burns
+  out.
+- Each chosen ligand, ion or water is a lamp, and so is every run of eight
+  residues of a polymer. A lamp lights what faces it, through whatever is
+  between; it casts no shadow. A lamp that is hidden behind something still
+  lights what is around it, and has no halo.
+- `--glow` sets how far the halo of a lamp reaches; 0 is none. `--colors 0`
+  gives a smooth one.
+- Lamps are drawn in a PNG and in movies, and in the looks that take the
+  colours. An SVG, the viewer and the pages of `spin-svg` and `spin-3d` have
+  none and say so.
+- `--contrast 0` has no shade, and so none of this. `--gloss` sets both
+  highlights, each in the colour of its light.
+- An SVG, the viewer and the turning pages have all of it but the lamps; an SVG with
+  `--svg plain`, and `--format spin-svg`, only the direction.
 
 </details>
 

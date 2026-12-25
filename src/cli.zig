@@ -10,6 +10,7 @@ const cameras = @import("cameras.zig");
 const Initial = @import("initial.zig").Initial;
 
 pub const max_chain_colors = 4096;
+pub const max_lamps = 256;
 
 /// How a picture is shown in a terminal (`--terminal`, see `terminal.zig`).
 pub const Terminal = enum {
@@ -169,6 +170,10 @@ pub const Args = struct {
     /// `--style hidden`: every chain not named in `--chain-style` is
     /// `ligands-only` (see `settle`).
     style_hidden: bool = false,
+    /// Lights by name, under those given one by one.
+    lighting: ?zdepict.light.Named = null,
+    /// Whether --background was given, be it `none`.
+    background_given: bool = false,
     /// `--upright-end` was given: it implies `--upright`, unless
     /// `--upright-axis` is given, which it then turns (see `settle`).
     upright_end: bool = false,
@@ -176,6 +181,8 @@ pub const Args = struct {
     style_where: [256]zdepict.style.StyleWhere = undefined,
     style_where_count: usize = 0,
     paints: [max_chain_colors]zdepict.style.Paint = undefined,
+    lamps: [max_lamps]zdepict.lamp.Given = undefined,
+    lamp_count: usize = 0,
     /// What `options.altloc_where` points into.
     altlocs: [64]zdepict.AltlocWhere = undefined,
     paint_count: usize = 0,
@@ -259,37 +266,38 @@ pub const Args = struct {
 };
 
 pub const valued = [_][]const u8{
-    "-o",               "--output",        "--format",          "--width",           "--height",        "--background",       "--style",
-    "--color",          "--palette",       "--ligands",         "--links",           "--smooth",        "--look",             "--outline",
-    "--fog",            "--supersample",   "--assembly",        "--colors",          "--rotate",        "--zoom",             "--component",
-    "--pan",            "--out-dir",       "--inputs",          "-j",                "--jobs",          "-t",                 "--trajectory",
-    "--fps",            "--first",         "--last",            "--stride",          "--frames",        "--smooth-frames",    "--occlusion",
-    "--spin-fine",      "--chain-color",   "--ligand-carbon",   "--helix",           "--nucleic",       "--chain-style",      "--chain-ids",
-    "--pocket",         "--sticks",        "--paint",           "--ink-tint",        "--detail",        "--contrast",         "--gloss",
-    "--glow",           "--saturation",    "--scale",           "--element-color",   "--see-through",   "--within",           "--fill",
-    "--glass",          "--hide",          "--solid",           "--along",           "--upright-axis",  "--ligand-color",     "--ligand-scale",
-    "--over",           "--trim-margin",   "--where",           "--where-centroid",  "--where-copies",  "--where-b",          "--glass-shade",
-    "--glass-rim",      "--glass-ink",     "--glass-rim-color", "--over-color",      "--over-style",    "--over-scale",       "--backbone-scale",
-    "--surface-smooth", "--dots",          "--hatch-lines",     "--waters-within",   "--hatch-angle",   "--hatch-color",      "--dots-color",
-    "--dots-angle",     "--altloc",        "--water-scale",     "--ring-colors",     "--upright-end",   "--copy-colors",      "--hatch-paper",
-    "--style-where",    "--outline-color", "--center-on",       "--waters-where",    "--ss",            "--component-coords", "--views",
-    "--columns",        "--with",          "--label",           "--label-size",      "--label-color",   "--legend",           "--scale-bar",
-    "--scale-bar-at",   "--camera",        "--cameras",         "--ascii-columns",   "--terminal",      "--size",             "--dpi",
-    "--panel",          "--gap",           "--letters",         "--letter-size",     "--letter-place",  "--letter-style",     "--show",
-    "--svg",            "--levels",        "--spotlight",       "--spotlight-reach", "--spotlight-dim", "--nucleic-scale",    "--ramp",
-    "--ramp-range",     "--pixel-columns", "--pixel-aspect",    "--pixel-colors",    "--move",          "--turn",             "--strand-colors",
-    "--bend",
+    "-o",               "--output",        "--format",          "--width",           "--height",        "--background",         "--style",
+    "--color",          "--palette",       "--ligands",         "--links",           "--smooth",        "--look",               "--outline",
+    "--fog",            "--supersample",   "--assembly",        "--colors",          "--rotate",        "--zoom",               "--component",
+    "--pan",            "--out-dir",       "--inputs",          "-j",                "--jobs",          "-t",                   "--trajectory",
+    "--fps",            "--first",         "--last",            "--stride",          "--frames",        "--smooth-frames",      "--occlusion",
+    "--spin-fine",      "--chain-color",   "--ligand-carbon",   "--helix",           "--nucleic",       "--chain-style",        "--chain-ids",
+    "--pocket",         "--sticks",        "--paint",           "--ink-tint",        "--detail",        "--contrast",           "--gloss",
+    "--glow",           "--saturation",    "--scale",           "--element-color",   "--see-through",   "--within",             "--fill",
+    "--glass",          "--hide",          "--solid",           "--along",           "--upright-axis",  "--ligand-color",       "--ligand-scale",
+    "--over",           "--trim-margin",   "--where",           "--where-centroid",  "--where-copies",  "--where-b",            "--glass-shade",
+    "--glass-rim",      "--glass-ink",     "--glass-rim-color", "--over-color",      "--over-style",    "--over-scale",         "--backbone-scale",
+    "--surface-smooth", "--dots",          "--hatch-lines",     "--waters-within",   "--hatch-angle",   "--hatch-color",        "--dots-color",
+    "--dots-angle",     "--altloc",        "--water-scale",     "--ring-colors",     "--upright-end",   "--copy-colors",        "--hatch-paper",
+    "--style-where",    "--outline-color", "--center-on",       "--waters-where",    "--ss",            "--component-coords",   "--views",
+    "--columns",        "--with",          "--label",           "--label-size",      "--label-color",   "--legend",             "--scale-bar",
+    "--scale-bar-at",   "--camera",        "--cameras",         "--ascii-columns",   "--terminal",      "--size",               "--dpi",
+    "--panel",          "--gap",           "--letters",         "--letter-size",     "--letter-place",  "--letter-style",       "--show",
+    "--svg",            "--levels",        "--spotlight",       "--spotlight-reach", "--spotlight-dim", "--nucleic-scale",      "--ramp",
+    "--ramp-range",     "--pixel-columns", "--pixel-aspect",    "--pixel-colors",    "--move",          "--turn",               "--strand-colors",
+    "--bend",           "--light",         "--light-color",     "--shade-color",     "--second-light",  "--second-light-color", "--second-light-strength",
+    "--lighting",       "--lamp",          "--lamp-reach",
 };
 
 /// The options whose value is one colour.
 pub const one_color = [_][]const u8{
-    "--background",  "--ligand-carbon", "--glass",       "--glass-ink",   "--glass-rim-color",
-    "--over-color",  "--dots-color",    "--hatch-color", "--hatch-paper", "--outline-color",
-    "--label-color",
+    "--background",  "--ligand-carbon", "--glass",       "--glass-ink",          "--glass-rim-color",
+    "--over-color",  "--dots-color",    "--hatch-color", "--hatch-paper",        "--outline-color",
+    "--label-color", "--light-color",   "--shade-color", "--second-light-color",
 };
 
 /// The options whose value is a list of `id=colour` pairs, or of colours.
-pub const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors", "--ramp", "--strand-colors", "--pixel-colors" };
+pub const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors", "--ramp", "--strand-colors", "--pixel-colors", "--lamp" };
 
 /// What option `name` takes, for the message that refuses its value;
 /// `null` where the name and the help say enough.
@@ -298,6 +306,11 @@ fn takes(name: []const u8) ?[]const u8 {
     if (eql(u8, name, "--ramp")) return "2 to 32 colours, such as '#ffe98a,#d8280c'";
     if (eql(u8, name, "--strand-colors")) return "colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'";
     if (eql(u8, name, "--bend")) return "ring, an angle of up to 360 degrees, or two or more points such as '0,0 50,20 100,0'; with '#2=' before it, for the second structure";
+    if (eql(u8, name, "--lighting")) return "usual, dusk, candle or night";
+    if (eql(u8, name, "--lamp")) return "a selection and a colour, such as ':HEM=#ff9a3c'";
+    if (eql(u8, name, "--lamp-reach")) return "Angstroms, 1 to 500";
+    if (eql(u8, name, "--light") or eql(u8, name, "--second-light")) return "where the light comes from: x,y,z (right, up, toward the reader), or left or right, top or bottom, front or back, joined as in top-left";
+    if (eql(u8, name, "--second-light-strength")) return "a number from 0 to 1";
     if (eql(u8, name, "--move")) return "the number of a structure and Angstroms along x, y and z, such as '#2=40,0,0'";
     if (eql(u8, name, "--turn")) return "the number of a structure and degrees about x, y and z, such as '#2=0,0,90'";
     if (eql(u8, name, "--pixel-columns")) return "a whole number from 4 to 2000";
@@ -320,7 +333,7 @@ pub fn badColor(name: []const u8, value: []const u8) ?[]const u8 {
     for (color_lists) |list| {
         if (!eql(u8, list, name)) continue;
         // A selection may hold commas: its colour is after the last '='.
-        if (eql(u8, name, "--paint")) {
+        if (eql(u8, name, "--paint") or eql(u8, name, "--lamp")) {
             const at = std.mem.lastIndexOfScalar(u8, value, '=') orelse return null;
             const given = value[at + 1 ..];
             return if (zdepict.style.parseColor(given) == null) given else null;
@@ -520,6 +533,7 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--letter-style")) {
         args.letter_bold = if (eql(u8, value, "bold")) true else if (eql(u8, value, "plain")) false else return false;
     } else if (eql(u8, name, "--background")) {
+        args.background_given = true;
         if (eql(u8, value, "none")) {
             o.background = null;
             o.transparent = true;
@@ -603,6 +617,16 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         args.paints[args.paint_count] = .{ .selection = value[0..at], .rgb = rgb };
         args.paint_count += 1;
         o.draw.paints = args.paints[0..args.paint_count];
+    } else if (eql(u8, name, "--lamp")) {
+        const at = std.mem.lastIndexOfScalar(u8, value, '=') orelse return false;
+        if (args.lamp_count == max_lamps or !isSelection(value[0..at])) return false;
+        const rgb = style.parseColor(value[at + 1 ..]) orelse return false;
+        args.lamps[args.lamp_count] = .{ .selection = value[0..at], .rgb = rgb };
+        args.lamp_count += 1;
+        o.lamps = args.lamps[0..args.lamp_count];
+    } else if (eql(u8, name, "--lamp-reach")) {
+        o.lamp_reach = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(o.lamp_reach >= 1 and o.lamp_reach <= zdepict.lamp.max_reach)) return false;
     } else if (eql(u8, name, "--label")) {
         if (args.label_count == args.labels.len) return false;
         args.labels[args.label_count] = zdepict.annotate.Label.parse(value, isSelection) orelse return false;
@@ -885,6 +909,22 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 5)) return false;
         o.gloss = v;
+    } else if (eql(u8, name, "--lighting")) {
+        args.lighting = std.meta.stringToEnum(zdepict.light.Named, value) orelse return false;
+    } else if (eql(u8, name, "--light")) {
+        o.draw.lighting.from = zdepict.light.parse(value) orelse return false;
+    } else if (eql(u8, name, "--light-color")) {
+        o.draw.lighting.color = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--shade-color")) {
+        o.draw.lighting.shade_color = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--second-light")) {
+        o.draw.lighting.second = zdepict.light.parse(value) orelse return false;
+    } else if (eql(u8, name, "--second-light-color")) {
+        o.draw.lighting.second_color = style.parseColor(value) orelse return false;
+    } else if (eql(u8, name, "--second-light-strength")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0 and v <= 1)) return false;
+        o.draw.lighting.second_strength = v;
     } else if (eql(u8, name, "--saturation")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0 and v <= 5)) return false;
@@ -1056,6 +1096,12 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .detail = options.detail,
         .contrast = options.contrast,
         .gloss = options.gloss,
+        .light = options.draw.lighting.from,
+        .light_color = if (options.draw.lighting.color) |rgb| zdepict.style.pack(rgb) else null,
+        .shade_color = if (options.draw.lighting.shade_color) |rgb| zdepict.style.pack(rgb) else null,
+        .second_light = options.draw.lighting.second,
+        .second_light_color = if (options.draw.lighting.second_color) |rgb| zdepict.style.pack(rgb) else null,
+        .second_light_strength = options.draw.lighting.second_strength orelse zdepict.light.default_second_strength,
         .fill = options.fill,
         .see_through = options.see_through,
         .within = if (options.within) |chosen| @tagName(chosen) else "",
@@ -1145,6 +1191,12 @@ pub fn settle(args: *Args) bool {
     const o = &args.options;
     if (args.upright_end) {
         if (o.upright_axis != null and !o.upright) o.axis_end = o.stand.thick_up else o.upright = true;
+    }
+    // A lamp is lit at night.
+    const by_lamp: ?zdepict.light.Named = if (o.lamps.len > 0) .night else null;
+    if (args.lighting orelse by_lamp) |named| {
+        o.draw.lighting = o.draw.lighting.over(named.options());
+        if (!args.background_given) o.background = named.background();
     }
     if (!args.style_hidden) return true;
     if (args.chain_style_count == max_chain_colors) return false;
@@ -1452,6 +1504,7 @@ pub const not_in_viewer = [_][]const u8{
     "--dots-angle", "--hatch-lines", "--glow",          "--supersample",   "--colors",     "--views",      "--columns",
     "--camera",     "--cameras",     "--ascii-columns", "--size",          "--dpi",        "--panel",      "--gap",
     "--letters",    "--letter-size", "--letter-place",  "--letter-style",  "--same-scale", "--spin-fine",  "--svg",
+    "--lamp",       "--lamp-reach",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {

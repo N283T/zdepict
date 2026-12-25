@@ -297,7 +297,8 @@ uniform float uDark;
 uniform vec3 uPaper;
 uniform vec4 uInk;           // w is 1 for an ink given to the edges
 out vec4 oCell;
-const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
+uniform vec3 uLight;
+uniform vec4 uSecond;        // w is its strength, 0 for none
 const float RAMP = 9.0;
 vec4 at(int x, int yTop) { return texelFetch(uEdge, ivec2(x, int(uSize.y) - 1 - yTop), 0); }
 void main() {
@@ -333,8 +334,8 @@ void main() {
     float occlusion = min(
       uOcclusion.x * max(texture(uSmall, uv).r + zMin - d, 0.0) / (smallReach / uScale) +
       uOcclusion.y * max(texture(uLarge, uv).r + zMin - d, 0.0) / (largeReach / uScale), uOcclusion.z);
-    float lit = 0.40 + 0.60 * max(dot(normal, light), 0.0);
-    float highlight = min(0.45 * pow(max(dot(normal, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0), 48.0) * uGloss, 1.0);
+    float lit = 0.40 + 0.60 * max(max(dot(normal, uLight), uSecond.w > 0.0 ? uSecond.w * dot(normal, uSecond.xyz) : 0.0), 0.0);
+    float highlight = min(0.45 * pow(max(dot(normal, normalize(uLight + vec3(0.0, 0.0, 1.00001))), 0.0), 48.0) * uGloss, 1.0);
     float c = 180.0 / 255.0 * lit * max(1.0 - occlusion, 0.0);
     c += (1.0 - c) * highlight;
     lightSum += c * 255.0 / 180.0;
@@ -468,8 +469,20 @@ uniform vec3 uGlass;         // the glass: opacity face-on, rim, and 1 when this
 uniform vec4 uRimColor;      // the colour the glass turns to at its rim; w is 1 when there is one
 out vec4 oColor;
 
-const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
+// The lights (light.zig): the first and its colour, the colour of the shade
+// (w is 1 when there is one), and the second, whose w is its strength, 0 for
+// none. uTinted is 1 where the look takes their colours.
+uniform vec3 uLight;
+uniform vec3 uLightColor;
+uniform vec4 uShadeColor;
+uniform vec4 uSecond;
+uniform vec3 uSecondColor;
+uniform float uTinted;
+uniform vec4 uCast;          // the offsets of the drop shadow and of a sheet's, in widths, right and down
+float bothLights(vec3 normal) { return uSecond.w > 0.0 ? max(dot(normal, uLight), uSecond.w * dot(normal, uSecond.xyz)) : dot(normal, uLight); }
 const int TOON = 0, FLAT = 1, SOFT = 2, SKETCH = 3, COMIC = 4, HATCH = 5, BLUEPRINT = 6, CHALK = 7, NEON = 8, STICKER = 9, SILHOUETTE = 10, CYBER = 11, CUTOUT = 12, LINE = 13, CONTOUR = 14, PAPERCUT = 15, STAINED = 16, ENGRAVING = 17, ORIGAMI = 18, WAGARA = 19;
+// Halfway between a light and the reader.
+vec3 halfway(vec3 from) { return normalize(from + vec3(0.0, 0.0, 1.00001)); }
 // The grid, the corner marks and the rim light of cyber.
 const vec3 cyan = vec3(0.180, 0.902, 1.0);
 
@@ -555,7 +568,7 @@ float levelAt(ivec2 q, ivec2 size, float zMin, float zRange) {
 vec3 levelled(vec3 base, vec3 far, float level) { return base + (far - base) * clamp(1.7 * uFog * (1.0 - level / max(uLevels - 1.0, 1.0)), 0.0, 0.92); }
 // The shadow of the next sheet of papercut on the one at this level.
 float sheetShadow(ivec2 p, ivec2 size, float level, float zMin, float zRange) {
-  vec2 from = vec2(p) + vec2(-0.0040, 0.0068) * uSize.x;
+  vec2 from = vec2(p) + vec2(-uCast.z, uCast.w) * uSize.x;
   float sum = 0.0, all = 0.0;
   for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) {
     float weight = exp(-0.25 * float(i * i + j * j));
@@ -758,8 +771,8 @@ void main() {
   if (covered) {
     vec3 normal = texelFetch(uNormal, p, 0).xyz;
     vec3 base = texelFetch(uAlbedo, p, 0).rgb;
-    float lambert = dot(normal, light);
-    float highlightCos = dot(normal, normalize(light + vec3(0.0, 0.0, 1.0)));
+    float lambert = uTinted > 0.5 ? dot(normal, uLight) : bothLights(normal);
+    float highlightCos = dot(normal, halfway(uLight));
     // Contact shadows: darker where the depth lies behind its surroundings.
     float smallReach = max(1.6 * uScale, 0.004 * uSize.x);
     float largeReach = max(6.0 * uScale, 0.022 * uSize.x);
@@ -813,7 +826,7 @@ void main() {
           uOcclusion.x * max(texture(uSmall, quv).r + zMin - there.g, 0.0) / (smallReach / uScale) +
           uOcclusion.y * max(texture(uLarge, quv).r + zMin - there.g, 0.0) / (largeReach / uScale), uOcclusion.z);
         float weight = (i == 0 ? 2.0 : 1.0) * (j == 0 ? 2.0 : 1.0);
-        toneSum += weight * comicTone(dot(texelFetch(uNormal, q, 0).xyz, light), o);
+        toneSum += weight * comicTone(bothLights(texelFetch(uNormal, q, 0).xyz), o);
         weightSum += weight;
       }
       float tone = weightSum > 0.0 ? toneSum / weightSum : 0.0;
@@ -890,7 +903,7 @@ void main() {
       ivec2 middle = clamp(ivec2(pane.x, uSize.y - 1.0 - pane.y), ivec2(0), size - 1) >> reduced;
       ivec2 last = textureSize(uNormal, reduced) - 1;
       float some = texelFetch(uAlbedo, min(middle, last), reduced).a;
-      float light_ = some > 0.3 ? max(dot(texelFetch(uNormal, min(middle, last), reduced).xyz / some, light), 0.0) : max(lambert, 0.0);
+      float light_ = some > 0.3 ? max(bothLights(texelFetch(uNormal, min(middle, last), reduced).xyz / some), 0.0) : max(lambert, 0.0);
       float bright = 1.0 - (1.0 - (0.62 + 0.52 * light_)) * uContrast;
       base = vivid(base, 1.45) * clamp(bright, 0.0, 1.0);
       if (uInk.x > 0.0) base += (uPlainInk - base) * clamp(0.5 * uInk.x + 0.5 - pane.z, 0.0, 1.0);
@@ -902,7 +915,7 @@ void main() {
       ivec2 middle = clamp(ivec2(face.x, uSize.y - 1.0 - face.y), ivec2(0), size - 1) >> reduced;
       ivec2 last = textureSize(uNormal, reduced) - 1;
       float some = texelFetch(uAlbedo, min(middle, last), reduced).a;
-      float light_ = some > 0.3 ? max(dot(texelFetch(uNormal, min(middle, last), reduced).xyz / some, light), 0.0) : max(lambert, 0.0);
+      float light_ = some > 0.3 ? max(bothLights(texelFetch(uNormal, min(middle, last), reduced).xyz / some), 0.0) : max(lambert, 0.0);
       float bright = 1.0 - (1.0 - (0.50 + 0.62 * light_)) * uContrast;
       base *= clamp(bright, 0.0, 1.0);
       base += (1.0 - base) * clamp(1.4 * (bright - 1.0), 0.0, 0.5);
@@ -941,7 +954,27 @@ void main() {
     highlight = min(highlight * uGloss, 1.0);
     float shaded = max(uLook == HATCH || uLook == ENGRAVING || plotted || (uLook == COMIC && uDotsPure > 0.5) ? 1.0 : ((dark && !glows) || uLook == COMIC) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion, 0.0);
     vec3 c = base * lit * shaded;
-    c += ((uLook == CYBER ? base + (1.0 - base) * 0.35 : vec3(1.0)) - c) * highlight;
+    float second = 0.0;
+    if (uTinted > 0.5) {
+      // As Lighting.on in light.zig, from the deepest tone of the look.
+      vec4 tone = uLook == TOON ? vec4(0.66, 0.20, 0.14, 0.22) : uLook == STICKER ? vec4(0.74, 0.16, 0.10, 0.30) : uLook == SKETCH ? vec4(0.78, 0.14, 0.10, 0.0) : uLook == WAGARA ? vec4(0.76, 0.15, 0.09, 0.0) : vec4(0.0);
+      float deepest = tone.x > 0.0 ? tone.x : uLook == SOFT ? 0.40 : 0.5;
+      float low = 0.875 * max(1.0 - (1.0 - deepest) * uContrast, 0.0);
+      float k = low > 0.999 ? 1.0 : clamp((lit * shaded - low) / (1.0 - low), 0.0, 1.0);
+      c = base * mix(uShadeColor.w > 0.5 ? uShadeColor.rgb : vec3(1.0), uLightColor, k) * (uShadeColor.w > 0.5 ? 0.55 + 0.45 * k : lit * shaded);
+      if (uSecond.w > 0.0) {
+        float cosine = dot(normal, uSecond.xyz), mirrored = dot(normal, halfway(uSecond.xyz));
+        float amount = clamp(cosine, 0.0, 1.0);
+        if (tone.x > 0.0) {
+          vec4 edge = uLook == SKETCH ? vec4(0.20, 0.30, 0.62, 0.72) : vec4(0.24, 0.30, 0.66, 0.72);
+          amount = (tone.y * smooth_(edge.x, edge.y, cosine) + tone.z * smooth_(edge.z, edge.w, cosine)) / (tone.y + tone.z);
+        }
+        c += (base * uSecondColor - c) * uSecond.w * amount * shaded * (1.0 - k);
+        second = min(uSecond.w * uGloss * (tone.x > 0.0 ? tone.w * smooth_(0.972, 0.985, mirrored) : uLook == SOFT ? 0.45 * pow(max(mirrored, 0.0), 48.0) : 0.0), 1.0);
+      }
+    }
+    c += ((uLook == CYBER ? base + (1.0 - base) * 0.35 : uTinted > 0.5 ? uLightColor : vec3(1.0)) - c) * highlight;
+    c += (uSecondColor - c) * second;
     c += (far - c) * fog;
     // The lines of hatch take the colour of what they lie on.
     if (lines > 0.0) c += ((uHatchInk.w > 0.5 ? uHatchInk.rgb : inkColour(texelFetch(uAlbedo, p, 0).rgb, tinted)) - c) * lines;
@@ -961,7 +994,7 @@ void main() {
     // renderer also fills the gaps shut inside it; here they stay open.
     float border = uLook == STICKER ? smooth_(0.092, 0.108, texture(uDrop, uv).g) : 0.0;
     if (uShadow > 0.5 && !dark && uLook != HATCH && uLook != ENGRAVING && uLook != CUTOUT && uLook != LINE && uLook != PAPERCUT) {
-      vec2 from = (gl_FragCoord.xy + vec2(-floor(0.012 * uSize.x), floor(0.020 * uSize.x))) / uSize;
+      vec2 from = (gl_FragCoord.xy + vec2(-1.0, 1.0) * trunc(uCast.xy * uSize.x)) / uSize;
       float cover = texture(uDrop, from).g;
       shade = uLook == STICKER ? 0.30 * smooth_(0.0, 0.10, cover) : 0.26 * cover;
     }
@@ -1253,6 +1286,23 @@ function upload(g, m) {
   g.vertexCount = m.vertexCount; g.sphereCount = m.sphereCount;
 }
 
+// The looks that take the colours of the light (takesColor in paint.zig).
+const TAKES_COLOR = ["toon", "pixel", "soft", "sticker", "sketch", "wagara", "flat"];
+// What the shaders are told of a light: see light.zig.
+function lightsOf(light) {
+  const unit = v => { const long = Math.hypot(...v) || 1; return v.map(c => c / long); };
+  const share = rgb => (rgb || [255, 255, 255]).map(c => c / 255);
+  const { from = null, color = null, shade = null, second = null } = light || {};
+  const at = unit(from || [-0.42, 0.56, 0.72]);
+  const near = 0.0233 / Math.max(Math.hypot(at[0], at[1]), 0.7);
+  const strength = second ? Math.min(1, Math.max(0, second.strength)) : 0;
+  return {
+    from: at, color: share(color), shade, colored: !!(color || shade || strength > 0),
+    second: strength > 0 ? [...unit(second.from), strength] : [0, 0, 1, 0], secondColor: share(second && second.color),
+    cast: from ? [-at[0] * near, at[1] * near, -at[0] * near / 3, at[1] * near / 3] : [0.012, 0.020, 0.0040, 0.0068],
+  };
+}
+
 // Draws the uploaded geometry on the canvas. `s` says how:
 //   width, height   of the canvas, in pixels; `samples`: 1 or 2 a pixel,
 //                   each way
@@ -1266,6 +1316,10 @@ function upload(g, m) {
 //   outline         width of the ink in pixels
 //   detail, tint, shade, contrast, gloss, fog, dots   as `paint.Options`
 //                   has them (`shade`: the contact shadows)
+//   light           null for the usual one, or from, color and shade, each
+//                   null for the usual, and second: null, or from, color
+//                   and strength; directions are right, up and toward the
+//                   reader
 //   shadow          the drop shadow
 //   levels          of contour and papercut; 0 for the look's own
 //   paper           the colour behind, or null; `transparent` leaves it out
@@ -1278,6 +1332,7 @@ function upload(g, m) {
 //   glyphs          the characters of the ascii look, which needs them
 // Colours are [r, g, b] of 0 to 255.
 function draw(g, s) {
+  const lights = lightsOf(s.light);
   const gl = g.gl, look = s.look, tune = TUNING[look], outWidth = s.width, outHeight = s.height;
   if (g.canvas.width !== outWidth || g.canvas.height !== outHeight) { g.canvas.width = outWidth; g.canvas.height = outHeight; }
   const samples = s.samples;
@@ -1452,6 +1507,13 @@ function draw(g, s) {
     gl.uniform1f(u.uInkTint, s.tint);
     gl.uniform1f(u.uContrast, s.contrast * shade);
     gl.uniform1f(u.uGloss, s.gloss * shade);
+    gl.uniform3f(u.uLight, ...lights.from);
+    gl.uniform3f(u.uLightColor, ...lights.color);
+    gl.uniform4f(u.uShadeColor, ...given(lights.shade));
+    gl.uniform4f(u.uSecond, ...lights.second);
+    gl.uniform3f(u.uSecondColor, ...lights.secondColor);
+    gl.uniform1f(u.uTinted, lights.colored && TAKES_COLOR.includes(look) ? 1 : 0);
+    gl.uniform4f(u.uCast, ...lights.cast);
     gl.uniform1f(u.uDots, s.dots);
     gl.uniform4f(u.uDotsInk, ...given(s.dotsColor));
     gl.uniform1f(u.uDotsPure, s.dotsPure ? 1 : 0);
@@ -1541,6 +1603,8 @@ function draw(g, s) {
     gl.uniform3f(u.uOcclusion, occlusion * tune.ao[0], occlusion * tune.ao[1], occlusion * tune.ao[2]);
     gl.uniform1f(u.uScale, scale);
     gl.uniform1f(u.uGloss, Math.min(2, Math.max(0, s.gloss)));
+    gl.uniform3f(u.uLight, ...lights.from);
+    gl.uniform4f(u.uSecond, ...lights.second);
     gl.uniform1f(u.uContrast, Math.min(4, Math.max(0, s.contrast)));
     gl.uniform1f(u.uFog, s.fog);
     gl.uniform1f(u.uDark, dark ? 1 : 0);

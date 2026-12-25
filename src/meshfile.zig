@@ -54,6 +54,8 @@ pub const Paint = struct {
     shade: f32,
     contrast: f32,
     gloss: f32,
+    /// `null` for the usual light.
+    light: ?Light,
     fog: f32,
     shadow: bool,
     paper: ?Color,
@@ -70,6 +72,16 @@ pub const Paint = struct {
     /// 0 for the look's own.
     levels: u32,
     glass: ?Glass,
+
+    /// Directions are of length 1: right, up and toward the reader.
+    pub const Light = struct {
+        from: ?[3]f32,
+        color: ?Color,
+        shade: ?Color,
+        second: ?Second,
+
+        pub const Second = struct { from: [3]f32, color: ?Color, strength: f32 };
+    };
 
     pub const Glass = struct { opacity: f32, rim: f32, shade: f32, ink: ?Color, rimColor: ?Color };
 };
@@ -270,6 +282,7 @@ const test_paint: Paint = .{
     .shade = 1,
     .contrast = 1,
     .gloss = 1,
+    .light = null,
     .fog = 0.3,
     .shadow = true,
     .paper = null,

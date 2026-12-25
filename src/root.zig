@@ -25,6 +25,8 @@ pub const orient = @import("orient.zig");
 pub const filament = @import("filament.zig");
 pub const pixel_look = @import("pixel_look.zig");
 pub const paint = @import("paint.zig");
+pub const light = @import("light.zig");
+pub const lamp = @import("lamp.zig");
 pub const gro = @import("gro.zig");
 pub const pdb = @import("pdb.zig");
 pub const png = @import("png.zig");
@@ -299,6 +301,11 @@ pub const Options = struct {
     gloss: f32 = 1,
     /// Reach of the glow of `neon`, as a multiple of its own.
     glow: f32 = 1,
+    /// Atoms that shine and light what is around them, in pictures of
+    /// pixels and the looks that `paint.takesColor`.
+    lamps: []const lamp.Given = &.{},
+    /// How far the light of `lamps` reaches, in Angstroms.
+    lamp_reach: f32 = lamp.default_reach,
     /// See `paint.Options.fill`.
     fill: f32 = 1,
     /// Strength of the colours (see `paint.Options.saturation`).
@@ -2481,9 +2488,11 @@ const Drawn = struct {
     look: style.Look,
     /// The large pixels of the `pixel` look, else the picture's own.
     grid: pixel_look.Grid,
+    lamps: ?lamp.Placed = null,
 
     fn deinit(self: *Drawn, gpa: std.mem.Allocator) void {
         self.target.deinit(gpa);
+        if (self.lamps) |*lamps| lamps.deinit(gpa);
     }
 
     /// The nearest and the farthest depth drawn, or `null` if nothing is.
@@ -2524,7 +2533,11 @@ fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std
     if (look == .hatch and (options.hatch_invert or options.draw.hatch_angles.len > 0) or look == .wagara) try target.keepTags(gpa);
     if (options.format == .svg and options.svg == .chains and !is_compound) try target.keepParts(gpa);
     _ = try drawSolid(gpa, loaded, &target, options, view, look, ss * grid.finer());
-    return .{ .target = try grid.sample(gpa, &target, ss), .chosen = chosen, .look = look, .grid = grid };
+    var lamps: ?lamp.Placed = null;
+    if (options.lamps.len > 0 and loaded.subject == .entry)
+        lamps = try .of(gpa, &loaded.subject.entry, view, options.lamps, options.lamp_reach, options.draw.chain_ids, grid.wide / grid.high);
+    errdefer if (lamps) |*placed| placed.deinit(gpa);
+    return .{ .target = try grid.sample(gpa, &target, ss), .chosen = chosen, .look = look, .grid = grid, .lamps = lamps };
 }
 
 /// What `paint.zig` is asked for by `options` in `look`. `depth` is the range
@@ -2538,6 +2551,7 @@ fn paintingOf(options: Options, look: style.Look, depth: ?[2]f32) paint.Options 
         .background = options.background,
         .transparent = options.transparent,
         .shadow = options.shadow and look != .pixel and !options.shadowless,
+        .lighting = .of(options.draw.lighting),
         .occlusion = std.math.clamp(options.occlusion, 0, 1),
         .fog = options.fog,
         .far = options.far,
@@ -2596,7 +2610,9 @@ fn painted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth:
         return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale, .origin = .{ target.origin_x * per_sample, target.origin_y * per_sample }, .body = bodyOf(target, ss, .{ 1, 1 }), .surface_spacing = target.surface_spacing };
     }
 
-    const pixels = try paint.finish(gpa, target, paintingOf(options, look, depth));
+    var painting = paintingOf(options, look, depth);
+    if (drawn.lamps) |*lamps| painting.lamps = lamps;
+    const pixels = try paint.finish(gpa, target, painting);
     const drawn_scale = target.scale / @as(f32, @floatFromInt(ss)) * grid.wide;
     const per_sample = grid.wide / @as(f32, @floatFromInt(ss));
     const origin: [2]f32 = .{ target.origin_x * per_sample, target.origin_y * per_sample };
@@ -2627,6 +2643,7 @@ fn gridOf(gpa: std.mem.Allocator, target: *const raster.Target, options: Options
         .cell = asciiCellFor(options),
         .supersample = std.math.clamp(options.supersample, 1, 4),
         .edges = (options.outline orelse 1) > 0,
+        .lighting = light.Lighting.of(options.draw.lighting).grey(),
         .detail = options.detail,
         .fog = options.fog,
         .occlusion = std.math.clamp(options.occlusion, 0, 1),
@@ -2693,6 +2710,7 @@ pub fn writeShapes(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Wri
         .margin = marginOf(options),
         .background = if (options.transparent) null else options.background,
         .center = if (options.center) |at| view.apply(at) else null,
+        .light = scene.sunOf(options.draw),
     });
     return drawn.prims.len == 0;
 }
@@ -2739,6 +2757,7 @@ pub fn meshFile(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options) s
         .shade = std.math.clamp(options.occlusion, 0, 1),
         .contrast = std.math.clamp(options.contrast, 0, 4),
         .gloss = std.math.clamp(options.gloss, 0, 2),
+        .light = lightFile(options.draw.lighting),
         .fog = options.fog,
         .shadow = options.shadow and !options.shadowless,
         .paper = color(options.background orelse paint.defaultBackground(look)),
@@ -2762,6 +2781,17 @@ pub fn meshFile(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options) s
         } else null,
     });
     return .{ .bytes = bytes, .empty = made.mesh.vertexCount() == 0 and made.mesh.sphereCount() == 0 };
+}
+
+/// The light, for a page that paints with it.
+fn lightFile(given: light.Options) ?meshfile.Paint.Light {
+    if (given.from == null and given.color == null and given.shade_color == null and given.second == null) return null;
+    return .{
+        .from = given.from,
+        .color = meshfile.colorOf(given.color),
+        .shade = meshfile.colorOf(given.shade_color),
+        .second = if (given.second) |from| .{ .from = from, .color = meshfile.colorOf(given.second_color), .strength = std.math.clamp(given.second_strength orelse light.default_second_strength, 0, 1) } else null,
+    };
 }
 
 /// What is behind a picture drawn in `look`, once it is drawn: the
@@ -5481,6 +5511,86 @@ test "a plain SVG has shapes of its own in every look, and no glass" {
 fn hasLayer(text: []const u8, id: []const u8) !bool {
     var buffer: [40]u8 = undefined;
     return std.mem.indexOf(u8, text, try std.fmt.bufPrint(&buffer, "<g id=\"{s}\"", .{id})) != null;
+}
+
+test "the light has a direction in the looks that are shaded, and colours in some" {
+    const gpa = std.testing.allocator;
+    for (std.enums.values(style.Look)) |look| {
+        if (look == .auto) continue;
+        // Characters are coarse.
+        const side: u32 = if (look == .ascii) 5 else 1;
+        const base: Options = .{ .width = 80 * side, .height = 60 * side, .colors = 0, .supersample = 1, .shadow = false, .draw = .{ .look = look, .style = .surface } };
+        var moved = base;
+        moved.draw.lighting.from = .{ 0.8, -0.6, 0.1 };
+        var colored = base;
+        colored.draw.lighting.color = .{ 255, 160, 60 };
+        colored.draw.lighting.shade_color = .{ 60, 80, 200 };
+        var two = base;
+        two.draw.lighting.second = .{ 0.8, -0.6, 0.1 };
+        const unlit = switch (look) {
+            .flat, .silhouette, .cutout, .line, .contour, .papercut => true,
+            else => false,
+        };
+        for ([_]Options{ moved, colored, two }, [_]bool{ !unlit, paint.takesColor(.{ .look = look }), !unlit }) |given, changes| {
+            var plain: std.Io.Writer.Allocating = .init(gpa);
+            defer plain.deinit();
+            var other: std.Io.Writer.Allocating = .init(gpa);
+            defer other.deinit();
+            _ = try render(gpa, tiny, &plain.writer, base);
+            _ = try render(gpa, tiny, &other.writer, given);
+            // A flat colour is lit a little by a second light.
+            if (look == .flat and given.draw.lighting.second != null) continue;
+            errdefer std.debug.print("{t}\n", .{look});
+            try std.testing.expectEqual(changes, !std.mem.eql(u8, plain.written(), other.written()));
+        }
+    }
+}
+
+test "a lamp shines, lights what is near it, and is nothing in a look without colours of the light" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    const base: Options = .{ .width = 80, .height = 60, .supersample = 1, .shadow = false, .background = .{ 0, 0, 0 }, .draw = .{ .style = .surface } };
+    for ([_]style.Look{ .soft, .toon, .hatch }) |look| {
+        var plain = base;
+        plain.draw.look = look;
+        var lit = plain;
+        lit.lamps = &.{.{ .selection = "~:NOT", .rgb = .{ 255, 0, 0 } }};
+        var none = lit;
+        none.lamps = &.{.{ .selection = ":NOT", .rgb = .{ 255, 0, 0 } }};
+        var images: [3]Image = undefined;
+        for (&images, [_]Options{ plain, lit, none }) |*image, given| image.* = try rasterize(gpa, &loaded, given);
+        defer for (&images) |*image| image.deinit(gpa);
+        try std.testing.expectEqualSlices(u8, images[0].rgba, images[2].rgba);
+        try std.testing.expectEqual(look == .hatch, std.mem.eql(u8, images[0].rgba, images[1].rgba));
+        if (look == .hatch) continue;
+        // The halo reaches past the shapes, in the lamp's own colour.
+        var red: usize = 0;
+        for (0..images[0].rgba.len / 4) |i| {
+            const before = images[0].rgba[i * 4 ..][0..3];
+            const after = images[1].rgba[i * 4 ..][0..3];
+            if (before[0] == 0 and before[1] == 0 and before[2] == 0 and after[0] > 20 and after[1] == 0) red += 1;
+        }
+        try std.testing.expect(red > 10);
+    }
+}
+
+test "an SVG lit in colours by two lights has layers for the second" {
+    const gpa = std.testing.allocator;
+    for ([_]style.Look{ .toon, .soft }) |look| {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        _ = try render(gpa, tiny, &out.writer, .{ .format = .svg, .width = 200, .height = 150, .draw = .{ .look = look, .style = .surface, .lighting = .{
+            .from = .{ 0, 1, 0.5 },
+            .shade_color = .{ 60, 80, 200 },
+            .second = .{ 0, -1, 0.3 },
+            .second_color = .{ 255, 0, 0 },
+        } } });
+        for ([_][]const u8{ "fill", "shade", "light-2", "gloss-2" }) |layer| {
+            errdefer std.debug.print("{t} {s}\n", .{ look, layer });
+            try std.testing.expect(try hasLayer(out.written(), layer));
+        }
+    }
 }
 
 test "an SVG has every look in layers of its own" {

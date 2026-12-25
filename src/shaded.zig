@@ -47,6 +47,7 @@
 const std = @import("std");
 const raster = @import("raster.zig");
 const motif = @import("motif.zig");
+const lighting_mod = @import("light.zig");
 const overlay = @import("overlay.zig");
 const paint = @import("paint.zig");
 const plot = @import("plot.zig");
@@ -323,6 +324,11 @@ const Painter = struct {
     options: paint.Options,
     part: Part,
     look: style.Look,
+    /// The light as the look takes it, and where it has colours or is of two
+    /// what the deepest tone leaves of a colour.
+    lighting: lighting_mod.Lighting,
+    tinted: bool,
+    floor: f32,
     tune: paint.Tuning,
     paints: paint.Paints,
     /// Samples to a pixel.
@@ -369,6 +375,9 @@ const Painter = struct {
             .options = options,
             .part = part,
             .look = look,
+            .lighting = paint.lightingOf(options),
+            .tinted = options.lighting.colored and paint.takesColor(options),
+            .floor = paint.deepest(options),
             .tune = paint.tuning(look),
             .paints = .of(options),
             .ss = @floatFromInt(options.supersample),
@@ -463,7 +472,7 @@ const Painter = struct {
         for (field, 0..) |*value, i| value.* = if (self.drawn(i)) 1 else 0;
         const cover = try paint.blur(self.arena, field, target.width, target.height, paint.Shadow.radius(target.width));
         if (shadowed) {
-            const cast: paint.Shadow = .of(cover, target.width, target.height);
+            const cast: paint.Shadow = .of(cover, target.width, target.height, self.options.lighting);
             for (field, 0..) |*value, i| {
                 const over = cast.at(i % target.width, i / target.width);
                 // A sticker's shadow is cast by its border.
@@ -573,9 +582,15 @@ const Painter = struct {
     /// A body's colour in the fullest tone.
     fn fillOf(self: *const Painter, albedo: Rgb) [3]f32 {
         var c = self.paints.base(albedo);
-        const tones = paint.Tones.of(self.look) orelse return c;
+        const tones = paint.Tones.of(self.look) orelse {
+            for (&c, self.lighting.color) |*k, own| k.* *= own;
+            return c;
+        };
         const top = self.levels(tones)[2];
         for (&c, self.paints.paper) |*k, p| k.* = if (self.laid()) p + (k.* - p) * top else k.* * top;
+        if (self.tinted) for (&c, self.lighting.color) |*k, own| {
+            k.* *= own;
+        };
         return c;
     }
 
@@ -589,11 +604,28 @@ const Painter = struct {
         return @min(self.options.occlusion * self.contact.at(self.tune, i, self.target.depth[i]), 1);
     }
 
+    /// The cosine of the light on a sample: of the first where the second has
+    /// a colour of its own.
+    fn cosineAt(self: *const Painter, i: usize) f32 {
+        const normal = self.target.normal[i];
+        return if (self.tinted) self.lighting.first(normal) else self.lighting.both(normal);
+    }
+
+    /// What the light alone leaves of a colour that takes that of the light:
+    /// one of the tones, or a smooth amount.
+    fn toneAt(self: *const Painter, i: usize) f32 {
+        const tones = paint.Tones.of(self.look) orelse
+            return darkened(if (self.look == .soft) paint.softLit(self.cosineAt(i)) else paint.flatLit(self.target.normal[i][2]), self.options.contrast);
+        const level = self.levels(tones);
+        const cosine = self.cosineAt(i);
+        return if (cosine < mean(tones.at[0])) level[0] else if (cosine < mean(tones.at[1])) level[1] else level[2];
+    }
+
     /// The colour a sample of a body has, without its patterns and the ink.
     fn colorAt(self: *const Painter, i: usize) [3]f32 {
         const target = self.target;
-        const lambert = paint.dot(target.normal[i], paint.light);
-        const cosine = paint.dot(target.normal[i], paint.half_vector);
+        const lambert = self.cosineAt(i);
+        const cosine = self.lighting.gloss(target.normal[i]);
         const contrast = self.options.contrast;
         const base = self.paints.base(target.albedo[i]);
         var c = base;
@@ -615,6 +647,18 @@ const Painter = struct {
         }
         highlight = @min(highlight * self.options.gloss, 1);
         const shaded = 1 - paint.contactShare(self.options) * self.occlusionAt(i);
+        if (self.tinted) {
+            var second: [2]f32 = .{ 0, 0 };
+            if (self.lighting.second) |other| second = paint.secondOn(self.options, other, target.normal[i]);
+            const lit = self.toneAt(i);
+            c = self.lighting.on(base, lit * shaded, self.floor, second[0] * shaded);
+            for (&c, self.lighting.color, 0..) |*k, own, axis| {
+                k.* += (255 * own - k.*) * highlight;
+                if (second[1] > 0) k.* += (255 * self.lighting.second.?.color[axis] - k.*) * second[1];
+                k.* += (self.paints.far[axis] - k.*) * paint.fogShare(self.options) * self.fogAt(i);
+            }
+            return c;
+        }
         const fog = paint.fogShare(self.options) * self.fogAt(i);
         for (&c, toward, self.paints.far) |*k, t, far| {
             k.* *= shaded;
@@ -868,7 +912,7 @@ const Painter = struct {
 
         if (self.look == .wagara) try self.printed(field, colors, present);
         const lined = self.look == .hatch or self.look == .engraving;
-        if (!lined) try self.shade(field);
+        if (!lined) try self.shade(field, colors);
         if (self.look == .cyber) try self.scan();
         try self.gloss(field, colors);
         if (self.look == .hatch) try self.hatching(field, colors, present);
@@ -893,7 +937,8 @@ const Painter = struct {
     }
 
     /// The tones of the light, the dots of `comic` and the contact shadows.
-    fn shade(self: *Painter, field: []f32) Error!void {
+    fn shade(self: *Painter, field: []f32, colors: []Rgb) Error!void {
+        if (self.tinted) return self.tintedShade(field, colors);
         const target = self.target;
         const options = self.options;
         const pure = self.look == .comic and options.dots_pure;
@@ -907,7 +952,7 @@ const Painter = struct {
                 if (opacity <= 0.002) continue;
                 const edge = tones.?.at[step];
                 for (field, self.seen, 0..) |*value, i, k| {
-                    value.* = if (self.covers(k, i)) 1 - paint.smoothstep(edge[0], edge[1], paint.dot(target.normal[i], paint.light)) else 0;
+                    value.* = if (self.covers(k, i)) 1 - paint.smoothstep(edge[0], edge[1], self.cosineAt(i)) else 0;
                 }
                 try self.region(under, opacity, field);
             }
@@ -926,7 +971,7 @@ const Painter = struct {
             // Smooth light goes with the contact shadows.
             const lit = switch (self.look) {
                 .flat => darkened(paint.flatLit(target.normal[i][2]), options.contrast),
-                .soft => darkened(paint.softLit(paint.dot(target.normal[i], paint.light)), options.contrast),
+                .soft => darkened(paint.softLit(self.cosineAt(i)), options.contrast),
                 else => 1,
             };
             value.* = 1 - lit * (1 - share * self.occlusionAt(i));
@@ -942,9 +987,9 @@ const Painter = struct {
         switch (self.look) {
             .soft => {
                 for (field, self.seen, 0..) |*value, i, k| {
-                    value.* = if (self.covers(k, i)) @min(strength * paint.softHighlight(paint.dot(target.normal[i], paint.half_vector)), 1) else 0;
+                    value.* = if (self.covers(k, i)) @min(strength * paint.softHighlight(self.lighting.gloss(target.normal[i])), 1) else 0;
                 }
-                try self.steps("gloss", white, field, 8, 1);
+                try self.steps("gloss", bytes(self.sparkle()), field, 8, 1);
             },
             // The rim of a hologram, in a light shade of each colour.
             .cyber => {
@@ -962,13 +1007,106 @@ const Painter = struct {
                 const opacity = @min(tones.gloss * strength, 1);
                 if (opacity <= 0 or (self.look == .comic and self.options.dots_pure)) return;
                 for (field, self.seen, 0..) |*value, i, k| {
-                    value.* = if (self.covers(k, i)) paint.smoothstep(tones.gloss_at[0], tones.gloss_at[1], paint.dot(target.normal[i], paint.half_vector)) else 0;
+                    value.* = if (self.covers(k, i)) paint.smoothstep(tones.gloss_at[0], tones.gloss_at[1], self.lighting.gloss(target.normal[i])) else 0;
                 }
                 try self.begin("gloss");
-                try self.region(white, opacity, field);
+                try self.region(bytes(self.sparkle()), opacity, field);
                 try self.end();
             },
         }
+        if (self.tinted) if (self.lighting.second) |second| {
+            for (field, self.seen, 0..) |*value, i, k| {
+                value.* = if (self.covers(k, i)) paint.secondOn(self.options, second, target.normal[i])[1] else 0;
+            }
+            const color: [3]f32 = .{ 255 * second.color[0], 255 * second.color[1], 255 * second.color[2] };
+            try self.steps("gloss-2", bytes(color), field, if (self.look == .soft) 8 else 2, 1);
+        };
+    }
+
+    /// The colour of the first light, as its highlight has it.
+    fn sparkle(self: *const Painter) [3]f32 {
+        const color = self.lighting.color;
+        return .{ 255 * color[0], 255 * color[1], 255 * color[2] };
+    }
+
+    /// The shade where the light or the shade has a colour, or there is a
+    /// second light. Every colour is painted over toward what it is in the
+    /// deepest tone, so far that it is as bright there as in a PNG; and what
+    /// the second light adds is painted over that.
+    fn tintedShade(self: *Painter, field: []f32, colors: []Rgb) Error!void {
+        const target = self.target;
+        const share = paint.contactShare(self.options);
+        const lighting = &self.lighting;
+        const cloth: ?motif.Cloth = if (self.look == .wagara) cloth: {
+            var one: motif.Cloth = .of(self.whole, self.options);
+            one.target = target;
+            break :cloth one;
+        } else null;
+        const bases = try self.arena.alloc([3]f32, field.len);
+        for (bases, colors, self.seen, 0..) |*base, *rgb, i, k| {
+            rgb.* = black;
+            if (!self.covers(k, i)) continue;
+            const x, const y = self.spot(i);
+            base.* = if (cloth != null and cloth.?.inside(i, x, y) > 0) self.paints.figure(target.albedo[i]) else self.paints.base(target.albedo[i]);
+            rgb.* = bytes(lighting.on(base.*, lighting_mod.floor_share * self.floor, self.floor, 0));
+        }
+        try self.begin("shade");
+        // The tones one by one, then the smooth light and the contact shadows
+        // over whatever of them there is already.
+        if (paint.Tones.of(self.look)) |tones| {
+            const level = self.levels(tones);
+            for ([2]usize{ 1, 0 }) |step| {
+                const opacity = 1 - (1 - self.shadeOf(level[step])) / @max(1 - self.shadeOf(level[step + 1]), 1e-3);
+                if (opacity <= 0.002) continue;
+                const edge = tones.at[step];
+                for (field, self.seen, 0..) |*value, i, k| {
+                    value.* = if (self.covers(k, i)) opacity * (1 - paint.smoothstep(edge[0], edge[1], self.cosineAt(i))) else 0;
+                }
+                try self.coloredSteps(null, colors, field, 1, most_fills);
+            }
+        }
+        const smooth = self.look == .soft;
+        for (field, self.seen, 0..) |*value, i, k| {
+            value.* = 0;
+            if (!self.covers(k, i)) continue;
+            const tone = self.toneAt(i);
+            const already = if (paint.Tones.of(self.look) != null) self.shadeOf(tone) else 0;
+            value.* = std.math.clamp(1 - (1 - self.shadeOf(tone * (1 - share * self.occlusionAt(i)))) / @max(1 - already, 1e-3), 0, 1);
+        }
+        try self.coloredSteps(null, colors, field, if (smooth) 16 else 7, most_fills);
+        // Without a colour of its own the shade darkens on to black.
+        if (lighting.shade == null and self.floor > 0) {
+            for (field, self.seen, 0..) |*value, i, k| {
+                const lit = if (self.covers(k, i)) self.toneAt(i) * (1 - share * self.occlusionAt(i)) else 1;
+                value.* = @max(1 - lit / (lighting_mod.floor_share * self.floor), 0);
+            }
+            try self.steps(null, black, field, 7, 2);
+        }
+        try self.end();
+        const second = lighting.second orelse return;
+        for (field, colors, self.seen, 0..) |*value, *rgb, i, k| {
+            value.* = 0;
+            if (!self.covers(k, i)) continue;
+            const shaded = 1 - share * self.occlusionAt(i);
+            const in_shade = 1 - lighting_mod.Lighting.within(self.toneAt(i) * shaded, self.floor);
+            value.* = std.math.clamp(paint.secondOn(self.options, second, target.normal[i])[0] * shaded * in_shade, 0, 1);
+            var c = bases[k];
+            for (&c, second.color) |*one, own| one.* *= own;
+            rgb.* = bytes(c);
+        }
+        try self.coloredSteps("light-2", colors, field, if (smooth) 12 else 6, most_fills);
+    }
+
+    /// How far toward its colour in the deepest tone one left `lit` is.
+    fn shadeOf(self: *const Painter, lit: f32) f32 {
+        const white_: [3]f32 = .{ 1, 1, 1 };
+        const least = lighting_mod.floor_share * self.floor;
+        const at = brightness(self.lighting.on(white_, @max(lit, least), self.floor, 0));
+        const full = brightness(self.lighting.on(white_, 1, self.floor, 0));
+        const low = brightness(self.lighting.on(white_, least, self.floor, 0));
+        // Two colours as bright as each other: by the light alone.
+        if (@abs(full - low) < 0.05) return 1 - lighting_mod.Lighting.within(lit, self.floor);
+        return std.math.clamp((full - at) / (full - low), 0, 1);
     }
 
     /// The screen of `comic`. A dot that lies whole on what is drawn is a
@@ -1012,7 +1150,7 @@ const Painter = struct {
                     const r = screen.radius(u, v, here);
                     if (r <= 0) continue;
                     if (self.clear(x, y, r + 1)) {
-                        const shaded = paint.dot(target.normal[here], paint.light) < mean(paint.Tones.of(.comic).?.at[0]);
+                        const shaded = self.cosineAt(here) < mean(paint.Tones.of(.comic).?.at[0]);
                         const k = 1 / self.ss;
                         // From the middles of samples to their corners.
                         try trace.writeCircle(&paths[@intFromBool(shaded)].writer, .{ (x + 0.5) * k, (y + 0.5) * k }, r * k);
@@ -1077,7 +1215,7 @@ const Painter = struct {
             if (r <= 0 or away > r + 0.5) continue;
             value.* = std.math.clamp(r - away + 0.5, 0, 1);
             covered += 1;
-            if (paint.dot(target.normal[i], paint.light) < mean(paint.Tones.of(.comic).?.at[0])) shaded += 1;
+            if (self.cosineAt(i) < mean(paint.Tones.of(.comic).?.at[0])) shaded += 1;
         }
         if (covered == 0) return;
         try self.outline(arena, &paths[@intFromBool(2 * shaded > covered)].writer, field, side, side, 0.5, .{ @floatFromInt(from[0]), @floatFromInt(from[1]) }, .line);
@@ -1189,7 +1327,7 @@ const Painter = struct {
             rgb.* = black;
             is.* = false;
             if (!self.covers(own, i)) continue;
-            const lambert = paint.dot(target.normal[i], paint.light);
+            const lambert = self.cosineAt(i);
             const occlusion = self.options.occlusion * self.contact.at(self.tune, i, target.depth[i]);
             const dark = engraving.shade(lambert, occlusion, self.fogAt(i));
             const x, const y = self.spot(own);
@@ -1244,7 +1382,7 @@ const Painter = struct {
             value.* = 0;
             if (!self.drawn(i)) continue;
             const occlusion = self.options.occlusion * self.contact.at(self.tune, i, target.depth[i]);
-            value.* = burin.shade(paint.dot(target.normal[i], paint.light), occlusion, self.fogAt(i));
+            value.* = burin.shade(self.cosineAt(i), occlusion, self.fogAt(i));
         }
         const reach: usize = @intFromFloat(@ceil(1.2 * self.ss));
         const dark = try plot.evened(f32, arena, target, raw, reach);
@@ -1577,12 +1715,13 @@ const Painter = struct {
     }
 
     /// Writes `field`, a quantity in the `colors` each sample has, as `count`
-    /// steps, whose opacities add up over one another to the field's own.
-    fn coloredSteps(self: *Painter, name: []const u8, colors: []const Rgb, field: []const f32, count: usize, most: usize) Error!void {
+    /// steps, whose opacities add up over one another to the field's own; in
+    /// a group of its own if it has a name.
+    fn coloredSteps(self: *Painter, name: ?[]const u8, colors: []const Rgb, field: []const f32, count: usize, most: usize) Error!void {
         var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
-        try self.begin(name);
+        if (name) |id| try self.begin(id);
         var top: f32 = 0;
         for (field) |value| top = @max(top, value);
         if (top > 0.004) {
@@ -1611,7 +1750,7 @@ const Painter = struct {
                 try self.end();
             }
         }
-        try self.end();
+        if (name != null) try self.end();
     }
 
     /// Writes the samples of each of `labels` as a path in its colour of
@@ -1908,6 +2047,10 @@ fn mean(pair: [2]f32) f32 {
 /// `lit` as far from full light as `contrast` says.
 fn darkened(lit: f32, contrast: f32) f32 {
     return @max(1 - (1 - lit) * contrast, 0);
+}
+
+fn brightness(c: [3]f32) f32 {
+    return 0.30 * c[0] + 0.59 * c[1] + 0.11 * c[2];
 }
 
 fn floats(rgb: Rgb) [3]f32 {
