@@ -6,7 +6,10 @@
 //! colours, alpha included: the box with the most pixels-times-spread is
 //! split at its weighted median along its longest channel until there are as
 //! many boxes as palette entries, and each box becomes the weighted mean of
-//! its colours. There is no dithering: dither noise compresses badly and
+//! its colours. A box can hold two hues, whose mean is neither, and a colour
+//! by the edge of its box can be nearer to another box's mean; so each colour
+//! then goes to the entry nearest to it, and the entries move to the means of
+//! what they were given, a few times over (Lloyd's algorithm). There is no dithering: dither noise compresses badly and
 //! flat tones do not need it.
 
 const std = @import("std");
@@ -169,6 +172,90 @@ const AlphaRamp = struct {
     }
 };
 
+/// How often the colours are given to the entries nearest to them.
+const rounds = 3;
+
+/// Moves every entry of `palette` to the weighted mean of the colours it
+/// has; one that has none stays.
+fn toMeans(palette: [][4]u8, entries: []const Entry) void {
+    var sums: [256][4]u64 = @splat(@splat(0));
+    var weights: [256]u64 = @splat(0);
+    for (entries) |entry| {
+        weights[entry.box] += entry.count;
+        for (0..4) |k| sums[entry.box][k] += @as(u64, entry.color[k]) * entry.count;
+    }
+    for (palette, sums[0..palette.len], weights[0..palette.len]) |*color, sum, weight| {
+        if (weight == 0) continue;
+        for (0..4) |k| color[k] = @intCast((sum[k] + weight / 2) / weight);
+    }
+}
+
+/// Gives every colour to the entry of `palette` nearest to it, the first of
+/// two as near.
+fn toNearest(palette: []const [4]u8, entries: []Entry) void {
+    // Sorted by the sum of the channels, which bounds the distance from
+    // below, the entries that can be nearer are a few about the colour's own.
+    const Place = struct { sum: i32, index: u16 };
+    var places: [256]Place = undefined;
+    for (palette, 0..) |color, i| places[i] = .{ .sum = channelSum(color), .index = @intCast(i) };
+    const sorted = places[0..palette.len];
+    std.mem.sort(Place, sorted, {}, struct {
+        fn less(_: void, a: Place, b: Place) bool {
+            return if (a.sum != b.sum) a.sum < b.sum else a.index < b.index;
+        }
+    }.less);
+    for (entries) |*entry| {
+        const sum = channelSum(entry.color);
+        var best = entry.box;
+        var least = distance(palette[best], entry.color);
+        var above = std.sort.lowerBound(Place, sorted, sum, struct {
+            fn order(wanted: i32, place: Place) std.math.Order {
+                return std.math.order(wanted, place.sum);
+            }
+        }.order);
+        var below = above;
+        while (true) {
+            // By Cauchy and Schwarz: the square of the difference of the
+            // sums is at most four times the squared distance.
+            const up = above < sorted.len and square(sorted[above].sum - sum) <= 4 * least;
+            const down = below > 0 and square(sorted[below - 1].sum - sum) <= 4 * least;
+            if (!up and !down) break;
+            if (up) {
+                consider(palette, entry.color, sorted[above].index, &best, &least);
+                above += 1;
+            }
+            if (down) {
+                below -= 1;
+                consider(palette, entry.color, sorted[below].index, &best, &least);
+            }
+        }
+        entry.box = best;
+    }
+}
+
+fn consider(palette: []const [4]u8, color: [4]u8, index: u16, best: *u16, least: *i32) void {
+    const off = distance(palette[index], color);
+    if (off > least.* or (off == least.* and index >= best.*)) return;
+    best.* = index;
+    least.* = off;
+}
+
+fn square(value: i32) i32 {
+    return value * value;
+}
+
+fn channelSum(color: [4]u8) i32 {
+    return @as(i32, color[0]) + color[1] + color[2] + alpha_emphasis * @as(i32, color[3]);
+}
+
+/// The squared distance of two colours, alpha counting for more as it does
+/// in the boxes.
+fn distance(a: [4]u8, b: [4]u8) i32 {
+    var sum: i32 = 0;
+    for (0..4) |k| sum += square((@as(i32, a[k]) - b[k]) * @as(i32, if (k == 3) alpha_emphasis else 1));
+    return sum;
+}
+
 /// As `reduce`, with the colours that lie between `ramp[0]` and `ramp[1]`
 /// (text in the one colour set on a rim of the other, and its anti-aliased
 /// edge) given evenly spaced entries of their own, so that letters keep
@@ -265,13 +352,13 @@ pub fn reduceAlong(gpa: Allocator, rgba: []const u8, max_colors: usize, ramp: ?[
         palette[ramp_start + level][3] = 255;
     };
     for (boxes.items, 0..) |box, b| {
-        var sum: [4]u64 = @splat(0);
-        for (entries.items[box.start..box.end]) |*entry| {
-            entry.box = @intCast(b);
-            for (0..4) |k| sum[k] += @as(u64, entry.color[k]) * entry.count;
-        }
-        for (0..4) |k| palette[b][k] = @intCast((sum[k] + box.weight / 2) / @max(box.weight, 1));
+        for (entries.items[box.start..box.end]) |*entry| entry.box = @intCast(b);
     }
+    toMeans(palette[0..boxes.items.len], entries.items);
+    if (entries.items.len > boxes.items.len) for (0..rounds) |round| {
+        toNearest(palette[0..boxes.items.len], entries.items);
+        if (round + 1 < rounds) toMeans(palette[0..boxes.items.len], entries.items);
+    };
     // Colour to palette index, through the map built above.
     for (entries.items) |entry| {
         seen.putAssumeCapacity(std.mem.readInt(u32, &entry.color, .big), entry.box);
@@ -322,6 +409,18 @@ test "many colours are reduced to the requested number" {
     defer result.deinit(std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 16), result.palette.len);
     for (result.indices) |index| try std.testing.expect(index < 16);
+}
+
+test "every colour takes the entry nearest to it" {
+    var pixels: [4096 * 4]u8 = undefined;
+    for (0..4096) |i| pixels[i * 4 ..][0..4].* = .{ @truncate(255 - i / 40), @truncate(255 - i / 20), @truncate((i * 37) % 180), @truncate(255 - i % 3) };
+    var result = try reduce(std.testing.allocator, &pixels, 32);
+    defer result.deinit(std.testing.allocator);
+    for (0..4096) |i| {
+        const color = pixels[i * 4 ..][0..4].*;
+        const off = distance(result.palette[result.indices[i]], color);
+        for (result.palette) |entry| try std.testing.expect(distance(entry, color) >= off);
+    }
 }
 
 test "a shadow ramp keeps evenly spaced levels" {
