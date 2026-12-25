@@ -133,6 +133,10 @@ pub const Initial = struct {
     ring_colors: Colors = .{},
     /// The colours of the copies of an assembly in turn.
     copy_colors: Colors = .{},
+    /// The colours of the strands of a helix, and how many there are, 0 for
+    /// as many as colours.
+    strand_colors: Colors = .{},
+    strands: u32 = 0,
     /// The colours of the scale of `bfactor` and `rainbow`, and what its
     /// ends stand for.
     ramp: Colors = .{},

@@ -492,6 +492,14 @@ pub const Options = struct {
     /// the first for copy 1, the list over again past its end; under
     /// `chain_colors` and `ring_colors` but over the one for `*`.
     copy_colors: []const Rgb = &.{},
+    /// Colours for the strands of the helix the copies or the chains lie
+    /// on (`structure.Structure.lattice`), the list over again past its
+    /// end; under `chain_colors` and `ring_colors`, over `copy_colors` and
+    /// the one for `*`.
+    strand_colors: []const Rgb = &.{},
+    /// How many strands the helix is seen as; 0 for as many as there are
+    /// colours.
+    strands: u32 = 0,
     /// The colours of the scale of `bfactor` and of `rainbow`, evenly spaced
     /// from the low end to the high one, at least two; empty for the
     /// scale's own.
@@ -640,6 +648,11 @@ pub const Options = struct {
             .bare => null,
             .lifted => if (own == null) null else .sticks,
         };
+    }
+
+    /// How many strands `strand_colors` are for.
+    pub fn strandCount(self: Options) u32 {
+        return if (self.strands > 0) self.strands else @intCast(self.strand_colors.len);
     }
 
     /// Whether residues are styled or hidden one by one, past their
@@ -1083,6 +1096,9 @@ pub const Scheme = struct {
     chain_colors: []const ChainColor = &.{},
     ring_colors: []const Rgb = &.{},
     copy_colors: []const Rgb = &.{},
+    strand_colors: []const Rgb = &.{},
+    /// How many strands there are, 1 or more where they have colours.
+    strands: u32 = 0,
     chain_ids: structure.ChainIds = .label,
     /// Set by whoever draws, from `Options.paints`.
     painted: Painted = .{},
@@ -1223,6 +1239,8 @@ pub const Scheme = struct {
             .chain_colors = options.chain_colors,
             .ring_colors = options.ring_colors,
             .copy_colors = options.copy_colors,
+            .strand_colors = options.strand_colors,
+            .strands = options.strandCount(),
             .chain_ids = options.chain_ids,
             .ligand_carbon = options.ligand_carbon,
             .ligand_colors = options.ligand_colors,
@@ -1248,7 +1266,8 @@ pub const Scheme = struct {
 
     /// The colour chosen for this chain by itself, if one was (for its copy
     /// of an assembly alone, `A#2`, before every copy, `A`), else its
-    /// colour by its place in a ring (`ring_colors`), else by its copy
+    /// colour by its place in a ring (`ring_colors`), else by its strand of
+    /// a helix (`strand_colors`), else by its copy
     /// (`copy_colors`), else the one chosen for `*`, every chain not named.
     fn given(self: Scheme, c: structure.Chain) ?Rgb {
         const copy = if (self.model) |model| model.copyOf(c.ordinal) else 1;
@@ -1267,6 +1286,13 @@ pub const Scheme = struct {
             if (self.model) |model| {
                 if (c.ordinal < model.ring_rank.len and model.ring_rank[c.ordinal] != structure.no_rank)
                     return self.ring_colors[model.ring_rank[c.ordinal] % self.ring_colors.len];
+            }
+        }
+        if (best == null and self.strand_colors.len > 0) {
+            if (self.model) |model| {
+                if (model.lattice) |*lattice| {
+                    if (lattice.strand(c.ordinal, self.strands)) |strand| return self.strand_colors[strand % self.strand_colors.len];
+                }
             }
         }
         if (best == null and self.copy_colors.len > 0) return self.copy_colors[(copy - 1) % self.copy_colors.len];

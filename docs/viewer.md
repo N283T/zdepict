@@ -164,8 +164,9 @@ does so for every setting and leaves the view.
   `--ramp-range`.
   Background takes any colour as `custom`, and a page written with
   `--background` opens on it. Ring colours and Copy colours are
-  `--ring-colors` and `--copy-colors`. Light on, Reach and Dim of
-  Spotlight are `--spotlight`, `--spotlight-reach` and `--spotlight-dim`.
+  `--ring-colors` and `--copy-colors`, Strand colours `--strand-colors`.
+  Light on, Reach and Dim of Spotlight are `--spotlight`,
+  `--spotlight-reach` and `--spotlight-dim`.
 - **Chains**: a colour and a style (or `hidden`) for each chain, and a
   colour for all. Ids switches the list, and the chain a click names,
   between the file's ids and the authors' (choices made by id are
@@ -210,6 +211,7 @@ control's name and a value set it (`look sticker`, `pocket 5`, `gloss
 | `centeron :HEM` (`off`), `uprightaxis 8` (`off`), `uprightend thick` (`thin`, `off`), `along 5` (`off`), `mirror on` (`off`) | `--center-on`, `--upright-axis`, `--upright-end`, `--along`, `--mirror` |
 | `ss compute` (`file`, `auto`), `componentcoords model` (`ideal`), `altloc B` (`off`) | `--ss`, `--component-coords`, `--altloc` |
 | `ramp #ffe98a,#d8280c` (`off`), `ramprange 10,60` (`off`) | `--ramp`, `--ramp-range` |
+| `strandcolors 5:#d3142a,#ffffff` (`off`) | `--strand-colors` |
 | `ringcolors #d04a4a,#c8c8c8` (`off`), `copycolors #d04a4a,#4a7cd0` (`off`) | `--ring-colors`, `--copy-colors` |
 | `dotscolor #d0306f`, `dotspure on` (`off`), `hatchcolor navy` (`off`), `hatchpaper white` (`off`), `outlinecolor red` (`off`), `hatchinvert on` (`off`) | `--dots-color`, `--dots-pure`, `--hatch-color`, `--hatch-paper`, `--outline-color`, `--hatch-invert` |
 | `hatchangle 30`, `hatchangle A=30,B=120`, `hatchangle chains off` | `--hatch-angle` |

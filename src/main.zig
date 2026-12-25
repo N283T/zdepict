@@ -230,6 +230,15 @@ pub const usage =
     \\                          numbers them), the list over again past its
     \\                          end; --chain-color and --ring-colors are
     \\                          over it
+    \\      --strand-colors [<n>:]<hex,...>
+    \\                          Colour the copies of a helical assembly by its
+    \\                          strands, seen as a helix of n strands (an
+    \\                          n-start helix; without n, as many as there are
+    \\                          colours), such as '5:#d3142a,#ffffff'. The first
+    \\                          colour is for the strand of copy 1, the list
+    \\                          over again past its end. Without an assembly it
+    \\                          is the chains of one entity that are ordered.
+    \\                          --chain-color and --ring-colors are over it
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or
@@ -1393,6 +1402,20 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     for (draw.ligand_colors) |one| absent.check(one.id, zdepict.namesNoLigand(loaded, one.id));
     absent.warn(io, name, "--ligand-color", "no ligand");
     warnRamp(io, name, loaded, draw);
+    warnStrands(io, name, loaded, draw);
+}
+
+/// Says that the strands of a helix were to be coloured where there is no
+/// helix, or not one of so many strands.
+fn warnStrands(io: std.Io, name: []const u8, loaded: *const zdepict.Loaded, draw: zdepict.style.Options) void {
+    if (draw.strand_colors.len == 0) return;
+    const lattice = switch (loaded.subject) {
+        .entry => |*model| model.lattice,
+        .compound => null,
+    } orelse return fail(io, "{s}: warning: --strand-colors colours nothing: neither the copies of an assembly (--assembly) nor the chains of one entity lie on a helix", .{name});
+    const fold = lattice.helix.fold;
+    if (draw.strandCount() % fold != 0)
+        fail(io, "{s}: warning: --strand-colors colours nothing: this helix has {d} subunits at each height, so its strands are {d}, {d} and so on, not {d}", .{ name, fold, fold, 2 * fold, draw.strandCount() });
 }
 
 /// Says that a colour scale was asked for where nothing is coloured by one.
@@ -1628,6 +1651,18 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
         // 0,0, so that the middle of the first pixel is 0.5,0.5.
         const middle = @as(f32, @floatFromInt(b[0] + b[2])) / 2;
         fail(io, "{s}: they stand on the point {d:.1},{d} (the middle of their bottom edge, from the top left corner)", .{ name, middle, b[3] });
+    }
+    if (summary.helix) |helix| {
+        var beside: [48]u8 = undefined;
+        fail(io, "{s}: its {d} {s} lie on a {s}-handed helix{s}, {d:.2} Angstrom and {d:.2} degrees from one to the next", .{
+            name,
+            helix.units,
+            if (summary.helix_of_copies) "copies" else "chains of one entity",
+            if (helix.twist < 0) "left" else "right",
+            if (helix.fold > 1) std.fmt.bufPrint(&beside, ", {d} at each height", .{helix.fold}) catch "" else "",
+            helix.rise,
+            @abs(helix.twist),
+        });
     }
     if (summary.b_by) |by| switch (by) {
         .plddt => fail(io, "{s}: pLDDT coloured in bands at 50, 70 and 90; the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_seen[0], summary.b_seen[1] }),
@@ -2512,6 +2547,8 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--dots", "9", "invalid value for --dots: 9; it takes a number from 0.2 to 5" },
         .{ "--ramp", "#fff", "invalid value for --ramp: #fff; it takes 2 to 32 colours, such as '#ffe98a,#d8280c'" },
         .{ "--ramp", "#fff,red", "invalid value for --ramp: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
+        .{ "--strand-colors", "0:#fff", "invalid value for --strand-colors: 0:#fff; it takes colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'" },
+        .{ "--strand-colors", "5:#fff,red", "invalid value for --strand-colors: 5:#fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--ramp-range", "9,3", "invalid value for --ramp-range: 9,3; it takes a low and a higher number, such as 10,60" },
         .{ "--see-through", "2", "invalid value for --see-through: 2; it takes a number from 0 to 1" },
     }) |case| {

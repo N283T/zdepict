@@ -74,6 +74,7 @@ const gro = @import("gro.zig");
 const dictionary = @import("dictionary.zig");
 const bcif = @import("bcif.zig");
 const vec = @import("vec.zig");
+const filament = @import("filament.zig");
 
 const Allocator = std.mem.Allocator;
 const Vec3 = vec.Vec3;
@@ -352,6 +353,9 @@ pub const Structure = struct {
     /// `no_rank` for any other ordinal. Set by
     /// whoever chooses the view.
     ring_rank: []u32 = &.{},
+    /// The helix the copies of the assembly, or the chains, lie on, where
+    /// they do. Set by whoever chooses the view.
+    lattice: ?filament.Lattice = null,
     /// Of an assembly: the rotations of the operators that made its
     /// copies of one set of chains: those of all the
     /// `pdbx_struct_assembly_gen` rows that list the same chains, of the

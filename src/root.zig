@@ -19,6 +19,7 @@ pub const compound = @import("compound.zig");
 pub const input = @import("input.zig");
 pub const mesh = @import("mesh.zig");
 pub const orient = @import("orient.zig");
+pub const filament = @import("filament.zig");
 pub const paint = @import("paint.zig");
 pub const gro = @import("gro.zig");
 pub const pdb = @import("pdb.zig");
@@ -365,6 +366,10 @@ pub const Summary = struct {
     /// by spaces: chain, residue name, number and atom name (and of an
     /// assembly, the copy after a `#`), or of a component its atom's name.
     longest_atoms: [2]AtomName = .{ .{}, .{} },
+    /// The helix that the copies of the assembly, or the chains, lie on,
+    /// where they do, and which of the two.
+    helix: ?filament.Helix = null,
+    helix_of_copies: bool = false,
     /// With `--color bfactor` or `plddt`: how the residues were coloured,
     /// and the lowest and highest B-factor of the residues.
     b_by: ?style.ColorBy = null,
@@ -1357,10 +1362,15 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
             model.told_bonds = try model.arena.allocator().dupe(structure.ComponentBond, reference.subject.entry.told_bonds);
             // The chains keep their colours by place in a ring as they move.
             model.ring_rank = try model.arena.allocator().dupe(u32, reference.subject.entry.ring_rank);
+            if (reference.subject.entry.lattice) |lattice| {
+                model.lattice = lattice;
+                model.lattice.?.places = try model.arena.allocator().dupe(?filament.Place, lattice.places);
+            }
             return .{ .subject = .{ .entry = model }, .view = reference.view, .radius = reference.radius, .assigned_ss = reference.assigned_ss, .strands_missing = reference.strands_missing };
         }
     }
     const found = try settleSs(gpa, &model, options.ss);
+    model.lattice = try filament.of(gpa, model.arena.allocator(), &model);
     const points = try shapeOf(gpa, &model, null);
     defer gpa.free(points);
     const automatic = orient.principalView(points);
@@ -3033,6 +3043,10 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             }
             if (loaded.subject == .entry) {
                 const model = &loaded.subject.entry;
+                if (model.lattice) |lattice| {
+                    summary.helix = lattice.helix;
+                    summary.helix_of_copies = lattice.copies;
+                }
                 const scheme = style.Scheme.init(options.draw, model, image.style);
                 if (scheme.by == .bfactor or scheme.by == .plddt) {
                     summary.b_by = scheme.by;
@@ -4679,6 +4693,51 @@ test "the chains of a ring take the ring's colours in turn, under a chain's own"
     try std.testing.expectEqual(blue, by_copy.chain(model.chains[1], 1));
     const both = style.Scheme.init(.{ .copy_colors = &ring, .chain_colors = &own }, model, .cartoon);
     try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, both.chain(model.chains[1], 1));
+}
+
+test "the chains of a filament take the colours of its strands, under a chain's own" {
+    const gpa = std.testing.allocator;
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    try text.writer.writeAll(
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_entity_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\
+    );
+    // Five chains on a screw of 100 degrees and 6 Angstrom; one level
+    // is missing, and they are not in order.
+    const levels = [_]f32{ 0, 5, 1, 4, 3 };
+    for (levels, 0..) |level, c| {
+        for ([_]vec.Vec3{ .{ 20, 0, 0 }, .{ 23, 2, 0 }, .{ 25, 0, 2 }, .{ 27, 1, 5 }, .{ 24, 3, 7 } }, 1..) |p, seq| {
+            const a = std.math.degreesToRadians(100 * level);
+            try text.writer.print("C CA ALA {c} 1 {d} {d:.4} {d:.4} {d:.4}\n", .{
+                @as(u8, @intCast('A' + c)), seq, p[0] * @cos(a) - p[1] * @sin(a), p[0] * @sin(a) + p[1] * @cos(a), p[2] + 6 * level,
+            });
+        }
+    }
+    var loaded = try load(gpa, text.written(), .{});
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    const helix = model.lattice.?.helix;
+    try std.testing.expectApproxEqAbs(@as(f32, 100), helix.twist, 0.1);
+    try std.testing.expectApproxEqAbs(@as(f32, 6), helix.rise, 0.01);
+    const red: style.Rgb = .{ 255, 0, 0 };
+    const blue: style.Rgb = .{ 0, 0, 255 };
+    // Two colours for four strands: every other one.
+    const own = [_]style.ChainColor{ .{ .asym = "D", .rgb = .{ 0, 0, 0 } }, .{ .asym = "*", .rgb = .{ 1, 1, 1 } } };
+    const scheme = style.Scheme.init(.{ .strand_colors = &.{ red, blue }, .strands = 4, .copy_colors = &.{red}, .chain_colors = &own }, model, .cartoon);
+    for ([_]style.Rgb{ red, blue, blue, .{ 0, 0, 0 }, blue }, model.chains, 0..) |wanted, chain, i| {
+        try std.testing.expectEqual(wanted, scheme.chain(chain, i));
+    }
 }
 
 test "a ring stood up is ranked round its axis from the chain nearest the reader, clockwise from above" {

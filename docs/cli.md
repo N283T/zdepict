@@ -229,6 +229,15 @@ Drawing:
                           numbers them), the list over again past its
                           end; --chain-color and --ring-colors are
                           over it
+      --strand-colors [<n>:]<hex,...>
+                          Colour the copies of a helical assembly by its
+                          strands, seen as a helix of n strands (an
+                          n-start helix; without n, as many as there are
+                          colours), such as '5:#d3142a,#ffffff'. The first
+                          colour is for the strand of copy 1, the list
+                          over again past its end. Without an assembly it
+                          is the chains of one entity that are ordered.
+                          --chain-color and --ring-colors are over it
       --chain-style <id>=<name>
                           Draw a chain in a style of its own, or not at
                           all with 'hidden', such as 'A=surface' or

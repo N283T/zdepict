@@ -228,8 +228,9 @@ a usage error (exit status 2).
 `--ring-colors '#d04a4a,#c8c8c8'` colours the
 chains in turn, clockwise round the picture. `--copy-colors
 '#d04a4a,#4a7cd0'` colours each copy of an assembly in one colour.
+`--strand-colors '5:#d3142a,#ffffff'` colours a filament by its strands.
 
-<details><summary>More on --ring-colors and --copy-colors</summary>
+<details><summary>More on --ring-colors, --copy-colors and --strand-colors</summary>
 
 - `--ring-colors` takes the polymer chains of every copy, by the centre of
   their trace round the middle of the finished picture, the list over
@@ -247,8 +248,24 @@ chains in turn, clockwise round the picture. `--copy-colors
   name those chains with `--chain-color` instead.
 - `--copy-colors` gives the first colour to copy 1 (the numbers `--list`
   gives), the list over again past its end.
-- A chain named in `--chain-color` keeps its colour over both, and
-  `--ring-colors` is over `--copy-colors`; the `*` of `--chain-color` is
-  under both.
+- `--strand-colors` finds the axis of the helix that the copies of an
+  assembly lie on (`--assembly 1`), and the turn and rise from one to the
+  next, and counts them up the axis from copy 1: of `n` strands, every
+  `n`-th is in one. A copy the file leaves out leaves a gap, and the
+  strands past it stay in step. The number of strands is a matter of how
+  the helix is seen: actin is 2 (or 1), bacterial flagella are often shown
+  as 11, 5 or 6. A list shorter than that goes over again, and without
+  `n:` there are as many strands as colours. `--verbose` says what the
+  turn and the rise are.
+- Where the helix has several subunits at each height, as many amyloids
+  have two, the number is a multiple of those.
+- Where there is one copy, and the file gives the subunits as chains, the
+  chains of the entity with the most of them are ordered, and each chain of
+  another entity by its place from the first of its own. A PDB file names
+  no entities, so there it takes an mmCIF file. Three subunits at
+  least make a helix; without one a warning says so.
+- A chain named in `--chain-color` keeps its colour over all three.
+  `--ring-colors` is over `--strand-colors`, that over `--copy-colors`, and
+  the `*` of `--chain-color` is under them all.
 
 </details>

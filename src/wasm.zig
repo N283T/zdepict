@@ -124,6 +124,9 @@ const Slot = enum(usize) {
     /// The levels of contour and the sheets of papercut (`--levels`); 0
     /// for the look's own.
     levels,
+    /// How many strands the helix of `zs_strand_color` is seen as; 0 for as
+    /// many as colours.
+    strands,
     /// f32 from here on.
     outline,
     fog,
@@ -571,6 +574,21 @@ export fn zs_ring_colors_clear() void {
 /// there is no memory for it.
 export fn zs_ring_color(rgb: u32) u32 {
     ring_colors.append(gpa, rgbOf(rgb)) catch return 0;
+    return 1;
+}
+
+/// The colours of the strands of a helix in turn
+/// (`style.Options.strand_colors`).
+var strand_colors: std.ArrayList(zdepict.style.Rgb) = .empty;
+
+export fn zs_strand_colors_clear() void {
+    strand_colors.clearRetainingCapacity();
+}
+
+/// Adds a colour, 0xRRGGBB, to the end of the strands'. Returns 1, or 0
+/// when there is no memory for it.
+export fn zs_strand_color(rgb: u32) u32 {
+    strand_colors.append(gpa, rgbOf(rgb)) catch return 0;
     return 1;
 }
 
@@ -1144,6 +1162,8 @@ fn options(width: u32, height: u32) zdepict.Options {
             .water_scale = if (float(.water_scale, 0) > 0) std.math.clamp(float(.water_scale, 0), 0.2, 5) else null,
             .ring_colors = ring_colors.items,
             .copy_colors = copy_colors.items,
+            .strand_colors = strand_colors.items,
+            .strands = @min(int(.strands), 360),
             .ramp = if (ramp.items.len >= 2) ramp.items else &.{},
             .ramp_range = if (float(.ramp_high, 0) > float(.ramp_low, 0)) .{ float(.ramp_low, 0), float(.ramp_high, 0) } else null,
         },

@@ -686,6 +686,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <details data-part="copies"><summary><svg class="icon"><use href="#i-copies"/></svg>Rings and copies</summary><div class="body">
     <label class="field" title="Colour the chains, of every copy, in turn round the axis the picture looks along (Along axis), clockwise from the top, such as #d04a4a,#c8c8c8; a chain's own colour is over it"><span>Ring colours</span><input id="ringColors" type="text" spellcheck="false" placeholder="#d04a4a,#c8c8c8"></label>
     <label class="field" title="Colour the chains of an assembly by their copy, the first colour for copy 1, such as #d04a4a,#4a7cd0; a chain's own colour and the ring's are over it"><span>Copy colours</span><input id="copyColors" type="text" spellcheck="false" placeholder="#d04a4a,#4a7cd0"></label>
+    <label class="field" title="Colour the copies of a helical assembly, or the chains of a filament, by its strands: how many there are, a colon and colours, such as 5:#d3142a,#ffffff; without the number, as many as colours (--strand-colors)"><span>Strand colours</span><input id="strandColors" type="text" spellcheck="false" placeholder="5:#d3142a,#ffffff"></label>
   </div></details>
   </div>
   <div class="menu" data-menu="view">
@@ -899,7 +900,7 @@ function setSlots(m) {
   for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
-    m.ligandColors || [], m.hide || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [], m.ramp || [],
+    m.ligandColors || [], m.hide || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [], m.ramp || [], m.strandColors || [],
     m.styleWhere || [], m.hatchAngles || [], m.centerOn || "", m.labels || [], m.spotlight || ""]);
   if (tints === tinted) return;
   tinted = tints;
@@ -911,6 +912,8 @@ function setSlots(m) {
   wasm.zs_ligand_colors_clear();
   wasm.zs_ring_colors_clear();
   for (const rgb of m.ringColors || []) wasm.zs_ring_color(rgb);
+  wasm.zs_strand_colors_clear();
+  for (const rgb of m.strandColors || []) wasm.zs_strand_color(rgb);
   wasm.zs_ramp_clear();
   for (const rgb of m.ramp || []) wasm.zs_ramp_color(rgb);
   wasm.zs_copy_colors_clear();
@@ -1564,7 +1567,7 @@ function describe(quality) {
     has_outline_color: document.getElementById("outlineColorOn").checked ? 1 : 0,
     outline_color: parseInt(document.getElementById("outlineColor").value.slice(1), 16),
     dots_pure: document.getElementById("dotsPure").checked ? 1 : 0,
-    hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0, levels: levelsAsked(),
+    hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0, levels: levelsAsked(), strands: strandColors().strands,
     mirror: mirrored() ? 1 : 0,
     has_label_color: labelColor != null ? 1 : 0, label_color: labelColor ?? 0,
     legend: placeCode(legendAt), has_scale_bar: scaleBar != null ? 1 : 0, scale_bar_at: placeCode(scaleBarAt), annotated: 0,
@@ -1573,7 +1576,7 @@ function describe(quality) {
   const m = {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
-    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, spotlight: spotlight(), ringColors: ringColors(), copyColors: copyColors(), ramp: ramp(),
+    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, spotlight: spotlight(), ringColors: ringColors(), copyColors: copyColors(), ramp: ramp(), strandColors: strandColors().colors,
     ligandColors: [...ligandColors], hide: hideText(),
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
@@ -2420,6 +2423,7 @@ function commandLine() {
   if (m.ringColors.length) add("--ring-colors", m.ringColors.map(rgb => "#" + hex6(rgb)).join(","));
   if (m.ramp.length) add("--ramp", m.ramp.map(rgb => "#" + hex6(rgb)).join(","));
   if (rampRange()) add("--ramp-range", rampRange().join(","));
+  if (m.strandColors.length) add("--strand-colors", strandText(strandColors()));
   if (m.copyColors.length) add("--copy-colors", m.copyColors.map(rgb => "#" + hex6(rgb)).join(","));
   for (const [id, colour] of tints) add("--chain-color", id + "=#" + hex6(colour));
   for (const [id, name] of shows) add("--chain-style", id + "=" + name);
@@ -2552,7 +2556,7 @@ function standIn() {
 function askChains() {
   if (!hasModel || !(menu === "colour" && document.getElementById("chainsBox").open || menu === "open" && models.length)) return;
   const key = [loadSerial, document.getElementById("palette").value, document.getElementById("color").value,
-    document.getElementById("chain_ids").value, document.getElementById("ringColors").value, document.getElementById("copyColors").value].join();
+    document.getElementById("chain_ids").value, document.getElementById("ringColors").value, document.getElementById("copyColors").value, document.getElementById("strandColors").value].join();
   if (key === chainsFor) return;
   chainsFor = key;
   const m = describe("settled");
@@ -2621,6 +2625,7 @@ ringcolors <colour>,<colour>… · ringcolors off: a ring's chains in turn
 ramp <colour>,<colour>… · ramp off: the scale of bfactor and rainbow
 ramprange <low>,<high> · ramprange off: what its ends stand for
 copycolors <colour>,<colour>… · copycolors off: an assembly's copies in turn
+strandcolors 5:<colour>,<colour>… · strandcolors off: a filament's strands
 dotspure on/off · hatchinvert on/off · hatchangle <-90 to 90>
 mirror on/off: the picture left for right, of the wrong handedness
 watersburied on/off: only the waters no solvent can reach
@@ -3486,6 +3491,17 @@ async function run(line) {
     load();
     return say(altloc() ? `altloc: ${altloc()}` : "The first alternate location is drawn.");
   }
+  if (control === "strandcolors" || control === "strandcolours") {
+    const field = document.getElementById("strandColors");
+    if (rest.toLowerCase() === "off") field.value = "";
+    else {
+      const given = strandsIn(rest);
+      if (!given) return say(`${verb} takes colours parted by commas, after how many strands there are and a colon if you like, or off: ${verb} 5:#d3142a,#ffffff`, true);
+      field.value = strandText(given);
+    }
+    refresh();
+    return say(field.value ? `strand colours: ${field.value}` : "No strand colours.");
+  }
   if (control === "ramp") {
     const field = document.getElementById("ramp");
     if (rest.toLowerCase() === "off") {
@@ -3995,6 +4011,15 @@ function waterScale() {
 function ringColors() {
   return document.getElementById("ringColors").value.split(/[\s,]+/).filter(Boolean).map(colourOf).filter(rgb => rgb != null);
 }
+// The colours of a filament's strands and how many strands there are, 0 for
+// as many as colours; null for what is neither.
+function strandsIn(text) {
+  const parts = /^\s*(?:(\d+)\s*:)?(.*)$/.exec(text), strands = parts[1] ? Number(parts[1]) : 0;
+  const colors = parts[2].split(/[\s,]+/).filter(Boolean).map(colourOf);
+  return colors.length && colors.length <= 64 && !colors.includes(null) && !colors.includes(undefined) && strands <= 360 && (strands > 0 || !parts[1]) ? { strands, colors } : null;
+}
+function strandText(given) { return (given.strands ? given.strands + ":" : "") + given.colors.map(rgb => "#" + hex6(rgb)).join(","); }
+function strandColors() { return strandsIn(document.getElementById("strandColors").value) || { strands: 0, colors: [] }; }
 // The colours of the scale as numbers, where there are two or more, and what
 // its ends stand for, or null for the file's own.
 function ramp() {
@@ -4768,7 +4793,7 @@ function meshBase() {
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
     JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), hideText(), JSON.stringify([...ligandColors]),
     document.getElementById("backboneScale").value, document.getElementById("nucleicScale").value, document.getElementById("surfaceSmooth").value,
-    waterScale(), ringColors().join("/"), copyColors().join("/"), ramp().join("/"), JSON.stringify(rampRange()), JSON.stringify(hatchAngles), mirrored(), centerOn(),
+    waterScale(), ringColors().join("/"), copyColors().join("/"), strandText(strandColors()), ramp().join("/"), JSON.stringify(rampRange()), JSON.stringify(hatchAngles), mirrored(), centerOn(),
     // What fades, fades to the background.
     ...(spotlight() ? [spotlight(), document.getElementById("spotlightReach").value, document.getElementById("spotlightDim").value, backHex()] : []),
     // What the layers of glass are made of; how see-through it is and how
@@ -5349,6 +5374,7 @@ function wire() {
     document.getElementById("ringColors").value = (startWith.ring_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("ramp").value = (startWith.ramp || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("rampRange").value = startWith.ramp_range ? startWith.ramp_range.join(",") : "";
+    document.getElementById("strandColors").value = (startWith.strand_colors || []).length ? strandText({ strands: startWith.strands || 0, colors: startWith.strand_colors }) : "";
     document.getElementById("copyColors").value = (startWith.copy_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("dotsPure").checked = !!startWith.dots_pure;
     document.getElementById("mirror").checked = !!startWith.mirror;
@@ -5512,7 +5538,7 @@ function wire() {
   document.getElementById("altloc").addEventListener("change", load);
   document.getElementById("waterScale").addEventListener("change", refresh);
   document.getElementById("ringColors").addEventListener("change", refresh);
-  for (const id of ["ramp", "rampRange"]) document.getElementById(id).addEventListener("change", refresh);
+  for (const id of ["ramp", "rampRange", "strandColors"]) document.getElementById(id).addEventListener("change", refresh);
   document.getElementById("copyColors").addEventListener("change", refresh);
   document.getElementById("dotsPure").addEventListener("change", interact);
   document.getElementById("mirror").addEventListener("change", interact);
