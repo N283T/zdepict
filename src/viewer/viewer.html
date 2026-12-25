@@ -638,6 +638,9 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field on" title="The hatch look's lines laid by the light instead of the shade: light lines on dark paper"><span>Hatch by light</span><input id="hatchInvert" type="checkbox"></label>
   </div></details>
   <details open data-part="levels"><summary><svg class="icon"><use href="#i-hatch"/></svg>Levels</summary><div class="body">
+    <label class="field" title="How many squares the pixel look has across the picture; empty for the look's own number (--pixel-columns)"><span>Squares</span><input id="pixelColumns" type="number" min="4" max="2000" step="1" placeholder="auto"></label>
+    <label class="field slide" title="How many times as wide as high a square of the pixel look is (--pixel-aspect)"><span>Square width</span><input id="pixelAspect" type="range" min="0.25" max="4" step="0.05" value="1"><output></output></label>
+    <label class="field" title="The only colours the pixel look uses, such as #d3142a,#ffffff; empty for 28 of the picture's own (--pixel-colors)"><span>Square colours</span><input id="pixelColors" type="text" spellcheck="false" placeholder="#d3142a,#ffffff"></label>
     <label class="field" title="How many levels of depth the contour look has, or sheets the papercut look; empty for the look's own"><span>Levels</span><input id="levels" type="number" min="2" max="40" step="1" placeholder="auto"></label>
   </div></details>
   <details open data-part="outline"><summary><svg class="icon"><use href="#i-pen"/></svg>Outline</summary><div class="body">
@@ -901,7 +904,7 @@ function setSlots(m) {
   for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
-    m.ligandColors || [], m.hide || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [], m.ramp || [], m.strandColors || [],
+    m.ligandColors || [], m.hide || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [], m.ramp || [], m.strandColors || [], m.pixelColors || [],
     m.styleWhere || [], m.hatchAngles || [], m.centerOn || "", m.labels || [], m.spotlight || ""]);
   if (tints === tinted) return;
   tinted = tints;
@@ -915,6 +918,8 @@ function setSlots(m) {
   for (const rgb of m.ringColors || []) wasm.zs_ring_color(rgb);
   wasm.zs_strand_colors_clear();
   for (const rgb of m.strandColors || []) wasm.zs_strand_color(rgb);
+  wasm.zs_pixel_colors_clear();
+  for (const rgb of m.pixelColors || []) wasm.zs_pixel_color(rgb);
   wasm.zs_ramp_clear();
   for (const rgb of m.ramp || []) wasm.zs_ramp_color(rgb);
   wasm.zs_copy_colors_clear();
@@ -1520,6 +1525,11 @@ async function hideOrShow(rest, verb, shown) {
   return say(`${shown ? "Shown again" : "Hidden"}: ${rest}, ${count} atoms.`);
 }
 // The levels asked for, 0 for the look's own.
+function pixelColumns() { const given = document.getElementById("pixelColumns").value; return given === "" ? 0 : Math.min(2000, Math.max(4, Math.round(Number(given)) || 4)); }
+function pixelColors() {
+  const given = document.getElementById("pixelColors").value.split(/[\s,]+/).filter(Boolean).map(colourOf);
+  return given.length <= 64 && !given.includes(null) && !given.includes(undefined) ? given : [];
+}
 function levelsAsked() { const given = document.getElementById("levels").value; return given === "" ? 0 : Math.min(40, Math.max(2, Math.round(Number(given)) || 2)); }
 function idList(id) { return document.getElementById(id).value.split(/[\s,]+/).filter(Boolean).join(","); }
 function spotlight() { return document.getElementById("spotlight").value.trim(); }
@@ -1527,7 +1537,7 @@ function ligandScale() { return Number(document.getElementById("ligandScale").va
 function readouts() {
   idleSliders();
   arrange();
-  for (const id of ["ligandScale", "glassShade", "overScale", "glassRim", "backboneScale", "nucleicScale", "dots", "surfaceSmooth", "spotlightReach", "spotlightDim"]) {
+  for (const id of ["ligandScale", "glassShade", "overScale", "pixelAspect", "glassRim", "backboneScale", "nucleicScale", "dots", "surfaceSmooth", "spotlightReach", "spotlightDim"]) {
     const range = document.getElementById(id);
     range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(2).replace(/0$/, "");
   }
@@ -1570,7 +1580,7 @@ function describe(quality) {
     has_outline_color: document.getElementById("outlineColorOn").checked ? 1 : 0,
     outline_color: parseInt(document.getElementById("outlineColor").value.slice(1), 16),
     dots_pure: document.getElementById("dotsPure").checked ? 1 : 0,
-    hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0, levels: levelsAsked(), strands: strandColors().strands,
+    hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0, levels: levelsAsked(), strands: strandColors().strands, pixel_columns: pixelColumns(),
     over_style: names.style.indexOf(document.getElementById("overStyle").value) + 1,
     mirror: mirrored() ? 1 : 0,
     has_label_color: labelColor != null ? 1 : 0, label_color: labelColor ?? 0,
@@ -1580,7 +1590,7 @@ function describe(quality) {
   const m = {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
-    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, spotlight: spotlight(), ringColors: ringColors(), copyColors: copyColors(), ramp: ramp(), strandColors: strandColors().colors,
+    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, spotlight: spotlight(), ringColors: ringColors(), copyColors: copyColors(), ramp: ramp(), strandColors: strandColors().colors, pixelColors: pixelColors(),
     ligandColors: [...ligandColors], hide: hideText(),
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
@@ -1596,6 +1606,7 @@ function describe(quality) {
       see_through: Number(document.getElementById("through").value),
       ligand_scale: ligandScale(),
       glass_shade: Number(document.getElementById("glassShade").value),
+      pixel_aspect: Number(document.getElementById("pixelAspect").value),
       over_scale: Number(document.getElementById("overScale").value),
       glass_rim: Number(document.getElementById("glassRim").value),
       spotlight_reach: Number(document.getElementById("spotlightReach").value),
@@ -1754,6 +1765,7 @@ function wantedNow() {
   for (const id of ["hatchAngle", "hatchInvert"]) wanted[id] = look === "hatch";
   for (const id of ["hatchPaperOn", "hatchPaper"]) wanted[id] = look === "hatch" || look === "engraving";
   for (const id of ["hatchColorOn", "hatchColor"]) wanted[id] = look === "hatch" || look === "engraving" || look === "wagara";
+  wanted.pixelColumns = wanted.pixelAspect = wanted.pixelColors = look === "pixel";
   wanted.levels = look === "contour" || look === "papercut";
   for (const id of ["spotlightReach", "spotlightDim"]) wanted[id] = !!spotlight();
   // What cutout cuts away has no colour, and papercut no line.
@@ -2419,6 +2431,11 @@ function commandLine() {
   if (document.getElementById("dotsPure").checked) add("--dots-pure");
   if (document.getElementById("hatchInvert").checked) add("--hatch-invert");
   if (m.floats.hatch_angle !== 45) add("--hatch-angle", short(m.floats.hatch_angle));
+  if (document.getElementById("look").value === "pixel") {
+    if (m.ints.pixel_columns) add("--pixel-columns", String(m.ints.pixel_columns));
+    if (Math.abs(m.floats.pixel_aspect - 1) > 1e-6) add("--pixel-aspect", short(m.floats.pixel_aspect));
+    if (m.pixelColors.length) add("--pixel-colors", m.pixelColors.map(rgb => "#" + hex6(rgb)).join(","));
+  }
   if (m.ints.levels) add("--levels", String(m.ints.levels));
   if (m.hatchAngles.length) add("--hatch-angle", m.hatchAngles.map(([id, angle]) => id + "=" + short(angle)).join(","));
   if (Math.abs(m.floats.surface_smooth - 1) > 1e-6) add("--surface-smooth", short(m.floats.surface_smooth));
@@ -2626,6 +2643,7 @@ smoothness <0.5-6> the surface · upright on/off · waters on/off
 waterswithin <Å> · waterswithin off · along <n> · along off
 dotscolor <colour> · hatchcolor <colour> (off): comic's dots, hatch's lines
 hatchpaper <colour> · hatchpaper off: the paper hatch prints on
+squares <4-2000> (off) · squarewidth <0.25-4> · squarecolors <colour>,… (off): the pixel look
 levels <2-40> · levels off: levels of contour, sheets of papercut
 outlinecolor <colour> · outlinecolor off: one ink for every outline
 watersize <0.2-5> · watersize off · altloc <id> · altloc off
@@ -3053,7 +3071,7 @@ function needs(id) {
     waterScale: "Waters switched on", watersWithin: "Waters switched on", watersWhere: "Waters switched on", watersBuried: "Waters switched on",
     dots: "the comic look", dotsColorOn: "the comic look", dotsColor: "the comic look", dotsPure: "the comic look",
     hatchAngle: "the hatch look", hatchColorOn: "the hatch, engraving or wagara look", hatchColor: "the hatch, engraving or wagara look", hatchPaperOn: "the hatch or engraving look", hatchPaper: "the hatch or engraving look", hatchInvert: "the hatch look",
-    levels: "the contour or papercut look", spotlightReach: "a selection in Light on", spotlightDim: "a selection in Light on",
+    levels: "the contour or papercut look", pixelColumns: "the pixel look", pixelAspect: "the pixel look", pixelColors: "the pixel look", spotlightReach: "a selection in Light on", spotlightDim: "a selection in Light on",
     fill: "the chalk, neon or cyber look", uprightEnd: "Upright, or an Upright axis", componentCoords: "a chemical component open by itself",
     ss: "a structure with chains", altloc: "a structure with chains", assembly: "a structure with chains",
   }[id] || "";
@@ -3439,6 +3457,7 @@ async function run(line) {
     nucleicsize: ["nucleicScale", 0.2, 5, "nucleic size", false],
     nucleicscale: ["nucleicScale", 0.2, 5, "nucleic size", false],
     backbonescale: ["backboneScale", 0.2, 5, "tube size", false],
+    squarewidth: ["pixelAspect", 0.25, 4, "square width", false],
     dots: ["dots", 0.2, 5, "dots", false],
     spotlightreach: ["spotlightReach", 0, 20, "spotlight reach", false],
     spotlightdim: ["spotlightDim", 0, 1, "spotlight dim", false],
@@ -3466,6 +3485,24 @@ async function run(line) {
     readouts();
     refresh();
     return say(`${name}: ${range.value}${glassy ? later : ""}`);
+  }
+  if (control === "squares") {
+    const off = rest.toLowerCase() === "off", value = Number(rest);
+    if (!off && (rest === "" || !(value >= 4 && value <= 2000))) return say("squares takes a number from 4 to 2000, or off.", true);
+    document.getElementById("pixelColumns").value = off ? "" : String(Math.round(value));
+    refresh();
+    return say(off ? "As many squares as the look has." : `squares: ${Math.round(value)}`);
+  }
+  if (control === "squarecolors" || control === "squarecolours") {
+    const field = document.getElementById("pixelColors"), had = field.value;
+    field.value = rest.toLowerCase() === "off" ? "" : rest;
+    if (field.value && !pixelColors().length) {
+      field.value = had;
+      return say(`${verb} takes up to 64 colours parted by commas, or off: ${verb} #d3142a,#ffffff`, true);
+    }
+    if (field.value) field.value = pixelColors().map(rgb => "#" + hex6(rgb)).join(",");
+    refresh();
+    return say(field.value ? `square colours: ${field.value}` : "The squares take the picture's own colours.");
   }
   if (control === "levels") {
     const off = rest.toLowerCase() === "off", value = Number(rest);
@@ -5406,6 +5443,9 @@ function wire() {
     document.getElementById("spotlightDim").value = startWith.spotlight_dim != null ? startWith.spotlight_dim : 1;
     document.getElementById("hatchInvert").checked = !!startWith.hatch_invert;
     document.getElementById("hatchAngle").value = startWith.hatch_angle != null ? startWith.hatch_angle : 45;
+    document.getElementById("pixelColumns").value = startWith.pixel_columns > 0 ? String(startWith.pixel_columns) : "";
+    document.getElementById("pixelAspect").value = startWith.pixel_aspect > 0 ? startWith.pixel_aspect : 1;
+    document.getElementById("pixelColors").value = (startWith.pixel_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("levels").value = startWith.levels > 0 ? String(startWith.levels) : "";
     hatchAngles = (startWith.hatch_angles || []).map(given => [given.id, given.angle]);
     document.getElementById("surfaceSmooth").value = startWith.surface_smooth > 0 ? startWith.surface_smooth : 1;
@@ -5560,13 +5600,13 @@ function wire() {
   document.getElementById("altloc").addEventListener("change", load);
   document.getElementById("waterScale").addEventListener("change", refresh);
   document.getElementById("ringColors").addEventListener("change", refresh);
-  for (const id of ["ramp", "rampRange", "strandColors"]) document.getElementById(id).addEventListener("change", refresh);
+  for (const id of ["ramp", "rampRange", "strandColors", "pixelColors"]) document.getElementById(id).addEventListener("change", refresh);
   document.getElementById("copyColors").addEventListener("change", refresh);
   document.getElementById("dotsPure").addEventListener("change", interact);
   document.getElementById("mirror").addEventListener("change", interact);
   document.getElementById("hatchInvert").addEventListener("change", interact);
   document.getElementById("hatchAngle").addEventListener("input", () => { readouts(); interact(); });
-  document.getElementById("levels").addEventListener("input", () => { readouts(); interact(); });
+  for (const id of ["levels", "pixelColumns", "pixelAspect"]) document.getElementById(id).addEventListener("input", () => { readouts(); interact(); });
   for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"], ["hatchPaperOn", "hatchPaper"], ["outlineColorOn", "outlineColor"]]) {
     document.getElementById(check).addEventListener("change", interact);
     document.getElementById(field).addEventListener("input", () => { document.getElementById(check).checked = true; interact(); });

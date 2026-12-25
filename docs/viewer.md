@@ -160,7 +160,9 @@ does so for every setting and leaves the view.
   `--hatch-color`, Hatch paper `--hatch-paper`, Hatch by light
   `--hatch-invert`; the two colours serve the engraving look too, and Hatch
   colour the figures of wagara.
-  **Levels** `--levels`, with the contour and papercut looks.
+  **Levels** `--levels`, with the contour and papercut looks. Squares,
+  Square width and Square colours, with the pixel look, are
+  `--pixel-columns`, `--pixel-aspect` and `--pixel-colors`.
 - **Colour**: the palette is greyed where the colouring does not use it.
   With `bfactor` and `rainbow`, Ramp and Ramp ends are `--ramp` and
   `--ramp-range`.
@@ -218,6 +220,7 @@ control's name and a value set it (`look sticker`, `pocket 5`, `gloss
 | `dotscolor #d0306f`, `dotspure on` (`off`), `hatchcolor navy` (`off`), `hatchpaper white` (`off`), `outlinecolor red` (`off`), `hatchinvert on` (`off`) | `--dots-color`, `--dots-pure`, `--hatch-color`, `--hatch-paper`, `--outline-color`, `--hatch-invert` |
 | `hatchangle 30`, `hatchangle A=30,B=120`, `hatchangle chains off` | `--hatch-angle` |
 | `levels 12` (`off`) | `--levels` |
+| `squares 48` (`off`), `squarewidth 1.3`, `squarecolors #d3142a,#ffffff` (`off`) | `--pixel-columns`, `--pixel-aspect`, `--pixel-colors` |
 | `background black` (any CSS colour, or `background auto`) | `--background` |
 | `chaincolor A orange` (`off`), `chainstyle B surface` (`hidden`, `off`), `ligandcarbon green` (`off`) | `--chain-color`, `--chain-style`, `--ligand-carbon` |
 | `assembly 1` (`off`), `within cartoon` (`off`), `ligandsover on` (`off`), `shadow on` (`off`) | `--assembly`, `--within`, `--ligands-over`, `--no-shadow` |

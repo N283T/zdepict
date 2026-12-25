@@ -153,6 +153,11 @@ pub const Initial = struct {
     hatch_angle: f32 = 45,
     /// That angle on chains of their own.
     hatch_angles: []const style.HatchAngle = &.{},
+    /// `--pixel-columns`, 0 for the look's own number, `--pixel-aspect` and
+    /// `--pixel-colors`.
+    pixel_columns: u32 = 0,
+    pixel_aspect: f32 = 1,
+    pixel_colors: Colors = .{},
     /// `--levels`; 0 for the look's own.
     levels: u32 = 0,
     /// 0xRRGGBB: the paper the hatch look prints on.

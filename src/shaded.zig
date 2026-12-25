@@ -200,12 +200,15 @@ pub fn writeRim(gpa: Allocator, w: *Writer, target: *const Target, options: pain
     try painter.end();
 }
 
-/// Writes `rgba`, a picture `width` squares wide, each of `cell` pixels, into an SVG that is open: the squares of each colour as one
+/// Writes `rgba`, a picture `width` squares wide, each `cell` pixels wide
+/// and high, into an SVG that is open: the squares of each colour as one
 /// path, those next to each other joined into rectangles. What has the
 /// colour `ground` is left out. Where `parts` are given there is a group for
 /// each, of a square's.
-pub fn writePixels(gpa: Allocator, w: *Writer, rgba: []const u8, width: usize, cell: u32, ground: ?Rgb, parts: ?PixelParts) Error!void {
-    try w.print("<g id=\"pixels\" shape-rendering=\"crispEdges\" transform=\"scale({d})\">\n", .{cell});
+pub fn writePixels(gpa: Allocator, w: *Writer, rgba: []const u8, width: usize, cell: [2]f32, ground: ?Rgb, parts: ?PixelParts) Error!void {
+    try w.print("<g id=\"pixels\" shape-rendering=\"crispEdges\" transform=\"scale({d}", .{cell[0]});
+    if (cell[1] != cell[0]) try w.print(" {d}", .{cell[1]});
+    try w.writeAll(")\">\n");
     if (parts) |given| {
         const alone = try gpa.alloc(u8, rgba.len);
         defer gpa.free(alone);

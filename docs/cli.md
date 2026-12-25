@@ -666,6 +666,18 @@ PNG, and an SVG that is shaded:
                           Also by chain, as --chain-color names them,
                           such as 'A=30,B=120' ('*' every chain not
                           named)
+      --pixel-columns <4-2000>
+                          Of the pixel look: so many squares across the
+                          picture (default: 110 along its shorter side, or
+                          a little more)
+      --pixel-aspect <0.25-4>
+                          Of the pixel look: how many times as wide as
+                          high a square is, such as 1.3 for a knitted
+                          stitch (default: 1)
+      --pixel-colors <hex,...>
+                          Of the pixel look: only these colours, up to 64,
+                          each square in the nearest; the background keeps
+                          its own (default: 28 of the picture's)
       --levels <2-40>     Levels of depth of the contour look (default:
                           16), or sheets of the papercut look (default:
                           7)

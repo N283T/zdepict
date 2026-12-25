@@ -140,6 +140,9 @@ test "a page opens with the ligand and glass settings it was written with" {
         .mirror = true,
         .hatch_angle = 30,
         .levels = 9,
+        .pixel_columns = 48,
+        .pixel_aspect = 2,
+        .pixel_colors = .{ .list = &.{ .{ 0, 0, 4 }, .{ 0, 4, 0 } } },
         .hatch_angles = &.{.{ .asym = "B", .angle = 120 }},
     });
     const page = out.written();
@@ -185,6 +188,9 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"ramp\":[1,256]",
         "\"strand_colors\":[2,512]",
         "\"strands\":5",
+        "\"pixel_columns\":48",
+        "\"pixel_aspect\":2",
+        "\"pixel_colors\":[4,1024]",
         "\"ramp_range\":[0.5,2]",
         "\"background\":2764084",
         "\"dots_pure\":true",

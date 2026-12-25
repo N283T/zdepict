@@ -152,6 +152,8 @@ pub const Args = struct {
     ring_colors: [64]zdepict.style.Rgb = undefined,
     /// What `options.draw.strand_colors` points into.
     strand_colors: [64]zdepict.style.Rgb = undefined,
+    /// What `options.pixel_colors` points into.
+    pixel_colors: [64]zdepict.style.Rgb = undefined,
     /// What `options.draw.ramp` points into.
     ramp: [32]zdepict.style.Rgb = undefined,
     /// What `options.draw.copy_colors` points into.
@@ -261,7 +263,7 @@ pub const valued = [_][]const u8{
     "--scale-bar-at",   "--camera",        "--ascii-columns",   "--terminal",       "--size",          "--dpi",              "--panel",
     "--gap",            "--letters",       "--letter-size",     "--letter-place",   "--letter-style",  "--show",             "--svg",
     "--levels",         "--spotlight",     "--spotlight-reach", "--spotlight-dim",  "--nucleic-scale", "--ramp",             "--ramp-range",
-    "--strand-colors",
+    "--pixel-columns",  "--pixel-aspect",  "--pixel-colors",    "--strand-colors",
 };
 
 /// The options whose value is one colour.
@@ -272,7 +274,7 @@ pub const one_color = [_][]const u8{
 };
 
 /// The options whose value is a list of `id=colour` pairs, or of colours.
-pub const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors", "--ramp", "--strand-colors" };
+pub const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors", "--ramp", "--strand-colors", "--pixel-colors" };
 
 /// What option `name` takes, for the message that refuses its value;
 /// `null` where the name and the help say enough.
@@ -280,6 +282,9 @@ fn takes(name: []const u8) ?[]const u8 {
     const eql = std.mem.eql;
     if (eql(u8, name, "--ramp")) return "2 to 32 colours, such as '#ffe98a,#d8280c'";
     if (eql(u8, name, "--strand-colors")) return "colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'";
+    if (eql(u8, name, "--pixel-columns")) return "a whole number from 4 to 2000";
+    if (eql(u8, name, "--pixel-aspect")) return "a number from 0.25 to 4: how many times as wide as high a square is";
+    if (eql(u8, name, "--pixel-colors")) return "up to 64 colours, parted by commas";
     if (eql(u8, name, "--ramp-range")) return "a low and a higher number, such as 10,60";
     return null;
 }
@@ -305,7 +310,7 @@ pub fn badColor(name: []const u8, value: []const u8) ?[]const u8 {
         const colors = if (eql(u8, name, "--strand-colors")) value[if (std.mem.indexOfScalar(u8, value, ':')) |at| at + 1 else 0..] else value;
         var parts = std.mem.splitScalar(u8, colors, ',');
         while (parts.next()) |part| {
-            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors") or eql(u8, name, "--copy-colors") or eql(u8, name, "--ramp") or eql(u8, name, "--strand-colors")) part else continue;
+            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors") or eql(u8, name, "--copy-colors") or eql(u8, name, "--ramp") or eql(u8, name, "--strand-colors") or eql(u8, name, "--pixel-colors")) part else continue;
             if (zdepict.style.parseColor(given) == null) return given;
         }
         return null;
@@ -954,6 +959,23 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.hatch_lines = v;
+    } else if (eql(u8, name, "--pixel-columns")) {
+        const n = std.fmt.parseInt(u32, value, 10) catch return false;
+        if (n < zdepict.pixel_look.columns_range[0] or n > zdepict.pixel_look.columns_range[1]) return false;
+        o.pixel_columns = n;
+    } else if (eql(u8, name, "--pixel-aspect")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= zdepict.pixel_look.aspect_range[0] and v <= zdepict.pixel_look.aspect_range[1])) return false;
+        o.pixel_aspect = v;
+    } else if (eql(u8, name, "--pixel-colors")) {
+        var count: usize = 0;
+        var parts = std.mem.splitScalar(u8, value, ',');
+        while (parts.next()) |part| {
+            if (count == args.pixel_colors.len) return false;
+            args.pixel_colors[count] = style.parseColor(std.mem.trim(u8, part, " ")) orelse return false;
+            count += 1;
+        }
+        o.pixel_colors = args.pixel_colors[0..count];
     } else if (eql(u8, name, "--levels")) {
         const v = std.fmt.parseInt(u32, value, 10) catch return false;
         if (v < 2 or v > 40) return false;
@@ -1057,6 +1079,9 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .mirror = options.mirror,
         .hatch_angle = options.hatch_angle,
         .levels = options.levels orelse 0,
+        .pixel_columns = options.pixel_columns orelse 0,
+        .pixel_aspect = options.pixel_aspect,
+        .pixel_colors = .{ .list = options.pixel_colors },
         .hatch_angles = options.draw.hatch_angles,
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
         .outline_color = if (options.ink) |rgb| zdepict.style.pack(rgb) else null,

@@ -129,6 +129,8 @@ const Slot = enum(usize) {
     strands,
     /// `style.Style` of what `over` draws, 1 for the first; 0 for sticks.
     over_style,
+    /// The squares across a picture of the pixel look; 0 for its own number.
+    pixel_columns,
     /// f32 from here on.
     outline,
     fog,
@@ -143,6 +145,8 @@ const Slot = enum(usize) {
     ligand_scale,
     glass_shade,
     over_scale,
+    /// How many times as wide as high those squares are; 0 for once.
+    pixel_aspect,
     glass_rim,
     dots,
     backbone_scale,
@@ -591,6 +595,20 @@ export fn zs_strand_colors_clear() void {
 /// when there is no memory for it.
 export fn zs_strand_color(rgb: u32) u32 {
     strand_colors.append(gpa, rgbOf(rgb)) catch return 0;
+    return 1;
+}
+
+/// The colours the pixel look is held to (`Options.pixel_colors`).
+var pixel_colors: std.ArrayList(zdepict.style.Rgb) = .empty;
+
+export fn zs_pixel_colors_clear() void {
+    pixel_colors.clearRetainingCapacity();
+}
+
+/// Adds a colour, 0xRRGGBB, to the end of the pixel look's. Returns 1, or
+/// 0 when there is no memory for it.
+export fn zs_pixel_color(rgb: u32) u32 {
+    pixel_colors.append(gpa, rgbOf(rgb)) catch return 0;
     return 1;
 }
 
@@ -1204,6 +1222,9 @@ fn options(width: u32, height: u32) zdepict.Options {
         .hatch_invert = int(.hatch_invert) != 0,
         .levels = if (int(.levels) > 0) std.math.clamp(int(.levels), 2, 40) else null,
         .hatch_angle = std.math.clamp(float(.hatch_angle, 0), -360, 360),
+        .pixel_columns = if (int(.pixel_columns) > 0) std.math.clamp(int(.pixel_columns), zdepict.pixel_look.columns_range[0], zdepict.pixel_look.columns_range[1]) else null,
+        .pixel_aspect = if (float(.pixel_aspect, 0) > 0) float(.pixel_aspect, 0) else 1,
+        .pixel_colors = pixel_colors.items,
         .over = over,
         .over_style = if (int(.over_style) > 0) styles[@min(int(.over_style), styles.len) - 1] else .sticks,
         .over_color = if (int(.has_over_color) != 0) rgbOf(int(.over_color)) else null,
