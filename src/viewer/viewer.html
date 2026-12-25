@@ -1452,14 +1452,14 @@ function preset() {
 // The sliders that do nothing in a look are greyed: not every look shades
 // by light, has a highlight or fades with depth.
 const NO_EFFECT = {
-  gloss: ["flat", "sketch", "hatch", "blueprint", "chalk", "neon", "silhouette", "cutout", "line", "contour", "papercut", "stained", "engraving"],
+  gloss: ["flat", "sketch", "hatch", "blueprint", "chalk", "neon", "silhouette", "cutout", "line", "contour", "papercut", "stained", "engraving", "origami", "wagara"],
   contrast: ["blueprint", "chalk", "silhouette", "cutout", "line", "contour", "papercut"],
   fog: ["hatch", "silhouette", "cutout", "line", "stained"],
-  shade: ["silhouette", "cutout", "line", "contour", "papercut", "stained"],
-  tint: ["cutout", "line", "contour", "papercut", "stained", "engraving"],
+  shade: ["silhouette", "cutout", "line", "contour", "papercut", "stained", "origami"],
+  tint: ["cutout", "line", "contour", "papercut", "stained", "engraving", "origami"],
   outline: ["papercut"],
   detail: ["silhouette", "papercut"],
-  fill: ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "sticker", "silhouette", "cutout", "pixel", "ascii", "line", "contour", "papercut", "stained", "engraving"],
+  fill: ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "sticker", "silhouette", "cutout", "pixel", "ascii", "line", "contour", "papercut", "stained", "engraving", "origami", "wagara"],
 };
 function idleSliders() {
   const look = lookShown();
@@ -1725,7 +1725,8 @@ function wantedNow() {
   for (const id of ["waterScale", "watersWithin", "watersWhere", "watersBuried"]) wanted[id] = on("waters");
   for (const id of ["dots", "dotsColorOn", "dotsColor", "dotsPure"]) wanted[id] = look === "comic";
   for (const id of ["hatchAngle", "hatchInvert"]) wanted[id] = look === "hatch";
-  for (const id of ["hatchColorOn", "hatchColor", "hatchPaperOn", "hatchPaper"]) wanted[id] = look === "hatch" || look === "engraving";
+  for (const id of ["hatchPaperOn", "hatchPaper"]) wanted[id] = look === "hatch" || look === "engraving";
+  for (const id of ["hatchColorOn", "hatchColor"]) wanted[id] = look === "hatch" || look === "engraving" || look === "wagara";
   wanted.levels = look === "contour" || look === "papercut";
   // What cutout cuts away has no colour, and papercut no line.
   for (const id of ["outlineColorOn", "outlineColor"]) wanted[id] = look !== "cutout" && look !== "papercut";
@@ -2996,7 +2997,7 @@ function needs(id) {
     glassRimColorOn: "Glass rim above 0", glassRimColor: "Glass rim above 0", overColorOn: "a selection in Over", overColor: "a selection in Over", overScale: "a selection in Over",
     waterScale: "Waters switched on", watersWithin: "Waters switched on", watersWhere: "Waters switched on", watersBuried: "Waters switched on",
     dots: "the comic look", dotsColorOn: "the comic look", dotsColor: "the comic look", dotsPure: "the comic look",
-    hatchAngle: "the hatch look", hatchColorOn: "the hatch or engraving look", hatchColor: "the hatch or engraving look", hatchPaperOn: "the hatch or engraving look", hatchPaper: "the hatch or engraving look", hatchInvert: "the hatch look",
+    hatchAngle: "the hatch look", hatchColorOn: "the hatch, engraving or wagara look", hatchColor: "the hatch, engraving or wagara look", hatchPaperOn: "the hatch or engraving look", hatchPaper: "the hatch or engraving look", hatchInvert: "the hatch look",
     levels: "the contour or papercut look",
     fill: "the chalk, neon or cyber look", uprightEnd: "Upright, or an Upright axis", componentCoords: "a chemical component open by itself",
     ss: "a structure with chains", altloc: "a structure with chains", assembly: "a structure with chains",

@@ -156,7 +156,8 @@ does so for every setting and leaves the view.
 - **Comic dots**: Dots `--dots`, Dots colour `--dots-color`, Pure dots
   `--dots-pure`. **Hatching**: Hatch angle `--hatch-angle`, Hatch colour
   `--hatch-color`, Hatch paper `--hatch-paper`, Hatch by light
-  `--hatch-invert`; the two colours serve the engraving look too.
+  `--hatch-invert`; the two colours serve the engraving look too, and Hatch
+  colour the figures of wagara.
   **Levels** `--levels`, with the contour and papercut looks.
 - **Colour**: the palette is greyed where the colouring does not use it.
   Background takes any colour as `custom`, and a page written with

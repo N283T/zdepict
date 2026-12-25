@@ -363,6 +363,8 @@ LOOKS = (
     "papercut",
     "stained",
     "engraving",
+    "origami",
+    "wagara",
     "pixel",
     "ascii",
 )

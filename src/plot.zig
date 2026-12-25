@@ -1,5 +1,5 @@
 //! What the looks made of lines and flat shapes are made of: `line`,
-//! `contour`, `papercut`, `stained` and `engraving`.
+//! `contour`, `papercut`, `stained`, `origami` and `engraving`.
 //!
 //! The other looks work out a colour for each sample, and an SVG of them
 //! traces what comes out (`shaded.zig`). These begin with the shapes: the
@@ -30,7 +30,7 @@ const Point = trace.Point;
 /// Whether the lines of `look` are strokes along cracks.
 pub fn strokes(look: style.Look) bool {
     return switch (look) {
-        .line, .contour, .stained => true,
+        .line, .contour, .stained, .origami => true,
         else => false,
     };
 }
@@ -41,12 +41,16 @@ pub const Kind = enum(u8) {
     /// A level of depth in `contour`, and every fifth of them.
     contour,
     index,
+    /// Where the paper of `origami` is folded away from the viewer, and
+    /// where towards.
+    valley,
+    ridge,
     /// Where a part ends in front of another part of the same body.
     fold,
     /// Where a body ends; between two panes of `stained`.
     outline,
 
-    pub const drawn = [_]Kind{ .contour, .index, .fold, .outline };
+    pub const drawn = [_]Kind{ .contour, .index, .valley, .ridge, .fold, .outline };
 };
 
 /// How wide a line is, in units of the outline's width, and how much of its
@@ -54,14 +58,26 @@ pub const Kind = enum(u8) {
 pub const Pen = struct {
     width: f32,
     strength: f32 = 1,
+    /// Its own colour, where that is not the ink's.
+    color: ?[3]f32 = null,
 
     pub fn of(look: style.Look, kind: Kind) Pen {
         return switch (kind) {
             .none => .{ .width = 0 },
             .contour => .{ .width = 0.55, .strength = 0.55 },
             .index => .{ .width = 1.0, .strength = 0.75 },
-            .fold => .{ .width = if (look == .stained) 1 else paint.inner_weight },
-            .outline => .{ .width = if (look == .stained) 1 else paint.outer_weight },
+            .valley => .{ .width = 0.5, .strength = 0.38 },
+            .ridge => .{ .width = 0.5, .strength = 0.60, .color = .{ 255, 255, 255 } },
+            .fold => .{ .width = switch (look) {
+                .stained => 1,
+                .origami => 0.5,
+                else => paint.inner_weight,
+            }, .strength = if (look == .origami) 0.6 else 1 },
+            .outline => .{ .width = switch (look) {
+                .stained => 1,
+                .origami => 0.6,
+                else => paint.outer_weight,
+            }, .strength = if (look == .origami) 0.75 else 1 },
         };
     }
 };
@@ -243,14 +259,17 @@ pub fn lines(arena: Allocator, target: *const Target, options: paint.Options, sp
     }
     if (panes) |given| for (0..2 * target.id.len) |crack| {
         const a, const b = cracks.sides(crack) orelse continue;
-        if (given.labels[a] != given.labels[b]) cracks.set(crack, .outline);
+        const la = given.labels[a];
+        const lb = given.labels[b];
+        if (la == lb) continue;
+        if (options.look == .stained) cracks.set(crack, .outline) else if (cracks.at(crack) == .none) cracks.set(crack, given.bends.get(.{ @min(la, lb), @max(la, lb) }) orelse .none);
     };
     if (panes != null) try cutThrough(arena, &cracks);
     return join(arena, target, &cracks, @floatFromInt(options.supersample));
 }
 
-/// Takes away the folds that end in the middle of a pane: glass is cut from
-/// one edge to another or not at all.
+/// Takes away the folds that end in the middle of a pane or a face: glass is
+/// cut, and paper folded, from one edge to another or not at all.
 fn cutThrough(arena: Allocator, cracks: *Cracks) Allocator.Error!void {
     var stack: std.ArrayList(u32) = .empty;
     for (0..2 * cracks.right.len) |crack| {
@@ -302,7 +321,7 @@ fn shortest(kind: Kind) f32 {
         .none => 0,
         .outline => 2.5,
         .fold => 8,
-        .contour, .index => 4,
+        .contour, .index, .valley, .ridge => 4,
     };
 }
 
@@ -525,39 +544,16 @@ pub const Panes = struct {
     /// The pane of each sample, from 1; 0 for none.
     labels: []u32,
     colors: []style.Rgb,
+    /// How the paper of `origami` is folded between two faces.
+    bends: std.AutoHashMapUnmanaged([2]u32, Kind) = .empty,
 
     pub fn of(arena: Allocator, target: *const Target, options: paint.Options) Allocator.Error!Panes {
         const w = target.width;
-        const h = target.height;
-        const n = w * h;
         const side = @max(0.075 * @as(f32, @floatFromInt(w)), 1);
-        const hues = try huesOf(arena, target);
-        // What a sample's pane is told by: body, hue and cell.
-        const Key = struct { u32, u8, u32 };
-        const keys = try arena.alloc(Key, n);
-        for (keys, 0..) |*key, i| {
-            key.* = if (target.id[i] == raster.background) .{ raster.background, 0, 0 } else .{ target.id[i], hues[i], cellAt(@floatFromInt(i % w), @floatFromInt(i / w), side, w) };
-        }
-        const labels = try arena.alloc(u32, n);
-        @memset(labels, 0);
-        var stack: std.ArrayList(u32) = .empty;
-        var count: u32 = 0;
-        for (0..n) |start| {
-            if (labels[start] != 0 or target.id[start] == raster.background) continue;
-            count += 1;
-            labels[start] = count;
-            try stack.append(arena, @intCast(start));
-            while (stack.pop()) |i| for (beside(i, w, h)) |near| {
-                const j = near orelse continue;
-                if (labels[j] != 0 or !std.meta.eql(keys[j], keys[start])) continue;
-                labels[j] = count;
-                try stack.append(arena, @intCast(j));
-            };
-        }
         // A pane that the lead around it would hide joins the one it shares
         // most of its edge with.
         const lead = options.outline * @as(f32, @floatFromInt(options.supersample));
-        try merge(arena, target, labels, count, @max(24 * lead * lead, 0.05 * side * side));
+        const labels, const count = try cellsOf(arena, target, side, @max(24 * lead * lead, 0.05 * side * side), std.math.inf(f32));
 
         const sums = try arena.alloc([5]f64, count + 1);
         @memset(sums, @splat(0));
@@ -586,6 +582,249 @@ pub const Panes = struct {
             for (rgb, c) |*byte, k| byte.* = @intFromFloat(std.math.clamp(@round(k + (255 - k) * pale), 0, 255));
         }
         return .{ .labels = labels, .colors = colors };
+    }
+
+    /// Cuts what is drawn into pieces about `side` samples wide, each of one
+    /// body and hue and none smaller than `least`, that hold together where
+    /// the depth steps by no more than `tear`: the piece of each sample, from
+    /// 1, and how many numbers there are.
+    fn cellsOf(arena: Allocator, target: *const Target, side: f32, least: f32, tear: f32) Allocator.Error!struct { []u32, u32 } {
+        const w = target.width;
+        const h = target.height;
+        const n = w * h;
+        const hues = try huesOf(arena, target);
+        // What a sample's pane is told by: body, hue and cell.
+        const Key = struct { u32, u8, u32 };
+        const keys = try arena.alloc(Key, n);
+        for (keys, 0..) |*key, i| {
+            key.* = if (target.id[i] == raster.background) .{ raster.background, 0, 0 } else .{ target.id[i], hues[i], cellAt(@floatFromInt(i % w), @floatFromInt(i / w), side, w) };
+        }
+        const labels = try arena.alloc(u32, n);
+        @memset(labels, 0);
+        var stack: std.ArrayList(u32) = .empty;
+        var count: u32 = 0;
+        for (0..n) |start| {
+            if (labels[start] != 0 or target.id[start] == raster.background) continue;
+            count += 1;
+            labels[start] = count;
+            try stack.append(arena, @intCast(start));
+            while (stack.pop()) |i| for (beside(i, w, h)) |near| {
+                const j = near orelse continue;
+                if (labels[j] != 0 or !std.meta.eql(keys[j], keys[start]) or @abs(target.depth[j] - target.depth[i]) > tear) continue;
+                labels[j] = count;
+                try stack.append(arena, @intCast(j));
+            };
+        }
+        try merge(arena, target, labels, count, least);
+        return .{ labels, count };
+    }
+
+    /// The faces of `origami`. The middles of cells that meet are the corners
+    /// of the paper: three cells that meet in a point make a triangle, whose
+    /// edges are the folds. Cells at the edge of a body have their corner
+    /// there. What lies outside every triangle goes to the nearest one of its
+    /// cell, and a cell without any, as on a ribbon narrower than one, is a
+    /// face itself.
+    pub fn folded(arena: Allocator, target: *const Target, options: paint.Options) Allocator.Error!Panes {
+        const w = target.width;
+        const h = target.height;
+        const n = w * h;
+        const tear = steps(target, options)[0];
+        // The faces are as wide as the bodies are in the mean, within
+        // bounds, so that a ribbon has folds too.
+        var area: f32 = 0;
+        var round: f32 = 0;
+        for (target.id, 0..) |id, i| {
+            if (id == raster.background) continue;
+            area += 1;
+            for (beside(@intCast(i), w, h)) |near| {
+                const j = near orelse continue;
+                if (target.id[j] != id or @abs(target.depth[j] - target.depth[i]) > tear) round += 1;
+            }
+        }
+        const width: f32 = @floatFromInt(w);
+        const side = @max(std.math.clamp(2.4 * area / @max(round, 1), 0.024 * width, 0.048 * width), 1);
+        const least = 0.10 * side * side;
+        const cells, const count = try cellsOf(arena, target, side, least, tear);
+
+        // The corner of each cell: its middle, or for one at an edge the
+        // point there nearest to where the way out from the body leads.
+        const Sum = struct { x: f64 = 0, y: f64 = 0, count: f64 = 0, rim: [2]f64 = .{ 0, 0 }, rims: f64 = 0 };
+        const sums = try arena.alloc(Sum, count + 1);
+        @memset(sums, .{});
+        const rim = try arena.alloc(bool, n);
+        for (cells, rim, 0..) |cell, *is, i| {
+            is.* = false;
+            if (cell == 0) continue;
+            const x: f64 = @floatFromInt(i % w);
+            const y: f64 = @floatFromInt(i / w);
+            const sum = &sums[cell];
+            sum.x += x;
+            sum.y += y;
+            sum.count += 1;
+            is.* = for (beside(@intCast(i), w, h)) |near| {
+                const j = near orelse continue;
+                if (target.id[j] != target.id[i] or @abs(target.depth[j] - target.depth[i]) > tear) break true;
+            } else false;
+            if (!is.*) continue;
+            sum.rim[0] += x;
+            sum.rim[1] += y;
+            sum.rims += 1;
+        }
+        const corners = try arena.alloc(Point, count + 1);
+        const nearest = try arena.alloc(f32, count + 1);
+        for (corners, nearest, sums) |*corner, *away, sum| {
+            const by = @max(sum.count, 1);
+            corner.* = .{ @floatCast(sum.x / by), @floatCast(sum.y / by) };
+            away.* = std.math.inf(f32);
+        }
+        for (cells, rim, 0..) |cell, is, i| {
+            if (!is) continue;
+            const sum = sums[cell];
+            // Only where a good part of the way round is an edge.
+            if (sum.rims < 0.6 * @sqrt(sum.count)) continue;
+            const x: f32 = @floatFromInt(i % w);
+            const y: f32 = @floatFromInt(i / w);
+            const away = std.math.hypot(x - @as(f32, @floatCast(sum.rim[0] / sum.rims)), y - @as(f32, @floatCast(sum.rim[1] / sum.rims)));
+            if (away >= nearest[cell]) continue;
+            nearest[cell] = away;
+            corners[cell] = .{ x, y };
+        }
+
+        // The triangles.
+        var known: std.AutoArrayHashMapUnmanaged([3]u32, void) = .empty;
+        for (0..h - 1) |y| for (0..w - 1) |x| {
+            const i = y * w + x;
+            const four = [4]usize{ i, i + 1, i + w + 1, i + w };
+            var met: [4]u32 = undefined;
+            var some: usize = 0;
+            const whole = for (four) |j| {
+                if (cells[j] == 0 or target.id[j] != target.id[i] or @abs(target.depth[j] - target.depth[i]) > 2 * tear) break false;
+                if (std.mem.indexOfScalar(u32, met[0..some], cells[j]) != null) continue;
+                met[some] = cells[j];
+                some += 1;
+            } else true;
+            if (!whole or some < 3) continue;
+            for (0..some - 2) |k| {
+                var three = [3]u32{ met[0], met[k + 1], met[k + 2] };
+                std.mem.sort(u32, &three, {}, std.sort.asc(u32));
+                try known.put(arena, three, {});
+            }
+        };
+        const labels = try arena.alloc(u32, n);
+        @memset(labels, 0);
+        const of_cell = try arena.alloc(std.ArrayList(u32), count + 1);
+        @memset(of_cell, .empty);
+        const triangles = try arena.alloc([3]Point, known.count());
+        for (known.keys(), triangles, 1..) |three, *triangle, number| {
+            for (three, triangle) |cell, *corner| {
+                corner.* = corners[cell];
+                try of_cell[cell].append(arena, @intCast(number));
+            }
+            const body = target.id[idAt(corners[three[0]], w)];
+            const x0, const x1 = reached(@min(triangle[0][0], triangle[1][0], triangle[2][0]), @max(triangle[0][0], triangle[1][0], triangle[2][0]), 1, w) orelse continue;
+            const y0, const y1 = reached(@min(triangle[0][1], triangle[1][1], triangle[2][1]), @max(triangle[0][1], triangle[1][1], triangle[2][1]), 1, h) orelse continue;
+            for (y0..y1) |y| for (x0..x1) |x| {
+                const i = y * w + x;
+                if (labels[i] != 0 or cells[i] == 0 or target.id[i] != body) continue;
+                if (past(triangle.*, .{ @floatFromInt(x), @floatFromInt(y) }) <= 0) labels[i] = @intCast(number);
+            };
+        }
+        const faces: u32 = @intCast(triangles.len + count);
+        for (labels, cells, 0..) |*label, cell, i| {
+            if (label.* != 0 or cell == 0) continue;
+            label.* = @as(u32, @intCast(triangles.len)) + cell;
+            var best = std.math.inf(f32);
+            for (of_cell[cell].items) |number| {
+                const away = past(triangles[number - 1], .{ @floatFromInt(i % w), @floatFromInt(i / w) });
+                if (away >= best) continue;
+                best = away;
+                label.* = number;
+            }
+        }
+        try merge(arena, target, labels, faces, 0.35 * least);
+        return colorFaces(arena, target, options, labels, faces);
+    }
+
+    fn idAt(p: Point, w: usize) usize {
+        return @as(usize, @intFromFloat(p[1])) * w + @as(usize, @intFromFloat(p[0]));
+    }
+
+    /// How far a point lies past a triangle: 0 or less inside.
+    fn past(t: [3]Point, p: Point) f32 {
+        var best = std.math.inf(f32);
+        var signs: [3]f32 = undefined;
+        for (0..3) |k| {
+            const a = t[k];
+            const b = t[(k + 1) % 3];
+            const d: Point = .{ b[0] - a[0], b[1] - a[1] };
+            const e: Point = .{ p[0] - a[0], p[1] - a[1] };
+            signs[k] = d[0] * e[1] - d[1] * e[0];
+            const len2 = @max(d[0] * d[0] + d[1] * d[1], 1e-6);
+            const at = std.math.clamp((e[0] * d[0] + e[1] * d[1]) / len2, 0, 1);
+            best = @min(best, std.math.hypot(e[0] - at * d[0], e[1] - at * d[1]));
+        }
+        const inside = (signs[0] >= 0 and signs[1] >= 0 and signs[2] >= 0) or (signs[0] <= 0 and signs[1] <= 0 and signs[2] <= 0);
+        return if (inside) -best else best;
+    }
+
+    /// A flat colour for each face, by the light on it, and the way each two
+    /// that meet are folded.
+    fn colorFaces(arena: Allocator, target: *const Target, options: paint.Options, labels: []u32, count: u32) Allocator.Error!Panes {
+        const w = target.width;
+        const h = target.height;
+        const Face = struct { color: [3]f64 = @splat(0), normal: [3]f64 = @splat(0), at: [2]f64 = @splat(0), depth: f64 = 0, count: f64 = 0 };
+        const faces = try arena.alloc(Face, count + 1);
+        @memset(faces, .{});
+        for (labels, 0..) |label, i| {
+            if (label == 0) continue;
+            const face = &faces[label];
+            for (&face.color, target.albedo[i]) |*k, own| k.* += @floatFromInt(own);
+            for (&face.normal, target.normal[i]) |*k, own| k.* += own;
+            face.at[0] += @floatFromInt(i % w);
+            face.at[1] -= @floatFromInt(i / w);
+            face.count += 1;
+        }
+        const paints: paint.Paints = .of(options);
+        const span = paint.depthSpan(target, options.depth) orelse .{ 0, 1 };
+        for (labels, target.depth) |label, depth| faces[label].depth += depth;
+        const colors = try arena.alloc(style.Rgb, count + 1);
+        for (faces, colors) |*face, *rgb| {
+            rgb.* = .{ 0, 0, 0 };
+            if (face.count == 0) continue;
+            for (&face.color) |*k| k.* /= face.count;
+            for (&face.at) |*k| k.* /= face.count;
+            const long = @max(@sqrt(face.normal[0] * face.normal[0] + face.normal[1] * face.normal[1] + face.normal[2] * face.normal[2]), 1e-6);
+            for (&face.normal) |*k| k.* /= long;
+            var own: style.Rgb = undefined;
+            for (&own, face.color) |*k, mean| k.* = @intFromFloat(@round(mean));
+            const normal: [3]f32 = .{ @floatCast(face.normal[0]), @floatCast(face.normal[1]), @floatCast(face.normal[2]) };
+            const lit = 1 - (1 - (0.50 + 0.62 * @max(paint.dot(normal, paint.light), 0))) * options.contrast;
+            const back = 1 - (@as(f32, @floatCast(face.depth / face.count)) - span[0]) / @max(span[1] - span[0], 1e-3);
+            var c = paints.base(own);
+            for (&c) |*k| {
+                k.* *= std.math.clamp(lit, 0, 1);
+                k.* += (255 - k.*) * std.math.clamp(1.4 * (lit - 1), 0, 0.5);
+                k.* += (255 - k.*) * std.math.clamp(options.fog * back, 0, 1);
+            }
+            for (rgb, c) |*byte, k| byte.* = @intFromFloat(std.math.clamp(@round(k), 0, 255));
+        }
+        var out: Panes = .{ .labels = labels, .colors = colors };
+        for (labels, 0..) |a, i| for (beside(@intCast(i), w, h)) |near| {
+            const j = near orelse continue;
+            const b = labels[j];
+            if (j < i or a == b or a == 0 or b == 0 or target.id[i] != target.id[j]) continue;
+            const entry = try out.bends.getOrPut(arena, .{ @min(a, b), @max(a, b) });
+            if (entry.found_existing) continue;
+            // Two faces bend towards the viewer where each turns from the
+            // other.
+            const one = &faces[a];
+            const two = &faces[b];
+            const apart = @max(std.math.hypot(two.at[0] - one.at[0], two.at[1] - one.at[1]), 1e-6);
+            const bend = ((two.normal[0] - one.normal[0]) * (two.at[0] - one.at[0]) + (two.normal[1] - one.normal[1]) * (two.at[1] - one.at[1])) / apart;
+            entry.value_ptr.* = if (bend > 0.05) .ridge else if (bend < -0.05) .valley else .none;
+        };
+        return out;
     }
 
     /// A number for the hue of each sample, near colours together.
@@ -881,6 +1120,7 @@ pub const Plan = struct {
         out.levels = .of(span, options);
         switch (options.look) {
             .stained => out.panes = try .of(arena, target, options),
+            .origami => out.panes = try .folded(arena, target, options),
             .papercut => out.sheets = try .of(arena, target, options, span),
             else => {},
         }
@@ -893,7 +1133,7 @@ pub const Plan = struct {
     pub fn color(self: *const Plan, target: *const Target, i: usize) ?[3]f32 {
         const level = switch (self.options.look) {
             .line => return null,
-            .stained => return paint.floats(self.panes.?.colors[self.panes.?.labels[i]]),
+            .stained, .origami => return paint.floats(self.panes.?.colors[self.panes.?.labels[i]]),
             .papercut => self.sheets.?.top[i] - 1,
             else => self.levels.at(target.depth[i]),
         };
@@ -909,7 +1149,7 @@ pub const Plan = struct {
 
     /// Whether the picture casts a shadow on its background as one.
     pub fn shadowed(self: *const Plan) bool {
-        return self.options.shadow and (self.options.look == .contour or self.options.look == .stained);
+        return self.options.shadow and (self.options.look == .contour or self.options.look == .stained or self.options.look == .origami);
     }
 };
 
@@ -975,7 +1215,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: paint.Options) All
                 if (ink.len == 0 or ink[i] == 0) continue;
                 const e = ink[i] * Pen.of(options.look, kind).strength;
                 const total = e + alpha * (1 - e);
-                for (&c, paints.plain_ink) |*k, line| k.* = (line * e + k.* * alpha * (1 - e)) / total;
+                for (&c, Pen.of(options.look, kind).color orelse paints.plain_ink) |*k, line| k.* = (line * e + k.* * alpha * (1 - e)) / total;
                 alpha = total;
             }
             for (0..3) |k| sum[k] += c[k] * alpha;

@@ -93,6 +93,13 @@ pub const Look = enum {
     /// A banknote's portrait: lines that bend over the form and swell with
     /// the shade, in a dark ink of each body's own colour.
     engraving,
+    /// Folded paper: every body in flat faces, with a light line where the
+    /// paper is folded towards the viewer and a dark one where it is folded
+    /// away.
+    origami,
+    /// Printed cloth: each chain in a pattern of Japanese textiles of its
+    /// own (`motif.zig`), told apart without colour too.
+    wagara,
     /// Characters, as text art: tone from a ramp of characters, edges
     /// drawn with `- _ / | \`, each in the colour of what it covers (see
     /// `ascii.zig`). A PNG sets them in Noto Sans Mono, an SVG as rows of

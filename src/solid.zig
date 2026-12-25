@@ -21,6 +21,7 @@ const ribbon = @import("ribbon.zig");
 const bonds = @import("bonds.zig");
 const scene = @import("scene.zig");
 const compound = @import("compound.zig");
+const motif = @import("motif.zig");
 const raster = @import("raster.zig");
 const surface = @import("surface.zig");
 const select = @import("select.zig");
@@ -569,6 +570,20 @@ pub fn draw(
         for (s.atoms) |atom| most = @max(most, atom.chain);
         const classes = try scratch.alloc(u8, if (s.atoms.len > 0) most + 1 else 0);
         for (classes, 0..) |*class, ordinal| class.* = options.hatchClass(s.chainId(@intCast(ordinal), options.chain_ids), s.copyOf(@intCast(ordinal)));
+        target.chain_tags = classes;
+    } else if (options.look == .wagara) {
+        // A motif for each chain, or for each set of chains of one colour.
+        var most: usize = 0;
+        for (s.chains) |chain| most = @max(most, chain.ordinal + 1);
+        const classes = try scratch.alloc(u8, most);
+        @memset(classes, 0);
+        for (s.chains, 0..) |chain, rank| {
+            classes[chain.ordinal] = motif.Motif.tagOf(switch (options.color) {
+                .entity => chain.entity,
+                .model => s.copyOf(chain.ordinal) - 1,
+                else => rank,
+            });
+        }
         target.chain_tags = classes;
     }
 

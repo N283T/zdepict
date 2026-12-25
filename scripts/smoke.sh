@@ -64,7 +64,7 @@ grep -q '<g id="edges"' "$out/plain.svg" && ! grep -q '<g id="fill">' "$out/plai
 "$bin" "$in" --svg chains -o "$out/chains.svg"
 grep -q '<g id="chain-A">' "$out/chains.svg" && grep -q '<g id="chain-A-ink">' "$out/chains.svg" || { echo "--svg chains has no chain" >&2; exit 1; }
 # Every look, and glass, in shapes of its own.
-for case in comic:dots hatch:lines neon:glow cyber:scan chalk:grain sticker:border blueprint:paper pixel:pixels line:outline contour:contour papercut:sheet-1 stained:panes engraving:lines; do
+for case in comic:dots hatch:lines neon:glow cyber:scan chalk:grain sticker:border blueprint:paper pixel:pixels line:outline contour:contour papercut:sheet-1 stained:panes engraving:lines origami:faces wagara:figures; do
     "$bin" "$in" --look "${case%:*}" --width 200 --height 150 -o "$out/look.svg"
     grep -q "<g id=\"${case#*:}\"" "$out/look.svg" || { echo "an SVG in ${case%:*} has no ${case#*:}" >&2; exit 1; }
 done

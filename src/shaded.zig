@@ -46,6 +46,7 @@
 
 const std = @import("std");
 const raster = @import("raster.zig");
+const motif = @import("motif.zig");
 const overlay = @import("overlay.zig");
 const paint = @import("paint.zig");
 const plot = @import("plot.zig");
@@ -844,8 +845,12 @@ const Painter = struct {
                 is.* = self.covers(k, i);
                 rgb.* = if (is.*) bytes(plan.color(target, i).?) else black;
             }
-            try self.begin(if (self.look == .stained) "panes" else "fill");
-            try self.colored(colors, present, null, if (self.look == .stained) most_panes else most_fills, 2);
+            try self.begin(switch (self.look) {
+                .stained => "panes",
+                .origami => "faces",
+                else => "fill",
+            });
+            try self.colored(colors, present, null, if (self.look == .contour) most_fills else most_panes, if (self.look == .origami) 1 else 2);
             try self.end();
             return self.strokes();
         }
@@ -858,6 +863,7 @@ const Painter = struct {
         try self.colored(colors, present, null, most_fills, 2);
         try self.end();
 
+        if (self.look == .wagara) try self.printed(field, colors, present);
         const lined = self.look == .hatch or self.look == .engraving;
         if (!lined) try self.shade(field);
         if (self.look == .cyber) try self.scan();
@@ -1086,7 +1092,7 @@ const Painter = struct {
                 if (!any) {
                     any = true;
                     const name = if (self.look != .stained) @tagName(kind) else if (kind == .outline) "lead" else "crease";
-                    try self.w.print("<g id=\"{s}{s}\" fill=\"none\" stroke=\"{f}\" stroke-width=\"{d:.2}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"", .{ self.part.prefix, name, hex(bytes(self.paints.plain_ink)), width * pen.width });
+                    try self.w.print("<g id=\"{s}{s}\" fill=\"none\" stroke=\"{f}\" stroke-width=\"{d:.2}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"", .{ self.part.prefix, name, hex(bytes(pen.color orelse self.paints.plain_ink)), width * pen.width });
                     if (pen.strength < 1) try self.w.print(" stroke-opacity=\"{d}\"", .{pen.strength});
                     try self.w.writeAll(">\n");
                 }
@@ -1196,6 +1202,26 @@ const Painter = struct {
         }
         try self.begin("lines");
         try self.colored(colors, present, field, most_lit_inks, 0);
+        try self.end();
+    }
+
+    /// The figures of `wagara` on the cloth, under the shade.
+    fn printed(self: *Painter, field: []f32, colors: []Rgb, present: []bool) Error!void {
+        const target = self.target;
+        var cloth: motif.Cloth = .of(self.whole, self.options);
+        cloth.target = target;
+        for (field, colors, present, self.seen, 0..) |*value, *rgb, *is, i, own| {
+            value.* = 0;
+            rgb.* = black;
+            is.* = false;
+            if (!self.covers(own, i)) continue;
+            const x, const y = self.spot(i);
+            value.* = std.math.clamp(cloth.inside(i, x, y) + 0.5, 0, 1);
+            is.* = value.* > 0;
+            if (is.*) rgb.* = bytes(self.paints.figure(target.albedo[i]));
+        }
+        try self.begin("figures");
+        try self.colored(colors, present, field, most_fills, 0);
         try self.end();
     }
 
