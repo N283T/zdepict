@@ -1684,7 +1684,8 @@ many lines, and `--look soft --gloss 2` is shiny.
   (a fawn's spots), yagasuri (arrow feathers), shippo (circles that overlap),
   uroko (scales) and kikko (tortoise shell). Chains that `--color entity`
   or `model` gives one colour have one pattern. They bend over the form as
-  cloth does, and suit `--style surface` best. `--hatch-lines` makes them
+  cloth does, and suit `--style surface` best. They are laid on the picture,
+  not on the molecule: in a movie they slide over a body that turns. `--hatch-lines` makes them
   larger or smaller and `--hatch-color` gives them one colour. Ligands have none.
 - `hatch`, `engraving`, `line`, `blueprint`, `chalk`, `neon` and `cyber`
   bring their own background. `--background` replaces it and `--background none` leaves

@@ -895,7 +895,7 @@ void main() {
       if (uInk.x > 0.0) base += (uPlainInk - base) * clamp(0.5 * uInk.x + 0.5 - pane.z, 0.0, 1.0);
       fog = 0.0;
     } else if (uLook == ORIGAMI) {
-      float side = 0.040 * uSize.x;
+      float side = 0.034 * uSize.x;
       vec3 face = faceAt(vec2(xf, yf), side);
       int reduced = int(max(log2(side) - 1.5, 0.0));
       ivec2 middle = clamp(ivec2(face.x, uSize.y - 1.0 - face.y), ivec2(0), size - 1) >> reduced;

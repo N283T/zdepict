@@ -157,7 +157,8 @@ pub const Motif = enum {
     /// those whose middles are a period apart.
     fn hexagon(x: f32, y: f32) f32 {
         const high = 0.5 * @sqrt(3.0);
-        var least = [2]f32{ 9, 9 };
+        var first: f32 = 9;
+        var second: f32 = 9;
         const row = @round(y / high);
         for ([_]f32{ -1, 0, 1 }) |j| {
             const at = row + j;
@@ -165,11 +166,14 @@ pub const Motif = enum {
             const column = @round(x - shift);
             for ([_]f32{ -1, 0, 1 }) |i| {
                 const away = std.math.hypot(x - shift - column - i, y - at * high);
-                if (away < least[0]) least = .{ away, least[0] } else if (away < least[1]) least[1] = away;
+                if (away < first) {
+                    second = first;
+                    first = away;
+                } else second = @min(second, away);
             }
         }
         // Half a period from middle to edge.
-        return (least[1] * least[1] - least[0] * least[0]) * 0.5;
+        return (second * second - first * first) * 0.5;
     }
 };
 
@@ -201,3 +205,28 @@ pub const Cloth = struct {
         return period * motif.inside((x + self.drape[0] * depth) / period, (y + self.drape[1] * depth) / period);
     }
 };
+
+test "every motif has figure and ground, and repeats" {
+    for (std.enums.values(Motif)) |motif| {
+        var figure: usize = 0;
+        const n = 64;
+        for (0..n) |j| for (0..n) |i| {
+            const x = (@as(f32, @floatFromInt(i)) + 0.5) / n;
+            const y = (@as(f32, @floatFromInt(j)) + 0.5) / n;
+            const here = motif.inside(x, y) > 0;
+            if (here) figure += 1;
+            try std.testing.expectEqual(here, motif.inside(x + 1, y) > 0);
+        };
+        const share = @as(f32, @floatFromInt(figure)) / (n * n);
+        errdefer std.debug.print("{t}: {d}\n", .{ motif, share });
+        try std.testing.expect(share > 0.15 and share < 0.75);
+    }
+}
+
+test "the chains take the motifs in turn, and atoms drawn as balls keep theirs" {
+    try std.testing.expectEqual(@as(?Motif, .seigaiha), Motif.ofTag(Motif.tagOf(0)));
+    try std.testing.expectEqual(@as(?Motif, .kikko), Motif.ofTag(Motif.tagOf(7)));
+    try std.testing.expectEqual(@as(?Motif, .seigaiha), Motif.ofTag(Motif.tagOf(8) | raster.fine_tag));
+    try std.testing.expectEqual(@as(?Motif, null), Motif.ofTag(0));
+    try std.testing.expectEqual(@as(?Motif, null), Motif.ofTag(raster.fine_tag));
+}
