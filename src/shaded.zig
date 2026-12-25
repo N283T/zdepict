@@ -12,11 +12,16 @@
 //!    in the colour of the paper, where a look lays its colours on it).
 //! 5. `dots`: the screen of `comic`. `scan`: the lines of a display.
 //! 6. `gloss`: the highlights, in white.
-//! 7. `lines`: the shade of `hatch`.
+//! 7. `lines`: the shade of `hatch` and `engraving`.
 //! 8. `ink`: the lines, one path for each colour of ink.
 //! 9. `fog`: the fading with depth, in steps of translucent white or paper.
 //! 10. `glow`: the light of the ink of `neon` and `cyber`, under the ink.
 //! 11. `grain`: that of `chalk`, a pattern of specks.
+//!
+//! The looks of `plot.zig` have layers of their own: `sheet-1` and up, the
+//! papers of `papercut` from the farthest, each with its shadow; `panes`,
+//! those of `stained`; and the strokes, `outline`, `fold`, `contour`,
+//! `index`, `lead` and `crease`.
 //!
 //! The painter multiplies a colour by its shade and then mixes in the white
 //! of highlight and fog, which is what black and white of some opacity do
@@ -39,6 +44,7 @@
 const std = @import("std");
 const raster = @import("raster.zig");
 const paint = @import("paint.zig");
+const plot = @import("plot.zig");
 const quantize = @import("quantize.zig");
 const style = @import("style.zig");
 const trace = @import("trace.zig");
@@ -62,6 +68,8 @@ const lap = 1.0;
 /// Shapes smaller than this many square pixels are left out, or for colours
 /// given to what is around them.
 const speck = 1.5;
+/// The same for a line of engraving, in square pixels.
+const scrap = 5.0;
 /// How closely an outline is followed: how far a curve may be from it, in
 /// samples, the least size of a shape, in square pixels, and what its
 /// coordinates are rounded to, in hundredths of a pixel.
@@ -80,6 +88,7 @@ const Care = struct {
 /// The most colours of `fill`, of `ink`, of ink whose colour has light in
 /// it, and of a smooth quantity in colours.
 const most_fills = 128;
+const most_panes = 1024;
 const most_inks = 16;
 const most_lit_inks = 48;
 const most_shines = 24;
@@ -258,6 +267,8 @@ const Painter = struct {
     /// layers could meet: then every layer runs on past the bodies, and all
     /// are cut to them at once.
     bare: bool = false,
+    /// What a look of lines and flat shapes is made of.
+    plan: ?plot.Plan = null,
     /// The light of the ink at each sample, where it glows.
     shine: [3][]const f32 = .{ &.{}, &.{}, &.{} },
 
@@ -283,7 +294,16 @@ const Painter = struct {
         self.ink_source = try arena.alloc(u32, target.id.len);
         @memset(self.ink, 0);
         @memset(self.ink_source, 0);
-        try paint.layInk(gpa, target, self.tune, options, self.ink, self.ink_source);
+        if (plot.strokes(look) or look == .papercut) {
+            self.plan = try .of(arena, target, options);
+            const width = paint.inkWidth(target, options);
+            for ([_]plot.Kind{ .fold, .outline }) |kind| {
+                const lines = try plot.cover(arena, self.plan.?.strokes, kind, target.width, target.height, width * plot.Pen.of(look, kind).width);
+                for (self.ink, lines) |*amount, line| amount.* = @max(amount.*, line);
+            }
+            // The sheets of paper have edges of their own.
+            if (look == .papercut) return self;
+        } else try paint.layInk(gpa, target, self.tune, options, self.ink, self.ink_source);
         self.bare = for (self.ink) |amount| {
             if (amount > 0.5) break false;
         } else true;
@@ -322,7 +342,10 @@ const Painter = struct {
         }
         if (self.span == null) return;
         const sticker = self.look == .sticker;
-        const shadowed = self.options.shadow and self.part.shadow > 0 and !paint.isDark(self.look) and self.look != .hatch;
+        const shadowed = self.options.shadow and self.part.shadow > 0 and !paint.isDark(self.look) and switch (self.look) {
+            .hatch, .engraving, .line, .papercut => false,
+            else => true,
+        };
         if (!shadowed and !sticker) return;
         const field = try self.arena.alloc(f32, target.id.len);
         for (field, 0..) |*value, i| value.* = if (self.drawn(i)) 1 else 0;
@@ -505,6 +528,8 @@ const Painter = struct {
 
     /// The bodies: all that is drawn over the background.
     fn bodies(self: *Painter) Error!void {
+        if (self.look == .line) return self.strokes();
+        if (self.look == .papercut) return self.sheets();
         if (!self.bare) return self.layers();
         const mask = try self.arena.alloc(f32, self.target.id.len);
         for (mask, 0..) |*value, i| value.* = if (self.drawn(i)) 1 else 0;
@@ -525,6 +550,16 @@ const Painter = struct {
         const colors = try self.arena.alloc(Rgb, n);
         const present = try self.arena.alloc(bool, n);
 
+        if (self.plan) |*plan| {
+            for (colors, present, self.seen) |*rgb, *is, i| {
+                is.* = self.drawn(i);
+                rgb.* = if (is.*) bytes(plan.color(target, i).?) else black;
+            }
+            try self.begin(if (self.look == .stained) "panes" else "fill");
+            try self.colored(colors, present, null, if (self.look == .stained) most_panes else most_fills, 2);
+            try self.end();
+            return self.strokes();
+        }
         for (colors, present, self.seen, 0..) |*rgb, *is, i, k| {
             is.* = self.drawn(i);
             // Neighbours mostly have one colour.
@@ -534,10 +569,12 @@ const Painter = struct {
         try self.colored(colors, present, null, most_fills, 2);
         try self.end();
 
-        if (self.look != .hatch) try self.shade(field);
+        const lined = self.look == .hatch or self.look == .engraving;
+        if (!lined) try self.shade(field);
         if (self.look == .cyber) try self.scan();
         try self.gloss(field, colors);
         if (self.look == .hatch) try self.hatching(field, colors, present);
+        if (self.look == .engraving) try self.burined(field, colors, present);
         const glowing = paint.glows(self.look);
         if (!glowing) try self.inkLayer(colors, present);
         const fog = paint.fogShare(options);
@@ -740,6 +777,57 @@ const Painter = struct {
         try self.outline(arena, &paths[@intFromBool(2 * shaded > covered)].writer, field, side, side, 0.5, .{ @floatFromInt(from[0]), @floatFromInt(from[1]) }, .line);
     }
 
+    /// The lines of a look made of them: a group for each kind, which has
+    /// their colour and width, and in it a stroke for each line.
+    fn strokes(self: *Painter) Error!void {
+        const width = paint.inkWidth(self.target, self.options) / self.ss;
+        for (plot.Kind.drawn) |kind| {
+            const pen: plot.Pen = .of(self.look, kind);
+            var any = false;
+            for (self.plan.?.strokes) |stroke| {
+                if (stroke.kind != kind) continue;
+                if (!any) {
+                    any = true;
+                    const name = if (self.look != .stained) @tagName(kind) else if (kind == .outline) "lead" else "crease";
+                    try self.w.print("<g id=\"{s}{s}\" fill=\"none\" stroke=\"{f}\" stroke-width=\"{d:.2}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"", .{ self.part.prefix, name, hex(bytes(self.paints.plain_ink)), width * pen.width });
+                    if (pen.strength < 1) try self.w.print(" stroke-opacity=\"{d}\"", .{pen.strength});
+                    try self.w.writeAll(">\n");
+                }
+                try self.w.writeAll("<path d=\"");
+                if (stroke.closed) try trace.writeCurves(self.w, stroke.curves, 1 / self.ss, 1) else try trace.writeOpenCurves(self.w, stroke.curves, 1 / self.ss, 1);
+                try self.w.writeAll("\"/>\n");
+            }
+            if (any) try self.end();
+        }
+    }
+
+    /// The sheets of `papercut`, from the farthest: a group for each, with
+    /// its shadow and then its paper, whole under the sheets over it.
+    fn sheets(self: *Painter) Error!void {
+        const target = self.target;
+        const plan = &self.plan.?;
+        const stack = &plan.sheets.?;
+        const n = target.id.len;
+        const field = try self.arena.alloc(f32, n);
+        const colors = try self.arena.alloc(Rgb, n);
+        const present = try self.arena.alloc(bool, n);
+        for (stack.masks, 0..) |mask, k| {
+            for (present, mask) |*is, there| is.* = there >= 0.5;
+            if (std.mem.indexOfScalar(bool, present, true) == null) continue;
+            try self.w.print("<g id=\"{s}sheet-{d}\">\n", .{ self.part.prefix, k + 1 });
+            if (self.options.shadow and self.part.shadow > 0) {
+                // On the sheet before, and under this one.
+                for (field, stack.top, 0..) |*value, top, i| value.* = if (top >= k) stack.shadow(k, i % target.width, i / target.width) else 0;
+                try self.w.writeAll("<g>\n");
+                try self.steps(null, black, field, 9, 0);
+                try self.end();
+            }
+            for (colors, present, target.albedo) |*rgb, is, albedo| rgb.* = if (is) bytes(plan.levelColor(albedo, @intCast(k))) else black;
+            try self.colored(colors, present, mask, most_fills, 1);
+            try self.end();
+        }
+    }
+
     /// The lines of `hatch`, in the colour each has on the body it is on.
     fn hatching(self: *Painter, field: []f32, colors: []Rgb, present: []bool) Error!void {
         const target = self.target;
@@ -750,7 +838,9 @@ const Painter = struct {
             rgb.* = black;
             is.* = false;
             if (!self.drawn(i)) continue;
-            const dark = engraving.shade(paint.dot(target.normal[i], paint.light), self.options.occlusion * self.contact.at(self.tune, i, target.depth[i]), self.fogAt(i));
+            const lambert = paint.dot(target.normal[i], paint.light);
+            const occlusion = self.options.occlusion * self.contact.at(self.tune, i, target.depth[i]);
+            const dark = engraving.shade(lambert, occlusion, self.fogAt(i));
             const x, const y = self.spot(own);
             value.* = std.math.clamp(engraving.inside(i, x, y, dark) + 0.5, 0, 1);
             if (value.* == 0) continue;
@@ -764,6 +854,55 @@ const Painter = struct {
         }
         try self.begin("lines");
         try self.colored(colors, present, field, most_lit_inks, 0);
+        try self.end();
+    }
+
+    /// The lines of the engraving look, which are the shapes themselves: the
+    /// shade and the slope they follow are evened out, for edges that stay
+    /// smooth enlarged, and scraps too small for a line are left out.
+    fn burined(self: *Painter, field: []f32, colors: []Rgb, present: []bool) Error!void {
+        const target = self.target;
+        const burin: plot.Burin = .of(target, self.options);
+        var scratch: std.heap.ArenaAllocator = .init(self.gpa);
+        defer scratch.deinit();
+        const arena = scratch.allocator();
+        const raw = try arena.alloc(f32, field.len);
+        for (raw, 0..) |*value, i| {
+            value.* = 0;
+            if (!self.drawn(i)) continue;
+            const occlusion = self.options.occlusion * self.contact.at(self.tune, i, target.depth[i]);
+            value.* = burin.shade(paint.dot(target.normal[i], paint.light), occlusion, self.fogAt(i));
+        }
+        const reach: usize = @intFromFloat(@ceil(1.2 * self.ss));
+        const dark = try plot.evened(f32, arena, target, raw, reach);
+        const normal = try plot.evened([3]f32, arena, target, target.normal, reach);
+        const labels = try arena.alloc(u16, field.len);
+        for (field, colors, present, labels, 0..) |*value, *rgb, *is, *label, i| {
+            const x, const y = self.spot(i);
+            value.* = if (self.drawn(i)) std.math.clamp(burin.inside(i, x, y, normal[i], dark[i]) + 0.5, 0, 1) else 0;
+            is.* = value.* > 0;
+            rgb.* = if (is.*) bytes(self.paints.line(target.albedo[i])) else black;
+            label.* = @intFromBool(is.*);
+        }
+        const patch = try arena.alloc(u32, field.len);
+        @memset(patch, 0);
+        const least: usize = @intFromFloat(@ceil(scrap * self.ss * self.ss));
+        var stack: std.ArrayList(u32) = .empty;
+        var number: u32 = 0;
+        for (0..field.len) |start| {
+            if (labels[start] == 0 or patch[start] != 0) continue;
+            number += 1;
+            const one = try flood(arena, &stack, labels, patch, target.width, target.height, start, number);
+            if (one.count >= least) continue;
+            for (one.min[1]..one.max[1] + 1) |y| for (one.min[0]..one.max[0] + 1) |x| {
+                const i = y * target.width + x;
+                if (patch[i] != number) continue;
+                field[i] = 0;
+                present[i] = false;
+            };
+        }
+        try self.begin("lines");
+        try self.colored(colors, present, field, most_lit_inks, 1);
         try self.end();
     }
 

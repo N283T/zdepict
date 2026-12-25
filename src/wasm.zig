@@ -121,6 +121,9 @@ const Slot = enum(usize) {
     /// 1 to paint the labels, the legend and the scale bar into the
     /// pictures of `zs_render`; the page draws its own over the view.
     annotated,
+    /// The levels of contour and the sheets of papercut (`--levels`); 0
+    /// for the look's own.
+    levels,
     /// f32 from here on.
     outline,
     fog,
@@ -1134,6 +1137,7 @@ fn options(width: u32, height: u32) zdepict.Options {
         .ink = if (int(.has_outline_color) != 0) rgbOf(int(.outline_color)) else null,
         .dots_pure = int(.dots_pure) != 0,
         .hatch_invert = int(.hatch_invert) != 0,
+        .levels = if (int(.levels) > 0) std.math.clamp(int(.levels), 2, 40) else null,
         .hatch_angle = std.math.clamp(float(.hatch_angle, 0), -360, 360),
         .over = over,
         .over_color = if (int(.has_over_color) != 0) rgbOf(int(.over_color)) else null,

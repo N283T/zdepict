@@ -155,7 +155,8 @@ does so for every setting and leaves the view.
 - **Comic dots**: Dots `--dots`, Dots colour `--dots-color`, Pure dots
   `--dots-pure`. **Hatching**: Hatch angle `--hatch-angle`, Hatch colour
   `--hatch-color`, Hatch paper `--hatch-paper`, Hatch by light
-  `--hatch-invert`.
+  `--hatch-invert`; the two colours serve the engraving look too.
+  **Levels** `--levels`, with the contour and papercut looks.
 - **Colour**: the palette is greyed where the colouring does not use it.
   Background takes any colour as `custom`, and a page written with
   `--background` opens on it. Ring colours and Copy colours are
@@ -205,6 +206,7 @@ control's name and a value set it (`look sticker`, `pocket 5`, `gloss
 | `ringcolors #d04a4a,#c8c8c8` (`off`), `copycolors #d04a4a,#4a7cd0` (`off`) | `--ring-colors`, `--copy-colors` |
 | `dotscolor #d0306f`, `dotspure on` (`off`), `hatchcolor navy` (`off`), `hatchpaper white` (`off`), `outlinecolor red` (`off`), `hatchinvert on` (`off`) | `--dots-color`, `--dots-pure`, `--hatch-color`, `--hatch-paper`, `--outline-color`, `--hatch-invert` |
 | `hatchangle 30`, `hatchangle A=30,B=120`, `hatchangle chains off` | `--hatch-angle` |
+| `levels 12` (`off`) | `--levels` |
 | `background black` (any CSS colour, or `background auto`) | `--background` |
 | `chaincolor A orange` (`off`), `chainstyle B surface` (`hidden`, `off`), `ligandcarbon green` (`off`) | `--chain-color`, `--chain-style`, `--ligand-carbon` |
 | `assembly 1` (`off`), `within cartoon` (`off`), `ligandsover on` (`off`), `shadow on` (`off`) | `--assembly`, `--within`, `--ligands-over`, `--no-shadow` |

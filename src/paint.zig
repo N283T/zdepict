@@ -20,6 +20,7 @@
 const std = @import("std");
 const raster = @import("raster.zig");
 const style = @import("style.zig");
+const plot = @import("plot.zig");
 
 const Allocator = std.mem.Allocator;
 const Target = raster.Target;
@@ -80,15 +81,15 @@ pub const Options = struct {
     /// dots, which are solid ink (or `dot_color`, which then outlines as
     /// well), without shading, gloss or depth fade.
     dots_pure: bool = false,
-    /// Spacing of the lines of `hatch`, in output pixels; `null` is the
+    /// Spacing of the lines of `hatch` and `engraving`, in output pixels; `null` is the
     /// look's own, which follows the picture's width.
     hatch_gap: ?f32 = null,
-    /// Multiplies the spacing of the lines of `hatch`.
+    /// Multiplies the spacing of the lines of `hatch` and `engraving`.
     hatch_scale: f32 = 1,
-    /// Colour of the lines of `hatch`, and of its outline where `ink`
-    /// is not given; `null` is the ink's, tinted as `ink_tint` says.
+    /// Colour of the lines of `hatch` and `engraving`, and of the outline
+    /// where `ink` is not given; `null` is the ink's, tinted as `ink_tint` says.
     hatch_color: ?Rgb = null,
-    /// The paper the shapes of `hatch` are printed on, which their own
+    /// The paper the shapes of `hatch` and `engraving` are printed on, which their own
     /// colour tints; `null` is the background's.
     hatch_paper: ?Rgb = null,
     /// Lay the lines of `hatch` in the light instead of the shade, as on
@@ -108,6 +109,9 @@ pub const Options = struct {
     /// The colour of the ink, in place of the look's own and untinted;
     /// `null` is the look's own.
     ink: ?Rgb = null,
+    /// How many levels of depth `contour` and sheets `papercut` have;
+    /// `null` is the look's own.
+    levels: ?u32 = null,
 };
 
 /// Side of a cell of the dot screen of `comic` in a picture this many
@@ -161,6 +165,12 @@ pub fn tuning(look: style.Look) Tuning {
         .silhouette => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 1e6, .ink_full = 2e6, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.2 },
         // No shade; what would be ink within a body and between two is cut.
         .cutout => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 3.0 },
+        // Lines alone, or flat shapes: no shade.
+        .line => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 0.5, .ink_full = 1.2, .id_ink = 1.0, .ink_strength = 1.0 },
+        .contour => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0 },
+        .papercut => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
+        .stained => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 2.0 },
+        .engraving => .{ .ao_small = 0.40, .ao_large = 0.60, .ao_limit = 0.55, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 0.8 },
         .sticker => .{ .ao_small = 0.25, .ao_large = 0.35, .ao_limit = 0.36, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.3 },
         // Its tones are painted as `soft` is, and its edges are characters.
         .ascii => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
@@ -375,6 +385,9 @@ pub fn defaultBackground(look: style.Look) ?Rgb {
         .neon => .{ 0x06, 0x07, 0x0f },
         .cyber => cyber_paper,
         .hatch => .{ 0xf4, 0xef, 0xe3 },
+        .engraving => .{ 0xf7, 0xf5, 0xec },
+        // Dark lines alone would not show on a dark page.
+        .line => .{ 0xff, 0xff, 0xff },
         .ascii => ascii_paper,
         else => null,
     };
@@ -610,7 +623,7 @@ pub const Tones = struct {
             .chalk => .{ .base = 0.16, .add = .{ 0.26, 0.20 }, .at = .{ .{ 0.20, 0.34 }, .{ 0.62, 0.74 } } },
             .neon => .{ .base = 0.10, .add = .{ 0.07, 0.08 } },
             .cyber => .{ .base = 0.11, .add = .{ 0.06, 0.08 } },
-            .soft, .flat, .hatch, .silhouette, .cutout, .ascii => null,
+            .soft, .flat, .hatch, .silhouette, .cutout, .ascii, .line, .contour, .papercut, .stained, .engraving => null,
         };
     }
 };
@@ -641,10 +654,11 @@ pub fn cyberRimColor(base: [3]f32) [3]f32 {
 }
 
 /// How far the contact shadows darken the colour in `options.look`, 0 to 1:
-/// those of `hatch` are in its lines, and of `comic` mostly in its dots.
+/// those of `hatch` and `engraving` are in their lines, and of `comic`
+/// mostly in its dots.
 pub fn contactShare(options: Options) f32 {
     return switch (options.look) {
-        .hatch => 0,
+        .hatch, .engraving => 0,
         .comic => if (options.dots_pure) 0 else 0.5,
         .blueprint, .chalk => 0.5,
         else => 1,
@@ -652,10 +666,11 @@ pub fn contactShare(options: Options) f32 {
 }
 
 /// How much of the depth fade there is in `options.look`, 0 to 1. That of
-/// `hatch` is in its lines.
+/// `hatch` and `engraving` is in their lines, and of `contour` and
+/// `papercut` in the colours of their levels.
 pub fn fogShare(options: Options) f32 {
     return switch (options.look) {
-        .silhouette, .cutout, .hatch => 0,
+        .silhouette, .cutout, .hatch, .engraving, .line, .contour, .papercut, .stained => 0,
         .comic => if (options.dots_pure) 0 else 0.35,
         .sticker => 0.35,
         else => 1,
@@ -700,6 +715,7 @@ pub const Paints = struct {
                 .sketch, .hatch => .{ 0x3a, 0x36, 0x33 },
                 .comic => .{ 0x12, 0x12, 0x16 },
                 .blueprint => .{ 0xee, 0xf4, 0xff },
+                .stained => .{ 0x17, 0x17, 0x1b },
                 else => .{ style.ink[0], style.ink[1], style.ink[2] },
             },
             .tint = if (tinted) options.ink_tint else 0,
@@ -724,8 +740,9 @@ pub const Paints = struct {
                 const kept = @min(0.20 * strength, 1);
                 for (0..3) |k| out[k] = (1 - kept) * (0.5 * 255 + 0.5 * grey) + kept * given[k];
             },
-            .hatch => for (0..3) |k| {
-                out[k] = self.hatch_paper[k] + (given[k] - self.hatch_paper[k]) * @min(0.20 * strength, 1);
+            .hatch, .engraving => for (0..3) |k| {
+                const kept: f32 = if (self.look == .hatch) 0.20 else 0.13;
+                out[k] = self.hatch_paper[k] + (given[k] - self.hatch_paper[k]) * @min(kept * strength, 1);
             },
             .blueprint => out = .{ 255, 255, 255 },
             .chalk => for (0..3) |k| {
@@ -737,6 +754,8 @@ pub const Paints = struct {
                 if (!self.dots_pure) out = vivid(out, 1.30);
             },
             .cyber => out = vivid(saturated(given, strength), 1.35),
+            // Light comes through glass.
+            .stained => out = vivid(saturated(given, strength), 1.45),
             else => out = saturated(given, strength),
         }
         return out;
@@ -745,7 +764,7 @@ pub const Paints = struct {
     /// The colour of the ink around a body of this colour.
     pub fn ink(self: *const Paints, source: Rgb) [3]f32 {
         if (self.one_ink) return self.plain_ink;
-        if (self.look == .hatch) if (self.hatch_ink) |given| return given;
+        if (self.look == .hatch or self.look == .engraving) if (self.hatch_ink) |given| return given;
         return self.inkBefore(source);
     }
 
@@ -766,6 +785,11 @@ pub const Paints = struct {
             .chalk => for (0..3) |k| {
                 c[k] = src[k] + (255 - src[k]) * 0.62;
             },
+            // A printer's ink of the body's own colour.
+            .engraving => {
+                c = vivid(saturated(src, self.saturation), 1.25);
+                for (&c) |*k| k.* *= 0.50;
+            },
             else => if (self.tint > 0) {
                 c = tintedInk(self.plain_ink, src, self.tint);
             },
@@ -773,13 +797,13 @@ pub const Paints = struct {
         return c;
     }
 
-    /// The colour of the lines of `hatch` on a body of this colour.
+    /// The colour of the lines of `hatch` and `engraving` on a body of this colour.
     pub fn line(self: *const Paints, albedo: Rgb) [3]f32 {
         return self.hatch_ink orelse if (self.one_ink) self.plain_ink else self.inkBefore(albedo);
     }
 };
 
-fn floats(rgb: Rgb) [3]f32 {
+pub fn floats(rgb: Rgb) [3]f32 {
     return .{ @floatFromInt(rgb[0]), @floatFromInt(rgb[1]), @floatFromInt(rgb[2]) };
 }
 
@@ -1251,6 +1275,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const n = w * h;
     const ss: usize = options.supersample;
     const look: style.Look = if (options.look == .auto) .toon else options.look;
+    if (plot.strokes(look) or look == .papercut) return plot.finish(gpa, target, options);
     const tune = tuning(look);
 
     const span = depthSpan(target, options.depth);
@@ -1309,9 +1334,10 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     const scan_period = scanPeriod(@floatFromInt(out_h));
     var engraving: Engraving = try .of(gpa, target, options);
     defer engraving.deinit(gpa);
+    const burin: plot.Burin = .of(target, options);
     const dot_ink: ?[3]f32 = if (options.dot_color) |given| floats(given) else null;
     // A shadow would show grey through the gaps of `cutout`.
-    const use_shadow = options.shadow and !dark and look != .hatch and look != .cutout;
+    const use_shadow = options.shadow and !dark and look != .hatch and look != .engraving and look != .cutout;
 
     var screen: ?Screen = if (look == .comic and !empty) try .of(gpa, target, &contact, options) else null;
     defer if (screen) |*one| one.deinit(gpa);
@@ -1360,7 +1386,8 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         const occlusion = options.occlusion * contact.at(tune, i, depth);
                         const faded_by = options.fog * (1 - (depth - z_min) / z_range);
                         const fog = faded_by * fogShare(options);
-                        // How much of the pixel the lines of `hatch` cover.
+                        // How much of the pixel the lines of `hatch` and
+                        // `engraving` cover.
                         var lines: f32 = 0;
                         var lit: f32 = 1;
                         var highlight: f32 = 0;
@@ -1372,6 +1399,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                                 highlight = tones.?.highlight(highlight_cos);
                             },
                             .silhouette, .cutout => {},
+                            .line, .contour, .papercut, .stained => unreachable,
                             .flat => lit = flatLit(normal[2]),
                             // The ascii look reads its tones from `soft`.
                             .soft, .ascii => {
@@ -1400,6 +1428,10 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             .hatch => {
                                 const shade = engraving.shade(lambert, occlusion, faded_by);
                                 if (engraving.lined(i, xf, yf, shade)) lines = hatchInk(shade);
+                            },
+                            .engraving => {
+                                const shade = burin.shade(lambert, occlusion, faded_by);
+                                if (burin.inside(i, xf, yf, target.normal[i], shade) > 0) lines = 1;
                             },
                             .blueprint => {
                                 const step = tones.?.lit(lambert);

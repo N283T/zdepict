@@ -67,6 +67,8 @@ pub const Paint = struct {
     hatchAngles: []const f32,
     hatchColor: ?Color,
     hatchPaper: ?Color,
+    /// 0 for the look's own.
+    levels: u32,
     glass: ?Glass,
 
     pub const Glass = struct { opacity: f32, rim: f32, shade: f32, ink: ?Color, rimColor: ?Color };
@@ -281,6 +283,7 @@ const test_paint: Paint = .{
     .hatchAngles = &.{},
     .hatchColor = null,
     .hatchPaper = null,
+    .levels = 0,
     .glass = null,
 };
 

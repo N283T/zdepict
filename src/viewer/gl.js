@@ -18,12 +18,18 @@ const TUNING = {
   sticker: { ao: [0.25, 0.35, 0.36], from: 0.7, full: 1.5, idInk: 1, strength: 1, width: 1.3 },
   silhouette: { ao: [0, 0, 0], from: 1e6, full: 2e6, idInk: 1, strength: 1, width: 1.2 },
   cutout: { ao: [0, 0, 0], from: 0.7, full: 1.5, idInk: 1, strength: 1, width: 3 },
+  line: { ao: [0, 0, 0], from: 0.5, full: 1.2, idInk: 1, strength: 1, width: 1 },
+  contour: { ao: [0, 0, 0], from: 0.7, full: 1.5, idInk: 1, strength: 1, width: 1 },
+  papercut: { ao: [0, 0, 0], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
+  stained: { ao: [0, 0, 0], from: 0.7, full: 1.5, idInk: 1, strength: 1, width: 2 },
+  engraving: { ao: [0.40, 0.60, 0.55], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 0.8 },
   // Reads its light from the soft look, as ascii.zig does.
   ascii: { ao: [0.40, 0.55, 0.55], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
 };
-const LOOKS = ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "chalk", "neon", "sticker", "silhouette", "cyber", "cutout"];
-const PAPER = { blueprint: [0x1c, 0x4a, 0x86], chalk: [0x26, 0x34, 0x2d], neon: [0x06, 0x07, 0x0f], cyber: [0x05, 0x0a, 0x16], hatch: [0xf4, 0xef, 0xe3], ascii: [0x12, 0x14, 0x18] };
-const PLAIN_INK = { sketch: [0x3a, 0x36, 0x33], hatch: [0x3a, 0x36, 0x33], comic: [0x12, 0x12, 0x16], blueprint: [0xee, 0xf4, 0xff] };
+const LOOKS = ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "chalk", "neon", "sticker", "silhouette", "cyber", "cutout", "line", "contour", "papercut", "stained", "engraving"];
+// The lines of `line` would not show on a dark page.
+const PAPER = { line: [255, 255, 255], blueprint: [0x1c, 0x4a, 0x86], chalk: [0x26, 0x34, 0x2d], neon: [0x06, 0x07, 0x0f], cyber: [0x05, 0x0a, 0x16], hatch: [0xf4, 0xef, 0xe3], engraving: [0xf7, 0xf5, 0xec], ascii: [0x12, 0x14, 0x18] };
+const PLAIN_INK = { sketch: [0x3a, 0x36, 0x33], hatch: [0x3a, 0x36, 0x33], comic: [0x12, 0x12, 0x16], blueprint: [0xee, 0xf4, 0xff], stained: [0x17, 0x17, 0x1b] };
 
 const GLSL = {
   triangleVertex: `#version 300 es
@@ -445,6 +451,7 @@ uniform float uDotsPure;     // 1 for the comic look in two tones
 uniform vec4 uHatchInk;      // the hatch look's lines' colour; w is 1 when there is one
 uniform vec4 uHatchPaper;    // the paper the hatch look prints on; w is 1 when there is one
 uniform float uHatchInvert;  // 1 to lay the hatch look's lines by the light
+uniform float uLevels;       // the levels of depth of contour, the sheets of papercut
 uniform float uHatchAngle;   // the angle of the hatch look's first lines, in degrees
 uniform vec4 uHatchAngles[32]; // that angle by class, the tag's low seven bits; class 0 is uHatchAngle
 uniform float uFog;
@@ -460,7 +467,7 @@ uniform vec4 uRimColor;      // the colour the glass turns to at its rim; w is 1
 out vec4 oColor;
 
 const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
-const int TOON = 0, FLAT = 1, SOFT = 2, SKETCH = 3, COMIC = 4, HATCH = 5, BLUEPRINT = 6, CHALK = 7, NEON = 8, STICKER = 9, SILHOUETTE = 10, CYBER = 11, CUTOUT = 12;
+const int TOON = 0, FLAT = 1, SOFT = 2, SKETCH = 3, COMIC = 4, HATCH = 5, BLUEPRINT = 6, CHALK = 7, NEON = 8, STICKER = 9, SILHOUETTE = 10, CYBER = 11, CUTOUT = 12, LINE = 13, CONTOUR = 14, PAPERCUT = 15, STAINED = 16, ENGRAVING = 17;
 // The grid, the corner marks and the rim light of cyber.
 const vec3 cyan = vec3(0.180, 0.902, 1.0);
 
@@ -529,7 +536,70 @@ float hatchWidth(float shade, int layer) {
 float hatchInk(float shade) { return 0.85 + 0.15 * clamp((shade - 0.66) / 0.34, 0.0, 1.0); }
 bool hatchLine(float at, float gap, float width) { return width > 0.0 && abs(phase(at, gap) - 0.5) < 0.5 * width; }
 
+// The looks of plot.zig. The renderer draws their lines as strokes along the
+// middle of an edge and evens out the sheets and the panes; here each sample
+// finds for itself what it is in.
+vec3 vivid(vec3 base, float by) {
+  float grey = dot(base, vec3(0.30, 0.59, 0.11));
+  return clamp(grey + (base - grey) * by, 0.0, 1.0);
+}
+// The level of depth a sample lies at, from 0 for the farthest; -1 where
+// nothing is drawn.
+float levelAt(ivec2 q, ivec2 size, float zMin, float zRange) {
+  vec4 there = texelFetch(uEdge, clamp(q, ivec2(0), size - 1), 0);
+  if (there.a < 0.5) return -1.0;
+  return clamp(floor((there.g - zMin) / zRange * uLevels), 0.0, uLevels - 1.0);
+}
+vec3 levelled(vec3 base, float level) { return base + (1.0 - base) * clamp(1.7 * uFog * (1.0 - level / max(uLevels - 1.0, 1.0)), 0.0, 0.92); }
+// The shadow of the next sheet of papercut on the one at this level.
+float sheetShadow(ivec2 p, ivec2 size, float level, float zMin, float zRange) {
+  vec2 from = vec2(p) + vec2(-0.0040, 0.0068) * uSize.x;
+  float sum = 0.0, all = 0.0;
+  for (int j = -3; j <= 3; j++) for (int i = -3; i <= 3; i++) {
+    float weight = exp(-0.25 * float(i * i + j * j));
+    all += weight;
+    if (levelAt(ivec2(from + vec2(float(i), float(j)) * 0.0036 * uSize.x), size, zMin, zRange) > level) sum += weight;
+  }
+  return 0.42 * sum / all;
+}
+// The middle of the pane of stained a point is in, and how far the point is
+// from the next pane.
+vec3 paneAt(vec2 at, float side) {
+  vec2 home = floor(at / side);
+  vec2 first = vec2(0.0), second = vec2(0.0);
+  float near = 1e30, next = 1e30;
+  for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) {
+    vec2 cell = home + vec2(float(a), float(b));
+    uint u = uint(cell.x + 1.0), v = uint(cell.y + 1.0);
+    vec2 c = (cell + 0.15 + 0.7 * vec2(grain(u, 3u * v + 1u), grain(u + 101u, 3u * v + 2u))) * side;
+    float d = dot(at - c, at - c);
+    if (d < near) { next = near; second = first; near = d; first = c; }
+    else if (d < next) { next = d; second = c; }
+  }
+  return vec3(first, abs(dot(0.5 * (first + second) - at, normalize(second - first))));
+}
+// Whether a line of engraving covers the point: as Burin.inside in plot.zig.
+bool engraved(vec3 normal, float xf, float yf, float depth, float shade) {
+  float gap = max(3.2, 0.0062 * uSize.x / uSamples) * uSamples;
+  float steep = max(normal.z, 0.12);
+  for (int layer = 0; layer < 2; layer++) {
+    float share = layer == 0 ? 0.62 * clamp((shade - 0.05) / 0.85, 0.0, 1.0) : 0.40 * clamp((shade - 0.60) / 0.40, 0.0, 1.0);
+    if (share <= 0.03) continue;
+    float across = radians(layer == 0 ? 108.0 : 48.0), into = layer == 0 ? 0.85 : -0.85;
+    vec2 set = vec2(cos(across), sin(across));
+    float at = (xf * set.x + yf * set.y + into * uScale * depth) / gap;
+    float rate = clamp(length(vec2(set.x - into * normal.x / steep, set.y + into * normal.y / steep)), 0.25, 8.0);
+    float octave = floor(log2(rate)), every = exp2(octave);
+    float gone = smooth_(0.25, 0.9, log2(rate) - octave);
+    float k = floor(at / every + 0.5);
+    float width = mod(k, 2.0) > 0.5 ? share * (1.0 - gone) : share * (1.0 + gone);
+    if (abs(at / every - k) < 0.5 * width) return true;
+  }
+  return false;
+}
+
 vec3 inkColour(vec3 source, bool tinted) {
+  if (uLook == ENGRAVING) return 0.5 * vivid(source, 1.25);
   if (uLook == NEON) return source + (1.0 - source) * 0.30;
   if (uLook == CYBER) {
     vec3 lit = source + (1.0 - source) * 0.40;
@@ -597,10 +667,12 @@ void main() {
   // What the ink covers by half or more is cut away in cutout, as empty as
   // the background. The scraps that the renderer takes away too stay here.
   if (uLook == CUTOUT) { covered = covered && e < 0.5; e = 0.0; }
+  // There is nothing between the lines of line.
+  if (uLook == LINE) covered = false;
   bool tinted = uOwnInk < 0.5 && (uLook == TOON || uLook == FLAT || uLook == SOFT || uLook == STICKER || uLook == SILHOUETTE || uLook == HATCH);
   // The outline of hatch is drawn with the pen of its lines, unless an ink
   // is given for every outline.
-  vec3 inkHere = e > 0.0 && uOwnInk < 0.5 ? (uLook == HATCH && uHatchInk.w > 0.5 ? uHatchInk.rgb : inkColour(texelFetch(uAlbedo, source, 0).rgb, tinted)) : uPlainInk;
+  vec3 inkHere = e > 0.0 && uOwnInk < 0.5 ? ((uLook == HATCH || uLook == ENGRAVING) && uHatchInk.w > 0.5 ? uHatchInk.rgb : inkColour(texelFetch(uAlbedo, source, 0).rgb, tinted)) : uPlainInk;
   uint gx = uint(xf * 2.0 / uSamples), gy = uint(yf * 2.0 / uSamples);
   if (uLook == CHALK) e *= 0.60 + 0.40 * grain(gx, gy);
 
@@ -709,6 +781,43 @@ void main() {
         if (hatchLine(xf * cos(across) + yf * sin(across), gap, hatchWidth(shadeOf, layer))) { lines = hatchInk(shadeOf); break; }
       }
       fog = 0.0;
+    } else if (uLook == ENGRAVING) {
+      float lighted = (0.12 + 0.88 * smooth_(-0.25, 0.95, lambert)) * (1.0 - occlusion);
+      float shadeOf = clamp((1.0 - lighted) * uContrast * (1.0 - 0.7 * fog), 0.0, 1.0);
+      vec3 under = uHatchPaper.w > 0.5 ? uHatchPaper.rgb : paper;
+      base = under + (base - under) * 0.13;
+      if (engraved(normal, xf, yf, depth, shadeOf)) lines = 1.0;
+      fog = 0.0;
+    } else if (uLook == CONTOUR) {
+      base = levelled(base, levelAt(p, size, zMin, zRange));
+      // How far the nearest level is, along the slope.
+      float at = (depth - zMin) / zRange * uLevels, k = floor(at + 0.5);
+      if (k > 0.5 && k < uLevels - 0.5 && uInk.x > 0.0) {
+        bool index = mod(k, 5.0) < 0.5;
+        float slope = length(normal.xy) / max(normal.z, 0.05);
+        float away = abs(at - k) * zRange / uLevels * uScale / max(slope, 1e-3);
+        float cover = clamp(0.5 * uInk.x * (index ? 1.0 : 0.55) + 0.5 - away, 0.0, 1.0);
+        base += (uPlainInk - base) * cover * (index ? 0.75 : 0.55);
+      }
+      fog = 0.0;
+    } else if (uLook == PAPERCUT) {
+      float level = levelAt(p, size, zMin, zRange);
+      base = levelled(base, level);
+      if (uShadow > 0.5) base *= 1.0 - sheetShadow(p, size, level, zMin, zRange);
+      fog = 0.0;
+    } else if (uLook == STAINED) {
+      float side = 0.075 * uSize.x;
+      vec3 pane = paneAt(vec2(xf, yf), side);
+      // The light on a pane in the mean, from the reduced normals.
+      int reduced = int(max(log2(side) - 1.0, 0.0));
+      ivec2 middle = clamp(ivec2(pane.x, uSize.y - 1.0 - pane.y), ivec2(0), size - 1) >> reduced;
+      ivec2 last = textureSize(uNormal, reduced) - 1;
+      float some = texelFetch(uAlbedo, min(middle, last), reduced).a;
+      float light_ = some > 0.3 ? max(dot(texelFetch(uNormal, min(middle, last), reduced).xyz / some, light), 0.0) : max(lambert, 0.0);
+      float bright = 1.0 - (1.0 - (0.62 + 0.52 * light_)) * uContrast;
+      base = vivid(base, 1.45) * clamp(bright, 0.0, 1.0);
+      if (uInk.x > 0.0) base += (uPlainInk - base) * clamp(0.5 * uInk.x + 0.5 - pane.z, 0.0, 1.0);
+      fog = 0.0;
     } else if (uLook == BLUEPRINT) {
       float step_ = 0.05 + 0.07 * smooth_(0.24, 0.30, lambert) + 0.06 * smooth_(0.66, 0.72, lambert);
       base = paper + (1.0 - paper) * step_;
@@ -729,9 +838,10 @@ void main() {
     } else {
       lit = 0.10 + 0.07 * smooth_(0.24, 0.30, lambert) + 0.08 * smooth_(0.66, 0.72, lambert);
     }
-    lit = max(1.0 - (1.0 - lit) * uContrast, 0.0);
+    bool plotted = uLook == CONTOUR || uLook == PAPERCUT || uLook == STAINED;
+    lit = plotted ? 1.0 : max(1.0 - (1.0 - lit) * uContrast, 0.0);
     highlight = min(highlight * uGloss, 1.0);
-    float shaded = max(uLook == HATCH || (uLook == COMIC && uDotsPure > 0.5) ? 1.0 : ((dark && !glows) || uLook == COMIC) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion, 0.0);
+    float shaded = max(uLook == HATCH || uLook == ENGRAVING || plotted || (uLook == COMIC && uDotsPure > 0.5) ? 1.0 : ((dark && !glows) || uLook == COMIC) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion, 0.0);
     vec3 c = base * lit * shaded;
     c += ((uLook == CYBER ? base + (1.0 - base) * 0.35 : vec3(1.0)) - c) * highlight;
     c += (far - c) * fog;
@@ -752,11 +862,12 @@ void main() {
     // The sticker's white border, as far as the blurred cover reaches. The
     // renderer also fills the gaps shut inside it; here they stay open.
     float border = uLook == STICKER ? smooth_(0.092, 0.108, texture(uDrop, uv).g) : 0.0;
-    if (uShadow > 0.5 && !dark && uLook != HATCH && uLook != CUTOUT) {
+    if (uShadow > 0.5 && !dark && uLook != HATCH && uLook != ENGRAVING && uLook != CUTOUT && uLook != LINE && uLook != PAPERCUT) {
       vec2 from = (gl_FragCoord.xy + vec2(-floor(0.012 * uSize.x), floor(0.020 * uSize.x))) / uSize;
       float cover = texture(uDrop, from).g;
       shade = uLook == STICKER ? 0.30 * smooth_(0.0, 0.10, cover) : 0.26 * cover;
     }
+    if (uShadow > 0.5 && uLook == PAPERCUT && !empty) shade = sheetShadow(p, size, -1.0, zMin, zRange);
     if (uHasPaper > 0.5 && uTransparent < 0.5) {
       float lift = 0.0, dim = 1.0;
       vec3 toward = vec3(1.0);
@@ -1058,6 +1169,7 @@ function upload(g, m) {
 //   detail, tint, shade, contrast, gloss, fog, dots   as `paint.Options`
 //                   has them (`shade`: the contact shadows)
 //   shadow          the drop shadow
+//   levels          of contour and papercut; 0 for the look's own
 //   paper           the colour behind, or null; `transparent` leaves it out
 //   ink, dotsColor, hatchColor, hatchPaper   colours, or null for the look's
 //   dotsPure, hatchInvert, hatchAngle, and hatchAngles: the angle of each
@@ -1209,7 +1321,7 @@ function draw(g, s) {
     // the contact shadows, and of the cover for the drop shadow.
     const smallBlur = blur(g, "small", blurSigma(Math.max(1.6 * scale, 0.004 * width) / 2), width, height, bind, null, range);
     const largeBlur = blur(g, "large", blurSigma(Math.max(6 * scale, 0.022 * width) / 2), width, height, bind, null, range);
-    const dropBlur = (shadowed || look === "sticker") && !dark && look !== "hatch" && look !== "cutout"
+    const dropBlur = (shadowed || look === "sticker") && !dark && !["hatch", "cutout", "engraving", "line", "papercut"].includes(look)
       ? blur(g, "drop", blurSigma(0.012 * width), width, height, bind, null, range)
       : largeBlur;
     // The glow of the neon look: the edges' light, blurred as the renderer
@@ -1246,6 +1358,7 @@ function draw(g, s) {
     gl.uniform4f(u.uDotsInk, ...given(s.dotsColor));
     gl.uniform1f(u.uDotsPure, s.dotsPure ? 1 : 0);
     gl.uniform1f(u.uHatchInvert, s.hatchInvert ? 1 : 0);
+    gl.uniform1f(u.uLevels, s.levels || (look === "papercut" ? 7 : 16));
     gl.uniform1f(u.uHatchAngle, s.hatchAngle);
     gl.uniform4fv(u["uHatchAngles[0]"], classes);
     gl.uniform4f(u.uHatchInk, ...given(s.hatchColor));

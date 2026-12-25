@@ -196,6 +196,11 @@ shot look-cyber.png 4hhb --look cyber
 shot look-sticker.png 4hhb --look sticker
 shot look-silhouette.png 4hhb --look silhouette
 shot look-cutout.png 4hhb --look cutout
+shot look-line.png 4hhb --look line
+shot look-contour.png 4hhb --look contour
+shot look-papercut.png 4hhb --look papercut
+shot look-stained.png 4hhb --look stained
+shot look-engraving.png 4hhb --look engraving
 shot look-pixel.png 4hhb --look pixel
 shot look-ascii.png 4hhb --look ascii
 
@@ -210,6 +215,10 @@ shot mix-surface-soft.png 1gfl --style surface --look soft
 shot mix-putty-sketch.png 1mbn --style putty --look sketch
 shot mix-sticks-cyber.png 1hsg --style sticks --look cyber
 shot mix-surface-ascii.png 1ubq --style surface --look ascii
+shot mix-surface-engraving.png 4hhb --style surface --look engraving
+shot mix-surface-papercut.png 4hhb --style surface --look papercut
+shot mix-surface-stained.png 1gfl --style surface --look stained
+shot mix-surface-contour.png 1ubq --style surface --look contour --levels 24
 shot mix-cartoon-cutout.png 1gfl --look cutout --chain-color '*=#fcf8ee' --background '#4383cb'
 
 section "Colour" "What the colours stand for. Without \`--color\` several chains are coloured by chain and one chain as a rainbow."
@@ -391,6 +400,11 @@ shot svg-soft.svg 1crn --look soft
 shot svg-glass.svg 1crn --style surface --see-through 0.4 --within cartoon
 shot svg-silhouette.svg 4hhb --look silhouette --style surface
 shot svg-cutout.svg 1ubq --look cutout
+shot svg-line.svg 1crn --look line
+shot svg-contour.svg 1ubq --style surface --look contour
+shot svg-papercut.svg 1ubq --style surface --look papercut
+shot svg-stained.svg 1ubq --style surface --look stained
+shot svg-engraving.svg 1crn --look engraving
 shot svg-ascii.svg 1crn --look ascii
 
 section "Movies" "A turn of the structure, the models of an entry, or a trajectory, as GIF, APNG, MP4 or WebM." 3

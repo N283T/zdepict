@@ -61,7 +61,7 @@ cmp "$out/a.svg" "$out/again.svg" || { echo "a shaded SVG is not deterministic" 
 "$bin" "$in" --svg plain -o "$out/plain.svg"
 grep -q '<g id="edges"' "$out/plain.svg" && ! grep -q '<g id="fill">' "$out/plain.svg" || { echo "--svg plain is not plain" >&2; exit 1; }
 # Every look, and glass, in shapes of its own.
-for case in comic:dots hatch:lines neon:glow cyber:scan chalk:grain sticker:border blueprint:paper pixel:pixels; do
+for case in comic:dots hatch:lines neon:glow cyber:scan chalk:grain sticker:border blueprint:paper pixel:pixels line:outline contour:contour papercut:sheet-1 stained:panes engraving:lines; do
     "$bin" "$in" --look "${case%:*}" --width 200 --height 150 -o "$out/look.svg"
     grep -q "<g id=\"${case#*:}\"" "$out/look.svg" || { echo "an SVG in ${case%:*} has no ${case#*:}" >&2; exit 1; }
 done
