@@ -600,7 +600,12 @@ pub fn layInk(gpa: Allocator, target: *const Target, tune: Tuning, options: Opti
                         strength = smoothstep(from, full, step);
                         if (there_id != source_id and step > 0) strength = @max(strength, tune.id_ink);
                     }
-                    const weight = if (between) tap.outer else tap.inner;
+                    // A gap of `cutout` is as wide as what it parts asks for,
+                    // whichever of its edges cuts it: where one passes over
+                    // another of its own body, the edge beside it, against the
+                    // background, would else cut a wider notch at the corner.
+                    const wide = if (options.look == .cutout) there_id != source_id else between;
+                    const weight = if (wide) tap.outer else tap.inner;
                     if (weight == 0) continue;
                     const amount = strength * weight * tune.ink_strength;
                     if (amount > ink[j]) {
@@ -1468,11 +1473,16 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     var form: [][3]f32 = &.{};
     defer gpa.free(form);
     if (!empty and (look == .metal or look == .glaze or look == .lantern))
-        form = try coat.smooth(gpa, target, if (look == .metal) 3.5 else if (look == .glaze) 1.6 else 3);
+        form = switch (look) {
+            // What it mirrors shows every step there is between two columns.
+            .metal => try coat.smooth(gpa, target, 3.5, 7),
+            .glaze => try coat.smooth(gpa, target, 1.6, 3),
+            else => try coat.smooth(gpa, target, 3, 3),
+        };
     var settling: [][3]f32 = &.{};
     defer gpa.free(settling);
     const snowed = !empty and options.snow != null and options.place != null and takesSnow(look);
-    if (snowed) settling = try coat.smooth(gpa, target, 1);
+    if (snowed) settling = try coat.smooth(gpa, target, 1, 6);
     if (look == .lantern and !empty and options.glow > 0) try lanternGlow(gpa, target, &paints, options, &glow);
 
     for (0..out_h) |oy| {
@@ -1956,6 +1966,29 @@ test "a glaze gives each ball a highlight of its own, and evens out a surface" {
     }
     try std.testing.expectApproxEqAbs(brightest[0][0], brightest[0][1], 4);
     try std.testing.expect(@abs(brightest[1][0] - brightest[1][1]) > 10);
+}
+
+test "the gap of a cutout is as wide at its corners as along it" {
+    const gpa = std.testing.allocator;
+    var target = try Target.init(gpa, 120, 120);
+    defer target.deinit(gpa);
+    target.scale = 40;
+    // A bar across, and one of the same body down over it.
+    for (0..120) |y| for (0..120) |x| {
+        const over = x >= 50 and x < 70;
+        if (!over and (y < 40 or y >= 80)) continue;
+        target.id[y * 120 + x] = 1;
+        target.depth[y * 120 + x] = if (over) 10 else 0;
+        target.normal[y * 120 + x] = .{ 0, 0, 1 };
+    };
+    const cut = try gaps(gpa, &target, .{ .look = .cutout, .supersample = 3, .outline = 4 });
+    defer gpa.free(cut);
+    var widths: [40]usize = @splat(0);
+    for (&widths, 40..) |*width, y| {
+        for (70..120) |x| width.* += @intFromBool(cut[y * 120 + x]);
+    }
+    try std.testing.expect(widths[20] > 0);
+    for (widths) |width| try std.testing.expectEqual(widths[20], width);
 }
 
 test "a cutout clears away the scraps its gaps leave" {
