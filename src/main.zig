@@ -1487,7 +1487,14 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     };
 }
 
-pub fn main(init: std.process.Init) !u8 {
+pub fn main(init: std.process.Init) u8 {
+    return program(init) catch |err| {
+        if (err != error.Reported) fail(init.io, "{s}", .{@errorName(err)});
+        return Exit.failure;
+    };
+}
+
+fn program(init: std.process.Init) !u8 {
     const io = init.io;
     const gpa = init.gpa;
     var arena_state = std.heap.ArenaAllocator.init(gpa);
@@ -1504,11 +1511,11 @@ pub fn main(init: std.process.Init) !u8 {
     switch (try cli.parse(&args, arena, list.items)) {
         .go => {},
         .help => {
-            try std.Io.File.stdout().writeStreamingAll(io, usage);
+            try console.out(io, usage);
             return Exit.success;
         },
         .version => {
-            try std.Io.File.stdout().writeStreamingAll(io, "zdepict " ++ build_options.version ++ "\n");
+            try console.out(io, "zdepict " ++ build_options.version ++ "\n");
             return Exit.success;
         },
         .usage => |message| {

@@ -62,7 +62,7 @@ export fn zdepict_run(
     defer console.capture = null;
 
     const status = run(io, argv[0..argc]) catch |err| status: {
-        stderr.writer.print("zdepict: {s}\n", .{@errorName(err)}) catch {};
+        if (err != error.Reported) stderr.writer.print("zdepict: {s}\n", .{@errorName(err)}) catch {};
         break :status program.Exit.failure;
     };
     out.* = hand(&stdout, out_len);
