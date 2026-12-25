@@ -2540,8 +2540,8 @@ pub fn writePng(gpa: std.mem.Allocator, w: *std.Io.Writer, image: *const Image, 
 /// Writes the shapes an SVG of `given` is painted from, for a page to paint
 /// them at any angle (`shapes.zig`): `error.Surface` where a surface is
 /// among them. They turn about the picture's vertical axis, through the
-/// centre asked for where there is one.
-pub fn writeShapes(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, given: Options) shapes.Error!void {
+/// centre asked for where there is one. Returns whether there are none.
+pub fn writeShapes(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, given: Options) shapes.Error!bool {
     const options = try centered(gpa, loaded, given);
     const view = turned(loaded.view, turnOf(options));
     var drawn = switch (loaded.subject) {
@@ -2556,17 +2556,26 @@ pub fn writeShapes(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Wri
         .background = if (options.transparent) null else options.background,
         .center = if (options.center) |at| view.apply(at) else null,
     });
+    return drawn.prims.len == 0;
 }
+
+/// What `meshFile` makes.
+pub const MeshFile = struct {
+    /// The caller owns them.
+    bytes: []u8,
+    /// Nothing is drawn.
+    empty: bool,
+};
 
 /// The solid geometry of a picture of `given` and how it is painted, as a
 /// file for a page to draw it at any angle (`meshfile.zig`). It turns about
 /// the picture's vertical axis, through the centre asked for where there is
-/// one; `given.box` is what the whole turn covers. The caller owns it.
+/// one; `given.box` is what the whole turn covers.
 ///
 /// The page's painter has no `pixel` and `ascii` looks, no glass in the
 /// `sticker` look, and not `fill`, `glow`, `saturation`, `dots_angle` and
 /// `hatch_lines`: these are left out.
-pub fn meshFile(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options) std.mem.Allocator.Error![]u8 {
+pub fn meshFile(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options) std.mem.Allocator.Error!MeshFile {
     const options = try centered(gpa, loaded, given);
     var made = try solidOf(gpa, loaded, options);
     defer made.deinit();
@@ -2577,7 +2586,7 @@ pub fn meshFile(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options) s
     const own_angles = options.draw.hatch_angles[0..@min(options.draw.hatch_angles.len, angles.len)];
     for (own_angles, angles[0..own_angles.len]) |one, *angle| angle.* = one.angle;
     const color = meshfile.colorOf;
-    return meshfile.write(gpa, &made.mesh, .{
+    const bytes = try meshfile.write(gpa, &made.mesh, .{
         .width = options.width,
         .height = options.height,
         .scale = placed.scale,
@@ -2614,6 +2623,7 @@ pub fn meshFile(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options) s
             .rimColor = color(options.glass_rim_color),
         } else null,
     });
+    return .{ .bytes = bytes, .empty = made.mesh.vertexCount() == 0 and made.mesh.sphereCount() == 0 };
 }
 
 /// What is behind a picture drawn in `look`, once it is drawn: the

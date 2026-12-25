@@ -140,6 +140,8 @@ pub const Report = struct {
     /// Which of `Request.others` were to be laid over the input and have
     /// nothing like it.
     apart: std.StaticBitSet(zdepict.models.max_models) = .empty,
+    /// Nothing is drawn in any frame.
+    empty: bool = false,
 };
 
 const Trajectory = union(enum) {
@@ -501,6 +503,8 @@ const Shot = struct {
     turn: vec.Mat3,
     bytes: []u8 = &.{},
     palette: [][4]u8 = &.{},
+    /// Nothing is drawn in it.
+    empty: bool = false,
     failure: ?anyerror = null,
 
     fn free(self: *Shot, gpa: Allocator) void {
@@ -597,7 +601,7 @@ const Studio = struct {
         if (self.kind == .frames) {
             var out: std.Io.Writer.Allocating = .init(gpa);
             defer out.deinit();
-            _ = try zdepict.write(gpa, loaded, &out.writer, options);
+            shot.empty = (try zdepict.write(gpa, loaded, &out.writer, options)).empty;
             shot.bytes = try gpa.dupe(u8, out.written());
             return;
         }
@@ -606,6 +610,7 @@ const Studio = struct {
         options = try zdepict.centered(gpa, loaded, options);
         var image = try zdepict.rasterize(gpa, loaded, options);
         defer image.deinit(gpa);
+        shot.empty = image.body == null;
         if (self.kind == .apng) {
             shot.bytes = try zdepict.png.packFrame(gpa, image.width, image.height, image.rgba);
             return;
@@ -654,6 +659,8 @@ const Sink = struct {
     child: ?std.process.Child = null,
     frames: usize = 0,
     bytes: usize = 0,
+    /// Nothing is drawn in any frame so far.
+    empty: bool = true,
     /// The angle of each frame of a spin, in the order drawn.
     angles: []const u16 = &.{},
 
@@ -705,6 +712,7 @@ const Sink = struct {
 
     fn add(self: *Sink, shot: *Shot) !void {
         self.frames += 1;
+        if (!shot.empty) self.empty = false;
         switch (self.request.kind) {
             .gif => try self.gif.?.frame(shot.bytes, shot.palette),
             .apng => {
@@ -853,11 +861,12 @@ fn writeShapedSpin(io: std.Io, gpa: Allocator, request: *const Request, loaded: 
     var options = request.options;
     var data: std.Io.Writer.Allocating = .init(gpa);
     defer data.deinit();
-    if (solid) {
+    const empty = if (solid) made: {
         options.box = sweepOf(loaded, options);
         const file = try zdepict.meshFile(gpa, loaded, options);
-        defer gpa.free(file);
-        try data.writer.writeAll(file);
+        defer gpa.free(file.bytes);
+        try data.writer.writeAll(file.bytes);
+        break :made file.empty;
     } else try zdepict.writeShapes(gpa, loaded, &data.writer, options);
     const bytes = data.written();
 
@@ -881,7 +890,7 @@ fn writeShapedSpin(io: std.Io, gpa: Allocator, request: *const Request, loaded: 
         options.width,
     );
     try dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&buffer, "{s}.html", .{request.name}), .data = page.written() });
-    var report: Report = .{ .frames = 1, .bytes = bytes.len };
+    var report: Report = .{ .frames = 1, .bytes = bytes.len, .empty = empty };
     for (loaded.fits, 0..) |fit, i| {
         if (fit == null) report.apart.set(i);
     }
@@ -965,7 +974,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
             done += n;
         }
         try sink.finish();
-        var report: Report = .{ .frames = sink.frames, .bytes = sink.bytes };
+        var report: Report = .{ .frames = sink.frames, .bytes = sink.bytes, .empty = sink.empty };
         for (loaded.fits, 0..) |fit, i| {
             if (fit == null) report.apart.set(i);
         }
@@ -1082,7 +1091,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
     }
     if (reference == null) return error.NoFrames;
     try sink.finish();
-    return .{ .frames = sink.frames, .bytes = sink.bytes };
+    return .{ .frames = sink.frames, .bytes = sink.bytes, .empty = sink.empty };
 }
 
 test "smoothing averages a frame with its neighbours" {
@@ -1198,6 +1207,46 @@ test "a movie's frames keep the selection centred on in the middle" {
         defer middle.deinit(gpa);
         try std.testing.expectEqualSlices(u8, middle.rgba, shot.bytes);
         try std.testing.expect(!std.mem.eql(u8, usual.rgba, shot.bytes));
+    }
+}
+
+test "a movie says when nothing is drawn in it" {
+    const gpa = std.testing.allocator;
+    const text =
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ALA A 1 0 0 0
+        \\C CB ALA A 1 0 1.5 0
+        \\C CA ALA A 2 3.8 0 0
+        \\C CA ALA A 3 3.8 3.8 0
+        \\
+    ;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_]bool{ false, true }) |hidden| {
+        // The side chains of a chain that is not shown are not either.
+        const options: zdepict.Options = .{ .width = 80, .height = 60, .supersample = 1, .draw = .{ .style = .cartoon, .chain_styles = if (hidden) &.{.{ .asym = "*", .style = null }} else &.{}, .sticks = ":1" } };
+        var loaded = try zdepict.load(gpa, text, options);
+        defer loaded.deinit();
+        for ([_]Kind{ .@"spin-svg", .@"spin-3d" }) |kind| {
+            const request: Request = .{ .input = "T", .kind = kind, .name = "T", .options = options, .out_dir = tmp.dir };
+            try std.testing.expectEqual(hidden, (try writeShapedSpin(std.testing.io, gpa, &request, &loaded)).empty);
+        }
+        for ([_]Kind{ .frames, .apng, .gif }) |kind| {
+            var studio: Studio = .{ .gpa = gpa, .kind = kind, .options = options, .topology = null, .reference = &loaded };
+            var shot: Shot = .{ .still = true, .turn = vec.identity };
+            defer shot.free(gpa);
+            try studio.one(&shot);
+            try std.testing.expectEqual(hidden, shot.empty);
+        }
     }
 }
 

@@ -2017,6 +2017,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
     for (others.shown, 0..) |other, i| {
         if (report_.apart.isSet(i)) Others.leftApart(io, stem(inputs[0]), other);
     }
+    warnNothing(io, stem(inputs[0]), report_.empty, args.options);
     if (args.verbose) fail(io, "{s}: {d} frames, {d} bytes", .{ stem(inputs[0]), report_.frames, report_.bytes });
     return Exit.success;
 }
