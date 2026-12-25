@@ -430,9 +430,39 @@ const PieceDrawer = struct {
 /// What was drawn, for the caller's report.
 pub const Result = struct { style: style.Style };
 
+/// The style `requested` means for `s`: `auto` is `atoms` for a large
+/// structure, and for a polymer without a trace to draw a cartoon along.
+/// Ligands alone are balls and sticks, as they are beside a cartoon.
 pub fn resolveStyle(s: *const structure.Structure, requested: style.Style) style.Style {
     if (requested != .auto) return requested;
-    return if (s.residueCount() > atoms_threshold or s.chains.len == 0) .atoms else .cartoon;
+    if (s.chains.len > 0) return if (s.residueCount() > atoms_threshold) .atoms else .cartoon;
+    if (s.atoms.len == 0 or s.hetero_count < s.atoms.len) return .atoms;
+    const groups = s.atoms[s.atoms.len - 1].group - s.atoms[0].group + 1;
+    return if (groups > atoms_threshold) .atoms else .cartoon;
+}
+
+test "ligands alone are balls and sticks in the style auto, a polymer without a trace is spheres" {
+    const gpa = std.testing.allocator;
+    const head =
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\
+    ;
+    var ligand = try structure.read(gpa, head ++ "N N1 LIG A . 0 0 0\nO O1 LIG A . 1.4 0 0\n", .{});
+    defer ligand.deinit();
+    try std.testing.expectEqual(style.Style.cartoon, resolveStyle(&ligand, .auto));
+    try std.testing.expectEqual(style.Style.surface, resolveStyle(&ligand, .surface));
+    var traceless = try structure.read(gpa, head ++ "N N1 DG A 1 0 0 0\nO O1 LIG B . 1.4 0 0\n", .{});
+    defer traceless.deinit();
+    try std.testing.expectEqual(style.Style.atoms, resolveStyle(&traceless, .auto));
 }
 
 /// View-space extent of what `draw` will draw for `chosen`.

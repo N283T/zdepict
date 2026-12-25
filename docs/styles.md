@@ -8,7 +8,7 @@ zdepict -o 4hhb.png --style surface 4hhb.cif.gz
 
 | Style | What it draws |
 |---|---|
-| `auto` | `cartoon`, or `atoms` above 3500 residues (the default). |
+| `auto` | `cartoon`, or `atoms` above 3500 residues (the default). Ligands without a polymer are balls and sticks, as beside a cartoon. |
 | `cartoon` | Ribbons, arrows and tubes, a rod per base, ligands as ball and stick. |
 | `backbone` | One smooth tube along each chain. |
 | `putty` | That tube, thicker where the B-factor is higher. |
