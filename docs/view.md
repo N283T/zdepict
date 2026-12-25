@@ -190,6 +190,9 @@ zdepict 4hhb.cif.gz --scale 6 --trim --width 4000 --height 4000 -o 4hhb.png
   such as `--width 1225 --height 758`. A fitted picture never warns.
 - `--scale` fixes the scale, not the position: each picture is centred on
   what it draws. To register shots of one entry, use `--keep-frame`.
+- A fitted picture has a margin of 20 pixels, and room for the ink and the
+  drop shadow. Where its shorter side is under 400 pixels the margin is a
+  twentieth of that side: 4 pixels at 80.
 - `--trim` leaves a margin of `--trim-margin` pixels (default 20).
   `--trim-margin 0` ends the picture about 2 A past the atoms, with room
   for the ink and the drop shadow. With `--trim` the scale is fitted with

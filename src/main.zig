@@ -974,7 +974,7 @@ fn drawPicture(io: std.Io, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded
     const list = (try views.parse(arena, text)).?;
     const letters = lettersOf(args, .{ args.options.width, args.options.height });
     var options = args.options;
-    if (letters) |given| options.margin = @max(options.margin, given.clearance());
+    if (letters) |given| options.margin = @max(zdepict.marginOf(options), given.clearance());
     const shots = try Shot.drawAll(gpa, arena, loaded, options, list, true, args.jobs orelse (std.Thread.getCpuCount() catch 1));
     defer for (shots) |*shot| shot.deinit(gpa);
     const tiles = try arena.alloc(zdepict.Image, shots.len);
@@ -1186,7 +1186,7 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         options.width = layout.cell[0];
         options.height = layout.cell[1];
         options.dpi = null;
-        if (letters) |l| options.margin = @max(options.margin, l.clearance());
+        if (letters) |l| options.margin = @max(zdepict.marginOf(options), l.clearance());
         pane.* = .{ .name = name, .stem = stem(one.inputs.items[0]), .args = one, .options = options, .out = .init(gpa) };
         made += 1;
     }

@@ -253,8 +253,9 @@ pub const Options = struct {
     hatch_invert: bool = false,
     /// See `paint.Options.hatch_angle`.
     hatch_angle: f32 = 45,
-    /// Empty margin on every side, in pixels.
-    margin: f32 = 20,
+    /// Empty margin on every side, in pixels; `null` for the usual one
+    /// (`marginOf`).
+    margin: ?f32 = null,
     /// With `trim`: the margin instead, there and in fitting the picture.
     trim_margin: ?f32 = null,
     /// `null` leaves the background transparent, or gives the look's own
@@ -1560,6 +1561,16 @@ fn hatchGapFor(options: Options) ?f32 {
     return if (options.scale_lines) paint.hatch_gap_share * @as(f32, @floatFromInt(options.width)) else null;
 }
 
+/// The empty margin on every side, in pixels: the one given, else 20, and
+/// less in a picture whose shorter side is under 400, a twentieth of it, so
+/// that a small picture is not mostly margin. `trim` makes the picture as
+/// large as what is drawn, and keeps the 20.
+pub fn marginOf(options: Options) f32 {
+    if (options.margin) |given| return given;
+    if (options.trim) return 20;
+    return @min(20, @as(f32, @floatFromInt(@min(options.width, options.height))) / 20);
+}
+
 /// Room left around what is drawn, in pixels of the picture, as two parts:
 /// one that does not depend on the picture's width and the share of the
 /// width that does.
@@ -1574,7 +1585,7 @@ fn roomOf(options: Options, look: style.Look, cell: u32) [2]f32 {
     // The sticker's border is as wide as the shadow's blur and a quarter.
     if (((options.room_of orelse look) == .sticker or options.keep_frame) and !options.steady) share += 0.016;
     const outline_room: f32 = if (fixed) 0 else outlineFor(options, look);
-    return .{ options.margin / @as(f32, @floatFromInt(cell)) + outline_room, share };
+    return .{ marginOf(options) / @as(f32, @floatFromInt(cell)) + outline_room, share };
 }
 
 /// `options` with the width and height that `trim` asks for: those of
@@ -1583,7 +1594,7 @@ fn roomOf(options: Options, look: style.Look, cell: u32) [2]f32 {
 pub fn sized(loaded: *const Loaded, options: Options) Options {
     const trimmed = trimmedOf(loaded, options) orelse return options;
     var out = options;
-    out.margin = options.trim_margin orelse options.margin;
+    out.margin = options.trim_margin orelse marginOf(options);
     out.width = @min(options.width, trimmed.width);
     out.height = @min(options.height, trimmed.height);
     // Keep the scale found for the larger picture, and its lines. The
@@ -1609,7 +1620,7 @@ pub const Trimmed = struct { width: u32, height: u32, scale: f32, look: style.Lo
 pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
     if (!given.trim) return null;
     var options = given;
-    options.margin = given.trim_margin orelse given.margin;
+    options.margin = given.trim_margin orelse marginOf(given);
     const view = turned(loaded.view, turnOf(options));
     const is_compound = loaded.subject == .compound;
     const chosen: style.Style = switch (loaded.subject) {
@@ -1642,7 +1653,7 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
 pub fn fittedScale(loaded: *const Loaded, given: Options) f32 {
     var options = given;
     options.zoom = 1;
-    if (options.trim) options.margin = given.trim_margin orelse given.margin;
+    if (options.trim) options.margin = given.trim_margin orelse marginOf(given);
     const view = turned(loaded.view, turnOf(options));
     const chosen: style.Style = switch (loaded.subject) {
         .entry => |*model| solid.resolveStyle(model, options.draw.style),
@@ -2519,7 +2530,7 @@ pub fn writeShapes(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Wri
     try shapes.write(gpa, w, &drawn, .{
         .width = options.width,
         .height = options.height,
-        .margin = options.margin,
+        .margin = marginOf(options),
         .background = if (options.transparent) null else options.background,
         .center = if (options.center) |at| view.apply(at) else null,
     });
@@ -2882,7 +2893,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             var svg_options: svg.Options = .{
                 .width = options.width,
                 .height = options.height,
-                .margin = options.margin,
+                .margin = marginOf(options),
                 .background = options.background,
                 .shadow = options.shadow,
                 .scale = options.scale,
@@ -3191,6 +3202,14 @@ test "a zoomed picture has the same scale trimmed as not" {
     var trimmed = try rasterize(gpa, &loaded, sized(&loaded, trimmed_options));
     defer trimmed.deinit(gpa);
     try std.testing.expectApproxEqRel(whole.scale, trimmed.scale, 1e-4);
+}
+
+test "the margin of a small picture is a share of it" {
+    try std.testing.expectEqual(20, marginOf(.{ .width = 800, .height = 600 }));
+    try std.testing.expectEqual(20, marginOf(.{ .width = 400, .height = 400 }));
+    try std.testing.expectEqual(4, marginOf(.{ .width = 800, .height = 80 }));
+    try std.testing.expectEqual(20, marginOf(.{ .width = 80, .height = 80, .trim = true }));
+    try std.testing.expectEqual(30, marginOf(.{ .width = 80, .height = 80, .margin = 30 }));
 }
 
 test "a trimmed picture leaves the margin asked for" {
