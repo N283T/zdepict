@@ -5320,6 +5320,13 @@ test "paint naming some atoms of a residue colours those atoms alone" {
         try std.testing.expectEqual(!apart, std.mem.eql(u8, &red, &scheme.ligand(atoms[4])));
         // A cartoon colours the whole residue either way.
         try std.testing.expectEqual(red, scheme.residue(model.chains[0], 0, 0));
+        // On a surface the paint is a side of its own, within a chain and
+        // where the surface is one object.
+        for ([_]bool{ false, true }) |whole| {
+            const sides = try scene.surfaceSides(arena, model, scheme, whole);
+            try std.testing.expect(sides[1] != sides[2]);
+            try std.testing.expectEqual(!apart, sides[0] == sides[1]);
+        }
     }
 }
 

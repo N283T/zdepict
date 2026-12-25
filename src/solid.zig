@@ -702,7 +702,9 @@ pub fn draw(
                 const pixels: f32 = @floatFromInt(target.width * target.height);
                 const roomy = @import("builtin").cpu.arch != .wasm32 and target.record == null;
                 const budget = if (roomy) surface.max_points * std.math.clamp(pixels / (2400.0 * 1800.0), 1, 5) else surface.max_points;
-                const made = try surface.cached(scratch, s.atoms, left_out, surface.fine, budget, options.surface_smooth);
+                const sides = try scene.surfaceSides(scratch, s, scheme, options.one_surface);
+                const painted = scheme.painted.groups.len > 0;
+                const made = try surface.cached(scratch, s.atoms, left_out, sides, surface.fine, budget, options.surface_smooth);
                 // Each pixel of the surface takes its own chain's tag.
                 target.ids_are_chains = !options.one_surface;
                 target.tag = 0;
@@ -715,7 +717,8 @@ pub fn draw(
                 }
                 for (made.quads) |quad| {
                     // Colours run smoothly from corner to corner within a
-                    // chain; where two chains meet, the border is where
+                    // chain; where two chains or a paint and what is not
+                    // painted so meet, the border is where
                     // the lead of one over the other falls to zero, which
                     // is a smooth line through the grid's cells and not
                     // one that follows them.
@@ -732,6 +735,10 @@ pub fn draw(
                             .{ facing[a], facing[b], facing[c] },
                             .{ colors[made.owners[a]], colors[made.owners[b]], colors[made.owners[c]] },
                             ids,
+                            if (options.one_surface and !painted)
+                                .{ 0, 0, 0 }
+                            else
+                                .{ sides[made.owners[a]], sides[made.owners[b]], sides[made.owners[c]] },
                             .{ made.margins[a], made.margins[b], made.margins[c] },
                         );
                     }

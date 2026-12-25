@@ -101,6 +101,8 @@ interfaces and a ligand with its site.
   colours only the atoms it names. A ribbon, tube, putty and `residues`
   have one colour a residue, so there it colours the whole residue of any
   atom named: `/A:30-40@CA` colours the ribbon of residues 30 to 40.
+- On a surface a paint ends in a line, as two chains do, where the colours
+  of a gradient such as `--color rainbow` run into each other.
 - A selection with an atom or element term (`@NE2`, `@O*`, `element N`)
   paints exactly those atoms, whatever their element: `--paint
   ':HEM@N*=#ff00ff'` colours the four nitrogens of each haem.

@@ -51,10 +51,10 @@ pub const Mesh = struct {
     /// For each vertex, the atom (index into the atoms given) it belongs to:
     /// the one that adds most to the density there.
     owners: []u32,
-    /// For each vertex, how much more its owner's chain adds there than the
-    /// chain that adds most after it, as a difference of logarithms: zero
-    /// where two chains meet, growing into each. Where chains meet, the
-    /// border is drawn where this falls to zero between the vertices,
+    /// For each vertex, how much more its owner's side (see `build`) adds
+    /// there than the side that adds most after it, as a difference of
+    /// logarithms: zero where two sides meet, growing into each. Where they
+    /// meet, the border is drawn where this falls to zero between the vertices,
     /// which is smoother than the grid the owners are sampled on.
     margins: []f32,
     quads: [][4]u32,
@@ -98,16 +98,16 @@ pub var cache: ?*Cache = null;
 
 /// What a surface of `build` is made from: whatever else is the same, the
 /// same key is the same surface.
-fn keyOf(atoms: []const structure.Atom, skip: []const bool, finest: f32, budget: f32, smooth: f32) u64 {
+fn keyOf(atoms: []const structure.Atom, skip: []const bool, sides: []const u64, finest: f32, budget: f32, smooth: f32) u64 {
     var hash = std.hash.Wyhash.init(0x5ea5_1de5);
     for ([_]f32{ finest, budget, smooth }) |value| hash.update(std.mem.asBytes(&value));
     hash.update(std.mem.asBytes(&atoms.len));
-    for (atoms, skip) |atom, skipped| {
+    for (atoms, skip, sides) |atom, skipped, side| {
         hash.update(&.{@intFromBool(skipped)});
         if (skipped) continue;
         hash.update(std.mem.asBytes(&atom.pos));
         hash.update(&atom.element);
-        hash.update(std.mem.asBytes(&atom.chain));
+        hash.update(std.mem.asBytes(&side));
     }
     return hash.final();
 }
@@ -115,9 +115,9 @@ fn keyOf(atoms: []const structure.Atom, skip: []const bool, finest: f32, budget:
 /// `build`, or the same surface from `cache` where it was made before. A
 /// surface from the cache stays until the cache gives it up: the caller
 /// reads it and keeps nothing of it.
-pub fn cached(arena: Allocator, atoms: []const structure.Atom, skip: []const bool, finest: f32, budget: f32, smooth: f32) Allocator.Error!Mesh {
-    const store = cache orelse return build(arena, atoms, skip, finest, budget, smooth);
-    const key = keyOf(atoms, skip, finest, budget, smooth);
+pub fn cached(arena: Allocator, atoms: []const structure.Atom, skip: []const bool, sides: []const u64, finest: f32, budget: f32, smooth: f32) Allocator.Error!Mesh {
+    const store = cache orelse return build(arena, atoms, skip, sides, finest, budget, smooth);
+    const key = keyOf(atoms, skip, sides, finest, budget, smooth);
     for (store.entries) |entry| {
         if (entry) |kept| {
             if (kept.key == key) return kept.mesh;
@@ -125,7 +125,7 @@ pub fn cached(arena: Allocator, atoms: []const structure.Atom, skip: []const boo
     }
     var made_arena: std.heap.ArenaAllocator = .init(store.gpa);
     errdefer made_arena.deinit();
-    const made = try build(made_arena.allocator(), atoms, skip, finest, budget, smooth);
+    const made = try build(made_arena.allocator(), atoms, skip, sides, finest, budget, smooth);
     const slot = &store.entries[store.next];
     if (slot.*) |*old| old.arena.deinit();
     slot.* = .{ .key = key, .arena = made_arena, .mesh = made };
@@ -203,8 +203,11 @@ fn erfc(x: f32) f32 {
 
 /// Meshes the surface of the atoms for which `skip` is false, on a grid of
 /// `finest` Angstroms, or coarser where that would take more than `budget`
-/// grid points. Everything returned is allocated from `arena`.
-pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool, finest: f32, budget: f32, smooth: f32) Allocator.Error!Mesh {
+/// grid points. `sides` says what each atom is told apart by: its chain,
+/// and its colour where it is painted. The mesh is the same whatever they
+/// are; `Mesh.margins` measures from where two of them meet. Everything
+/// returned is allocated from `arena`.
+pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool, sides: []const u64, finest: f32, budget: f32, smooth: f32) Allocator.Error!Mesh {
     const sharp = sharpness / std.math.clamp(smooth, 0.5, 6);
     // Where the Gaussian has fallen to exp(-5), as `reach` is for the
     // usual sharpness.
@@ -241,7 +244,7 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
     @memset(most, 0);
     const owner = try arena.alloc(u32, points);
     @memset(owner, none);
-    // The largest contribution of a chain other than the owner's.
+    // The largest contribution of a side other than the owner's.
     const rival = try arena.alloc(f32, points);
     @memset(rival, 0);
 
@@ -273,14 +276,14 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
                     const value = @exp(-sharp * (d2 * inv_r2 - 1));
                     const i = row + x;
                     density[i] += value;
-                    if (owner[i] == none or atoms[owner[i]].chain == atom.chain) {
+                    if (owner[i] == none or sides[owner[i]] == sides[index]) {
                         if (value > most[i]) {
                             most[i] = value;
                             owner[i] = @intCast(index);
                         }
                     } else if (value > most[i]) {
-                        // What led until now is of another chain, and
-                        // nothing of a third chain was larger than it.
+                        // What led until now is of another side, and
+                        // nothing of a third side was larger than it.
                         rival[i] = most[i];
                         most[i] = value;
                         owner[i] = @intCast(index);
@@ -367,8 +370,8 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
                 });
                 try normals.append(arena, vec.normalizeOr(vec.scale(gradient, -1), .{ 0, 0, 1 }));
                 var mine = owner[((z + c[2]) * ny + (y + c[1])) * nx + (x + c[0])];
-                // The lead of the owner's chain at the vertex itself, from
-                // the cell's corners: a corner another chain leads counts
+                // The lead of the owner's side at the vertex itself, from
+                // the cell's corners: a corner another side leads counts
                 // against.
                 var lead: f32 = 0;
                 for (corners) |corner| {
@@ -377,17 +380,17 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
                     for (0..3) |k| weight *= if (corner[k] == 1) local[k] else 1 - local[k];
                     if (owner[i] == none or mine == none) continue;
                     const ahead = @min(@log(most[i] / @max(rival[i], 1e-12)), 8);
-                    lead += weight * (if (atoms[owner[i]].chain == atoms[mine].chain) ahead else -ahead);
+                    lead += weight * (if (sides[owner[i]] == sides[mine]) ahead else -ahead);
                 }
-                // The densest corner's chain may not be the one that leads
-                // at the vertex. The vertex then belongs to the chain that
+                // The densest corner's side may not be the one that leads
+                // at the vertex. The vertex then belongs to the side that
                 // does, or the border, which runs where the lead changes
                 // sign, would follow the grid's cells in steps.
                 if (lead < 0 and mine != none) {
                     var rival_best: ?usize = null;
                     for (corners, 0..) |corner, k| {
                         const i = ((z + corner[2]) * ny + (y + corner[1])) * nx + (x + corner[0]);
-                        if (owner[i] == none or atoms[owner[i]].chain == atoms[mine].chain) continue;
+                        if (owner[i] == none or sides[owner[i]] == sides[mine]) continue;
                         if (rival_best == null or values[k] > values[rival_best.?]) rival_best = k;
                     }
                     if (rival_best) |k| {
@@ -544,6 +547,13 @@ fn lowerEnvelope(f: []const f32, out: []f32, v: []usize, z: []f32) void {
     }
 }
 
+/// The sides of atoms told apart by their chains alone.
+fn chainsOf(atoms: anytype) [atoms.len]u64 {
+    var sides: [atoms.len]u64 = undefined;
+    for (atoms, &sides) |atom, *side| side.* = atom.chain;
+    return sides;
+}
+
 test "a gap too narrow for water is closed and a wide one is not" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
@@ -556,7 +566,7 @@ test "a gap too narrow for water is closed and a wide one is not" {
             atom.* = .{ .pos = .{ radius * @cos(angle), radius * @sin(angle), 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 };
         }
         const skip: [atoms.len]bool = @splat(false);
-        const mesh = try build(arena_state.allocator(), &atoms, &skip, fine, max_points, 1);
+        const mesh = try build(arena_state.allocator(), &atoms, &skip, &chainsOf(&atoms), fine, max_points, 1);
         // Is any of the surface near the axis, where the opening is?
         var near_axis = false;
         for (mesh.positions) |p| {
@@ -572,7 +582,7 @@ test "the surface of one atom is a closed sphere of its radius" {
     const atoms = [_]structure.Atom{
         .{ .pos = .{ 10, -3, 2 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 },
     };
-    const mesh = try build(arena_state.allocator(), &atoms, &.{false}, fine, max_points, 1);
+    const mesh = try build(arena_state.allocator(), &atoms, &.{false}, &chainsOf(&atoms), fine, max_points, 1);
     try std.testing.expect(mesh.quads.len > 50);
     const radius = style.vdwRadius("C ".*) + inflate;
     for (mesh.positions, mesh.normals, mesh.owners) |p, normal, owner| {
@@ -604,30 +614,30 @@ test "a surface kept in the cache is the one built, and other atoms make another
     defer store.deinit();
     cache = &store;
     defer cache = null;
-    const first = try cached(arena, &atoms, &skip, fine, max_points, 1);
-    const again = try cached(arena, &atoms, &skip, fine, max_points, 1);
+    const first = try cached(arena, &atoms, &skip, &chainsOf(&atoms), fine, max_points, 1);
+    const again = try cached(arena, &atoms, &skip, &chainsOf(&atoms), fine, max_points, 1);
     // The same surface, not one made anew, and the same as one built.
     try std.testing.expectEqual(first.positions.ptr, again.positions.ptr);
-    const built = try build(arena, &atoms, &skip, fine, max_points, 1);
+    const built = try build(arena, &atoms, &skip, &chainsOf(&atoms), fine, max_points, 1);
     try std.testing.expectEqualSlices(Vec3, built.positions, first.positions);
     try std.testing.expectEqualSlices([4]u32, built.quads, first.quads);
     // Moved atoms, other atoms left out or another smoothness: another.
     atoms[1].pos[0] = 1.6;
-    const moved = try cached(arena, &atoms, &skip, fine, max_points, 1);
+    const moved = try cached(arena, &atoms, &skip, &chainsOf(&atoms), fine, max_points, 1);
     try std.testing.expect(moved.positions.ptr != first.positions.ptr);
-    const alone = try cached(arena, &atoms, &.{ false, true }, fine, max_points, 1);
+    const alone = try cached(arena, &atoms, &.{ false, true }, &chainsOf(&atoms), fine, max_points, 1);
     try std.testing.expect(alone.positions.len < moved.positions.len);
-    const smoother = try cached(arena, &atoms, &skip, fine, max_points, 2);
+    const smoother = try cached(arena, &atoms, &skip, &chainsOf(&atoms), fine, max_points, 2);
     try std.testing.expect(smoother.positions.ptr != moved.positions.ptr);
     // Past the few it keeps, the oldest is given up and made again.
-    _ = try cached(arena, &atoms, &skip, fine, max_points, 3);
-    _ = try cached(arena, &atoms, &skip, fine, max_points, 4);
+    _ = try cached(arena, &atoms, &skip, &chainsOf(&atoms), fine, max_points, 3);
+    _ = try cached(arena, &atoms, &skip, &chainsOf(&atoms), fine, max_points, 4);
     atoms[1].pos[0] = 1.5;
-    const remade = try cached(arena, &atoms, &skip, fine, max_points, 1);
+    const remade = try cached(arena, &atoms, &skip, &chainsOf(&atoms), fine, max_points, 1);
     try std.testing.expectEqualSlices(Vec3, built.positions, remade.positions);
     // Without a cache every surface is made anew.
     cache = null;
-    const fresh = try cached(arena, &atoms, &skip, fine, max_points, 1);
+    const fresh = try cached(arena, &atoms, &skip, &chainsOf(&atoms), fine, max_points, 1);
     try std.testing.expect(fresh.positions.ptr != remade.positions.ptr);
 }
 
@@ -642,14 +652,14 @@ test "a smoother surface keeps a lone atom's sphere and fills the neck between t
         const lone = [_]structure.Atom{
             .{ .pos = .{ 0, 0, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 },
         };
-        const sphere = try build(arena_state.allocator(), &lone, &.{false}, fine, max_points, smooth);
+        const sphere = try build(arena_state.allocator(), &lone, &.{false}, &chainsOf(&lone), fine, max_points, smooth);
         for (sphere.positions) |p| try std.testing.expectApproxEqAbs(radius, vec.length(p), 0.3);
 
         const pair = [_]structure.Atom{
             .{ .pos = .{ -2.2, 0, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 1 },
             .{ .pos = .{ 2.2, 0, 0 }, .element = "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = 2 },
         };
-        const mesh = try build(arena_state.allocator(), &pair, &.{ false, false }, fine, max_points, smooth);
+        const mesh = try build(arena_state.allocator(), &pair, &.{ false, false }, &chainsOf(&pair), fine, max_points, smooth);
         var neck: f32 = 0;
         for (mesh.positions) |p| {
             if (@abs(p[0]) < 0.5) neck = @max(neck, @sqrt(p[1] * p[1] + p[2] * p[2]));
@@ -671,7 +681,7 @@ test "a vertex belongs to the chain that leads there, so that borders do not fol
         atom.* = .{ .pos = .{ 1.37 * along + 0.31, 1.9 * @as(f32, @floatFromInt(chain)) + 0.17 * along, 0.23 }, .element = "C ".*, .chain = chain, .entity = 0, .hetero = false, .group = @intCast(k) };
     }
     for ([_]f32{ 1, 3, 6 }) |smooth| {
-        const mesh = try build(arena_state.allocator(), &atoms, &@as([6]bool, @splat(false)), fine, max_points, smooth);
+        const mesh = try build(arena_state.allocator(), &atoms, &@as([6]bool, @splat(false)), &chainsOf(&atoms), fine, max_points, smooth);
         var shared: usize = 0;
         for (mesh.margins) |lead| {
             try std.testing.expect(lead >= 0);
@@ -701,7 +711,7 @@ test "the surface of a packed slab of atoms stays within the reach found for it"
     const skip: [atoms.len]bool = @splat(false);
     var last: f32 = 0;
     for ([_]f32{ 1, 3, 6 }) |smooth| {
-        const mesh = try build(arena_state.allocator(), &atoms, &skip, fine, max_points, smooth);
+        const mesh = try build(arena_state.allocator(), &atoms, &skip, &chainsOf(&atoms), fine, max_points, smooth);
         var farthest: f32 = 0;
         for (mesh.positions) |p| {
             for (0..3) |k| farthest = @max(farthest, @max(lo[k] - p[k], p[k] - hi[k]));

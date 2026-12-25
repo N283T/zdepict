@@ -121,6 +121,20 @@ pub const nucleic_break: f32 = 8.5;
 pub const light: Vec3 = .{ -0.35, 0.50, 0.79 };
 pub const grazed: f32 = 0.74;
 pub const inside: f32 = 0.74;
+/// What the surface tells its atoms apart by: their chain, and the colour a
+/// paint gives them, so that a paint ends in a line of its own and the
+/// colours of a gradient still blend. `whole`, for a surface that is one
+/// object, leaves the chains out where anything is painted.
+pub fn surfaceSides(scratch: Allocator, s: *const structure.Structure, scheme: style.Scheme, whole: bool) Allocator.Error![]const u64 {
+    const sides = try scratch.alloc(u64, s.atoms.len);
+    const chains = !whole or scheme.painted.groups.len == 0;
+    for (s.atoms, sides) |atom, *side| {
+        side.* = if (chains) @as(u64, atom.chain) << 25 else 0;
+        if (scheme.painted.atom(atom)) |rgb| side.* |= 1 << 24 | @as(u64, rgb[0]) << 16 | @as(u64, rgb[1]) << 8 | rgb[2];
+    }
+    return sides;
+}
+
 /// How far under its segment a cap is painted, and ink over it.
 pub const cap_under: f32 = 0.01;
 pub const ink_over: f32 = 0.01;
@@ -1080,7 +1094,7 @@ fn drawPass(
             // Coarser than for pixels, and coarser the larger the structure:
             // every face is written into the file.
             const thousands = @as(f32, @floatFromInt(s.atoms.len)) / 1000;
-            const made = try surface.build(scratch, s.atoms, left_out, @max(1.2, 0.73 * std.math.cbrt(thousands)), surface.max_points, options.surface_smooth);
+            const made = try surface.build(scratch, s.atoms, left_out, try surfaceSides(scratch, s, scheme, false), @max(1.2, 0.73 * std.math.cbrt(thousands)), surface.max_points, options.surface_smooth);
             const places = try scratch.alloc(Vec3, made.positions.len);
             for (made.positions, places) |p, *place| place.* = view.apply(p);
 
