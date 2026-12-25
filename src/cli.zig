@@ -323,21 +323,21 @@ pub fn isSelection(text: []const u8) bool {
 /// the next pair. False if `add` is, or if the list ends with ids and no
 /// value, or a pair names no id.
 pub fn forEachPair(value: []const u8, context: anytype) bool {
-    var waiting: [256][]const u8 = undefined;
+    // Reads from the first id still without a value, once one is found.
+    var waiting = std.mem.tokenizeScalar(u8, value, ',');
     var count: usize = 0;
-    var items = std.mem.tokenizeScalar(u8, value, ',');
+    var items = waiting;
     while (items.next()) |item| {
         const at = std.mem.indexOfScalar(u8, item, '=') orelse {
-            if (count == waiting.len) return false;
-            waiting[count] = item;
             count += 1;
             continue;
         };
         const given = item[at + 1 ..];
-        for (waiting[0..count]) |id| {
-            if (!context.add(id, given)) return false;
+        for (0..count) |_| {
+            if (!context.add(waiting.next().?, given)) return false;
         }
         count = 0;
+        waiting = items;
         var ids = std.mem.tokenizeScalar(u8, item[0..at], '+');
         var any = false;
         while (ids.next()) |id| {
@@ -347,6 +347,19 @@ pub fn forEachPair(value: []const u8, context: anytype) bool {
         if (!any) return false;
     }
     return count == 0;
+}
+
+/// `value` for a message: a long one is cut in the middle.
+fn excerpt(arena: std.mem.Allocator, value: []const u8) std.mem.Allocator.Error![]const u8 {
+    const head = 120;
+    const tail = 40;
+    if (value.len <= head + tail + 40) return value;
+    // Not in the middle of a letter of several bytes.
+    var from: usize = head;
+    while (from > 0 and value[from] & 0xc0 == 0x80) from -= 1;
+    var to = value.len - tail;
+    while (to < value.len and value[to] & 0xc0 == 0x80) to += 1;
+    return std.fmt.allocPrint(arena, "{s} ... {s} ({d} characters)", .{ value[0..from], value[to..], value.len });
 }
 
 /// Applies one option that takes a value; false if the value is invalid.
@@ -1114,12 +1127,13 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             } else return .{ .usage = try std.fmt.allocPrint(arena, "{s} needs a value", .{arg}) };
             if (!apply(args, name, value)) {
                 var buffer: [512]u8 = undefined;
+                const shown = try excerpt(arena, value);
                 return .{ .usage = if (badColor(name, value)) |bad|
-                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; '{s}' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a", .{ name, value, bad })
+                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; '{s}' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a", .{ name, shown, try excerpt(arena, bad) })
                 else if (zdepict.select.suggest(&buffer, value)) |meant|
-                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ name, value, meant })
+                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ name, shown, meant })
                 else
-                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}", .{ name, value }) };
+                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}", .{ name, shown }) };
             }
         } else if (arg.len > 1 and arg[0] == '-') {
             return .{ .usage = try std.fmt.allocPrint(arena, "unknown option: {s}", .{arg}) };

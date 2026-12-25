@@ -698,9 +698,17 @@ fn ssWord(summary: zdepict.Summary) []const u8 {
 }
 
 fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
-    var buffer: [1024]u8 = undefined;
-    const text = std.fmt.bufPrint(&buffer, "zdepict: " ++ format ++ "\n", args) catch "zdepict: error (the message was too long to print)\n";
-    console.err(io, text);
+    // What does not fit is cut.
+    var buffer: [4096]u8 = undefined;
+    const cut = " ... (cut)\n";
+    var w: std.Io.Writer = .fixed(buffer[0 .. buffer.len - cut.len]);
+    var end = cut.len;
+    if (w.print("zdepict: " ++ format ++ "\n", args)) |_| {
+        end = 0;
+    } else |_| {}
+    const len = w.buffered().len;
+    @memcpy(buffer[len..][0..end], cut[0..end]);
+    console.err(io, buffer[0 .. len + end]);
 }
 
 /// The input's file name without its directory and without the extensions
@@ -2286,6 +2294,33 @@ test "several chains may share one style or colour" {
     // An id with nothing after it, and a value with no id, are refused.
     try std.testing.expect(!apply(&args, "--chain-style", "A=surface,B"));
     try std.testing.expect(!apply(&args, "--chain-color", "=#ff0000"));
+}
+
+test "any number of chains may share one style or colour" {
+    var text: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer text.deinit();
+    for (1..601) |i| try text.writer.print("{s}{d}", .{ if (i > 1) "," else "", i });
+    try text.writer.writeAll("=#ff0000,Z=#00ff00");
+    var args: Args = .{};
+    try std.testing.expect(apply(&args, "--chain-color", text.written()));
+    const given = args.options.draw.chain_colors;
+    try std.testing.expectEqual(@as(usize, 601), given.len);
+    try std.testing.expectEqualStrings("1", given[0].asym);
+    try std.testing.expectEqualStrings("600", given[599].asym);
+    try std.testing.expectEqual([3]u8{ 255, 0, 0 }, given[599].rgb);
+    try std.testing.expectEqual([3]u8{ 0, 255, 0 }, given[600].rgb);
+}
+
+test "a refused value too long to read is cut, and the reason is still told" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var args: Args = .{};
+    var value: [1405]u8 = undefined;
+    for (value[0..1400], 0..) |*c, i| c.* = if (i % 2 == 0) 'A' else ',';
+    @memcpy(value[1400..], "B=red");
+    const message = (try cli.parse(&args, arena.allocator(), &.{ "--chain-color", &value })).usage;
+    try std.testing.expect(message.len < 400);
+    try std.testing.expect(std.mem.indexOf(u8, message, "B=red (1405 characters); 'red' is not a colour") != null);
 }
 
 test "a style is given to a selection after its last equals sign, and a later one is over an earlier one" {
