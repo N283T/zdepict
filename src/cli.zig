@@ -6,6 +6,7 @@ const std = @import("std");
 const zdepict = @import("zdepict");
 const movie = @import("movie.zig");
 const views = @import("views.zig");
+const cameras = @import("cameras.zig");
 const Initial = @import("initial.zig").Initial;
 
 pub const max_chain_colors = 4096;
@@ -201,6 +202,8 @@ pub const Args = struct {
     /// (`--depth`, `--normals`).
     depth: bool = false,
     normals: bool = false,
+    /// The file of `--cameras`.
+    cameras: ?[]const u8 = null,
     /// The list of `--views`, as given (`views.parse`).
     views: ?[]const u8 = null,
     columns: ?usize = null,
@@ -252,25 +255,25 @@ pub const Args = struct {
 };
 
 pub const valued = [_][]const u8{
-    "-o",               "--output",        "--format",          "--width",          "--height",        "--background",       "--style",
-    "--color",          "--palette",       "--ligands",         "--links",          "--smooth",        "--look",             "--outline",
-    "--fog",            "--supersample",   "--assembly",        "--colors",         "--rotate",        "--zoom",             "--component",
-    "--pan",            "--out-dir",       "--inputs",          "-j",               "--jobs",          "-t",                 "--trajectory",
-    "--fps",            "--first",         "--last",            "--stride",         "--frames",        "--smooth-frames",    "--occlusion",
-    "--spin-fine",      "--chain-color",   "--ligand-carbon",   "--helix",          "--nucleic",       "--chain-style",      "--chain-ids",
-    "--pocket",         "--sticks",        "--paint",           "--ink-tint",       "--detail",        "--contrast",         "--gloss",
-    "--glow",           "--saturation",    "--scale",           "--element-color",  "--see-through",   "--within",           "--fill",
-    "--glass",          "--hide",          "--solid",           "--along",          "--upright-axis",  "--ligand-color",     "--ligand-scale",
-    "--over",           "--trim-margin",   "--where",           "--where-centroid", "--where-copies",  "--where-b",          "--glass-shade",
-    "--glass-rim",      "--glass-ink",     "--glass-rim-color", "--over-color",     "--over-style",    "--over-scale",       "--backbone-scale",
-    "--surface-smooth", "--dots",          "--hatch-lines",     "--waters-within",  "--hatch-angle",   "--hatch-color",      "--dots-color",
-    "--dots-angle",     "--altloc",        "--water-scale",     "--ring-colors",    "--upright-end",   "--copy-colors",      "--hatch-paper",
-    "--style-where",    "--outline-color", "--center-on",       "--waters-where",   "--ss",            "--component-coords", "--views",
-    "--columns",        "--with",          "--label",           "--label-size",     "--label-color",   "--legend",           "--scale-bar",
-    "--scale-bar-at",   "--camera",        "--ascii-columns",   "--terminal",       "--size",          "--dpi",              "--panel",
-    "--gap",            "--letters",       "--letter-size",     "--letter-place",   "--letter-style",  "--show",             "--svg",
-    "--levels",         "--spotlight",     "--spotlight-reach", "--spotlight-dim",  "--nucleic-scale", "--ramp",             "--ramp-range",
-    "--pixel-columns",  "--pixel-aspect",  "--pixel-colors",    "--move",           "--turn",          "--strand-colors",
+    "-o",               "--output",        "--format",          "--width",           "--height",        "--background",       "--style",
+    "--color",          "--palette",       "--ligands",         "--links",           "--smooth",        "--look",             "--outline",
+    "--fog",            "--supersample",   "--assembly",        "--colors",          "--rotate",        "--zoom",             "--component",
+    "--pan",            "--out-dir",       "--inputs",          "-j",                "--jobs",          "-t",                 "--trajectory",
+    "--fps",            "--first",         "--last",            "--stride",          "--frames",        "--smooth-frames",    "--occlusion",
+    "--spin-fine",      "--chain-color",   "--ligand-carbon",   "--helix",           "--nucleic",       "--chain-style",      "--chain-ids",
+    "--pocket",         "--sticks",        "--paint",           "--ink-tint",        "--detail",        "--contrast",         "--gloss",
+    "--glow",           "--saturation",    "--scale",           "--element-color",   "--see-through",   "--within",           "--fill",
+    "--glass",          "--hide",          "--solid",           "--along",           "--upright-axis",  "--ligand-color",     "--ligand-scale",
+    "--over",           "--trim-margin",   "--where",           "--where-centroid",  "--where-copies",  "--where-b",          "--glass-shade",
+    "--glass-rim",      "--glass-ink",     "--glass-rim-color", "--over-color",      "--over-style",    "--over-scale",       "--backbone-scale",
+    "--surface-smooth", "--dots",          "--hatch-lines",     "--waters-within",   "--hatch-angle",   "--hatch-color",      "--dots-color",
+    "--dots-angle",     "--altloc",        "--water-scale",     "--ring-colors",     "--upright-end",   "--copy-colors",      "--hatch-paper",
+    "--style-where",    "--outline-color", "--center-on",       "--waters-where",    "--ss",            "--component-coords", "--views",
+    "--columns",        "--with",          "--label",           "--label-size",      "--label-color",   "--legend",           "--scale-bar",
+    "--scale-bar-at",   "--camera",        "--cameras",         "--ascii-columns",   "--terminal",      "--size",             "--dpi",
+    "--panel",          "--gap",           "--letters",         "--letter-size",     "--letter-place",  "--letter-style",     "--show",
+    "--svg",            "--levels",        "--spotlight",       "--spotlight-reach", "--spotlight-dim", "--nucleic-scale",    "--ramp",
+    "--ramp-range",     "--pixel-columns", "--pixel-aspect",    "--pixel-colors",    "--move",          "--turn",             "--strand-colors",
 };
 
 /// The options whose value is one colour.
@@ -405,8 +408,10 @@ pub fn rangeIn(help: []const u8, name: []const u8) ?[2][]const u8 {
 /// takes; `null` for another option.
 fn cameraCount(name: []const u8, value: []const u8) ?usize {
     if (!std.mem.eql(u8, name, "--camera")) return null;
-    const count = std.mem.countScalar(u8, value, ',') + 1;
-    return if (count == 13) null else count;
+    return switch (cameras.read(value, false)) {
+        .count => |count| count,
+        else => null,
+    };
 }
 
 /// What is wrong with 13 numbers given to `--camera`; `null` where that is
@@ -815,16 +820,13 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         if (parts.next() != null) return false;
         o.turn = zdepict.turnFromDegrees(degrees);
     } else if (eql(u8, name, "--camera")) {
-        var numbers: [13]f32 = undefined;
-        var parts = std.mem.splitScalar(u8, value, ',');
-        for (&numbers) |*n| {
-            const part = parts.next() orelse return false;
-            n.* = std.fmt.parseFloat(f32, std.mem.trim(u8, part, " ")) catch return false;
+        switch (cameras.read(value, false)) {
+            .shot => |one| o.camera = one.camera,
+            else => return false,
         }
-        if (parts.next() != null) return false;
-        const camera = zdepict.Camera.fromNumbers(numbers) orelse return false;
-        if (camera.scale > 1000) return false;
-        o.camera = camera;
+    } else if (eql(u8, name, "--cameras")) {
+        if (value.len == 0) return false;
+        args.cameras = value;
     } else if (eql(u8, name, "--views")) {
         if (!views.valid(value)) return false;
         args.views = value;
@@ -1425,12 +1427,12 @@ pub const about_files = [_][]const u8{
 /// Options the viewer page does not take: a link leaves them out and says
 /// so.
 pub const not_in_viewer = [_][]const u8{
-    "--width",       "--height",        "--hydrogens",    "--element-color", "--smooth",    "--lengthwise", "--scale",
-    "--keep-frame",  "--trim",          "--trim-margin",  "--models",        "--fps",       "--first",      "--last",
-    "--stride",      "--no-align",      "--no-whole",     "--smooth-frames", "--frames",    "--saturation", "--scale-lines",
-    "--dots-angle",  "--hatch-lines",   "--glow",         "--supersample",   "--colors",    "--views",      "--columns",
-    "--camera",      "--ascii-columns", "--size",         "--dpi",           "--panel",     "--gap",        "--letters",
-    "--letter-size", "--letter-place",  "--letter-style", "--same-scale",    "--spin-fine", "--svg",
+    "--width",      "--height",      "--hydrogens",     "--element-color", "--smooth",     "--lengthwise", "--scale",
+    "--keep-frame", "--trim",        "--trim-margin",   "--models",        "--fps",        "--first",      "--last",
+    "--stride",     "--no-align",    "--no-whole",      "--smooth-frames", "--frames",     "--saturation", "--scale-lines",
+    "--dots-angle", "--hatch-lines", "--glow",          "--supersample",   "--colors",     "--views",      "--columns",
+    "--camera",     "--cameras",     "--ascii-columns", "--size",          "--dpi",        "--panel",      "--gap",
+    "--letters",    "--letter-size", "--letter-place",  "--letter-style",  "--same-scale", "--spin-fine",  "--svg",
 };
 
 fn among(names: []const []const u8, name: []const u8) bool {

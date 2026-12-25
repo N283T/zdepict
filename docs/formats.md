@@ -103,6 +103,7 @@ MP4 and WebM need `ffmpeg` on the `PATH`.
 | Option | Effect |
 |---|---|
 | `--frames 72` | Frames of a full turn. |
+| `--cameras path.txt` | A frame for each [camera of a list](view.md#many-cameras), in place of a turn. |
 | `--first`, `--last`, `--stride` | Which frames of a trajectory. |
 | `--fps 20` | Frames per second. |
 | `--no-align` | Frames not superposed. |

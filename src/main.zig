@@ -8,6 +8,7 @@ const movie = @import("movie.zig");
 const molecule = @import("molecule.zig");
 const input_source = @import("source.zig");
 const views = @import("views.zig");
+const cameras = @import("cameras.zig");
 const terminal = @import("terminal.zig");
 const interact = @import("interact.zig");
 const fetch = @import("fetch.zig");
@@ -432,6 +433,15 @@ pub const usage =
     \\                          1,0,0,0,1,0,0,0,1,10,5,20,8. The add-ons for
     \\                          ChimeraX and PyMOL write it; --rotate, --zoom
     \\                          and --pan apply after it (PNG)
+    \\      --cameras <file>    Draw a picture for each camera in this file,
+    \\                          one a line as --camera takes it, its numbers
+    \\                          parted by commas or blanks; the input is read
+    \\                          once, and its surface made once. --out-dir
+    \\                          numbers them (4hhb-00001.png), and there a
+    \\                          line may end with a width and a height of its
+    \\                          own; --output x.mp4, .webm, .gif or .apng
+    \\                          makes them a movie. Lines that start with # are
+    \\                          passed over. -v gives the camera of a picture
     \\      --views <list>      Draw several views in one go, all at one
     \\                          scale: front, right, back, left, top,
     \\                          bottom or corner; six for the first six;
@@ -1112,6 +1122,19 @@ fn figureRefused(args: *const Args) ?[]const u8 {
     return null;
 }
 
+/// What `--cameras` cannot be given with, or `null`.
+fn camerasRefusal(args: *const Args) ?[]const u8 {
+    if (args.cameras == null) return null;
+    if (args.options.camera != null) return "--camera gives one view and --cameras many: give one of them";
+    if (args.trajectory != null or args.models) return "--cameras looks at a still structure, not at --trajectory or --models";
+    if (args.show or args.html or args.views != null or args.list) return "--cameras draws pictures or a movie: not with a viewer, show, --views or --list";
+    if (args.movie) |kind| {
+        if (kind.isSpin()) return "--cameras cannot make a spin, which turns once around";
+    } else if (args.out_dir == null) return "--cameras needs --out-dir for its numbered pictures, or a movie to write (.gif, .apng, .mp4, .webm)";
+    if (args.format) |format| if (format != .png) return "--cameras draws PNG pictures or a movie";
+    return null;
+}
+
 /// What `--depth` and `--normals` cannot be given with, or `null`.
 /// `args.options.format` is settled.
 fn reliefRefusal(args: *const Args) ?[]const u8 {
@@ -1294,8 +1317,8 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         }
         const refused: ?[]const u8 = if (one.inputs.items.len != 1)
             "give one input in each panel"
-        else if (one.view or one.mcp or one.figure or one.views != null or one.movie != null or one.trajectory != null or one.models or one.list)
-            "a panel is one picture: not a viewer, --views, a movie, --trajectory, --models or --list"
+        else if (one.view or one.mcp or one.figure or one.views != null or one.movie != null or one.trajectory != null or one.cameras != null or one.models or one.list)
+            "a panel is one picture: not a viewer, --views, --cameras, a movie, --trajectory, --models or --list"
         else if (one.where != null or one.where_centroid != null or one.where_copies != null or one.where_b != null)
             "the --where options place atoms in one picture, not in a figure"
         else if (one.depth or one.normals)
@@ -1716,6 +1739,11 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     reportSurface(io, name, summary);
     if (summary.scale <= 0) return;
     fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
+    if (summary.camera) |camera| {
+        const r = camera.rotation;
+        const c = camera.center;
+        fail(io, "{s}: its view is --camera {d},{d},{d},{d},{d},{d},{d},{d},{d},{d:.3},{d:.3},{d:.3},{d:.4}{s}", .{ name, r[0][0], r[0][1], r[0][2], r[1][0], r[1][1], r[1][2], r[2][0], r[2][1], r[2][2], c[0], c[1], c[2], camera.scale, if (summary.mirror) " --mirror" else "" });
+    }
     if (summary.mirror) fail(io, "{s}: a mirror image, left for right: its handedness is the wrong one", .{name});
     const width: f32 = @floatFromInt(summary.width);
     const height: f32 = @floatFromInt(summary.height);
@@ -1931,13 +1959,17 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
             return Exit.usage_error;
         }
     }
+    if (camerasRefusal(args)) |text| {
+        fail(io, "{s}", .{text});
+        return Exit.usage_error;
+    }
     if (args.show or args.movie != null or args.trajectory != null or (args.models and !args.html)) if (reliefRefusal(args)) |text| {
         fail(io, "{s}", .{text});
         return Exit.usage_error;
     };
     const others = try Others.read(io, arena, args) orelse return Exit.failure;
     if (args.show) return showInTerminal(io, gpa, args, others, environ);
-    if (args.movie != null or args.trajectory != null or (args.models and !args.html)) return film(io, gpa, args, others);
+    if (args.movie != null or args.trajectory != null or args.cameras != null or (args.models and !args.html)) return film(io, gpa, args, others);
     if (inputs.len == 0) {
         if (args.html and args.out_dir == null) return viewer(io, gpa, args, null, others);
         fail(io, "no input file (see --help)", .{});
@@ -2056,7 +2088,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
 fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !u8 {
     const inputs = args.inputs.items;
     if (inputs.len != 1) {
-        fail(io, "a movie takes one input", .{});
+        fail(io, "{s} takes one input", .{if (args.cameras != null) "--cameras" else "a movie"});
         return Exit.usage_error;
     }
     if (args.with_count > 0 and (args.trajectory != null or args.models)) {
@@ -2088,6 +2120,38 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
         .spin_fine = args.spin_fine,
         .workers = args.jobs orelse (std.Thread.getCpuCount() catch 1),
     };
+    var taken: ?[]cameras.Shot = null;
+    defer if (taken) |list| gpa.free(list);
+    if (args.cameras) |path| {
+        const text = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(1 << 30)) catch |err| {
+            cannotRead(io, path, err);
+            return Exit.failure;
+        };
+        defer gpa.free(text);
+        var fault: cameras.Fault = undefined;
+        taken = try cameras.parse(gpa, text, &fault) orelse {
+            switch (fault.why) {
+                .count => |count| fail(io, "{s}: line {d}: a camera is 13 numbers (a rotation row by row, the point in the middle, pixels per Angstrom), or 15 with the width and height, and {d} {s} given", .{ path, fault.line, count, if (count == 1) "is" else "are" }),
+                .bad => fail(io, "{s}: line {d}: this is no camera: its first nine numbers have to be a rotation, the scale from 0 to 1000 and the size whole pixels", .{ path, fault.line }),
+                .shot => fail(io, "{s}: more than {d} cameras", .{ path, cameras.most }),
+            }
+            return Exit.failure;
+        };
+        request.cameras = taken.?;
+        if (request.cameras.len == 0) {
+            fail(io, "{s}: no camera in it", .{path});
+            return Exit.failure;
+        }
+        if (args.movie != null) for (request.cameras, 1..) |one, number| {
+            if (one.size == null) continue;
+            fail(io, "{s}: camera {d} has a size of its own: the frames of a movie are all --width by --height", .{ path, number });
+            return Exit.failure;
+        };
+        // The chains keep one order, as the first camera sees them.
+        request.options.camera = request.cameras[0].camera;
+        request.relief = .{ args.depth, args.normals };
+        if (args.depth) fail(io, "each .depth.png says in itself what its greys stand for (Near, Far): it is not the same for all", .{});
+    }
     if (args.html) {
         // A viewer that plays the trajectory.
         var packed_ = movie.pack(io, gpa, &request) catch |err| {
@@ -2630,6 +2694,24 @@ test "a refused value too long to read is cut, and the reason is still told" {
     const message = (try cli.parse(&args, arena.allocator(), &.{ "--chain-color", &value })).usage;
     try std.testing.expect(message.len < 400);
     try std.testing.expect(std.mem.indexOf(u8, message, "B=red (1405 characters); 'red' is not a colour") != null);
+}
+
+test "--cameras is told apart from what it cannot go with" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_]struct { []const []const u8, bool }{
+        .{ &.{ "x.cif", "--cameras", "c.txt", "--out-dir", "d" }, true },
+        .{ &.{ "x.cif", "--cameras", "c.txt" }, false },
+        .{ &.{ "x.cif", "--cameras", "c.txt", "--out-dir", "d", "--views", "six" }, false },
+        .{ &.{ "x.cif", "--cameras", "c.txt", "--out-dir", "d", "--models" }, false },
+        .{ &.{ "x.cif", "--cameras", "c.txt", "--out-dir", "d", "--camera", "1,0,0,0,1,0,0,0,1,0,0,0,5" }, false },
+        .{ &.{ "x.cif", "--cameras", "c.txt", "--out-dir", "d", "--format", "spin" }, false },
+    }) |case| {
+        const args = try arena.allocator().create(Args);
+        args.reset();
+        try std.testing.expect(try cli.parse(args, arena.allocator(), case[0]) == .go);
+        try std.testing.expectEqual(case[1], camerasRefusal(args) == null);
+    }
 }
 
 test "a --camera of too few or too many numbers is told how many it takes" {

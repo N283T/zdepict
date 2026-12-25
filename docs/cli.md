@@ -431,6 +431,15 @@ Drawing:
                           1,0,0,0,1,0,0,0,1,10,5,20,8. The add-ons for
                           ChimeraX and PyMOL write it; --rotate, --zoom
                           and --pan apply after it (PNG)
+      --cameras <file>    Draw a picture for each camera in this file,
+                          one a line as --camera takes it, its numbers
+                          parted by commas or blanks; the input is read
+                          once, and its surface made once. --out-dir
+                          numbers them (4hhb-00001.png), and there a
+                          line may end with a width and a height of its
+                          own; --output x.mp4, .webm, .gif or .apng
+                          makes them a movie. Lines that start with # are
+                          passed over. -v gives the camera of a picture
       --views <list>      Draw several views in one go, all at one
                           scale: front, right, back, left, top,
                           bottom or corner; six for the first six;

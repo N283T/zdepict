@@ -344,6 +344,9 @@ pub const Summary = struct {
     recorded_ss: bool = true,
     /// Of a PNG: pixels per Angstrom, and the picture's size.
     scale: f32 = 0,
+    /// Of a PNG: the view it has, as `Options.camera` takes it. Its centre
+    /// is at the depth of the view's own.
+    camera: ?Camera = null,
     /// The PNG is a mirror image (`Options.mirror`).
     mirror: bool = false,
     width: u32 = 0,
@@ -984,6 +987,15 @@ pub const Loaded = struct {
     /// was, the second's first, or `null` where nothing in it is like the
     /// first and it was left where it was. The entry's arena has them.
     fits: []const ?alignment.Fit = &.{},
+
+    /// This as `camera` sees it, for drawing it with `Options.camera` set to
+    /// that without reading it again. What it holds is this one's, which
+    /// alone is given up. The chains are ranked as they were.
+    pub fn seenBy(self: *const Loaded, camera: Camera) Loaded {
+        var out = self.*;
+        out.view = .{ .center = camera.center, .rotation = camera.rotation };
+        return out;
+    }
 
     pub fn deinit(self: *Loaded) void {
         switch (self.subject) {
@@ -3099,6 +3111,15 @@ pub fn writeKeeping(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Wr
                 }
             }
             summary.scale = image.scale;
+            {
+                // The middle of the picture, back in the structure's
+                // coordinates. A camera is never a mirror image.
+                const seen = turned(loaded.view, options.turn);
+                const x = (0.5 * @as(f32, @floatFromInt(image.width)) - image.origin[0]) / image.scale;
+                const y = (image.origin[1] - 0.5 * @as(f32, @floatFromInt(image.height))) / image.scale;
+                const across = vec.scale(seen.rotation[0], if (options.mirror) -x else x);
+                summary.camera = .{ .rotation = seen.rotation, .center = vec.add(seen.center, vec.add(across, vec.scale(seen.rotation[1], y))), .scale = image.scale };
+            }
             summary.mirror = options.mirror;
             summary.width = image.width;
             summary.height = image.height;
@@ -4772,6 +4793,35 @@ test "the depth of a picture is that of its atoms, where the picture has them" {
         try std.testing.expect(depth > nearest[2] + 0.5 and depth < nearest[2] + 3);
         try std.testing.expect(kept.?.normal[y * kept.?.width + x][2] > 0.7);
         try std.testing.expectEqual(Relief.nothing, kept.?.depth[0]);
+    }
+}
+
+test "the camera a picture says it has draws it again, and a list of them as one by one" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    for ([_]Options{
+        .{ .width = 300, .height = 200, .turn = turnFromDegrees(.{ 20, 40, 0 }), .zoom = 1.5, .pan = .{ 0.1, -0.05 } },
+        .{ .width = 240, .height = 200, .mirror = true },
+    }) |options| {
+        var plain: std.Io.Writer.Allocating = .init(gpa);
+        defer plain.deinit();
+        const said = (try write(gpa, &loaded, &plain.writer, options)).camera.?;
+        const there: Options = .{ .width = options.width, .height = options.height, .mirror = options.mirror, .camera = said };
+        var alone = try load(gpa, tiny, there);
+        defer alone.deinit();
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        const again = (try write(gpa, &alone, &out.writer, there)).camera.?;
+        for (said.center, again.center) |a, b| try std.testing.expectApproxEqAbs(a, b, 1e-3);
+        for (said.rotation, again.rotation) |a, b| for (a, b) |p, q| try std.testing.expectApproxEqAbs(p, q, 1e-5);
+        try std.testing.expectApproxEqRel(said.scale, again.scale, 1e-5);
+        // The one read once is seen as the one read for it.
+        const seen = loaded.seenBy(said);
+        var other: std.Io.Writer.Allocating = .init(gpa);
+        defer other.deinit();
+        _ = try write(gpa, &seen, &other.writer, there);
+        try std.testing.expectEqualSlices(u8, out.written(), other.written());
     }
 }
 
