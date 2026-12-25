@@ -26,7 +26,7 @@ zdepict look sketch colors false options "--outline 3 --no-shadow"
 zdepict executable ~/.local/bin/zdepict look toon
 ```
 
-It was made with ChimeraX 1.11.
+It was made with ChimeraX 1.11 and also tried with 1.13.
 
 ### The panel
 
