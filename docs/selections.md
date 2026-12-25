@@ -110,8 +110,8 @@ interfaces and a ligand with its site.
   their carbon atoms; the other atoms keep their elements' colours, unless
   `--element-color` names their element (or `*`), which the paint is
   over: `--element-color '*=#1d1d1d' --paint ':RWF=#d12a1f'` draws warfarin
-  all red among black ligands. A water is its oxygen alone, so `:HOH`
-  paints all of it.
+  all red among black ligands. An ion, a sulfate or a water has no
+  carbon, so `:CA`, `:SO4` and `:HOH` paint all of it.
 - A paint of whole residues after one of atoms gives those atoms back
   their elements' colours.
 

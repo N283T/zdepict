@@ -1031,6 +1031,14 @@ fn paintedOnly(scratch: Allocator, s: *const structure.Structure, options: style
         var end = start + 1;
         while (end < s.atoms.len and s.atoms[end].group == s.atoms[start].group) end += 1;
         defer start = end;
+        // A ligand without carbon, such as an ion or a sulfate, has none for
+        // the paint of its residue to show on: it takes it whole.
+        const carbon = for (s.atoms[start..end]) |atom| {
+            if (!atom.hetero or std.mem.eql(u8, &atom.element, "C ")) break true;
+        } else false;
+        if (!carbon) for (s.atoms[start..end], own[start..end]) |atom, rgb| {
+            if (rgb) |chosen| try exact.put(scratch, style.Painted.atomKey(atom), chosen);
+        };
         const first = own[start];
         const alike = for (own[start + 1 .. end]) |rgb| {
             if ((rgb == null) != (first == null) or (rgb != null and !std.mem.eql(u8, &rgb.?, &first.?))) break false;

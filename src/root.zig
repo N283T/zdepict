@@ -5159,6 +5159,29 @@ test "the options for ligands reach a chemical component" {
     try std.testing.expect(covered[1] > 2 * covered[0]);
 }
 
+test "a paint of whole residues colours an ion, which has no carbon" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny_head ++
+        \\
+        \\C CA ALA A 1 0.0 0.0 0.0
+        \\CA CA CA B . 9.0 0.0 0.0
+        \\S S SO4 C . 0.0 9.0 0.0
+        \\O O1 SO4 C . 1.5 9.0 0.0
+        \\
+    , .{});
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const red: style.Rgb = .{ 255, 0, 0 };
+    const draw: style.Options = .{ .paints = &.{.{ .selection = ":CA | :SO4", .rgb = red }} };
+    for ([_]style.Style{ .cartoon, .atoms }) |chosen| {
+        var scheme = style.Scheme.init(draw, model, chosen);
+        scheme.painted = try scene.painted(arena_state.allocator(), model, draw);
+        for (model.atoms[1..]) |atom| try std.testing.expectEqual(red, scheme.ligand(atom));
+    }
+}
+
 test "a chemical component is drawn in both formats" {
     const gpa = std.testing.allocator;
     for ([_]Format{ .png, .svg }) |format| {
