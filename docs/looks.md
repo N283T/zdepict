@@ -112,7 +112,8 @@ many lines, and `--look soft --gloss 2` is shiny.
 - `engraving` follows the form where `hatch` lies flat on the picture. It
   takes `--hatch-color`, `--hatch-paper` and `--hatch-lines`, but no
   `--hatch-angle` or `--hatch-invert`.
-- `origami`: the faces are as wide as the bodies are, within bounds: a
+- `origami`: a face over the border of two colours takes the one that covers
+  more of it. The faces are as wide as the bodies are, within bounds: a
   surface has large ones and a ribbon small ones. In an SVG each face is a
   shape and the folds are strokes in `ridge` and `valley`; `--contrast` is
   how far the faces differ in light and `--outline 0` leaves out every line.
