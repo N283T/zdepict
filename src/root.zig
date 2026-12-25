@@ -2720,7 +2720,8 @@ fn knitted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, asked:
     painting.shadow = false;
     painting.transparent = true;
     painting.background = null;
-    painting.far = options.far orelse options.background orelse paint.defaultBackground(.knit);
+    // Into the yarn of the ground, or white where the ground is left out.
+    painting.far = options.far orelse paperOf(options, .knit);
     const samples = try paint.finish(gpa, target, painting);
     defer gpa.free(samples);
     if (options.pixel_colors.len > 0) {
@@ -3639,7 +3640,8 @@ test "the fog goes into the background, and into white where there is none" {
                     options.far = null;
                     const own = try Written.of(gpa, &loaded, options);
                     defer gpa.free(own);
-                    options.far = white;
+                    // The ground of `knit` is there without being asked for.
+                    options.far = if (look == .knit and background == null) paint.defaultBackground(look) else white;
                     const faded = try Written.of(gpa, &loaded, options);
                     defer gpa.free(faded);
                     try std.testing.expectEqualSlices(u8, faded, own);
