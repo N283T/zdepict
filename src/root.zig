@@ -3265,6 +3265,23 @@ test "the side chains asked for are drawn whatever is made of the ligands" {
     }
 }
 
+test "the picture is fitted to the side chains asked for" {
+    var loaded = try load(std.testing.allocator, long_side_chain, .{ .camera = .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity, .scale = 10 } });
+    defer loaded.deinit();
+    const without = extent(&loaded, .{});
+    for ([_]style.Ligands{ .auto, .none }) |ligands| {
+        const with = extent(&loaded, .{ .draw = .{ .sticks = ":1", .ligands = ligands } });
+        try std.testing.expectApproxEqAbs(7.5 + 1.9, with.max[1], 1e-3);
+    }
+    try std.testing.expect(without.max[1] < 5);
+    try std.testing.expectEqual(without, extent(&loaded, .{ .draw = .{ .sticks = ":2" } }));
+    // A side chain near the zinc comes with the pocket; a hidden one is
+    // no part of the picture, nor of a kept frame.
+    try std.testing.expect(extent(&loaded, .{ .draw = .{ .pocket = 4 } }).max[1] > 9);
+    try std.testing.expect(extent(&loaded, .{ .draw = .{ .sticks = ":1", .hide = &.{.{ .selection = ":1" }} } }).max[1] < 5);
+    try std.testing.expectEqual(extent(&loaded, .{ .keep_frame = true }), extent(&loaded, .{ .keep_frame = true, .draw = .{ .sticks = ":1" } }));
+}
+
 test "the margin of a small picture is a share of it" {
     try std.testing.expectEqual(20, marginOf(.{ .width = 800, .height = 600 }));
     try std.testing.expectEqual(20, marginOf(.{ .width = 400, .height = 400 }));

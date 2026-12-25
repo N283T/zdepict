@@ -537,6 +537,16 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
             grow(&min, &max, view.apply(atom.pos), if (atom.hetero) @max(pad, 2.1 * options.heteroScale(atom)) else pad);
         }
     }
+    // The side chains asked for, or within reach of a ligand, can stand out
+    // farther than the ribbon they end on.
+    if (!chosen.atomic() and (options.sticks.len > 0 or options.pocket > 0)) beside: {
+        const scratch = arena_state.allocator();
+        const passes = own orelse scene.Passes.init(scratch, s, options, chosen) catch break :beside;
+        const all = scene.besides(scratch, s, options, chosen, passes) catch break :beside;
+        for ((all orelse break :beside).shown) |index| {
+            if (!passes.hides(s, index)) grow(&min, &max, view.apply(s.atoms[index].pos), 1.9);
+        }
+    }
     if (min[0] > max[0]) return .{ .min = .{ -1, -1 }, .max = .{ 1, 1 } };
     return .{ .min = min, .max = max };
 }
