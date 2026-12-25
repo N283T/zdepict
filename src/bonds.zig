@@ -156,8 +156,10 @@ pub fn findWith(
 /// The bonds of the polymer itself, for pictures that draw its atoms:
 /// inside every residue as in a hetero group (see the top of the file), and
 /// along the chain from each residue to the next of the same chain:
-/// `C` to `N` closer than 1.9 A, `O3'` to `P` closer than 2.2 A. Every
-/// bond counts as single.
+/// `C` to `N` closer than 1.9 A, `O3'` to `P` closer than 2.2 A, or up to
+/// 1 A farther where the chain is bent (`bend.zig`), which stretches the
+/// outside of the curve; and from the last to the first where it is closed.
+/// Every bond counts as single.
 pub fn polymer(gpa: std.mem.Allocator, s: *const structure.Structure) std.mem.Allocator.Error![]Bond {
     const atoms = s.atoms;
     var out: std.ArrayList(Bond) = .empty;
@@ -168,6 +170,8 @@ pub fn polymer(gpa: std.mem.Allocator, s: *const structure.Structure) std.mem.Al
     // The atom of the residue before that the next one bonds to.
     var carbonyl: ?u32 = null;
     var o3: ?u32 = null;
+    // How much farther two bonded atoms of this chain may be.
+    var farther: f32 = 0;
     var start: usize = 0;
     while (start < atoms.len) {
         var end = start + 1;
@@ -178,9 +182,24 @@ pub fn polymer(gpa: std.mem.Allocator, s: *const structure.Structure) std.mem.Al
             o3 = null;
             continue;
         }
-        if (start > 0 and atoms[start - 1].chain != atoms[start].chain) {
+        if (start == 0 or atoms[start - 1].chain != atoms[start].chain) {
             carbonyl = null;
             o3 = null;
+            farther = 0;
+            for (s.chains) |chain| {
+                if (!chain.bent or chain.ordinal != atoms[start].chain) continue;
+                farther = 1;
+                if (!chain.closed) break;
+                // The last residue comes before the first.
+                const last = chain.residues[chain.residues.len - 1].seq;
+                for (atoms[start..], start..) |atom, i| {
+                    if (atom.chain != chain.ordinal) break;
+                    if (atom.hetero or atom.seq != last) continue;
+                    if (named(atom, "C")) carbonyl = @intCast(i);
+                    if (named(atom, "O3'")) o3 = @intCast(i);
+                }
+                break;
+            }
         }
         var next_carbonyl: ?u32 = null;
         var next_o3: ?u32 = null;
@@ -190,12 +209,12 @@ pub fn polymer(gpa: std.mem.Allocator, s: *const structure.Structure) std.mem.Al
             if (named(atoms[i], "O3'")) next_o3 = index;
             if (named(atoms[i], "N")) {
                 if (carbonyl) |c| {
-                    if (vec.distance(atoms[c].pos, atoms[i].pos) < 1.9) try out.append(gpa, .{ .a = c, .b = index });
+                    if (vec.distance(atoms[c].pos, atoms[i].pos) < 1.9 + farther) try out.append(gpa, .{ .a = c, .b = index });
                 }
             }
             if (named(atoms[i], "P")) {
                 if (o3) |o| {
-                    if (vec.distance(atoms[o].pos, atoms[i].pos) < 2.2) try out.append(gpa, .{ .a = o, .b = index });
+                    if (vec.distance(atoms[o].pos, atoms[i].pos) < 2.2 + farther) try out.append(gpa, .{ .a = o, .b = index });
                 }
             }
         }

@@ -144,6 +144,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         .pixel_aspect = 2,
         .pixel_colors = .{ .list = &.{ .{ 0, 0, 4 }, .{ 0, 4, 0 } } },
         .turns = &.{.{ .model = 2, .by = .{ 0, 0, 90 } }},
+        .bends = &.{.{ .path = .ring, .text = "ring" }},
         .hatch_angles = &.{.{ .asym = "B", .angle = 120 }},
     });
     const page = out.written();
@@ -199,6 +200,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"mirror\":true",
         "\"hatch_angle\":30",
         "\"levels\":9",
+        "\"bends\":[{\"model\":1,\"text\":\"ring\"}]",
         "\"turns\":[{\"model\":2,\"by\":[0,0,90]}]",
         "\"hatch_angles\":[{\"id\":\"B\",\"angle\":120}]",
     }) |wanted| {

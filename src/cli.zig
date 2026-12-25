@@ -198,6 +198,10 @@ pub const Args = struct {
     /// What `options.turns` and `options.moves` point into.
     turns: [max_steps]zdepict.models.Step = undefined,
     moves: [max_steps]zdepict.models.Step = undefined,
+    /// What `options.bends` points into, and the points of its paths.
+    bends: [zdepict.models.max_models]zdepict.bend.Bend = undefined,
+    bend_points: [zdepict.bend.max_points]zdepict.vec.Vec3 = undefined,
+    bend_points_count: usize = 0,
     /// Whether the depth and the normals are written beside the picture
     /// (`--depth`, `--normals`).
     depth: bool = false,
@@ -274,6 +278,7 @@ pub const valued = [_][]const u8{
     "--panel",          "--gap",           "--letters",         "--letter-size",     "--letter-place",  "--letter-style",     "--show",
     "--svg",            "--levels",        "--spotlight",       "--spotlight-reach", "--spotlight-dim", "--nucleic-scale",    "--ramp",
     "--ramp-range",     "--pixel-columns", "--pixel-aspect",    "--pixel-colors",    "--move",          "--turn",             "--strand-colors",
+    "--bend",
 };
 
 /// The options whose value is one colour.
@@ -292,6 +297,7 @@ fn takes(name: []const u8) ?[]const u8 {
     const eql = std.mem.eql;
     if (eql(u8, name, "--ramp")) return "2 to 32 colours, such as '#ffe98a,#d8280c'";
     if (eql(u8, name, "--strand-colors")) return "colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'";
+    if (eql(u8, name, "--bend")) return "ring, an angle of up to 360 degrees, or two or more points such as '0,0 50,20 100,0'; with '#2=' before it, for the second structure";
     if (eql(u8, name, "--move")) return "the number of a structure and Angstroms along x, y and z, such as '#2=40,0,0'";
     if (eql(u8, name, "--turn")) return "the number of a structure and degrees about x, y and z, such as '#2=0,0,90'";
     if (eql(u8, name, "--pixel-columns")) return "a whole number from 4 to 2000";
@@ -801,6 +807,12 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.upright_axis = n;
     } else if (eql(u8, name, "--component")) {
         if (eql(u8, value, "all")) args.all_components = true else o.component = value;
+    } else if (eql(u8, name, "--bend")) {
+        if (o.bends.len == args.bends.len) return false;
+        const one = parseBend(value, args.bend_points[args.bend_points_count..]) orelse return false;
+        if (one.path == .points) args.bend_points_count += one.path.points.len;
+        args.bends[o.bends.len] = one;
+        o.bends = args.bends[0 .. o.bends.len + 1];
     } else if (eql(u8, name, "--move") or eql(u8, name, "--turn")) {
         const step = parseStep(value) orelse return false;
         const turning = eql(u8, name, "--turn");
@@ -1031,6 +1043,7 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .color = @tagName(options.draw.color),
         .palette = @tagName(options.draw.palette),
         .superpose = options.superpose,
+        .bends = options.bends,
         .turns = options.turns,
         .moves = options.moves,
         .ligands = @tagName(options.draw.ligands),
@@ -1146,6 +1159,19 @@ pub fn settle(args: *Args) bool {
     args.chain_style_count += 1;
     args.options.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
     return true;
+}
+
+/// `ring`, or `#2=ring` for another structure than the first.
+pub fn parseBend(value: []const u8, points: []zdepict.vec.Vec3) ?zdepict.bend.Bend {
+    var how = std.mem.trim(u8, value, " ");
+    var model: u32 = 1;
+    if (how.len > 0 and how[0] == '#') {
+        const equals = std.mem.indexOfScalar(u8, how, '=') orelse return null;
+        model = std.fmt.parseInt(u32, std.mem.trim(u8, how[1..equals], " "), 10) catch return null;
+        if (model < 1 or model > zdepict.models.max_models) return null;
+        how = std.mem.trim(u8, how[equals + 1 ..], " ");
+    }
+    return .{ .model = model, .path = zdepict.bend.parse(how, points) orelse return null, .text = how };
 }
 
 /// The most `--move` and `--turn` options there can be, of each.

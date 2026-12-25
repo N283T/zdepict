@@ -117,6 +117,10 @@ pub const Chain = struct {
     /// Ordinal of `label_asym_id` among all asym ids, hetero ones included.
     ordinal: u32,
     residues: []Residue,
+    /// Laid along a curve (`bend.zig`), and whether its last residue is
+    /// joined to its first by that.
+    bent: bool = false,
+    closed: bool = false,
 
     pub fn id(self: Chain, which: ChainIds) []const u8 {
         return if (which == .auth and self.auth.len > 0) self.auth else self.asym;
@@ -356,6 +360,10 @@ pub const Structure = struct {
     /// The helix the copies of the assembly, or the chains, lie on, where
     /// they do. Set by whoever chooses the view.
     lattice: ?filament.Lattice = null,
+    /// Laid along a curve (`bend.zig`), or the first of the structures made
+    /// into it was. The automatic view then looks down z, so that the curve is
+    /// seen as it was given.
+    bent: bool = false,
     /// Of an assembly: the rotations of the operators that made its
     /// copies of one set of chains: those of all the
     /// `pdbx_struct_assembly_gen` rows that list the same chains, of the

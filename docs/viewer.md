@@ -452,6 +452,10 @@ remove 2
   it each structure is where its file has it.
 - `turn` and `move` are [`--turn` and `--move`](cli.md#several-structures);
   each adds to what was asked before, and `move #2 off` takes them back.
+- `bend ring`, `bend 180` and `bend 0,0 50,20 100,0` are
+  [`--bend`](cli.md#a-helix-along-a-curve), for a duplex, a helix or a
+  filament, one alone too: a drawing, not a determined structure. `bend #2
+  ring` bends the second, and `bend off` makes it straight again.
 - The settings of reading (assembly, waters, secondary structure) apply to
   all of them.
 - Small molecules and trajectories are drawn alone. What cannot be added is

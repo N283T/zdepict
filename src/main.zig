@@ -140,6 +140,14 @@ pub const usage =
     \\                          structure are most alike. -v says how well
     \\                          they fit. For one that is to be measured,
     \\                          align the files beforehand
+    \\      --bend <curve>      Lay a duplex, a helix or a filament along a
+    \\                          curve: 'ring', closed with a whole number of
+    \\                          turns; an arc of this many degrees; or the
+    \\                          curve through two or more points, such as
+    \\                          '0,0 50,20 100,0', scaled to its length and
+    \\                          closed if the last is the first. '#2=ring'
+    \\                          bends the first --with. The bent coordinates
+    \\                          are a drawing, not a determined structure
     \\      --turn <#n>=<x,y,z> Turn the n-th of the structures drawn together
     \\                          (#1 the input, #2 the first --with) by these
     \\                          degrees about the x, y and z axes of the
@@ -871,6 +879,7 @@ const Others = struct {
 
     /// How `--align` laid them over the input `name`.
     fn report(self: Others, io: std.Io, name: []const u8, loaded: *const zdepict.Loaded, ids: zdepict.structure.ChainIds, verbose: bool) void {
+        for (loaded.bends, 0..) |bent, i| if (bent) |one| tellBend(io, if (i == 0) name else self.shown[i - 1], one);
         for (loaded.fits, self.shown, 1..) |fit, other, model| {
             const one = fit orelse {
                 leftApart(io, name, other);
@@ -1174,8 +1183,12 @@ fn writeRelief(io: std.Io, gpa: std.mem.Allocator, dir: std.Io.Dir, path: []cons
     }
 }
 
-/// Why a `--turn` or `--move` has no structure to place, or `null`.
+/// Why a `--bend`, `--turn` or `--move` has no structure to place, or `null`.
 fn stepsRefusal(arena: std.mem.Allocator, args: *const Args) !?[]const u8 {
+    if (args.options.bends.len > 0 and (args.trajectory != null or args.models)) return "--bend cannot be combined with --trajectory or --models";
+    for (args.options.bends) |one| {
+        if (one.model > args.with_count + 1) return try std.fmt.allocPrint(arena, "--bend names #{d}, and there {s} {d} structure{s}", .{ one.model, if (args.with_count == 0) "is" else "are", args.with_count + 1, if (args.with_count == 0) "" else "s" });
+    }
     for ([_][]const zdepict.models.Step{ args.options.turns, args.options.moves }, [_][]const u8{ "--turn", "--move" }) |steps, option| {
         for (steps) |one| {
             if (args.with_count == 0) return try std.fmt.allocPrint(arena, "{s} places one of several structures: give the others by --with", .{option});
@@ -1428,9 +1441,35 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
 
 /// Why an input could not be read or drawn, in words where the error's
 /// name does not say it.
+/// Says how `--bend` laid a structure along a curve, and that what is drawn
+/// is no longer what was determined.
+fn tellBend(io: std.Io, name: []const u8, one: zdepict.bend.Report) void {
+    var buffer: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    writeBend(&w, one) catch {};
+    fail(io, "{s}: {s}", .{ name, w.buffered() });
+    if (one.radius < one.own_radius)
+        fail(io, "{s}: warning: the curve bends with a radius of {d:.0} A, less than the {d:.0} A the structure reaches from its axis: its inside runs through itself", .{ name, one.radius, one.own_radius });
+}
+
+fn writeBend(w: *std.Io.Writer, one: zdepict.bend.Report) std.Io.Writer.Error!void {
+    try w.print("bent along a {s}curve of {d:.0} A", .{ if (one.closed) "closed " else "", one.length });
+    if (std.math.isFinite(one.radius)) try w.print(" with a radius of {d:.0} A{s}", .{ one.radius, if (one.closed) "" else " at the least" });
+    if (one.closed) try w.print(", each {s} wound by {d:.2} degrees more to make {d:.0} whole turns", .{ if (one.subunits) "subunit" else "residue", one.wound, one.turns });
+    try w.writeAll(". The bent coordinates are a drawing, not a determined structure");
+}
+
+test "a bend is told, and that it is a drawing" {
+    var buffer: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    try writeBend(&w, .{ .closed = true, .length = 353.6, .radius = 56.3, .own_radius = 11, .levels = 104, .subunits = false, .wound = -1.385, .turns = 10 });
+    try std.testing.expectEqualStrings("bent along a closed curve of 354 A with a radius of 56 A, each residue wound by -1.39 degrees more to make 10 whole turns. The bent coordinates are a drawing, not a determined structure", w.buffered());
+}
+
 fn reason(err: anyerror) []const u8 {
     return switch (err) {
         error.SmallMolecule => "it is a small molecule: several files drawn together are structures",
+        error.NoHelix => "--bend lays a helix along a curve, and it is none: neither one duplex or helix, nor subunits that lie on one (--assembly may build a filament of them)",
         error.NoSymmetryAxis => "no symmetry axis of the order --along or --upright-axis asks for: no two operators of the assembly, nor two chains of one entity, differ by that turn",
         else => @errorName(err),
     };
@@ -2259,6 +2298,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
             error.OneModel => fail(io, "{s} has one model only", .{inputs[0]}),
             error.FileNotFound => fail(io, "cannot make the movie: FileNotFound (the input, the trajectory, or ffmpeg for mp4, webm and spin)", .{}),
             error.Reported => {},
+            error.NoHelix => fail(io, "cannot draw {s}: {s}", .{ inputs[0], reason(err) }),
             error.NoSymmetryAxis => if (input_source.text(gpa, io, inputs[0])) |text| {
                 defer gpa.free(text);
                 noAxis(io, gpa, inputs[0], &.{text}, args.options);
@@ -2271,6 +2311,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
         if (report_.apart.isSet(i)) Others.leftApart(io, stem(inputs[0]), other);
     }
     warnNothing(io, stem(inputs[0]), report_.empty, args.options);
+    for (report_.bends, 0..) |bent, i| if (bent) |one| tellBend(io, if (i == 0) stem(inputs[0]) else others.shown[i - 1], one);
     if (args.verbose) fail(io, "{s}: {d} frames, {d} bytes", .{ stem(inputs[0]), report_.frames, report_.bytes });
     return Exit.success;
 }
@@ -2749,6 +2790,7 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--strand-colors", "0:#fff", "invalid value for --strand-colors: 0:#fff; it takes colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'" },
         .{ "--strand-colors", "5:#fff,red", "invalid value for --strand-colors: 5:#fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--move", "2=1,2,3", "invalid value for --move: 2=1,2,3; it takes the number of a structure and Angstroms along x, y and z, such as '#2=40,0,0'" },
+        .{ "--bend", "round", "invalid value for --bend: round; it takes ring, an angle of up to 360 degrees, or two or more points such as '0,0 50,20 100,0'; with '#2=' before it, for the second structure" },
         .{ "--turn", "#2=90", "invalid value for --turn: #2=90; it takes the number of a structure and degrees about x, y and z, such as '#2=0,0,90'" },
         .{ "--pixel-columns", "3", "invalid value for --pixel-columns: 3; it takes a whole number from 4 to 2000" },
         .{ "--pixel-colors", "#fff,red", "invalid value for --pixel-colors: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },

@@ -79,6 +79,8 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
                 .entity = entity_at + chain.entity,
                 .ordinal = ordinal,
                 .residues = try arena.dupe(structure.Residue, chain.residues),
+                .bent = chain.bent,
+                .closed = chain.closed,
             };
             chain_at += 1;
             entities = @max(entities, chain.entity + 1);
@@ -136,6 +138,7 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
     out.told_bonds = told_bonds.items;
     if (list.len > 0) {
         out.id = parts[0].id;
+        out.bent = list[0].bent;
         out.title = parts[0].title;
         out.assemblies = try arena.alloc(structure.Assembly, list[0].assemblies.len);
         for (out.assemblies, list[0].assemblies) |*to, one| to.* = .{ .id = try arena.dupe(u8, one.id), .copies = one.copies };

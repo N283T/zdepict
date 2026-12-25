@@ -996,6 +996,10 @@ const handle = async event => {
     new Float32Array(wasm.memory.buffer, wasm.zs_slots(), wasm.zs_slot_count())[slot.waters_within] = m.watersWithin || 0;
     read[slot.superpose] = m.superpose ? 1 : 0;
     wasm.zs_steps_clear();
+    for (const one of m.bends || []) {
+      const how = pass(new TextEncoder().encode(one.text));
+      if (how[0]) { wasm.zs_bend(one.model, how[0], how[1]); wasm.zs_free(how[0], how[1]); }
+    }
     for (const [turning, list] of [[1, m.turns || []], [0, m.moves || []]]) for (const one of list) wasm.zs_step(turning, one.model, ...one.by);
     wasm.zs_with_clear();
     for (const [index, bytes] of (m.more || []).entries()) {
@@ -1014,6 +1018,7 @@ const handle = async event => {
     // The structure is up, in the usual view, when it has no such axis.
     const axis = message().includes("NoSymmetryAxis") ? m.along : 0;
     const uprightMissing = message().includes("NoUprightAxis") ? m.uprightAxis : 0;
+    const noHelix = message().includes("NoHelix");
     const coordsFallback = (/CoordsFallback:(\w+)/.exec(message()) || [])[1] || "";
     let frames = 0, note = "";
     shown = -1;
@@ -1023,12 +1028,12 @@ const handle = async event => {
       if (packed[0]) wasm.zs_free(packed[0], packed[1]);
       // The structure stays up when its trajectory cannot be read.
       if (frames) shown = 0; else note = message() || "OutOfMemory";
-    } else if (!m.assembly && !m.component) {
+    } else if (!m.assembly && !m.component && !(m.bends || []).length) {
       // An NMR ensemble plays as a trajectory of its first model.
       frames = wasm.zs_models();
       if (frames) shown = 0;
     }
-    postMessage({ kind: "loaded", ok: true, frames, note, axis, uprightMissing, coordsFallback, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())),
+    postMessage({ kind: "loaded", ok: true, frames, note, axis, uprightMissing, coordsFallback, noHelix, info: JSON.parse(text(wasm.zs_info(), wasm.zs_info_len())),
       models: (size => JSON.parse(text(wasm.zs_report(), size)))(wasm.zs_models_json()) });
   } else if (m.kind === "args") {
     // A link's options, read by the command line's own parser.
@@ -2378,6 +2383,7 @@ function commandLine() {
   const assembly = document.getElementById("assembly").value.trim();
   if (assembly) add("--assembly", assembly);
   if (more.length && document.getElementById("superpose").checked) add("--align");
+  for (const one of bends) add("--bend", one.model > 1 ? `#${one.model}=${one.text}` : one.text);
   if (more.length) for (const [option, list] of [["--turn", turns], ["--move", moves]]) for (const one of list) add(option, `#${one.model}=${one.by.map(short).join()}`);
   if (document.getElementById("upright").checked) add("--upright");
   if (mirrored()) add("--mirror");
@@ -2601,6 +2607,8 @@ const HELP = `fetch <id>                   an entry of the PDB: fetch 4hhb, fetc
 add <id> · remove <n>        another structure together with it: add 1hho · out again
 align · align off            each laid over the first, by its most similar chain
 turn #2 0,0,90 · move #2 40,0,0 · move #2 off   one of them turned, moved
+bend ring · bend 180 · bend 0,0 50,20 100,0 · bend off   a helix or duplex laid
+                             along a curve, as a drawing; bend #2 ring, another
 hide #<n> · show #<n>        one of them; #2/A selects chain A of the second,
                              chaincolor *#2 red · chainstyle A#2 surface
 list                         what the file holds: chains, ligands, assemblies
@@ -2781,7 +2789,24 @@ async function placeModel(rest, verb, turning) {
   await idle();
   say(back ? `#${number} is no longer ${turning ? "turned" : "moved"}.` : `#${number} ${turning ? "turned about its middle by" : "moved by"} ${by.join(", ")}${turning ? " degrees" : " Å"}`);
 }
+// bend: a duplex, a helix or a filament along a curve, or straight again.
+async function bendModel(rest, verb) {
+  if (loading) await idle();
+  const [, given, how] = /^(?:#(\d+)[\s=]+)?(.*)$/.exec(rest.trim()), form = `${verb} ring`;
+  const number = given ? modelOf("#" + given, verb, `${verb} #2 ring`) : 1;
+  if (number == null) return;
+  if (frameBytes) return say("A trajectory is drawn as it is, not bent.", true);
+  if (!/^(off|ring|[\d.]+|[-+\d.,;e\s]+,[-+\d.,;e\s]+)$/i.test(how)) return say(`${verb} takes ring, an angle of up to 360 degrees, points or off: ${form}, ${verb} 180, ${verb} 0,0 50,20 100,0`, true);
+  const before = bends, text = how.toLowerCase();
+  bends = bends.filter(one => one.model !== number);
+  if (text !== "off") bends.push({ model: number, text });
+  load();
+  await idle();
+  if (unbendable) { bends = before; load(); await idle(); return say("It is no helix to lay along a curve: neither one duplex or helix, nor subunits that lie on one.", true); }
+  say(text === "off" ? "Straight, as it was." : "Bent along the curve. The bent coordinates are a drawing, not a determined structure.");
+}
 const VIEW_COMMANDS = {
+  async bend(rest, verb) { return bendModel(rest, verb); },
   async add(rest, verb) {
     if (!rest) return say(`${verb} takes an ID: ${verb} 1hho draws that entry together with what is open`, true);
     say("");
@@ -3278,6 +3303,7 @@ const TYPED = [
   ["add", "<id>", "Draws another structure together with what is open: add 1hho", "several models compare overlay"],
   ["align", "", "Lays the structures drawn together over the first: align", "superpose superimpose matchmaker mm fit overlay rmsd"],
   ["move", "#<n> <x>,<y>,<z>", "Moves one of the structures drawn together by Angstroms, turn #2 turns it: move #2 40,0,0", "place shift translate scene position"],
+  ["bend", "<curve>", "Lays a duplex, a helix or a filament along a curve, or back: bend ring, bend 180, bend 0,0 50,20 100,0, bend off", "ring circle arc curve path minicircle plasmid"],
   ["remove", "<n>", "Takes one of the structures drawn together out: remove 2", "close model delete"],
   ["hide", "#<n>", "Hides one of the structures drawn together: hide #2, show #2", "model toggle"],
   ["link", "", "Copies a link to this view", "share url address"],
@@ -4062,7 +4088,7 @@ function load() {
   loading = true;
   setStatus(`reading ${fileName}…`);
   worker.postMessage({
-    kind: "load", bytes: fileBytes, more: more.map(one => one.bytes), superpose: document.getElementById("superpose").checked, turns: more.length ? turns : [], moves: more.length ? moves : [], frames: frameBytes,
+    kind: "load", bytes: fileBytes, more: more.map(one => one.bytes), superpose: document.getElementById("superpose").checked, bends, turns: more.length ? turns : [], moves: more.length ? moves : [], frames: frameBytes,
     chainIds: document.getElementById("chain_ids").selectedIndex,
     // A trajectory moves the deposited atoms, not an assembly's copies.
     assembly: frameBytes ? "" : document.getElementById("assembly").value.trim(), component,
@@ -4274,6 +4300,9 @@ let more = [], models = [];
 // How each of them is turned about its middle, by degrees, and then moved,
 // by Angstroms: `{ model, by: [x, y, z] }`, the first structure being 1.
 let turns = [], moves = [];
+// Which are laid along curves: `{ model, text }`, as `--bend` has it; and
+// whether the last one read was no helix to be.
+let bends = [], unbendable = false;
 // Adding one is tried: where it cannot be read it is taken out again.
 let trial = 0;
 // The colouring was set by what was fetched, not by hand.
@@ -4302,6 +4331,7 @@ function take(one, how = {}) {
     more = [];
     turns = [];
     moves = [];
+    bends = [];
     trial = 0;
     colouredByFetch = false;
     // Another file has other chains.
@@ -4342,6 +4372,7 @@ function removeModel(number) {
   const kept = list => list.filter(one => one.model !== number).map(one => ({ ...one, model: one.model > number ? one.model - 1 : one.model }));
   turns = kept(turns);
   moves = kept(moves);
+  bends = kept(bends);
   renameChains(id => {
     const at = id.indexOf("#");
     if (at < 0) return id;
@@ -5175,6 +5206,7 @@ function answered(m) {
       return;
     }
     trial = 0;
+    unbendable = !!m.noHelix;
     models = m.ok ? m.models : [];
     chains = [];
     chainsFor = "";
@@ -5192,6 +5224,8 @@ function answered(m) {
       notice = `cannot play ${frameName || "the trajectory"}: ${explain(m.note)}`;
     } else if (m.axis) {
       notice = `${fileName} has no ${m.axis}-fold axis: shown in the usual view`;
+    } else if (m.noHelix) {
+      notice = `${fileName} is no helix to lay along a curve: it is drawn as it is`;
     } else if (m.coordsFallback) {
       notice = `${fileName} has no ${m.coordsFallback === "model" ? "ideal" : "model"} coordinates for every atom: drawn from its ${m.coordsFallback} ones`;
     } else if (m.uprightMissing) {
@@ -5509,7 +5543,8 @@ function wire() {
       if (box.checked !== wanted) read = true;
       box.checked = wanted;
     }
-    for (const [now, given] of [[turns, startWith.turns || []], [moves, startWith.moves || []]]) if (JSON.stringify(now) !== JSON.stringify(given)) read = true;
+    for (const [now, given] of [[bends, startWith.bends || []], [turns, startWith.turns || []], [moves, startWith.moves || []]]) if (JSON.stringify(now) !== JSON.stringify(given)) read = true;
+    bends = (startWith.bends || []).map(one => ({ ...one }));
     turns = (startWith.turns || []).map(one => ({ ...one }));
     moves = (startWith.moves || []).map(one => ({ ...one }));
     for (const [id, given] of [["watersWithin", startWith.waters_within], ["along", startWith.along], ["altloc", startWith.altloc],

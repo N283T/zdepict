@@ -138,6 +138,14 @@ What to draw:
                           structure are most alike. -v says how well
                           they fit. For one that is to be measured,
                           align the files beforehand
+      --bend <curve>      Lay a duplex, a helix or a filament along a
+                          curve: 'ring', closed with a whole number of
+                          turns; an arc of this many degrees; or the
+                          curve through two or more points, such as
+                          '0,0 50,20 100,0', scaled to its length and
+                          closed if the last is the first. '#2=ring'
+                          bends the first --with. The bent coordinates
+                          are a drawing, not a determined structure
       --turn <#n>=<x,y,z> Turn the n-th of the structures drawn together
                           (#1 the input, #2 the first --with) by these
                           degrees about the x, y and z axes of the
@@ -916,6 +924,58 @@ waters	89	9 more only at another altloc
 
 </details>
 
+## A helix along a curve
+
+A duplex, a single helix or a filament of subunits is laid along a curve
+with `--bend`:
+
+```sh
+zdepict --bend ring -o minicircle.png "dna:$(printf 'GATTACA%.0s' {1..15})"
+zdepict --bend 180 -o half.png "dna:$(printf 'GATTACA%.0s' {1..6})"
+zdepict --bend '0,0 20,10 40,0 60,-10 80,0' -o wave.png "dna:$(printf 'GATTACA%.0s' {1..15})"
+zdepict --assembly 1 --bend 90 -o filament.png 1pfi.cif.gz
+```
+
+**The bent coordinates are a drawing, not a determined structure**, and
+every run says so on standard error. No energy, contact or measured
+curvature is looked at; do not measure from such a picture.
+
+<details><summary>More on --bend</summary>
+
+- `ring` closes it into a circle, and an angle of up to 360 degrees makes an
+  arc. A list of points, `x,y` or `x,y,z` parted by blanks or semicolons, is
+  gone through smoothly, and closed where the last point is the first. Only
+  the shape of the points counts: the curve is scaled to the length of the
+  structure, which is neither stretched nor made longer. A file of points
+  goes in as `--bend "$(cat points.txt)"`.
+- A closed curve joins the last residue to the first, so the helix is wound
+  a little tighter or looser, evenly, to make a whole number of turns: the
+  message says by how much. The 105 pairs above make ten turns, wound by
+  1.71 degrees less a pair. With a multiple of ten pairs of `dna:` nothing is
+  wound in a plane.
+- Every residue and every ligand is moved whole. Between residues the inside
+  of the curve is closer than it was and the outside farther, the more so the
+  sharper the curve; where the radius is less than the structure reaches from
+  its axis, its inside runs through itself, with a warning.
+- The axis is that of the helix the subunits lie on, the copies of an
+  assembly or the chains of one entity (`-v` tells of it), or else that of the
+  longest chain, where that is one helix from end to end. Anything else, such
+  as a globular protein, is an error. A filament is as long as its entry or
+  assembly has it: no subunits are added, and a ring of a few of them is too
+  tight.
+- The curve lies in the plane of the coordinates' x and y axes, about the
+  middle of the structure, and the automatic view looks at it straight on. An
+  arc has its ends down.
+- Helices and strands are those of the straight structure. In a bent chain
+  helices are ribbons even with `--helix cylinder`, as they have no straight
+  axis.
+- Of [several structures](#several-structures) `#2=` before the curve bends
+  the first `--with`, and so on; bending comes before `--align`, `--turn` and
+  `--move`.
+- It does not go with a trajectory, `--models` or a small molecule.
+
+</details>
+
 ## Several structures
 
 ```bash
@@ -965,8 +1025,8 @@ zdepict --style surface 4hhb.cif.gz --with 4hhb.cif.gz --with 1ubq.cif.gz \
   the files, not of the picture. A structure is turned about its own
   middle (the mean of its atoms, waters aside), so it stays where it is;
   all its turns are made in the order given, then its moves add up. They
-  come after `--align`. Structures are placed as they are: neither scaled
-  nor bent, and nothing keeps two from running into each other. The parts
+  come after `--align`. Structures are placed as they are, not scaled
+  ([`--bend`](#a-helix-along-a-curve) bends one), and nothing keeps two from running into each other. The parts
   shade and hide one another as one structure does.
 - The automatic view is chosen anew for the scene. To move a part without
   the view following, fix it with `--camera`.

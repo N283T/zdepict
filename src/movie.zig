@@ -148,6 +148,16 @@ pub const Report = struct {
     apart: std.StaticBitSet(zdepict.models.max_models) = .empty,
     /// Nothing is drawn in any frame.
     empty: bool = false,
+    /// How the structures were bent, as `Loaded.bends`.
+    bends: [zdepict.models.max_models]?zdepict.bend.Report = @splat(null),
+
+    /// What there is to tell of how `loaded` was put together.
+    fn tell(self: *Report, loaded: *const zdepict.Loaded) void {
+        for (loaded.fits, 0..) |fit, i| {
+            if (fit == null) self.apart.set(i);
+        }
+        @memcpy(self.bends[0..loaded.bends.len], loaded.bends);
+    }
 };
 
 const Trajectory = union(enum) {
@@ -960,9 +970,7 @@ fn writeShapedSpin(io: std.Io, gpa: Allocator, request: *const Request, loaded: 
     );
     try dir.writeFile(io, .{ .sub_path = try std.fmt.bufPrint(&buffer, "{s}.html", .{request.name}), .data = page.written() });
     var report: Report = .{ .frames = 1, .bytes = bytes.len, .empty = empty };
-    for (loaded.fits, 0..) |fit, i| {
-        if (fit == null) report.apart.set(i);
-    }
+    report.tell(loaded);
     return report;
 }
 
@@ -1052,9 +1060,7 @@ pub fn run(io: std.Io, gpa: Allocator, request: *const Request) !Report {
         }
         try sink.finish();
         var report: Report = .{ .frames = sink.frames, .bytes = sink.bytes, .empty = sink.empty };
-        for (loaded.fits, 0..) |fit, i| {
-            if (fit == null) report.apart.set(i);
-        }
+        report.tell(&loaded);
         return report;
     }
 

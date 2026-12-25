@@ -13,6 +13,7 @@ pub const bcif = @import("bcif.zig");
 pub const bonds = @import("bonds.zig");
 pub const fit = @import("fit.zig");
 pub const dna = @import("dna.zig");
+pub const bend = @import("bend.zig");
 pub const Relief = @import("relief.zig").Relief;
 pub const gif = @import("gif.zig");
 pub const cif = @import("cif.zig");
@@ -99,6 +100,10 @@ pub const Options = struct {
     /// Of several structures (`loadSeveral`): lay each over the first
     /// (`alignment.onto`). Else they are drawn where their files have them.
     superpose: bool = false,
+    /// Laid along curves: the input, or one of several structures
+    /// (`bend.apply`), before anything else is done with it. Of two for one
+    /// structure the last counts.
+    bends: []const bend.Bend = &.{},
     /// Of several structures: each turned about its own middle, by degrees
     /// about the axes of the coordinates (x, then y, then z), in the order
     /// given, and then moved, by Angstroms along them; after `superpose`.
@@ -958,6 +963,8 @@ fn wherePlace(w: *std.Io.Writer, model: *const structure.Structure, options: Opt
 
 pub const LoadError = structure.ReadError || compound.ReadError || error{
     NoSymmetryAxis,
+    /// `bends` names a structure that is neither a filament nor one helix.
+    NoHelix,
     /// `loadSeveral` was given a small molecule: it takes structures.
     SmallMolecule,
     /// More than `models.max_models`.
@@ -988,6 +995,8 @@ pub const Loaded = struct {
     /// was, the second's first, or `null` where nothing in it is like the
     /// first and it was left where it was. The entry's arena has them.
     fits: []const ?alignment.Fit = &.{},
+    /// How the structures were bent, by model; `null` for one that was not.
+    bends: []const ?bend.Report = &.{},
 
     /// This as `camera` sees it, for drawing it with `Options.camera` set to
     /// that without reading it again. What it holds is this one's, which
@@ -1084,6 +1093,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         if (isDrawing(points.items)) view.rotation = vec.identity;
         if (options.upright) view = orient.stand(gpa, view, points.items, options.stand);
         if (options.camera) |camera| view = .{ .center = camera.center, .rotation = camera.rotation };
+        if (options.bends.len > 0) return error.NoHelix;
         return .{ .subject = .{ .compound = c }, .view = view, .radius = radiusOf(view, points.items, 2.0) };
     }
 
@@ -1105,18 +1115,55 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
         by_residue = try alternatesByResidue(gpa, &frame.?, options.altloc_where, options);
         reading.altloc_by_residue = &by_residue;
     }
-    var loaded = try adopt(gpa, try readEntry(gpa, source, reading, options), options, null);
+    var entry = try readEntry(gpa, source, reading, options);
+    var bent: ?Bent = null;
+    {
+        errdefer entry.deinit();
+        bent = try bendOne(gpa, &entry, options, 1);
+        if (frame) |*one| _ = try bendOne(gpa, one, options, 1);
+    }
+    var as_bent = options;
+    if (bent != null) as_bent.ss = .file;
+    var loaded = try adopt(gpa, entry, as_bent, null);
     errdefer loaded.deinit();
+    if (bent) |one| {
+        loaded.assigned_ss = one.ss.assigned;
+        loaded.strands_missing = one.ss.strands_missing;
+        loaded.bends = try loaded.subject.entry.arena.allocator().dupe(?bend.Report, &.{one.report});
+    }
     if (alternates) {
         loaded.frame = frame;
         frame = null;
         const shape = try shapeOf(gpa, loaded.framing(), null);
         defer gpa.free(shape);
-        loaded.view = orient.principalView(shape);
+        loaded.view = automaticView(loaded.framing(), shape);
         loaded.radius = radiusOf(loaded.view, shape, 4.0);
     }
     try settleView(gpa, &loaded, options);
     return loaded;
+}
+
+const Bent = struct { ss: SsFound, report: bend.Report };
+
+/// Bends structure `number`, from 1, where the options ask for it; its
+/// helices and strands are settled first, as they are when it is straight.
+fn bendOne(gpa: std.mem.Allocator, model: *structure.Structure, options: Options, number: usize) LoadError!?Bent {
+    var path: ?bend.Path = null;
+    for (options.bends) |one| {
+        if (one.model == number) path = one.path;
+    }
+    const chosen = path orelse return null;
+    const found = try settleSs(gpa, model, options.ss);
+    model.lattice = try filament.of(gpa, model.arena.allocator(), model);
+    const report = try bend.apply(gpa, model, chosen, models.middle(model)) orelse return error.NoHelix;
+    return .{ .ss = found, .report = report };
+}
+
+/// The view of a structure that nothing says how to look at: what is widest
+/// across, or down z at one that was laid along a curve.
+fn automaticView(model: *const structure.Structure, points: []const vec.Vec3) orient.View {
+    const view = orient.principalView(points);
+    return if (model.bent) .{ .center = view.center, .rotation = vec.identity } else view;
 }
 
 /// Reads several structures and makes one picture's worth of them
@@ -1140,6 +1187,8 @@ pub fn loadSeveral(gpa: std.mem.Allocator, sources: []const []const u8, options:
     try read_ones.ensureTotalCapacity(gpa, sources.len);
     var fits: std.ArrayList(?alignment.Fit) = .empty;
     defer fits.deinit(gpa);
+    var bends: std.ArrayList(?bend.Report) = .empty;
+    defer bends.deinit(gpa);
     var assigned = false;
     var strands_missing = false;
     for (sources, 0..) |source, i| {
@@ -1157,7 +1206,9 @@ pub fn loadSeveral(gpa: std.mem.Allocator, sources: []const []const u8, options:
         }
         read_ones.appendAssumeCapacity(try readEntry(gpa, source, reading, options));
         const model = &read_ones.items[read_ones.items.len - 1];
-        const found = try settleSs(gpa, model, options.ss);
+        const bent = try bendOne(gpa, model, options, i + 1);
+        const found = if (bent) |one| one.ss else try settleSs(gpa, model, options.ss);
+        try bends.append(gpa, if (bent) |one| one.report else null);
         assigned = assigned or found.assigned;
         strands_missing = strands_missing or found.strands_missing;
         if (options.superpose and read_ones.items.len > 1) {
@@ -1185,6 +1236,7 @@ pub fn loadSeveral(gpa: std.mem.Allocator, sources: []const []const u8, options:
     loaded.assigned_ss = assigned;
     loaded.strands_missing = strands_missing;
     loaded.fits = try loaded.subject.entry.arena.allocator().dupe(?alignment.Fit, fits.items);
+    loaded.bends = try loaded.subject.entry.arena.allocator().dupe(?bend.Report, bends.items);
     try settleView(gpa, &loaded, options);
     return loaded;
 }
@@ -1411,10 +1463,11 @@ pub fn adopt(gpa: std.mem.Allocator, given: structure.Structure, options: Option
         }
     }
     const found = try settleSs(gpa, &model, options.ss);
-    model.lattice = try filament.of(gpa, model.arena.allocator(), &model);
+    // One that was bent has kept the helix it lay on.
+    if (!model.bent) model.lattice = try filament.of(gpa, model.arena.allocator(), &model);
     const points = try shapeOf(gpa, &model, null);
     defer gpa.free(points);
-    const automatic = orient.principalView(points);
+    const automatic = automaticView(&model, points);
     const radius = radiusOf(automatic, points, 4.0);
     const view: orient.View = if (options.camera) |camera| .{ .center = camera.center, .rotation = camera.rotation } else automatic;
     try model.rankRound(turned(view, turnOf(options)));
@@ -4824,6 +4877,36 @@ test "the camera a picture says it has draws it again, and a list of them as one
         _ = try write(gpa, &seen, &other.writer, there);
         try std.testing.expectEqualSlices(u8, out.written(), other.written());
     }
+}
+
+test "a structure is bent before it is drawn, and keeps its strands" {
+    const gpa = std.testing.allocator;
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    try dna.write(&text.writer, "GATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACAGATTACA");
+    const source = text.written();
+    var ring = try load(gpa, source, .{ .bends = &.{.{ .path = .ring }} });
+    defer ring.deinit();
+    try std.testing.expect(ring.bends[0].?.closed);
+    try std.testing.expectEqual(vec.identity, ring.view.rotation);
+    try std.testing.expect(ring.subject.entry.chains[0].closed);
+    // Every bond along the strands is there, the closing one too.
+    const straight_bonds = straight: {
+        var plain = try load(gpa, source, .{});
+        defer plain.deinit();
+        const all = try bonds.polymer(gpa, &plain.subject.entry);
+        defer gpa.free(all);
+        break :straight all.len;
+    };
+    const found = try bonds.polymer(gpa, &ring.subject.entry);
+    defer gpa.free(found);
+    try std.testing.expectEqual(straight_bonds + 2, found.len);
+    var at: usize = 0;
+    var both = try loadSeveral(gpa, &.{ source, source }, .{ .bends = &.{.{ .model = 2, .path = .{ .arc = 90 } }} }, &at);
+    defer both.deinit();
+    try std.testing.expect(both.bends[0] == null and both.bends[1] != null);
+    try std.testing.expect(!both.subject.entry.chains[0].bent and both.subject.entry.chains[2].bent);
+    try std.testing.expectError(error.NoHelix, load(gpa, tiny, .{ .bends = &.{.{ .path = .ring }} }));
 }
 
 test "one of several structures is turned about its own middle, then moved" {
