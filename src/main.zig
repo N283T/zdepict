@@ -641,7 +641,9 @@ pub const usage =
     \\      --no-shadow         No drop shadow
     \\      --occlusion <0-3>   Contact shadows: darkens what lies behind its
     \\                          surroundings; 0 for none (default: 1)
-    \\      --fog <0-1>         Depth fade (default: 0.3)
+    \\      --fog <0-1>         Depth fade: how far what lies at the back goes
+    \\                          into the background, or into white where
+    \\                          there is none (default: 0.3)
     \\      --supersample <n>   Antialiasing factor, 1-4 (default: 3)
     \\      --colors <n>        Palette size, 2-256, or 0 for full colour
     \\                          (default: 256; a palette makes a smaller file)

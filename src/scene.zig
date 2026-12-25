@@ -103,6 +103,29 @@ pub const Scene = struct {
     pub fn deinit(self: *Scene, gpa: Allocator) void {
         gpa.free(self.prims);
     }
+
+    /// Depth cue: colours the shapes as they are over `paper`, which the far
+    /// ones fade toward; a scene is built for white. Both the fade and the
+    /// face shade are quantised, so neighbouring faces share a colour and the
+    /// painter can merge them.
+    pub fn fade(self: *Scene, paper: Rgb) void {
+        var z_min = std.math.inf(f32);
+        var z_max = -std.math.inf(f32);
+        for (self.prims) |prim| {
+            z_min = @min(z_min, prim.z);
+            z_max = @max(z_max, prim.z);
+        }
+        const fog_levels = 6;
+        const range = z_max - z_min;
+        for (self.prims) |*prim| {
+            const nearness: f32 = if (range > 1e-3) (prim.z - z_min) / range else 1;
+            const level = @round(nearness * fog_levels) / fog_levels;
+            const fog = fog_strength * (1 - level);
+            const shade = @round(prim.shade * 10) / 10;
+            prim.color = style.mix(style.scaled(prim.base, shade), paper, fog);
+            prim.ink = style.mix(style.ink, paper, fog * ink_fog);
+        }
+    }
 };
 
 /// `auto` draws one sphere per residue above this many residues.
@@ -1372,13 +1395,9 @@ pub fn buildCompound(gpa: Allocator, c: *const compound.Compound, view: orient.V
 /// Resolves colours against the scene's depth range and measures its extent.
 fn finish(scene: *Scene) void {
     if (scene.prims.len == 0) return;
-    var z_min = std.math.inf(f32);
-    var z_max = -std.math.inf(f32);
     var min: [2]f32 = @splat(std.math.inf(f32));
     var max: [2]f32 = @splat(-std.math.inf(f32));
     for (scene.prims) |prim| {
-        z_min = @min(z_min, prim.z);
-        z_max = @max(z_max, prim.z);
         const count: usize = switch (prim.kind) {
             .ribbon, .face => 4,
             .tube, .ink => 2,
@@ -1395,19 +1414,25 @@ fn finish(scene: *Scene) void {
     scene.min = min;
     scene.max = max;
 
-    // Depth cue: far things fade toward the paper. Both the fade and the face
-    // shade are quantised, so neighbouring faces share a colour and the
-    // painter can merge them.
-    const fog_levels = 6;
-    const range = z_max - z_min;
-    for (scene.prims) |*prim| {
-        const nearness: f32 = if (range > 1e-3) (prim.z - z_min) / range else 1;
-        const level = @round(nearness * fog_levels) / fog_levels;
-        const fog = fog_strength * (1 - level);
-        const shade = @round(prim.shade * 10) / 10;
-        prim.color = style.mix(style.scaled(prim.base, shade), .{ 255, 255, 255 }, fog);
-        prim.ink = style.mix(style.ink, .{ 255, 255, 255 }, fog * ink_fog);
-    }
+    scene.fade(.{ 255, 255, 255 });
+}
+
+test "far shapes fade toward the paper they are on" {
+    const grey: Rgb = .{ 100, 100, 100 };
+    var prims = [_]Prim{
+        .{ .kind = .ball, .strip = 0, .index = 0, .z = 0, .base = grey, .size = 1 },
+        .{ .kind = .ball, .strip = 1, .index = 0, .z = 10, .base = grey, .size = 1 },
+    };
+    var scene: Scene = .{ .prims = &prims, .min = .{ 0, 0 }, .max = .{ 0, 0 }, .style = .atoms };
+    finish(&scene);
+    const white = [_]Rgb{ prims[0].color, prims[0].ink, prims[1].color };
+    try std.testing.expect(white[0][0] > 150);
+    scene.fade(.{ 0, 0, 80 });
+    try std.testing.expect(prims[0].color[0] < 60);
+    try std.testing.expectEqual(grey, prims[1].color);
+    // Over white it is as it was built.
+    scene.fade(.{ 255, 255, 255 });
+    try std.testing.expectEqual(white, [_]Rgb{ prims[0].color, prims[0].ink, prims[1].color });
 }
 
 test "a link's side chain ends on the ribbon, not on the trace atom" {

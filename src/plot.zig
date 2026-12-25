@@ -233,7 +233,7 @@ pub const Levels = struct {
     }
 };
 
-/// How far the colour of a level this far `back` fades toward white: the
+/// How far the colour of a level this far `back` fades toward the background: the
 /// depth fade, in the steps of the levels, and stronger, as it is all that
 /// tells one level from the next.
 pub fn levelFade(options: paint.Options, back: f32) f32 {
@@ -805,8 +805,8 @@ pub const Panes = struct {
             for (&c) |*k| {
                 k.* *= std.math.clamp(lit, 0, 1);
                 k.* += (255 - k.*) * std.math.clamp(1.4 * (lit - 1), 0, 0.5);
-                k.* += (255 - k.*) * std.math.clamp(options.fog * back, 0, 1);
             }
+            for (&c, paints.far) |*k, far| k.* += (far - k.*) * std.math.clamp(options.fog * back, 0, 1);
             for (rgb, c) |*byte, k| byte.* = @intFromFloat(std.math.clamp(@round(k), 0, 255));
         }
         var out: Panes = .{ .labels = labels, .colors = colors };
@@ -1143,7 +1143,7 @@ pub const Plan = struct {
     pub fn levelColor(self: *const Plan, albedo: style.Rgb, level: u32) [3]f32 {
         var c = self.paints.base(albedo);
         const fade = levelFade(self.options, self.levels.back(level));
-        for (&c) |*k| k.* += (255 - k.*) * fade;
+        for (&c, self.paints.far) |*k, far| k.* += (far - k.*) * fade;
         return c;
     }
 

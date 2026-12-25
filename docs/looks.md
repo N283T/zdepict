@@ -56,13 +56,17 @@ A look is a preset, and these options adjust it:
 | `--saturation` | Strength of colour; 0 is grey. |
 | `--fill` | How heavily `chalk`, `neon` and `cyber` fill their shapes. |
 | `--levels` | The levels of depth of `contour`, the sheets of `papercut`. |
-| `--fog`, `--occlusion`, `--no-shadow` | The same in every look. |
+| `--fog` | How far what lies at the back fades into the background. |
+| `--occlusion`, `--no-shadow` | The same in every look. |
 
 So `--look toon --contrast 0 --gloss 0 --detail 2` is flat colour with
 many lines, and `--look soft --gloss 2` is shiny.
 
 <details><summary>More on the looks</summary>
 
+- The fog fades into `--background`, so that on a dark one what lies at the
+  back sinks into the dark, and on none into white. `blueprint`, `chalk`,
+  `neon` and `cyber` fade into their own paper without one.
 - `soft`: a palette bands the gradients, hence `--colors 0`. `neon`:
   `--colors 0` gives a smooth glow.
 - `sticker` has bright cel shading and bold ink. Its border follows the
@@ -100,7 +104,7 @@ many lines, and `--look soft --gloss 2` is shiny.
   finds more of them.
 - `contour` has 16 levels of depth and `papercut` 7 sheets; `--levels` sets
   either. The nearest is the plain colour and `--fog` is how far the others
-  pale. In an SVG each sheet of `papercut` is a group, `sheet-1` the
+  fade into the background. In an SVG each sheet of `papercut` is a group, `sheet-1` the
   farthest. `--no-shadow` leaves out the shadows of the sheets too, and
   `--outline 0` the lines of `contour`.
 - `stained`: `--outline` is the width of the lead, and `--contrast` how far

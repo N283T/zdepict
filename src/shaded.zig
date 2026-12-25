@@ -14,7 +14,7 @@
 //! 6. `gloss`: the highlights, in white.
 //! 7. `lines`: the shade of `hatch` and `engraving`.
 //! 8. `ink`: the lines, one path for each colour of ink.
-//! 9. `fog`: the fading with depth, in steps of translucent white or paper.
+//! 9. `fog`: the fading with depth, in steps of the translucent background, or white.
 //! 10. `glow`: the light of the ink of `neon` and `cyber`, under the ink.
 //! 11. `grain`: that of `chalk`, a pattern of specks.
 //!

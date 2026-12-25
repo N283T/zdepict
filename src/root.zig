@@ -222,6 +222,9 @@ pub const Options = struct {
     shadowless: bool = false,
     /// Leave the room of this look around the picture, not of its own.
     room_of: ?style.Look = null,
+    /// What the fog of this layer fades into, where the picture under it has
+    /// a background and the layer itself none.
+    far: ?style.Rgb = null,
     /// Make the picture only as large as what is drawn and its margin:
     /// the width and height are then the most it may be (see `sized`).
     trim: bool = false,
@@ -2033,6 +2036,7 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
     var one = options;
     one.box = boxOf(loaded, options, turned(loaded.view, turnOf(options)), chosen, solid.least_compound);
     one.see_through = null;
+    one.far = if (options.transparent) null else options.background;
     one.draw.style = chosen;
     one.draw.layer_within = options.within;
     one.draw.layer_solid = options.solid;
@@ -2388,6 +2392,7 @@ fn paintingOf(options: Options, look: style.Look, depth: ?[2]f32) paint.Options 
         .shadow = options.shadow and look != .pixel and !options.shadowless,
         .occlusion = std.math.clamp(options.occlusion, 0, 1),
         .fog = options.fog,
+        .far = options.far,
         .ink_tint = std.math.clamp(options.ink_tint, 0, 1),
         .detail = options.detail,
         .contrast = std.math.clamp(options.contrast, 0, 4),
@@ -2771,6 +2776,7 @@ pub fn sceneOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) 
         .entry => |*model| try scene.build(gpa, model, view, options.draw),
         .compound => |*c| try scene.buildCompound(gpa, c, view, options.draw),
     };
+    if (options.background) |paper| drawn.fade(paper);
     if (options.box) |box| {
         drawn.min = box.min;
         drawn.max = box.max;
@@ -2905,6 +2911,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                 .compound => |*c| try scene.buildCompound(gpa, c, view, options.draw),
             };
             defer drawn.deinit(gpa);
+            if (options.background) |paper| drawn.fade(paper);
             if (options.box) |box| {
                 drawn.min = box.min;
                 drawn.max = box.max;
@@ -3275,6 +3282,72 @@ test "the side chains asked for are drawn whatever is made of the ligands" {
             const found = try scene.besides(arena, model, draw, chosen, passes);
             const count = if (found) |all| all.shown.len else 0;
             try std.testing.expectEqual(@as(usize, if (chosen == .cartoon) 6 else 0), count);
+        }
+    }
+}
+
+test "the fog goes into the background, and into white where there is none" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny_head ++
+        \\
+        \\C CA ALA A 1 0.0 0.0 0.0
+        \\C CA ALA A 2 3.0 0.0 -2.3
+        \\C CA ALA A 3 6.0 0.0 -4.6
+        \\C C1 LIG B . 8.0 3.0 -9.0
+        \\C C2 LIG B . 9.0 4.0 -9.0
+        \\
+    , .{ .camera = .{ .center = .{ 4, 1, -4 }, .rotation = vec.identity, .scale = 8 } });
+    defer loaded.deinit();
+    const Written = struct {
+        fn of(g: std.mem.Allocator, l: *const Loaded, options: Options) ![]u8 {
+            var out: std.Io.Writer.Allocating = .init(g);
+            errdefer out.deinit();
+            _ = try write(g, l, &out.writer, options);
+            return out.toOwnedSlice();
+        }
+    };
+    const white: style.Rgb = .{ 255, 255, 255 };
+    const navy: style.Rgb = .{ 0x10, 0x20, 0x50 };
+    // The looks that fade with depth, each layer of glass among them.
+    for (std.enums.values(style.Look)) |look| {
+        for ([_]?f32{ null, 0.4 }) |see_through| {
+            var options: Options = .{ .width = 96, .height = 72, .supersample = 1, .colors = 0, .fog = 1, .see_through = see_through, .ligands_over = see_through != null, .draw = .{ .style = if (see_through != null) .surface else .backbone, .look = look } };
+            for ([_]Format{ .png, .svg }) |format| {
+                options.format = format;
+                // White, over nothing and over white, as it was before the
+                // background had a part in it.
+                if (!paint.isDark(look) and look != .ascii) for ([_]?style.Rgb{ null, white }) |background| {
+                    options.background = background;
+                    options.far = null;
+                    const own = try Written.of(gpa, &loaded, options);
+                    defer gpa.free(own);
+                    options.far = white;
+                    const faded = try Written.of(gpa, &loaded, options);
+                    defer gpa.free(faded);
+                    try std.testing.expectEqualSlices(u8, faded, own);
+                };
+                options.far = null;
+            }
+        }
+    }
+    // Over a colour the farthest thing is lost in it, whatever is over what.
+    for ([_]style.Look{ .toon, .soft, .flat, .sketch, .wagara, .origami, .contour, .papercut }) |look| {
+        for ([_]bool{ false, true }) |glass| {
+            var options: Options = .{ .width = 96, .height = 72, .supersample = 1, .shadow = false, .fog = 1, .outline = 0, .background = navy, .draw = .{ .look = look, .ligands = .spheres } };
+            if (glass) {
+                options.see_through = 0.4;
+                options.ligands_over = true;
+                options.draw.style = .surface;
+            } else options.draw.style = .backbone;
+            var image = try rasterize(gpa, &loaded, options);
+            defer image.deinit(gpa);
+            var palest: u32 = 0;
+            // The ligand is alone in the upper right.
+            for (0..24) |y| for (64..96) |x| {
+                const p = image.rgba[(y * image.width + x) * 4 ..][0..3];
+                palest = @max(palest, @as(u32, p[0]) + p[1] + p[2]);
+            };
+            try std.testing.expect(palest < 330);
         }
     }
 }
