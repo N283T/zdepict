@@ -102,11 +102,30 @@ pub const Look = enum {
     /// Printed cloth: each chain in a pattern of Japanese textiles of its
     /// own (`motif.zig`), told apart without colour too.
     wagara,
+    /// Cast metal: the tones of a ramp from dark to light, by the shade and
+    /// by a studio the smooth form mirrors (`coat.zig`). The colours of the
+    /// structure do not show.
+    metal,
+    /// A clear coat of sugar or enamel: `soft`, with highlights that follow
+    /// the form and not every atom.
+    glaze,
+    /// Lit from within: soft and bright, without ink, whitest where it faces
+    /// the reader, with a halo.
+    lantern,
     /// Characters, as text art: tone from a ramp of characters, edges
     /// drawn with `- _ / | \`, each in the colour of what it covers (see
     /// `ascii.zig`). A PNG sets them in Noto Sans Mono, an SVG as rows of
     /// text that can be copied, and the text format writes them as text.
     ascii,
+
+    /// Whether the look is of pixels alone, with nothing for an SVG to trace
+    /// or for the viewer's painter of the moving view.
+    pub fn onlyPixels(self: Look) bool {
+        return switch (self) {
+            .metal, .glaze, .lantern => true,
+            else => false,
+        };
+    }
 };
 
 pub const ColorBy = enum {

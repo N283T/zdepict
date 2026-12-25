@@ -6,6 +6,7 @@ const style = @import("zdepict").style;
 const annotate = @import("zdepict").annotate;
 const models = @import("zdepict").models;
 const bend = @import("zdepict").bend;
+const coat = @import("zdepict").coat;
 
 pub const Initial = struct {
     /// Name shown for the embedded file.
@@ -177,6 +178,7 @@ pub const Initial = struct {
     pixel_columns: u32 = 0,
     pixel_aspect: f32 = 1,
     pixel_colors: Colors = .{},
+    metal: coat.Metal = .gold,
     /// `--levels`; 0 for the look's own.
     levels: u32 = 0,
     /// 0xRRGGBB: the paper the hatch look prints on.

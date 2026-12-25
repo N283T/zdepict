@@ -65,7 +65,7 @@ pub const Error = Allocator.Error || Writer.Error;
 pub fn draws(look: style.Look) bool {
     return switch (look) {
         .silhouette, .cutout, .ascii => false,
-        else => true,
+        else => !look.onlyPixels(),
     };
 }
 

@@ -365,6 +365,9 @@ LOOKS = (
     "engraving",
     "origami",
     "wagara",
+    "metal",
+    "glaze",
+    "lantern",
     "pixel",
     "ascii",
 )

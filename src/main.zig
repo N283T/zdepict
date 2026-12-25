@@ -601,15 +601,15 @@ pub const usage =
     \\  any size and without steps, that looks as --svg plain does. It has no
     \\  looks, surfaces or labels, and needs no ffmpeg. --format spin-3d writes
     \\  the solid geometry, which the element draws with WebGL as the HTML
-    \\  viewer draws its moving view: shaded, in every look but pixel and
-    \\  ascii, surfaces and glass included.
+    \\  viewer draws its moving view: shaded, in every look but those of
+    \\  pixels alone and ascii, surfaces and glass included.
     \\
     \\PNG, and an SVG that is shaded:
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
     \\                          blueprint, chalk, neon, cyber, sticker,
     \\                          silhouette, cutout, line, contour, papercut,
-    \\                          stained, engraving, origami, wagara, pixel or
-    \\                          ascii (default: auto; toon for cartoons, flat
+    \\                          stained, engraving, origami, wagara, pixel,
+    \\                          metal, glaze, lantern or ascii (default: auto; toon for cartoons, flat
     \\                          otherwise).
     \\                          sticker adds a white border around the whole
     \\                          shape; silhouette is flat shapes; cutout is cut
@@ -622,10 +622,16 @@ pub const usage =
     \\                          form, as on a banknote; origami is folded
     \\                          paper in flat faces; wagara gives each chain a
     \\                          pattern of Japanese textiles, told apart
-    \\                          without colour too. ascii is characters: a
+    \\                          without colour too. metal is cast in --metal;
+    \\                          glaze is soft under a clear coat; lantern is
+    \\                          lit from within, on a dark background: these
+    \\                          are of pixels alone, not in an SVG. ascii is
+    \\                          characters: a
     \\                          ramp of them for tone and - _ / | \ for
     \\                          edges, set in Noto Sans Mono in a PNG and as
     \\                          rows of text in an SVG, on dark paper.
+    \\      --metal <name>      What the metal look is cast in: gold, silver,
+    \\                          copper or bronze (default: gold)
     \\      --ascii-columns <n> Columns of characters of the ascii look
     \\                          (default: one for every 8 pixels of the
     \\                          width; the rows follow from the height)
@@ -1219,6 +1225,15 @@ fn writeRelief(io: std.Io, gpa: std.mem.Allocator, dir: std.Io.Dir, path: []cons
     }
 }
 
+/// Why the look, which is of pixels alone, cannot be drawn in what is asked
+/// for, or `null`. `format` is settled.
+fn pixelsRefusal(args: *const Args, format: @TypeOf(args.options.format)) ?[]const u8 {
+    if (!args.options.draw.look.onlyPixels()) return null;
+    const shapes = "this look is of pixels alone: a PNG, a movie or the viewer, not an SVG (but for --svg plain, which has no looks)";
+    if (args.movie) |kind| return if (kind == .@"spin-svg" or kind == .@"spin-3d") "this look is of pixels alone: for a page, use --format spin" else null;
+    return if (format == .svg and args.options.svg != .plain) shapes else null;
+}
+
 /// What `--lamp` cannot be given with, or `null`. `format` is settled.
 fn lampRefusal(args: *const Args, format: @TypeOf(args.options.format)) ?[]const u8 {
     if (args.options.lamps.len == 0) return null;
@@ -1387,7 +1402,7 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         else if (one.depth or one.normals)
             "--depth and --normals go with one picture, not with a figure"
         else
-            lampRefusal(one, format) orelse try stepsRefusal(arena, one);
+            lampRefusal(one, format) orelse pixelsRefusal(one, format) orelse try stepsRefusal(arena, one);
         if (refused) |text| {
             fail(io, "panel {s}: {s}", .{ name, text });
             return Exit.usage_error;
@@ -2053,7 +2068,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
         fail(io, "{s}", .{text});
         return Exit.usage_error;
     }
-    if (args.show or args.html or args.movie != null or args.trajectory != null or args.models) if (lampRefusal(args, .png)) |text| {
+    if (args.show or args.html or args.movie != null or args.trajectory != null or args.models) if (lampRefusal(args, .png) orelse pixelsRefusal(args, .png)) |text| {
         fail(io, "{s}", .{text});
         return Exit.usage_error;
     };
@@ -2091,7 +2106,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
         return Exit.usage_error;
     }
 
-    if (reliefRefusal(args) orelse lampRefusal(args, args.options.format)) |text| {
+    if (reliefRefusal(args) orelse lampRefusal(args, args.options.format) orelse pixelsRefusal(args, args.options.format)) |text| {
         fail(io, "{s}", .{text});
         return Exit.usage_error;
     }
@@ -2847,6 +2862,7 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--over-style", "surface", "invalid value for --over-style: surface" },
         .{ "--ramp-range", "9,3", "invalid value for --ramp-range: 9,3; it takes a low and a higher number, such as 10,60" },
         .{ "--lighting", "noon", "invalid value for --lighting: noon; it takes usual, dusk, candle or night" },
+        .{ "--metal", "tin", "invalid value for --metal: tin; it takes gold, silver, copper or bronze" },
         .{ "--lamp", ":HEM", "invalid value for --lamp: :HEM; it takes a selection and a colour, such as ':HEM=#ff9a3c'" },
         .{ "--lamp-reach", "0", "invalid value for --lamp-reach: 0; it takes Angstroms, 1 to 500" },
         .{ "--light", "up", "invalid value for --light: up; it takes where the light comes from: x,y,z (right, up, toward the reader), or left or right, top or bottom, front or back, joined as in top-left" },

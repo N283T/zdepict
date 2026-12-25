@@ -29,6 +29,9 @@ zdepict -o 4hhb.png --look comic 4hhb.cif.gz
 | `engraving` | Fine lines that bend over the form and swell in the shade, as on a banknote. |
 | `origami` | Folded paper: flat faces lit one by one, a light line where they fold towards you and a dark one where they fold away. |
 | `wagara` | Printed cloth: each chain in a pattern of Japanese textiles, so that chains are told apart without colour too. |
+| `metal` | Cast in gold, silver, copper or bronze (`--metal`), polished; the colours of the structure do not show. |
+| `glaze` | As `soft`, under a clear coat of sugar or enamel: broad highlights that follow the form. |
+| `lantern` | Lit from within: bright, without ink, with a halo on a dark background. |
 | `ascii` | Characters, as text art: a ramp of them for tone, `- _ / \| \` for edges, on dark paper. |
 
 | ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) | ![cutout](gallery/mix-cartoon-cutout.png) |
@@ -43,6 +46,10 @@ zdepict -o 4hhb.png --look comic 4hhb.cif.gz
 |---|---|---|
 | `--look origami --style surface -o 1ubq.svg` | `--look wagara --style surface` | `--look wagara --style surface --chain-color '*=#5f7d8c'` |
 
+| ![metal](gallery/look-metal.png) | ![glaze](gallery/look-glaze.png) | ![lantern](gallery/look-lantern.png) |
+|---|---|---|
+| `--look metal --style surface` | `--look glaze --style surface` | `--look lantern --style surface` |
+
 A look is a preset, and these options adjust it:
 
 | Option | Adjusts |
@@ -56,6 +63,7 @@ A look is a preset, and these options adjust it:
 | `--light`, `--light-color`, `--shade-color`, `--second-light` | Where the light comes from, and its colours; see [Light](#light). |
 | `--saturation` | Strength of colour; 0 is grey. |
 | `--fill` | How heavily `chalk`, `neon` and `cyber` fill their shapes. |
+| `--metal` | What `metal` is cast in. |
 | `--levels` | The levels of depth of `contour`, the sheets of `papercut`. |
 | `--pixel-columns`, `--pixel-aspect`, `--pixel-colors` | The squares of `pixel`: how many across, their shape, their colours. |
 | `--fog` | How far what lies at the back fades into the background. |
@@ -127,6 +135,15 @@ many lines, and `--look soft --gloss 2` is shiny.
   cloth does, and suit `--style surface` best. They are laid on the picture,
   not on the molecule: in a movie they slide over a body that turns. `--hatch-lines` makes them
   larger or smaller and `--hatch-color` gives them one colour. Ligands have none.
+- `metal`, `glaze` and `lantern` are drawn in pixels: in a PNG, a movie, the
+  viewer and `--format spin`. An SVG and the pages of `spin-svg` and
+  `spin-3d` have nothing to trace them by, and zdepict says so. The viewer
+  moves them as small drafts. Use `--colors 0` for the smoothest tones.
+- `metal` takes its tones from the light and the hollows: `--contrast`,
+  `--gloss` and `--occlusion` set them. It suits cages, rings and pores.
+  To tell chains apart, use another look.
+- `lantern` has `--glow` for the reach of its halo and `--fill` for how white
+  it burns; with `--background none` the halo is translucent light.
 - `hatch`, `engraving`, `line`, `blueprint`, `chalk`, `neon` and `cyber`
   bring their own background. `--background` replaces it and `--background none` leaves
   it out; the glow of `neon` and `cyber` is then translucent light, made
@@ -196,8 +213,8 @@ the `back` reaches only edges, and as a second one draws a lit rim.
 - `--light` acts in every look that is shaded by light: not in `flat`,
   `silhouette`, `cutout`, `line` and `contour`, and in `papercut` on the
   shadows alone. The drop shadow falls away from it.
-- `toon`, `soft`, `sticker`, `sketch`, `flat`, `pixel` and `wagara` take the
-  colours. The other looks are lines, dots or panes, or bring a light of their
+- `toon`, `soft`, `glaze`, `sticker`, `sketch`, `flat`, `pixel` and `wagara`
+  take the colours. The other looks are lines, dots or panes, or bring a light of their
   own: there a second light only lessens the shade.
 - The light multiplies the colours it falls on, so an orange light leaves
   little of a blue chain. Pale colours show it best.

@@ -27,6 +27,7 @@ pub const pixel_look = @import("pixel_look.zig");
 pub const paint = @import("paint.zig");
 pub const light = @import("light.zig");
 pub const lamp = @import("lamp.zig");
+pub const coat = @import("coat.zig");
 pub const gro = @import("gro.zig");
 pub const pdb = @import("pdb.zig");
 pub const png = @import("png.zig");
@@ -304,6 +305,8 @@ pub const Options = struct {
     /// Atoms that shine and light what is around them, in pictures of
     /// pixels and the looks that `paint.takesColor`.
     lamps: []const lamp.Given = &.{},
+    /// See `paint.Options.metal`.
+    metal: coat.Metal = .gold,
     /// How far the light of `lamps` reaches, in Angstroms.
     lamp_reach: f32 = lamp.default_reach,
     /// See `paint.Options.fill`.
@@ -2576,6 +2579,7 @@ fn paintingOf(options: Options, look: style.Look, depth: ?[2]f32) paint.Options 
         .hatch_angles = options.draw.hatch_angles,
         .ink = options.ink,
         .levels = options.levels,
+        .metal = options.metal,
     };
 }
 

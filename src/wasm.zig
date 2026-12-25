@@ -124,6 +124,8 @@ const Slot = enum(usize) {
     /// The levels of contour and the sheets of papercut (`--levels`); 0
     /// for the look's own.
     levels,
+    /// `coat.Metal` of the metal look.
+    metal,
     /// How many strands the helix of `zs_strand_color` is seen as; 0 for as
     /// many as colours.
     strands,
@@ -1243,6 +1245,7 @@ fn options(width: u32, height: u32) zdepict.Options {
         .ink = if (int(.has_outline_color) != 0) rgbOf(int(.outline_color)) else null,
         .dots_pure = int(.dots_pure) != 0,
         .hatch_invert = int(.hatch_invert) != 0,
+        .metal = enumOf(zdepict.coat.Metal, .metal),
         .levels = if (int(.levels) > 0) std.math.clamp(int(.levels), 2, 40) else null,
         .hatch_angle = std.math.clamp(float(.hatch_angle, 0), -360, 360),
         .pixel_columns = if (int(.pixel_columns) > 0) std.math.clamp(int(.pixel_columns), zdepict.pixel_look.columns_range[0], zdepict.pixel_look.columns_range[1]) else null,

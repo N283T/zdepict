@@ -13,11 +13,12 @@ zdepict 4hhb.cif.gz --svg chains -o 4hhb.svg  # a group for each chain and ligan
 zdepict 4hhb.cif.gz --svg plain -o 4hhb.svg   # flat shapes, a smaller file
 ```
 
-An SVG is the picture a PNG is, in every look and with `--see-through`: its
+An SVG is the picture a PNG is, in nearly every look and with `--see-through`: its
 light, contact shadows, drop shadow, highlights, lines and depth fade are
 shapes, sharp at any size, and so are the dots of `comic`, the lines of
 `hatch`, the glow of `neon` and the squares of `pixel`. `--svg plain` draws
 flat ribbons and tubes with an outline instead, without shading or shadows.
+`metal`, `glaze` and `lantern` are of pixels alone and have no SVG.
 `silhouette`, `cutout` and `ascii` have a drawing of their own, without glass.
 Text (`--format text`, or `-o` ending in `.txt`) is the characters of the
 `ascii` look.
@@ -270,7 +271,7 @@ beside itself when there is a mesh to draw: keep the two together.
 - The shapes of a `spin-svg` are painted anew for every picture. The more
   there are the more work that is: atoms as `--style atoms`, `sticks` or
   `balls` are thousands even for a small protein.
-- A `spin-3d` has no `pixel` and `ascii` looks, no glass in the `sticker`
+- A `spin-3d` has no `pixel`, `metal`, `glaze`, `lantern` and `ascii` looks, no glass in the `sticker`
   look, and not `--fill`, `--glow`, `--saturation`, `--dots-angle` and
   `--hatch-lines`: zdepict says so and writes nothing.
 - The mesh is gzipped already, so a web server need not be. A surface is

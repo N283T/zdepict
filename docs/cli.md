@@ -599,15 +599,15 @@ Movies:
   any size and without steps, that looks as --svg plain does. It has no
   looks, surfaces or labels, and needs no ffmpeg. --format spin-3d writes
   the solid geometry, which the element draws with WebGL as the HTML
-  viewer draws its moving view: shaded, in every look but pixel and
-  ascii, surfaces and glass included.
+  viewer draws its moving view: shaded, in every look but those of
+  pixels alone and ascii, surfaces and glass included.
 
 PNG, and an SVG that is shaded:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
                           blueprint, chalk, neon, cyber, sticker,
                           silhouette, cutout, line, contour, papercut,
-                          stained, engraving, origami, wagara, pixel or
-                          ascii (default: auto; toon for cartoons, flat
+                          stained, engraving, origami, wagara, pixel,
+                          metal, glaze, lantern or ascii (default: auto; toon for cartoons, flat
                           otherwise).
                           sticker adds a white border around the whole
                           shape; silhouette is flat shapes; cutout is cut
@@ -620,10 +620,16 @@ PNG, and an SVG that is shaded:
                           form, as on a banknote; origami is folded
                           paper in flat faces; wagara gives each chain a
                           pattern of Japanese textiles, told apart
-                          without colour too. ascii is characters: a
+                          without colour too. metal is cast in --metal;
+                          glaze is soft under a clear coat; lantern is
+                          lit from within, on a dark background: these
+                          are of pixels alone, not in an SVG. ascii is
+                          characters: a
                           ramp of them for tone and - _ / | \ for
                           edges, set in Noto Sans Mono in a PNG and as
                           rows of text in an SVG, on dark paper.
+      --metal <name>      What the metal look is cast in: gold, silver,
+                          copper or bronze (default: gold)
       --ascii-columns <n> Columns of characters of the ascii look
                           (default: one for every 8 pixels of the
                           width; the rows follow from the height)

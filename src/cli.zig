@@ -286,7 +286,7 @@ pub const valued = [_][]const u8{
     "--svg",            "--levels",        "--spotlight",       "--spotlight-reach", "--spotlight-dim", "--nucleic-scale",      "--ramp",
     "--ramp-range",     "--pixel-columns", "--pixel-aspect",    "--pixel-colors",    "--move",          "--turn",               "--strand-colors",
     "--bend",           "--light",         "--light-color",     "--shade-color",     "--second-light",  "--second-light-color", "--second-light-strength",
-    "--lighting",       "--lamp",          "--lamp-reach",
+    "--lighting",       "--lamp",          "--lamp-reach",      "--metal",
 };
 
 /// The options whose value is one colour.
@@ -308,6 +308,7 @@ fn takes(name: []const u8) ?[]const u8 {
     if (eql(u8, name, "--bend")) return "ring, an angle of up to 360 degrees, or two or more points such as '0,0 50,20 100,0'; with '#2=' before it, for the second structure";
     if (eql(u8, name, "--lighting")) return "usual, dusk, candle or night";
     if (eql(u8, name, "--lamp")) return "a selection and a colour, such as ':HEM=#ff9a3c'";
+    if (eql(u8, name, "--metal")) return "gold, silver, copper or bronze";
     if (eql(u8, name, "--lamp-reach")) return "Angstroms, 1 to 500";
     if (eql(u8, name, "--light") or eql(u8, name, "--second-light")) return "where the light comes from: x,y,z (right, up, toward the reader), or left or right, top or bottom, front or back, joined as in top-left";
     if (eql(u8, name, "--second-light-strength")) return "a number from 0 to 1";
@@ -624,6 +625,8 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         args.lamps[args.lamp_count] = .{ .selection = value[0..at], .rgb = rgb };
         args.lamp_count += 1;
         o.lamps = args.lamps[0..args.lamp_count];
+    } else if (eql(u8, name, "--metal")) {
+        o.metal = std.meta.stringToEnum(zdepict.coat.Metal, value) orelse return false;
     } else if (eql(u8, name, "--lamp-reach")) {
         o.lamp_reach = std.fmt.parseFloat(f32, value) catch return false;
         if (!(o.lamp_reach >= 1 and o.lamp_reach <= zdepict.lamp.max_reach)) return false;
@@ -1151,6 +1154,7 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .hatch_invert = options.hatch_invert,
         .mirror = options.mirror,
         .hatch_angle = options.hatch_angle,
+        .metal = options.metal,
         .levels = options.levels orelse 0,
         .pixel_columns = options.pixel_columns orelse 0,
         .pixel_aspect = options.pixel_aspect,
