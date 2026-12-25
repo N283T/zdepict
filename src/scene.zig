@@ -121,6 +121,22 @@ pub const nucleic_break: f32 = 8.5;
 pub const light: Vec3 = .{ -0.35, 0.50, 0.79 };
 pub const grazed: f32 = 0.74;
 pub const inside: f32 = 0.74;
+/// The colour of each atom of a chemical component: `style.compoundColor`,
+/// but where a paint or a `ligand_colors` names it, which colour it as they
+/// do a ligand of an entry.
+pub fn compoundColors(scratch: Allocator, c: *const compound.Compound, options: style.Options) Allocator.Error![]const style.Rgb {
+    const colors = try scratch.alloc(style.Rgb, c.atoms.len);
+    for (c.atoms, colors) |atom, *color| color.* = style.compoundColor(atom.element, options);
+    if (options.paints.len == 0 and options.ligand_colors.len == 0) return colors;
+    const model = try compound.asEntry(scratch, c, null);
+    var scheme = style.Scheme.init(options, &model, .balls);
+    scheme.painted = try paintedOnly(scratch, &model, options);
+    for (model.atoms, colors) |atom, *color| {
+        if (scheme.painted.atom(atom) != null or scheme.ligandColor(atom) != null) color.* = scheme.ligand(atom);
+    }
+    return colors;
+}
+
 /// What the surface tells its atoms apart by: their chain, and the colour a
 /// paint gives them, so that a paint ends in a line of its own and the
 /// colours of a gradient still blend. `whole`, for a surface that is one
@@ -1272,6 +1288,8 @@ pub fn buildCompound(gpa: Allocator, c: *const compound.Compound, view: orient.V
     var b: Builder = .{ .gpa = gpa, .scratch = scratch_arena.allocator() };
     errdefer b.prims.deinit(gpa);
 
+    const colors = try compoundColors(b.scratch, c, options);
+    const scale = options.ligand_scale;
     const spacefill = options.style == .atoms;
     if (!spacefill) {
         for (c.bonds, 0..) |bond, bond_index| {
@@ -1284,15 +1302,15 @@ pub fn buildCompound(gpa: Allocator, c: *const compound.Compound, view: orient.V
                 const from = vec.add(pa, offset);
                 const to = vec.add(pd, offset);
                 const mid = vec.lerp(from, to, 0.5);
-                const width: f32 = if (bond.order == 1) 0.30 else 0.17;
-                try b.stick(from, mid, width, style.compoundColor(a.element, options));
-                try b.stick(mid, to, width, style.compoundColor(d.element, options));
+                const width: f32 = scale * @as(f32, if (bond.order == 1) 0.30 else 0.17);
+                try b.stick(from, mid, width, colors[bond.a]);
+                try b.stick(mid, to, width, colors[bond.b]);
             }
         }
     }
-    for (c.atoms) |atom| {
-        const radius = if (spacefill) style.vdwRadius(atom.element) * 0.92 else if (options.style == .sticks) 0.15 else style.ballRadius(atom.element);
-        try b.ball(view.apply(atom.pos), radius, style.compoundColor(atom.element, options));
+    for (c.atoms, colors) |atom, color| {
+        const radius = scale * if (spacefill) style.vdwRadius(atom.element) * 0.92 else if (options.style == .sticks) 0.15 else style.ballRadius(atom.element);
+        try b.ball(view.apply(atom.pos), radius, color);
     }
     const prims = try b.prims.toOwnedSlice(gpa);
     var scene: Scene = .{ .prims = prims, .min = .{ 0, 0 }, .max = .{ 0, 0 }, .style = if (spacefill) .atoms else .cartoon };

@@ -62,6 +62,32 @@ pub const Compound = struct {
     }
 };
 
+/// The id selections know `c` by: its own, or `UNL` for one without, such as
+/// a SMILES string's.
+pub fn idOf(c: *const Compound) []const u8 {
+    return if (c.id.len > 0) c.id else "UNL";
+}
+
+/// `c` as an entry whose one hetero group is the component, for selections
+/// to read: `all`, `ligand`, `:ATP` and `@N1` name its atoms, which keep
+/// their order. An atom the file does not name is named by its element and
+/// its place among the atoms, such as `C3`. The names go to `names` where it
+/// is given. Everything is allocated from `arena`; the entry is not to be
+/// freed.
+pub fn asEntry(arena: Allocator, c: *const Compound, names: ?[][]const u8) Allocator.Error!structure.Structure {
+    const id = idOf(c);
+    const key = structure.nameKey(id);
+    const atoms = try arena.alloc(structure.Atom, c.atoms.len);
+    for (c.atoms, atoms, 0..) |*atom, *one, k| {
+        var name: []const u8 = std.mem.trimEnd(u8, &atom.name, " ");
+        if (name.len == 0) name = try std.fmt.allocPrint(arena, "{s}{d}", .{ std.mem.trimEnd(u8, &atom.element, " "), k + 1 });
+        if (names) |all| all[k] = name;
+        one.* = .{ .pos = atom.pos, .element = atom.element, .chain = 0, .entity = 0, .hetero = true, .group = 0, .comp_key = key, .name_key = structure.nameKey(name), .number = 1, .name = structure.packName(name) };
+    }
+    const components = try arena.dupe(structure.Component, &.{.{ .key = key, .id = id }});
+    return .{ .arena = .init(arena), .atoms = atoms, .hetero_count = atoms.len, .components = components };
+}
+
 /// The sticks of `c.bonds[index]` in view space; see `bonds.offsets`.
 pub fn bondOffsets(c: *const Compound, index: usize, view: anytype) bonds.Offsets {
     const bond = c.bonds[index];

@@ -176,7 +176,9 @@ a usage error (exit status 2).
   it only for a `C=` of its own, not for `*`: under `--color element`, the
   default of sticks and balls, and on chains without a `--chain-color`.
 - On a small molecule `--ligand-carbon` sets the carbon colour, and
-  `--style sticks` draws the bonds without balls.
+  `--style sticks` draws the bonds without balls. `--ligand-color`,
+  `--paint` and `--ligand-scale` treat it as a ligand of its id (`UNL` for
+  a SMILES string); it has no chain for `--chain-color` to name.
 
 </details>
 

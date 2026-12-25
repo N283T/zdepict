@@ -945,13 +945,14 @@ pub fn loneRadius(atom: structure.Atom) f32 {
     return if (structure.isWater(atom)) 0.55 else 1.25;
 }
 
-/// View-space extent of what `drawCompound` will draw.
-pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: style.Style) Box {
+/// View-space extent of what `drawCompound` will draw, `scale` being the
+/// `ligand_scale` of its options.
+pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: style.Style, scale: f32) Box {
     var min: [2]f32 = @splat(std.math.inf(f32));
     var max: [2]f32 = @splat(-std.math.inf(f32));
     for (c.atoms) |atom| {
         const p = view.apply(atom.pos);
-        const pad = if (chosen == .atoms) style.vdwRadius(atom.element) else style.ballRadius(atom.element) + 0.1;
+        const pad = scale * (if (chosen == .atoms) style.vdwRadius(atom.element) else style.ballRadius(atom.element) + 0.1);
         for (0..2) |k| {
             min[k] = @min(min[k], p[k] - pad);
             max[k] = @max(max[k], p[k] + pad);
@@ -972,7 +973,11 @@ pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: st
 /// `sticks` style, or as van der Waals spheres for the `atoms` style. Every atom is an object of its own, and so
 /// are the first, second and third sticks of all bonds, so ink separates each
 /// ball from its bonds and the sticks of a double bond from each other.
-pub fn drawCompound(target: *Target, c: *const compound.Compound, view: orient.View, options: style.Options) void {
+pub fn drawCompound(gpa: Allocator, target: *Target, c: *const compound.Compound, view: orient.View, options: style.Options) Allocator.Error!void {
+    var scratch_arena = std.heap.ArenaAllocator.init(gpa);
+    defer scratch_arena.deinit();
+    const colors = try scene.compoundColors(scratch_arena.allocator(), c, options);
+    const scale = options.ligand_scale;
     const spacefill = options.style == .atoms;
     target.tag = if (spacefill) 0 else raster.fine_tag;
     defer target.tag = 0;
@@ -982,20 +987,20 @@ pub fn drawCompound(target: *Target, c: *const compound.Compound, view: orient.V
             const d = c.atoms[bond.b];
             const pa = view.apply(a.pos);
             const pd = view.apply(d.pos);
-            const radius: f32 = if (bond.order == 1) 0.15 else 0.08;
+            const radius: f32 = scale * @as(f32, if (bond.order == 1) 0.15 else 0.08);
             const offsets = compound.bondOffsets(c, bond_index, view);
             for (offsets.slice(), 1..) |offset, id| {
                 const from = vec.add(pa, offset);
                 const to = vec.add(pd, offset);
                 const mid = vec.lerp(from, to, 0.5);
-                halfBond(target, from, mid, radius, style.compoundColor(a.element, options), @intCast(id));
-                halfBond(target, to, mid, radius, style.compoundColor(d.element, options), @intCast(id));
+                halfBond(target, from, mid, radius, colors[bond.a], @intCast(id));
+                halfBond(target, to, mid, radius, colors[bond.b], @intCast(id));
             }
         }
     }
     for (c.atoms, 0..) |atom, i| {
         // As sticks an atom is only the joint its bonds meet in.
-        const radius = if (spacefill) style.vdwRadius(atom.element) else if (options.style == .sticks) 0.15 else style.ballRadius(atom.element);
-        target.sphere(view.apply(atom.pos), radius, style.compoundColor(atom.element, options), @intCast(i + 4));
+        const radius = scale * if (spacefill) style.vdwRadius(atom.element) else if (options.style == .sticks) 0.15 else style.ballRadius(atom.element);
+        target.sphere(view.apply(atom.pos), radius, colors[i], @intCast(i + 4));
     }
 }

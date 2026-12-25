@@ -1079,7 +1079,7 @@ pub const Scheme = struct {
 
     /// The one colour asked for the ligand `a` belongs to, if any; a
     /// painted ligand has the paint instead.
-    fn ligandColor(self: Scheme, a: structure.Atom) ?Rgb {
+    pub fn ligandColor(self: Scheme, a: structure.Atom) ?Rgb {
         if (!a.hetero or self.ligand_colors.len == 0) return null;
         const model = self.model orelse return null;
         const id = model.componentId(a.comp_key);

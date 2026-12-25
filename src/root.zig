@@ -771,12 +771,16 @@ pub fn where(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options, sele
 /// Whether `selection` selects no atom of `loaded`, an entry; of a
 /// chemical component, always false.
 pub fn selectsNothing(gpa: std.mem.Allocator, loaded: *const Loaded, selection: []const u8, ids: structure.ChainIds) std.mem.Allocator.Error!bool {
-    const model = switch (loaded.subject) {
-        .entry => |*model| model,
-        .compound => return false,
-    };
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
+    var alone: structure.Structure = undefined;
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => |*c| one: {
+            alone = try compound.asEntry(arena.allocator(), c, null);
+            break :one &alone;
+        },
+    };
     const chosen = try select.lenientAtoms(arena.allocator(), model, selection, ids);
     return std.mem.indexOfScalar(bool, chosen, true) == null;
 }
@@ -791,12 +795,12 @@ pub const ChainReach = enum {
 };
 
 /// Whether `name`, a chain as an option names it (`A`, `A#2`, `*#2`),
-/// names none of `loaded`, an entry. A lone `*` names whatever there is;
-/// of a chemical component, always false.
+/// names none of `loaded`. A lone `*` names whatever there is; a chemical
+/// component has no chain.
 pub fn namesNoChain(loaded: *const Loaded, name: []const u8, ids: structure.ChainIds, reach: ChainReach) bool {
     const model = switch (loaded.subject) {
         .entry => |*model| model,
-        .compound => return false,
+        .compound => return true,
     };
     if (std.mem.eql(u8, name, "*")) return false;
     for (model.chains) |chain| {
@@ -812,12 +816,12 @@ pub fn namesNoChain(loaded: *const Loaded, name: []const u8, ids: structure.Chai
     return true;
 }
 
-/// Whether no ligand of `loaded`, an entry, is the component `id`, in
-/// either case; of a chemical component, always false.
+/// Whether no ligand of `loaded`, or the chemical component it is, is the
+/// component `id`, in either case.
 pub fn namesNoLigand(loaded: *const Loaded, id: []const u8) bool {
     const model = switch (loaded.subject) {
         .entry => |*model| model,
-        .compound => return false,
+        .compound => |*c| return !std.ascii.eqlIgnoreCase(compound.idOf(c), id),
     };
     for (model.components) |component| {
         if (!std.ascii.eqlIgnoreCase(component.id, id)) continue;
@@ -828,28 +832,17 @@ pub fn namesNoLigand(loaded: *const Loaded, id: []const u8) bool {
     return true;
 }
 
-/// `where` for a chemical component: the selection is read as of an entry
-/// whose one hetero group is the component, so that `all`, `ligand`,
-/// `:ATP` and `@N1` name its atoms. An atom the file does not name is
-/// named by its element and its place among the atoms, such as `C3`. With
-/// `by` `.b_factor` there is no polymer residue and nothing is written.
+/// `where` for a chemical component: the selection is read as of the entry
+/// `compound.asEntry` makes of it. With `by` `.b_factor` there is no polymer residue and nothing is written.
 fn whereCompound(gpa: std.mem.Allocator, loaded: *const Loaded, c: *const compound.Compound, options: Options, selection: []const u8, by: WhereBy, w: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     if (by == .b_factor or by == .chain) return;
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const id = if (c.id.len > 0) c.id else "UNL";
-    const key = structure.nameKey(id);
-    const atoms = try arena.alloc(structure.Atom, c.atoms.len);
+    const id = compound.idOf(c);
     const names = try arena.alloc([]const u8, c.atoms.len);
-    for (c.atoms, atoms, names, 0..) |*atom, *one, *name, k| {
-        name.* = std.mem.trimEnd(u8, &atom.name, " ");
-        if (name.len == 0) name.* = try std.fmt.allocPrint(arena, "{s}{d}", .{ std.mem.trimEnd(u8, &atom.element, " "), k + 1 });
-        one.* = .{ .pos = atom.pos, .element = atom.element, .chain = 0, .entity = 0, .hetero = true, .group = 0, .comp_key = key, .name_key = structure.nameKey(name.*), .number = 1, .name = structure.packName(name.*) };
-    }
-    const components = [_]structure.Component{.{ .key = key, .id = id }};
-    // Nothing is made in its arena.
-    const model: structure.Structure = .{ .arena = .init(gpa), .atoms = atoms, .hetero_count = atoms.len, .components = @constCast(&components) };
+    const model = try compound.asEntry(arena, c, names);
+    const atoms = model.atoms;
     const chosen = try select.lenientAtoms(arena, &model, selection, options.draw.chain_ids);
     const drawn = sized(loaded, options);
     const view = turned(loaded.view, turnOf(drawn));
@@ -1488,7 +1481,7 @@ pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
     const view = turned(loaded.view, turnOf(options));
     return switch (loaded.subject) {
         .entry => |*model| solid.extent(framedModel(loaded, options), view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options)),
-        .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style)),
+        .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style), framed(options).ligand_scale),
     };
 }
 
@@ -1663,7 +1656,7 @@ pub fn fittedScale(loaded: *const Loaded, given: Options) f32 {
 fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style) solid.Box {
     var box: solid.Box = switch (loaded.subject) {
         .entry => solid.extent(framedModel(loaded, options), view, framedStyle(options, chosen), framed(options)),
-        .compound => |*c| solid.compoundExtent(c, view, chosen),
+        .compound => |*c| solid.compoundExtent(c, view, chosen, framed(options).ligand_scale),
     };
     if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
     if (options.box) |given| box = given;
@@ -1913,7 +1906,7 @@ pub fn solidOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) 
     draw_options.style = chosen;
     switch (loaded.subject) {
         .entry => |*model| _ = try solid.draw(gpa, &target, model, view, draw_options),
-        .compound => |*c| solid.drawCompound(&target, c, view, draw_options),
+        .compound => |*c| try solid.drawCompound(gpa, &target, c, view, draw_options),
     }
     if (out.mesh.failed) return error.OutOfMemory;
     return out;
@@ -1935,7 +1928,7 @@ fn drawSolid(gpa: std.mem.Allocator, loaded: *const Loaded, target: *raster.Targ
     draw_options.style = chosen;
     switch (loaded.subject) {
         .entry => |*model| _ = try solid.draw(gpa, target, model, view, draw_options),
-        .compound => |*c| solid.drawCompound(target, c, view, draw_options),
+        .compound => |*c| try solid.drawCompound(gpa, target, c, view, draw_options),
     }
     return chosen;
 }
@@ -2914,7 +2907,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                 draw_options.style = drawn.style;
                 switch (loaded.subject) {
                     .entry => |*model| _ = try solid.draw(gpa, &target, model, view, draw_options),
-                    .compound => |*c| solid.drawCompound(&target, c, view, draw_options),
+                    .compound => |*c| try solid.drawCompound(gpa, &target, c, view, draw_options),
                 }
                 const loops = try outlines.border(arena, &target);
                 for (loops) |loop| {
@@ -5108,38 +5101,76 @@ test "render writes a deterministic PNG in every style and look" {
     }
 }
 
+const carbon_dioxide =
+    \\data_CO2
+    \\_chem_comp.id CO2
+    \\loop_
+    \\_chem_comp_atom.atom_id
+    \\_chem_comp_atom.type_symbol
+    \\_chem_comp_atom.pdbx_model_Cartn_x_ideal
+    \\_chem_comp_atom.pdbx_model_Cartn_y_ideal
+    \\_chem_comp_atom.pdbx_model_Cartn_z_ideal
+    \\C C 0.0 0.0 0.0
+    \\O1 O 1.16 0.0 0.0
+    \\O2 O -1.16 0.0 0.0
+    \\loop_
+    \\_chem_comp_bond.atom_id_1
+    \\_chem_comp_bond.atom_id_2
+    \\_chem_comp_bond.value_order
+    \\C O1 DOUB
+    \\C O2 DOUB
+    \\
+;
+
+test "the options for ligands reach a chemical component" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, carbon_dioxide, .{});
+    defer loaded.deinit();
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const c = &loaded.subject.compound;
+    const red: style.Rgb = .{ 255, 0, 0 };
+    const plain = try scene.compoundColors(arena, c, .{});
+    const ligand = try scene.compoundColors(arena, c, .{ .ligand_colors = &.{.{ .id = "co2", .rgb = red }} });
+    for (ligand) |rgb| try std.testing.expectEqual(red, rgb);
+    const whole = try scene.compoundColors(arena, c, .{ .paints = &.{.{ .selection = "all", .rgb = red }} });
+    try std.testing.expectEqual(red, whole[0]);
+    try std.testing.expectEqual(plain[1], whole[1]);
+    const one = try scene.compoundColors(arena, c, .{ .paints = &.{.{ .selection = "@O2", .rgb = red }} });
+    try std.testing.expectEqualSlices(style.Rgb, &.{ plain[0], plain[1], red }, one);
+    // What names nothing of it is said to.
+    try std.testing.expect(!try selectsNothing(gpa, &loaded, ":CO2", .label));
+    try std.testing.expect(try selectsNothing(gpa, &loaded, ":HEM", .label));
+    try std.testing.expect(!namesNoLigand(&loaded, "co2") and namesNoLigand(&loaded, "HEM"));
+    try std.testing.expect(namesNoChain(&loaded, "*", .label, .polymer));
+
+    // Larger, in the space it takes too.
+    const usual = extent(&loaded, .{});
+    const large = extent(&loaded, .{ .draw = .{ .ligand_scale = 4 } });
+    try std.testing.expect(large.max[0] - large.min[0] > usual.max[0] - usual.min[0]);
+    try std.testing.expectEqual(usual, extent(&loaded, .{ .keep_frame = true, .draw = .{ .ligand_scale = 4 } }));
+    var covered: [2]usize = .{ 0, 0 };
+    for ([_]f32{ 1, 2 }, &covered) |scale, *count| {
+        var image = try rasterize(gpa, &loaded, .{ .width = 80, .height = 60, .scale = 10, .shadow = false, .outline = 0, .transparent = true, .draw = .{ .ligand_scale = scale } });
+        defer image.deinit(gpa);
+        for (0..80 * 60) |k| count.* += @intFromBool(image.rgba[4 * k + 3] > 0);
+    }
+    try std.testing.expect(covered[1] > 2 * covered[0]);
+}
+
 test "a chemical component is drawn in both formats" {
     const gpa = std.testing.allocator;
-    const source =
-        \\data_CO2
-        \\_chem_comp.id CO2
-        \\loop_
-        \\_chem_comp_atom.atom_id
-        \\_chem_comp_atom.type_symbol
-        \\_chem_comp_atom.pdbx_model_Cartn_x_ideal
-        \\_chem_comp_atom.pdbx_model_Cartn_y_ideal
-        \\_chem_comp_atom.pdbx_model_Cartn_z_ideal
-        \\C C 0.0 0.0 0.0
-        \\O1 O 1.16 0.0 0.0
-        \\O2 O -1.16 0.0 0.0
-        \\loop_
-        \\_chem_comp_bond.atom_id_1
-        \\_chem_comp_bond.atom_id_2
-        \\_chem_comp_bond.value_order
-        \\C O1 DOUB
-        \\C O2 DOUB
-        \\
-    ;
     for ([_]Format{ .png, .svg }) |format| {
         var out: std.Io.Writer.Allocating = .init(gpa);
         defer out.deinit();
-        const summary = try render(gpa, source, &out.writer, .{ .format = format, .width = 80, .height = 60 });
+        const summary = try render(gpa, carbon_dioxide, &out.writer, .{ .format = format, .width = 80, .height = 60 });
         try std.testing.expectEqual(@as(usize, 3), summary.atoms);
         try std.testing.expect(out.written().len > 100);
     }
 
     // Where its atoms are: one line each by name, one at their centre.
-    var loaded = try load(gpa, source, .{});
+    var loaded = try load(gpa, carbon_dioxide, .{});
     defer loaded.deinit();
     var places: std.Io.Writer.Allocating = .init(gpa);
     defer places.deinit();
