@@ -52,6 +52,28 @@ const ball_radius: f32 = 0.42;
 const ligand_stick_radius: f32 = 0.22;
 pub const tube_sides = 12;
 
+/// How finely a tube is made, for its size in the picture: as few faces as
+/// do not show.
+const Detail = struct {
+    /// Faces around it, a multiple of `tube_sides`.
+    sides: usize = tube_sides,
+    /// Multiplies the rings along it.
+    along: u32 = 1,
+
+    /// Of a tube of `radius` Angstroms, at `scale` samples to the Angstrom.
+    /// A mesh is recorded at a scale of 1, and so is always coarse.
+    fn of(radius: f32, scale: f32) Detail {
+        const samples = radius * scale;
+        // Between two corners a polygon falls short of its circle by
+        // 3.4% of the radius with 12, 0.9% with 24 and 0.2% with 48.
+        const finer: usize = if (samples > 120) 4 else if (samples > 30) 2 else 1;
+        // The outside of a bend is as much longer than the curve as the
+        // tube is thick.
+        const step = scale * @max(1, radius / backbone_radius);
+        return .{ .sides = tube_sides * finer, .along = if (step > 270) 4 else if (step > 90) 2 else 1 };
+    }
+};
+
 const Ring = struct {
     center: Vec3,
     side: Vec3,
@@ -72,12 +94,11 @@ fn ringNormal(r: Ring, cos: f32, sin: f32) Vec3 {
 }
 
 /// Joins two rings with an elliptical skin.
-fn ellipseSegment(t: *Target, r0: Ring, r1: Ring, rgb: Rgb, id: u32) void {
-    const sides = tube_sides;
+fn ellipseSegment(t: *Target, r0: Ring, r1: Ring, sides: usize, rgb: Rgb, id: u32) void {
     var k: usize = 0;
     while (k < sides) : (k += 1) {
-        const t0 = std.math.tau * @as(f32, @floatFromInt(k)) / sides;
-        const t1 = std.math.tau * @as(f32, @floatFromInt(k + 1)) / sides;
+        const t0 = std.math.tau * @as(f32, @floatFromInt(k)) / @as(f32, @floatFromInt(sides));
+        const t1 = std.math.tau * @as(f32, @floatFromInt(k + 1)) / @as(f32, @floatFromInt(sides));
         const c0 = @cos(t0);
         const s0 = @sin(t0);
         const c1 = @cos(t1);
@@ -91,12 +112,11 @@ fn ellipseSegment(t: *Target, r0: Ring, r1: Ring, rgb: Rgb, id: u32) void {
     }
 }
 
-fn ellipseCap(t: *Target, r: Ring, facing: Vec3, rgb: Rgb, id: u32) void {
-    const sides = tube_sides;
+fn ellipseCap(t: *Target, r: Ring, facing: Vec3, sides: usize, rgb: Rgb, id: u32) void {
     var k: usize = 0;
     while (k < sides) : (k += 1) {
-        const t0 = std.math.tau * @as(f32, @floatFromInt(k)) / sides;
-        const t1 = std.math.tau * @as(f32, @floatFromInt(k + 1)) / sides;
+        const t0 = std.math.tau * @as(f32, @floatFromInt(k)) / @as(f32, @floatFromInt(sides));
+        const t1 = std.math.tau * @as(f32, @floatFromInt(k + 1)) / @as(f32, @floatFromInt(sides));
         t.triangle(
             .{ r.center, ringPoint(r, @cos(t0), @sin(t0)), ringPoint(r, @cos(t1), @sin(t1)) },
             .{ facing, facing, facing },
@@ -217,7 +237,7 @@ fn rod(t: *Target, a: Vec3, b: Vec3, radius: f32, rgb: Rgb, id: u32) void {
     const r0: Ring = .{ .center = a, .side = side, .normal = normal, .a = radius, .b = radius };
     var r1 = r0;
     r1.center = b;
-    ellipseSegment(t, r0, r1, rgb, id);
+    ellipseSegment(t, r0, r1, tube_sides, rgb, id);
     t.sphere(a, radius, rgb, id);
     t.sphere(b, radius, rgb, id);
 }
@@ -322,9 +342,16 @@ const PieceDrawer = struct {
         }
         const cylinders = self.helix == .cylinder;
         const runs: []const scene.HelixRun = if (cylinders) try scene.straighten(self.scratch, p) else &.{};
-        const path = try ribbon.trace(self.scratch, p.trace, p.guide, p.ss, self.params);
         const tube: f32 = self.scale * if (p.kind == .nucleic) nucleic_radius else self.radius;
-        const sub: usize = self.params.subdivisions;
+        var thickest = tube;
+        if (self.putty) |range| if (p.kind != .nucleic) {
+            for (residues) |residue| thickest = @max(thickest, scene.puttyRadius(style.bLevel(range, residue.b_factor)));
+        };
+        const detail: Detail = .of(thickest, t.scale);
+        var params = self.params;
+        params.subdivisions *= detail.along;
+        const path = try ribbon.trace(self.scratch, p.trace, p.guide, p.ss, params);
+        const sub: usize = params.subdivisions;
 
         if (p.kind == .nucleic) {
             for (residues, 0..) |residue, i| {
@@ -342,7 +369,7 @@ const PieceDrawer = struct {
                 const side = vec.normalizeOr(vec.cross(along, helper), .{ 1, 0, 0 });
                 const radius = scene.helix_cylinder_radius;
                 var end: Ring = .{ .center = axis[0], .side = side, .normal = vec.cross(along, side), .a = radius, .b = radius };
-                ellipseCap(t, end, vec.scale(along, -1), p.color[i], id);
+                ellipseCap(t, end, vec.scale(along, -1), tube_sides, p.color[i], id);
                 const n: f32 = @floatFromInt(j - i + 1);
                 // A piece per residue, in the residue's colour.
                 for (i..j + 1) |r| {
@@ -351,7 +378,7 @@ const PieceDrawer = struct {
                     cylinder(t, vec.lerp(axis[0], axis[1], t0), vec.lerp(axis[0], axis[1], t1), radius, 20, p.color[r], id);
                 }
                 end.center = axis[1];
-                ellipseCap(t, end, along, p.color[j], id);
+                ellipseCap(t, end, along, tube_sides, p.color[j], id);
             }
         }
 
@@ -388,7 +415,7 @@ const PieceDrawer = struct {
             const as_tube = cylinders and segment.ss == .helix;
             switch (if (as_tube) .coil else segment.ss) {
                 .coil => {
-                    ellipseSegment(t, r0, r1, rgb, id);
+                    ellipseSegment(t, r0, r1, detail.sides, rgb, id);
                     // Segments share the ring between them, so the tube is
                     // one skin; a sphere closes it only where it begins and
                     // ends. One at every joint would show through the skin
@@ -402,12 +429,12 @@ const PieceDrawer = struct {
                     r1.a = segment.w1;
                     r0.b = helix_thickness;
                     r1.b = helix_thickness;
-                    ellipseSegment(t, r0, r1, rgb, id);
+                    ellipseSegment(t, r0, r1, detail.sides, rgb, id);
                     if (previous == null or previous.?.ss != .helix or previous.?.run != segment.run) {
-                        ellipseCap(t, r0, vec.scale(tangent, -1), rgb, id);
+                        ellipseCap(t, r0, vec.scale(tangent, -1), detail.sides, rgb, id);
                     }
                     if (next == null or next.?.ss != .helix or next.?.run != segment.run) {
-                        ellipseCap(t, r1, tangent, rgb, id);
+                        ellipseCap(t, r1, tangent, detail.sides, rgb, id);
                     }
                 },
                 .strand => {
@@ -439,6 +466,22 @@ pub fn resolveStyle(s: *const structure.Structure, requested: style.Style) style
     if (s.atoms.len == 0 or s.hetero_count < s.atoms.len) return .atoms;
     const groups = s.atoms[s.atoms.len - 1].group - s.atoms[0].group + 1;
     return if (groups > atoms_threshold) .atoms else .cartoon;
+}
+
+test "a tube is rounder the larger it is drawn, and no finer than shows" {
+    const plain: Detail = .{};
+    // A cartoon's loops and a backbone in a picture of the usual size, at
+    // three samples to the pixel, and a mesh.
+    try std.testing.expectEqual(plain, Detail.of(coil_radius, 3 * 15));
+    try std.testing.expectEqual(plain, Detail.of(backbone_radius, 3 * 15));
+    try std.testing.expectEqual(plain, Detail.of(5 * backbone_radius, 1));
+    // The corners stay within a third of a pixel of the circle.
+    for ([_]f32{ 0.32, 0.5, 1.5, 2.5 }) |radius| for ([_]f32{ 15, 28, 60, 100 }) |scale| {
+        const samples = 3 * scale;
+        const detail: Detail = .of(radius, samples);
+        const short = radius * samples * (1 - @cos(std.math.pi / @as(f32, @floatFromInt(detail.sides))));
+        if (radius * scale < 200) try std.testing.expect(short < 1.1);
+    };
 }
 
 test "ligands alone are balls and sticks in the style auto, a polymer without a trace is spheres" {
