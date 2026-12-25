@@ -11,7 +11,8 @@
 //! Layout, little-endian, both 24 bytes an element:
 //! - a triangle vertex: position (three f32), normal (three i8 of 127 to
 //!   the unit, one unused), colour (three u8, then the `Layer`), object id
-//!   (u32);
+//!   (u32). The corners go counter-clockwise as seen from the side the
+//!   normals point to;
 //! - a sphere: centre (three f32), radius (f32), colour (three u8, then
 //!   the `Layer`), object id (u32).
 //!
@@ -85,14 +86,19 @@ pub const Mesh = struct {
         self.blended(p, n, .{ rgb, rgb, rgb }, id);
     }
 
-    /// A triangle with a colour at each corner.
+    /// A triangle with a colour at each corner. It is recorded with its
+    /// corners counter-clockwise as seen from where its normals point,
+    /// however they are given, so that front and back can be told apart.
     pub fn blended(self: *Mesh, p: [3]Vec3, n: [3]Vec3, colors: [3][3]u8, id: u32) void {
         const out = self.vertices.addManyAsSlice(self.gpa, 3 * element_size) catch {
             self.failed = true;
             return;
         };
-        for (0..3) |corner| {
-            const v = out[corner * element_size ..][0..element_size];
+        const wound = vec.cross(vec.sub(p[1], p[0]), vec.sub(p[2], p[0]));
+        const against = vec.dot(wound, vec.add(vec.add(n[0], n[1]), n[2])) < 0;
+        const order: [3]usize = if (against) .{ 0, 2, 1 } else .{ 0, 1, 2 };
+        for (order, 0..) |corner, at| {
+            const v = out[at * element_size ..][0..element_size];
             const normal = vec.normalizeOr(n[corner], .{ 0, 0, 1 });
             for (0..3) |k| {
                 putFloat(v[k * 4 ..], p[corner][k]);

@@ -3352,6 +3352,43 @@ test "the fog goes into the background, and into white where there is none" {
     }
 }
 
+test "every triangle of the geometry is wound round its own normals" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny_head ++
+        \\
+        \\C CA ALA A 1 0.0 0.0 0.0
+        \\C CB ALA A 1 0.0 1.5 0.4
+        \\C CA ALA A 2 3.0 1.0 -2.3
+        \\C CA ALA A 3 6.0 0.0 -4.6
+        \\C CA ALA A 4 7.0 -3.0 -6.6
+        \\C C1 LIG B . 8.0 3.0 -9.0
+        \\C C2 LIG B . 9.0 4.0 -9.0
+        \\
+    , .{});
+    defer loaded.deinit();
+    const size = mesh.element_size;
+    for ([_]style.Style{ .surface, .cartoon, .backbone, .sticks }) |one| {
+        var geometry = try solidOf(gpa, &loaded, .{ .draw = .{ .style = one } });
+        defer geometry.deinit();
+        const bytes = geometry.mesh.vertices.items;
+        try std.testing.expect(bytes.len > 0);
+        var against: usize = 0;
+        for (0..geometry.mesh.vertexCount() / 3) |i| {
+            var p: [3]vec.Vec3 = undefined;
+            var facing: vec.Vec3 = .{ 0, 0, 0 };
+            for (&p, 0..) |*point, corner| {
+                const v = bytes[(i * 3 + corner) * size ..][0..size];
+                for (point, 0..) |*x, k| x.* = @bitCast(std.mem.readInt(u32, v[k * 4 ..][0..4], .little));
+                for (&facing, 0..) |*x, k| x.* += @floatFromInt(@as(i8, @bitCast(v[12 + k])));
+            }
+            const wound = vec.cross(vec.sub(p[1], p[0]), vec.sub(p[2], p[0]));
+            // Rounded normals say nothing of a sliver.
+            if (vec.dot(wound, facing) < -1e-3 * vec.length(facing)) against += 1;
+        }
+        try std.testing.expectEqual(@as(usize, 0), against);
+    }
+}
+
 test "the picture is fitted to the side chains asked for" {
     var loaded = try load(std.testing.allocator, long_side_chain, .{ .camera = .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity, .scale = 10 } });
     defer loaded.deinit();
