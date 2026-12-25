@@ -3036,6 +3036,20 @@ test {
     std.testing.refAllDecls(@This());
 }
 
+const tiny_head =
+    \\data_T
+    \\loop_
+    \\_atom_site.type_symbol
+    \\_atom_site.label_atom_id
+    \\_atom_site.label_comp_id
+    \\_atom_site.label_asym_id
+    \\_atom_site.label_seq_id
+    \\_atom_site.Cartn_x
+    \\_atom_site.Cartn_y
+    \\_atom_site.Cartn_z
+    \\
+;
+
 const tiny =
     \\data_T
     \\loop_
@@ -3256,6 +3270,23 @@ test "a camera gives a frame its whole view, the turn with it" {
     var plain = try adopt(gpa, try structure.read(gpa, tiny, .{}), .{}, null);
     defer plain.deinit();
     try std.testing.expectEqual(plain.radius, first.radius);
+}
+
+test "a residue without a trace that is drawn is fitted to, with no ligands beside it" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny_head ++
+        \\C CA ALA A 1 0.0 0.0 0.0
+        \\C CA ALA A 2 3.8 0.0 0.0
+        \\C C1 CH6 A 3 7.0 0.0 0.0
+        \\C C2 CH6 A 3 17.0 0.0 0.0
+        \\C C3 CH6 A 3 27.0 9.0 0.0
+        \\
+    , .{});
+    defer loaded.deinit();
+    const only = [_]style.StyleWhere{.{ .selection = ":CH6", .style = .sticks }};
+    const every = [_]style.ChainStyle{.{ .asym = "*", .style = null, .ligands = true }};
+    const box = extent(&loaded, .{ .draw = .{ .style = .cartoon, .ligands = .none, .chain_styles = &every, .style_where = &only } });
+    try std.testing.expect(box.max[0] - box.min[0] > 20);
 }
 
 test "ligands drawn larger cover more and are fitted to" {

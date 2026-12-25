@@ -489,6 +489,11 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
     }.f;
     // Each chain in its own style: by its atoms, or along its trace.
     var any_atomic = chosen.atomic() or (options.byResidue() and own == null);
+    // A residue without a trace is in no chain's list and is drawn by its
+    // atoms all the same.
+    if (own) |passes| for (std.enums.values(style.Style)) |one| {
+        if (one != .auto and one.atomic() and passes.present.contains(one)) any_atomic = true;
+    };
     for (s.chains, 0..) |chain, chain_index| {
         const whole = options.chainStyle(chain.id(options.chain_ids), s.copyOf(chain.ordinal), chosen);
         if (own == null and whole == null) continue;
