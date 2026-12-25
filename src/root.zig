@@ -997,13 +997,15 @@ pub const AltlocWhere = struct {
 
 /// The alternate locations `wheres` give the residues of `model`, as
 /// `structure.Options.altloc_by_residue` takes them.
-fn alternatesByResidue(gpa: std.mem.Allocator, model: *const structure.Structure, wheres: []const AltlocWhere, ids: structure.ChainIds) std.mem.Allocator.Error!structure.AltlocByResidue {
+fn alternatesByResidue(gpa: std.mem.Allocator, model: *structure.Structure, wheres: []const AltlocWhere, options: Options) std.mem.Allocator.Error!structure.AltlocByResidue {
     var by: structure.AltlocByResidue = .empty;
     errdefer by.deinit(gpa);
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
+    // A selection may name helices.
+    _ = try settleSs(gpa, model, options.ss);
     for (wheres) |one| {
-        const chosen = try select.lenient(arena.allocator(), model, one.selection, ids);
+        const chosen = try select.lenient(arena.allocator(), model, one.selection, options.draw.chain_ids);
         for (model.atoms, chosen) |atom, picked| {
             if (!picked) continue;
             try by.put(gpa, structure.alternateKey(model.asymName(atom.chain), atom.number, atom.insertion, atom.comp_key), one.letter);
@@ -1061,7 +1063,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     var by_residue: structure.AltlocByResidue = .empty;
     defer by_residue.deinit(gpa);
     if (options.altloc_where.len > 0) {
-        by_residue = try alternatesByResidue(gpa, &frame.?, options.altloc_where, options.draw.chain_ids);
+        by_residue = try alternatesByResidue(gpa, &frame.?, options.altloc_where, options);
         reading.altloc_by_residue = &by_residue;
     }
     var loaded = try adopt(gpa, try readEntry(gpa, source, reading, options), options, null);
@@ -1111,7 +1113,7 @@ pub fn loadSeveral(gpa: std.mem.Allocator, sources: []const []const u8, options:
             first.altloc = null;
             var plain = try readEntry(gpa, source, first, options);
             defer plain.deinit();
-            by_residue = try alternatesByResidue(gpa, &plain, options.altloc_where, options.draw.chain_ids);
+            by_residue = try alternatesByResidue(gpa, &plain, options.altloc_where, options);
             reading.altloc_by_residue = &by_residue;
         }
         read_ones.appendAssumeCapacity(try readEntry(gpa, source, reading, options));
@@ -1276,6 +1278,8 @@ fn readEntry(gpa: std.mem.Allocator, source: []const u8, reading: structure.Opti
     if (options.waters_where.len > 0) {
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
+        // A selection may name helices.
+        _ = try settleSs(gpa, &model, options.ss);
         try model.keepWaters(gpa, try select.lenientAtoms(arena.allocator(), &model, options.waters_where, options.draw.chain_ids));
     }
     if (options.waters_buried) try model.keepWatersBuried(gpa, structure.Structure.buried_points);

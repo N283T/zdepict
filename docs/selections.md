@@ -18,6 +18,7 @@ A selection is written much as in ChimeraX:
 | `#2/A:10-20@CA` | any of these together, in this order, each narrowing the one before |
 | `all`, `protein`, `nucleic`, `polymer` | |
 | `ligand`, `ion`, `hetero` | a hetero group of several atoms, of one atom, either |
+| `helix`, `strand`, `coil` | protein residues by secondary structure, a coil being neither |
 | `within 4 of <selection>` | every residue with an atom 4 A or nearer to it |
 | `b>=70`, `b<50` | atoms by B-factor (pLDDT in an AlphaFold model) |
 | `~x`, `x & y`, `x \| y`, `( )` | not, and, or (also as words), binding in that order |
@@ -59,6 +60,10 @@ interfaces and a ligand with its site.
   `elem O`) names atoms by element, which a ligand with oxygens named
   `O1`, `O2A` and `OXT` needs: `:HEM & element FE` is the iron of each
   haem.
+- `helix`, `strand` and `coil` go by the secondary structure the cartoon
+  draws, which `--ss` chooses, whatever the style. They name protein
+  residues whole, so `--paint 'helix=#ff7a66' --paint 'strand=#4a7cd0'`
+  colours a cartoon and `--style-where 'helix=surface'` wraps its helices.
 - `within` includes the residues of the selection itself.
 - `b` compares each atom's `B_iso_or_equiv`, also as `b>`, `b<=`, `b=`. In
   a predicted model it is the pLDDT, 0 to 100, so `b<50` is very low

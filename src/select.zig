@@ -23,6 +23,8 @@
 //! - Words: `all`, `protein`, `nucleic`, `polymer` (both), `ligand` (a
 //!   hetero group of several atoms), `ion` (one of a single atom), `hetero`
 //!   (both).
+//! - `helix`, `strand`, `coil`: protein residues by their secondary
+//!   structure, as a cartoon draws it (`--ss`); a coil is one in neither.
 //! - `within 4 of <selection>`: every residue with an atom 4 A or nearer to
 //!   an atom of the selection, that selection's own residues included.
 //! - `b>=70`, `b<50` (also `>`, `<=`, `=`): atoms by their B-factor
@@ -35,6 +37,7 @@
 //! assembly a chain id names every copy of the chain.
 
 const std = @import("std");
+const scene = @import("scene.zig");
 const structure = @import("structure.zig");
 const vec = @import("vec.zig");
 
@@ -199,7 +202,7 @@ fn wholeGroups(atoms: []const Atom, mask: []bool) void {
     }
 }
 
-const Word = enum { all, protein, nucleic, polymer, ligand, ion, hetero };
+const Word = enum { all, protein, nucleic, polymer, ligand, ion, hetero, helix, strand, coil };
 
 const Parser = struct {
     arena: Allocator,
@@ -290,7 +293,12 @@ const Parser = struct {
         const next = self.peek() orelse return error.BadSelection;
         if (next == '#' or next == '/' or next == ':' or next == '@') return self.address();
         inline for (comptime std.enums.values(Word)) |word| {
-            if (self.take(@tagName(word))) return self.named(word);
+            if (self.take(@tagName(word))) return switch (word) {
+                .helix => self.bySs(.helix),
+                .strand => self.bySs(.strand),
+                .coil => self.bySs(.coil),
+                else => self.named(word),
+            };
         }
         return error.BadSelection;
     }
@@ -321,8 +329,22 @@ const Parser = struct {
                 .ligand => hetero and end - start > 1,
                 .ion => hetero and end - start == 1,
                 .hetero => hetero,
+                .helix, .strand, .coil => unreachable,
             };
             if (chosen) @memset(out[start..end], true);
+        }
+        return out;
+    }
+
+    /// The protein residues in this secondary structure.
+    fn bySs(self: *Parser, ss: structure.SecondaryStructure) Allocator.Error![]bool {
+        const s = self.s;
+        const out = try self.mask(false);
+        var cursor: scene.ResidueCursor = .{};
+        for (s.atoms, out) |atom, *chosen| {
+            const chain = cursor.chainOf(s, atom) orelse continue;
+            const residue = s.chains[chain].residues[cursor.residueOf(s, atom) orelse continue];
+            chosen.* = residue.kind == .protein and residue.ss == ss;
         }
         return out;
     }
@@ -621,6 +643,23 @@ test "atoms are selected by their B-factor, which is pLDDT in a predicted model"
     try std.testing.expect(!valid(std.testing.allocator, "b"));
     try std.testing.expect(!valid(std.testing.allocator, "b>"));
     try std.testing.expect(!valid(std.testing.allocator, "b!70"));
+}
+
+test "residues are selected by their secondary structure" {
+    var s = try structure.read(std.testing.allocator, demo, .{});
+    defer s.deinit();
+    s.chains[0].residues[0].ss = .helix;
+    s.chains[0].residues[1].ss = .strand;
+    try expectSelected(&s, "helix", .label, "1110000000");
+    try expectSelected(&s, "strand", .label, "0001000000");
+    // Neither of the two; a nucleotide and a ligand are none of them.
+    try expectSelected(&s, "coil", .label, "0000100000");
+    try expectSelected(&s, "/A & (helix | strand)", .label, "1111000000");
+    try expectSelected(&s, "Helix & @CA", .label, "0100000000");
+    try std.testing.expect(!valid(std.testing.allocator, "helices"));
+    try std.testing.expect(!namesAtoms(std.testing.allocator, "helix"));
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("helix & @CA", suggest(&buffer, "helix@CA").?);
 }
 
 test "a word run into an address is not a selection, and the one meant is suggested" {
