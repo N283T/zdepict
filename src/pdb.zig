@@ -14,7 +14,9 @@
 //!   file's order. In a file without `TER`, every `ATOM` and `HETATM` is tried as
 //!   polymer. Either way a residue that has no `CA`, `P` or `C4'` cannot be
 //!   traced and becomes a hetero group, which is what a ligand written
-//!   inside a chain is.
+//!   inside a chain is. So does one of `HETATM` alone with no residue of
+//!   its chain next to it: a ligand may have an atom of such a name, and a
+//!   modified residue has neighbours.
 //! - Residue number and insertion code together identify a residue.
 //! - A missing element column is guessed from the atom name: two letters
 //!   for a `HETATM` whose name starts in column 13, one letter otherwise.
@@ -201,6 +203,7 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Allocator.Error!vo
                     .occupancy = number(line, 54, 60),
                     .number = integer(line, 22, 26),
                     .insertion = if (line.len > 26) line[26] else ' ',
+                    .loose = is_hetatm,
                 });
                 continue;
             }
@@ -217,6 +220,7 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Allocator.Error!vo
                 .residue_key = structure.key(loose.residue),
                 .model = model,
                 .number = loose.number,
+                .loose = is_hetatm,
             });
         } else if (std.mem.eql(u8, record, "TER   ") or std.mem.eql(u8, line[0..3], "TER")) {
             if (line.len > 21) terminated[line[21]] = true else {
@@ -393,6 +397,50 @@ test "an atom record set apart by spaces is read, with a chain or without" {
     try std.testing.expectEqualStrings(" ", without.chain);
     try std.testing.expectEqual(@as(?i32, -3), without.number);
     try std.testing.expectEqual(@as(?Loose, null), Loose.of(" 2 N ASN 1 1.5 2.5"));
+}
+
+test "a ligand with an atom named as a trace is one, and a modified residue is not" {
+    const Case = struct { []const u8, usize, usize };
+    for ([_]Case{
+        // Phenylethanol on its own, some of it.
+        .{
+            "HETATM    1  C1' PEL A   1       0.000  -0.363  -0.086  1.00  0.00           C\n" ++
+                "HETATM    2  CA  PEL A   1       0.000  -0.734   1.374  1.00  0.00           C\n" ++
+                "HETATM    3  C   PEL A   1       0.000   0.538   2.224  1.00  0.00           C\n",
+            0,
+            3,
+        },
+        // A phosphate, and the ligand after a chain without a TER.
+        .{
+            "ATOM      1  CA  GLY A   1       0.000   0.000   0.000  1.00  0.00           C\n" ++
+                "ATOM      2  CA  GLY A   2       3.800   0.000   0.000  1.00  0.00           C\n" ++
+                "HETATM    3  P   PO4 A 201      20.000   0.000   0.000  1.00  0.00           P\n" ++
+                "HETATM    4  O1  PO4 A 201      21.500   0.000   0.000  1.00  0.00           O\n" ++
+                "HETATM    5  CA  PEL A 301       0.000  15.000   0.000  1.00  0.00           C\n",
+            2,
+            3,
+        },
+        // Selenomethionine at an end, in the middle and beside another.
+        .{
+            "HETATM    1  CA  MSE A   1       0.000   0.000   0.000  1.00  0.00           C\n" ++
+                "ATOM      2  CA  GLY A   2       3.800   0.000   0.000  1.00  0.00           C\n" ++
+                "HETATM    3  CA  MSE A   3       7.600   0.000   0.000  1.00  0.00           C\n" ++
+                "HETATM    4  CA  MSE A   4      11.400   0.000   0.000  1.00  0.00           C\n",
+            4,
+            0,
+        },
+        // An ATOM alone is a residue still.
+        .{ "ATOM      1  CA  GLY A   1       0.000   0.000   0.000  1.00  0.00           C\n", 1, 0 },
+    }) |case| {
+        var s = try structure.read(std.testing.allocator, case[0], .{});
+        defer s.deinit();
+        try std.testing.expectEqual(case[1], s.residueCount());
+        try std.testing.expectEqual(case[2], s.hetero_count);
+        var hetero: usize = 0;
+        for (s.atoms) |atom| hetero += @intFromBool(atom.hetero and atom.seq == 0);
+        try std.testing.expectEqual(case[2], hetero);
+        try std.testing.expectEqual(@as(usize, if (case[1] > 0) 1 else 0), s.chains.len);
+    }
 }
 
 test "a file may begin with any record of the format" {

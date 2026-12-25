@@ -859,9 +859,11 @@ every ten pairs, not a determined structure.
   (the first molecule) or an XYZ file (the first frame) is a small molecule,
   drawn as a chemical component is. Hydrogens are left out unless
   `--hydrogens` is given.
-- In a PDB file a `HETATM` after a chain's `TER` is a ligand. An `ATOM`
-  after it takes the chain up again: stretches of one chain id split by
-  `TER` are one polymer chain, joined in the file's order.
+- In a PDB file a `HETATM` after a chain's `TER` is a ligand, and so is a
+  residue of `HETATM` alone that no residue of its chain is next to, whatever
+  its atoms are called. An `ATOM` after a `TER` takes the chain up again:
+  stretches of one chain id split by `TER` are one polymer chain, joined in
+  the file's order.
 - A `.gro` file names neither chains nor polymers: a residue with a `CA`,
   `P` or `C4'` is traced, anything else is a hetero group, everything is
   chain `A`, and water and the bath's ions are left out by name. With a
