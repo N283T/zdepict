@@ -102,7 +102,7 @@ Output:
                           'none' for a transparent one in every look
                           (default: transparent, or the look's own
                           paper for blueprint, chalk, neon, cyber,
-                          hatch and ascii)
+                          hatch, line, engraving and ascii)
       --terminal <mode>   How show draws in the terminal: auto, kitty,
                           iterm, sixel, braille, blocks (half blocks)
                           or ascii (default: auto, the best the
@@ -524,12 +524,18 @@ Movies:
 PNG, and an SVG that is shaded:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
                           blueprint, chalk, neon, cyber, sticker,
-                          silhouette, cutout, pixel or ascii (default:
+                          silhouette, cutout, line, contour, papercut,
+                          stained, engraving, pixel or ascii (default:
                           auto; toon for cartoons, flat otherwise).
                           sticker adds a white border around the whole
                           shape; silhouette is flat shapes; cutout is cut
                           paper, a clear gap where one part passes in
-                          front of another. ascii is characters: a
+                          front of another. line is outlines alone, in
+                          an SVG strokes; contour is a map with a line
+                          along each level of depth; papercut is sheets
+                          of paper laid by depth; stained is stained
+                          glass; engraving is lines that bend over the
+                          form, as on a banknote. ascii is characters: a
                           ramp of them for tone and - _ / | \ for
                           edges, set in Noto Sans Mono in a PNG and as
                           rows of text in an SVG, on dark paper.
@@ -560,7 +566,7 @@ PNG, and an SVG that is shaded:
       --scale-lines       Take --outline as the width in a picture 800
                           pixels wide, and widen it with the picture;
                           the dots of comic and the lines of hatch
-                          grow with it
+                          and engraving grow with it
       --fill <0-8>        How heavily the chalk, neon and cyber looks
                           fill their shapes, as a multiple of their own
                           (default: 1); 2 is clearly brighter
@@ -578,14 +584,16 @@ PNG, and an SVG that is shaded:
                           without shading, gloss or depth fade
       --hatch-lines <0.2-5>
                           Multiply the spacing of the lines of the
-                          hatch look; 0.5 is twice as fine (default: 1)
-      --hatch-color <hex> Colour of the lines of the hatch look, and of
-                          its outline unless --outline-color is given
-                          (default: the ink's, tinted as --ink-tint
-                          says)
-      --hatch-paper <hex> The paper the hatch look's shapes are printed
-                          on, which their colour tints (default: the
-                          background)
+                          hatch and engraving looks; 0.5 is twice as
+                          fine (default: 1)
+      --hatch-color <hex> Colour of the lines of the hatch and engraving
+                          looks, and of their outline unless
+                          --outline-color is given (default: the ink's,
+                          tinted as --ink-tint says; for engraving a
+                          dark shade of what they lie on)
+      --hatch-paper <hex> The paper the shapes of the hatch and engraving
+                          looks are printed on, which their colour tints
+                          (default: the background)
       --hatch-invert      Lay the hatch look's lines in the light
                           instead of the shade: give a light
                           --hatch-color on a dark --background
@@ -595,6 +603,9 @@ PNG, and an SVG that is shaded:
                           Also by chain, as --chain-color names them,
                           such as 'A=30,B=120' ('*' every chain not
                           named)
+      --levels <2-40>     Levels of depth of the contour look (default:
+                          16), or sheets of the papercut look (default:
+                          7)
       --glow <0-8>        Reach of the glow of the neon and cyber looks,
                           as a multiple of their own; 0 is none
                           (default: 1)
@@ -1561,7 +1572,7 @@ The panels are in the order given, filling rows from the left.
 | `soft` | Smooth shading without hard ink; use `--colors 0`. |
 | `sketch` | Pale colour under a pencil-like outline. |
 | `comic` | Saturated colour, heavy ink, shade as a screen of dots. |
-| `hatch` | An engraving on cream paper, tone from crossed lines. |
+| `hatch` | Pen and ink on cream paper, tone from crossed lines. |
 | `blueprint` | White line on drafting blue, over a grid. |
 | `chalk` | Coloured chalk on a blackboard. |
 | `neon` | Glowing outlines on black; use `--colors 0`. |
@@ -1570,11 +1581,20 @@ The panels are in the order given, filling rows from the left.
 | `sticker` | A die-cut sticker inside a white border, for slides and icons. |
 | `silhouette` | Flat shapes, each its plain colour with ink around it. |
 | `cutout` | Cut paper: flat colour without a line, and a clear gap where one part passes in front of another. |
+| `line` | Outlines alone, with nothing between them; in an SVG they are strokes. |
+| `contour` | A map: flat colour by level of depth, a line along each level and a bold one along every fifth. |
+| `papercut` | Sheets of coloured paper laid by depth, each with its shadow on the one below. |
+| `stained` | Stained glass: panes of bright colour, lit one by one, in dark lead. |
+| `engraving` | Fine lines that bend over the form and swell in the shade, as on a banknote. |
 | `ascii` | Characters, as text art: a ramp of them for tone, `- _ / \| \` for edges, on dark paper. |
 
 | ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) | ![cutout](gallery/mix-cartoon-cutout.png) |
 |---|---|---|
 | `--look sticker` | `--look silhouette --style surface -o 4hhb.svg` | `--look cutout --chain-color '*=#fcf8ee' --background '#4383cb'` |
+
+| ![contour](gallery/svg-contour.svg) | ![papercut](gallery/svg-papercut.svg) | ![engraving](gallery/svg-engraving.svg) |
+|---|---|---|
+| `--look contour --style surface -o 1ubq.svg` | `--look papercut --style surface -o 1ubq.svg` | `--look engraving -o 1crn.svg` |
 
 A look is a preset, and these options adjust it:
 
@@ -1588,6 +1608,7 @@ A look is a preset, and these options adjust it:
 | `--gloss` | The highlight. |
 | `--saturation` | Strength of colour; 0 is grey. |
 | `--fill` | How heavily `chalk`, `neon` and `cyber` fill their shapes. |
+| `--levels` | The levels of depth of `contour`, the sheets of `papercut`. |
 | `--fog`, `--occlusion`, `--no-shadow` | The same in every look. |
 
 So `--look toon --contrast 0 --gloss 0 --detail 2` is flat colour with
@@ -1621,8 +1642,27 @@ many lines, and `--look soft --gloss 2` is shiny.
   smooth path per body in the mean of its colours (a surface of
   haemoglobin is six paths, under 50 kB); `--outline` sets the line's
   width. An SVG cutout is the same without the line and the gaps.
-- `hatch`, `blueprint`, `chalk`, `neon` and `cyber` bring their own
-  background. `--background` replaces it and `--background none` leaves
+- `line`, `contour`, `papercut`, `stained` and `engraving` are made of
+  lines and flat shapes, and so suit an SVG best. The lines of the first,
+  and those of `contour` and `stained`, are paths with a `stroke` in an SVG:
+  one can set their width, colour or dashes afterwards. In a PNG they are the
+  same lines.
+- `line` fills nothing: with `--background none` what is under the picture
+  shows through it, and a dark background needs a light `--outline-color`. `--outline` sets the
+  width of the outer lines; those within a body are thinner. `--detail 2`
+  finds more of them.
+- `contour` has 16 levels of depth and `papercut` 7 sheets; `--levels` sets
+  either. The nearest is the plain colour and `--fog` is how far the others
+  pale. In an SVG each sheet of `papercut` is a group, `sheet-1` the
+  farthest. `--no-shadow` leaves out the shadows of the sheets too, and
+  `--outline 0` the lines of `contour`.
+- `stained`: `--outline` is the width of the lead, and `--contrast` how far
+  the panes differ in light.
+- `engraving` follows the form where `hatch` lies flat on the picture. It
+  takes `--hatch-color`, `--hatch-paper` and `--hatch-lines`, but no
+  `--hatch-angle` or `--hatch-invert`.
+- `hatch`, `engraving`, `line`, `blueprint`, `chalk`, `neon` and `cyber`
+  bring their own background. `--background` replaces it and `--background none` leaves
   it out; the glow of `neon` and `cyber` is then translucent light, made
   for a dark backdrop.
 - `cyber` draws the structure as a hologram: a dim fill whose rims are

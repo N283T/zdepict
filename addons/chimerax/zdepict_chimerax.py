@@ -358,6 +358,11 @@ LOOKS = (
     "sticker",
     "silhouette",
     "cutout",
+    "line",
+    "contour",
+    "papercut",
+    "stained",
+    "engraving",
     "pixel",
     "ascii",
 )

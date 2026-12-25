@@ -252,7 +252,7 @@ pub const valued = [_][]const u8{
     "--outline-color", "--center-on",     "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",
     "--with",          "--label",         "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",
     "--camera",        "--ascii-columns", "--terminal",        "--size",           "--dpi",              "--panel",          "--gap",
-    "--letters",       "--letter-size",   "--letter-place",    "--letter-style",   "--show",             "--svg",
+    "--letters",       "--letter-size",   "--letter-place",    "--letter-style",   "--show",             "--svg",            "--levels",
 };
 
 /// The options whose value is one colour.
@@ -826,6 +826,10 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.hatch_lines = v;
+    } else if (eql(u8, name, "--levels")) {
+        const v = std.fmt.parseInt(u32, value, 10) catch return false;
+        if (v < 2 or v > 40) return false;
+        o.levels = v;
     } else if (eql(u8, name, "--dots")) {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
@@ -916,6 +920,7 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .hatch_invert = options.hatch_invert,
         .mirror = options.mirror,
         .hatch_angle = options.hatch_angle,
+        .levels = options.levels orelse 0,
         .hatch_angles = options.draw.hatch_angles,
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
         .outline_color = if (options.ink) |rgb| zdepict.style.pack(rgb) else null,

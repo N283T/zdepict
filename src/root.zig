@@ -240,6 +240,8 @@ pub const Options = struct {
     hatch_gap: ?f32 = null,
     /// See `paint.Options.hatch_scale`.
     hatch_lines: f32 = 1,
+    /// See `paint.Options.levels`.
+    levels: ?u32 = null,
     /// See `paint.Options.hatch_color`.
     hatch_color: ?style.Rgb = null,
     /// See `paint.Options.hatch_paper`.
@@ -2301,6 +2303,7 @@ fn paintingOf(options: Options, look: style.Look, depth: ?[2]f32) paint.Options 
         .hatch_angle = options.hatch_angle,
         .hatch_angles = options.draw.hatch_angles,
         .ink = options.ink,
+        .levels = options.levels,
     };
 }
 
@@ -2492,6 +2495,7 @@ pub fn meshFile(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options) s
         .hatchAngles = angles[0..own_angles.len],
         .hatchColor = color(options.hatch_color),
         .hatchPaper = color(options.hatch_paper),
+        .levels = options.levels orelse 0,
         .glass = if (options.see_through) |opacity| .{
             .opacity = std.math.clamp(opacity, 0, 1),
             .rim = std.math.clamp(options.glass_rim, 0, 1),
@@ -4606,6 +4610,11 @@ test "an SVG has every look in layers of its own" {
         .{ .chalk, &.{ "fill", "ink", "grain" }, &.{"shadow"} },
         .{ .neon, &.{ "fill", "glow", "ink" }, &.{ "shadow", "scan" } },
         .{ .cyber, &.{ "paper", "fill", "scan", "gloss", "glow", "ink" }, &.{"shadow"} },
+        .{ .line, &.{"outline"}, &.{ "shadow", "fill", "ink", "contour" } },
+        .{ .contour, &.{ "shadow", "fill", "contour", "outline" }, &.{ "shade", "ink", "fog" } },
+        .{ .papercut, &.{ "sheet-1", "sheet-2" }, &.{ "fill", "ink", "outline" } },
+        .{ .stained, &.{ "shadow", "panes", "lead" }, &.{ "fill", "shade", "ink" } },
+        .{ .engraving, &.{ "fill", "lines", "ink" }, &.{ "shadow", "shade", "fog" } },
         .{ .pixel, &.{"pixels"}, &.{ "fill", "ink" } },
     };
     for (cases) |case| {

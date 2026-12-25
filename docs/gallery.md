@@ -34,8 +34,10 @@ How it is drawn: line, light and paper. `toon` is the default for cartoons, `fla
 <tr><td><code>4hhb --look comic</code></td><td><code>4hhb --look hatch</code></td><td><code>4hhb --look blueprint</code></td><td><code>4hhb --look chalk</code></td></tr>
 <tr><td width="25%"><img src="gallery/look-neon.png" alt="4hhb --look neon"></td><td width="25%"><img src="gallery/look-cyber.png" alt="4hhb --look cyber"></td><td width="25%"><img src="gallery/look-sticker.png" alt="4hhb --look sticker"></td><td width="25%"><img src="gallery/look-silhouette.png" alt="4hhb --look silhouette"></td></tr>
 <tr><td><code>4hhb --look neon</code></td><td><code>4hhb --look cyber</code></td><td><code>4hhb --look sticker</code></td><td><code>4hhb --look silhouette</code></td></tr>
-<tr><td width="25%"><img src="gallery/look-cutout.png" alt="4hhb --look cutout"></td><td width="25%"><img src="gallery/look-pixel.png" alt="4hhb --look pixel"></td><td width="25%"><img src="gallery/look-ascii.png" alt="4hhb --look ascii"></td><td width="25%"></td></tr>
-<tr><td><code>4hhb --look cutout</code></td><td><code>4hhb --look pixel</code></td><td><code>4hhb --look ascii</code></td><td></td></tr>
+<tr><td width="25%"><img src="gallery/look-cutout.png" alt="4hhb --look cutout"></td><td width="25%"><img src="gallery/look-line.png" alt="4hhb --look line"></td><td width="25%"><img src="gallery/look-contour.png" alt="4hhb --look contour"></td><td width="25%"><img src="gallery/look-papercut.png" alt="4hhb --look papercut"></td></tr>
+<tr><td><code>4hhb --look cutout</code></td><td><code>4hhb --look line</code></td><td><code>4hhb --look contour</code></td><td><code>4hhb --look papercut</code></td></tr>
+<tr><td width="25%"><img src="gallery/look-stained.png" alt="4hhb --look stained"></td><td width="25%"><img src="gallery/look-engraving.png" alt="4hhb --look engraving"></td><td width="25%"><img src="gallery/look-pixel.png" alt="4hhb --look pixel"></td><td width="25%"><img src="gallery/look-ascii.png" alt="4hhb --look ascii"></td></tr>
+<tr><td><code>4hhb --look stained</code></td><td><code>4hhb --look engraving</code></td><td><code>4hhb --look pixel</code></td><td><code>4hhb --look ascii</code></td></tr>
 </table>
 
 ## Looks on other styles
@@ -47,8 +49,10 @@ A look goes with any style.
 <tr><td><code>1crn --style atoms --look comic</code></td><td><code>1igt --style surface --look hatch</code></td><td><code>1bna --style sticks --look neon</code></td><td><code>6vxx --style surface --look blueprint</code></td></tr>
 <tr><td width="25%"><img src="gallery/mix-residues-sticker.png" alt="1ubq --style residues --look sticker"></td><td width="25%"><img src="gallery/mix-backbone-chalk.png" alt="1aon --style backbone --look chalk"></td><td width="25%"><img src="gallery/mix-surface-soft.png" alt="1gfl --style surface --look soft"></td><td width="25%"><img src="gallery/mix-putty-sketch.png" alt="1mbn --style putty --look sketch"></td></tr>
 <tr><td><code>1ubq --style residues --look sticker</code></td><td><code>1aon --style backbone --look chalk</code></td><td><code>1gfl --style surface --look soft</code></td><td><code>1mbn --style putty --look sketch</code></td></tr>
-<tr><td width="25%"><img src="gallery/mix-sticks-cyber.png" alt="1hsg --style sticks --look cyber"></td><td width="25%"><img src="gallery/mix-surface-ascii.png" alt="1ubq --style surface --look ascii"></td><td width="25%"><img src="gallery/mix-cartoon-cutout.png" alt="1gfl --look cutout --chain-color *=#fcf8ee --background #4383cb"></td><td width="25%"></td></tr>
-<tr><td><code>1hsg --style sticks --look cyber</code></td><td><code>1ubq --style surface --look ascii</code></td><td><code>1gfl --look cutout --chain-color *=#fcf8ee --background #4383cb</code></td><td></td></tr>
+<tr><td width="25%"><img src="gallery/mix-sticks-cyber.png" alt="1hsg --style sticks --look cyber"></td><td width="25%"><img src="gallery/mix-surface-ascii.png" alt="1ubq --style surface --look ascii"></td><td width="25%"><img src="gallery/mix-surface-engraving.png" alt="4hhb --style surface --look engraving"></td><td width="25%"><img src="gallery/mix-surface-papercut.png" alt="4hhb --style surface --look papercut"></td></tr>
+<tr><td><code>1hsg --style sticks --look cyber</code></td><td><code>1ubq --style surface --look ascii</code></td><td><code>4hhb --style surface --look engraving</code></td><td><code>4hhb --style surface --look papercut</code></td></tr>
+<tr><td width="25%"><img src="gallery/mix-surface-stained.png" alt="1gfl --style surface --look stained"></td><td width="25%"><img src="gallery/mix-surface-contour.png" alt="1ubq --style surface --look contour --levels 24"></td><td width="25%"><img src="gallery/mix-cartoon-cutout.png" alt="1gfl --look cutout --chain-color *=#fcf8ee --background #4383cb"></td><td width="25%"></td></tr>
+<tr><td><code>1gfl --style surface --look stained</code></td><td><code>1ubq --style surface --look contour --levels 24</code></td><td><code>1gfl --look cutout --chain-color *=#fcf8ee --background #4383cb</code></td><td></td></tr>
 </table>
 
 ## Colour
@@ -243,8 +247,10 @@ The same picture as a PNG, in every look and with see-through glass, in shapes t
 <tr><td><code>4hhb</code></td><td><code>4hhb --svg plain</code></td><td><code>1ehz --look sticker</code></td><td><code>1crn --look comic</code></td></tr>
 <tr><td width="25%"><img src="gallery/svg-hatch.svg" alt="1crn --look hatch"></td><td width="25%"><img src="gallery/svg-neon.svg" alt="1crn --look neon"></td><td width="25%"><img src="gallery/svg-soft.svg" alt="1crn --look soft"></td><td width="25%"><img src="gallery/svg-glass.svg" alt="1crn --style surface --see-through 0.4 --within cartoon"></td></tr>
 <tr><td><code>1crn --look hatch</code></td><td><code>1crn --look neon</code></td><td><code>1crn --look soft</code></td><td><code>1crn --style surface --see-through 0.4 --within cartoon</code></td></tr>
-<tr><td width="25%"><img src="gallery/svg-silhouette.svg" alt="4hhb --look silhouette --style surface"></td><td width="25%"><img src="gallery/svg-cutout.svg" alt="1ubq --look cutout"></td><td width="25%"><img src="gallery/svg-ascii.svg" alt="1crn --look ascii"></td><td width="25%"></td></tr>
-<tr><td><code>4hhb --look silhouette --style surface</code></td><td><code>1ubq --look cutout</code></td><td><code>1crn --look ascii</code></td><td></td></tr>
+<tr><td width="25%"><img src="gallery/svg-silhouette.svg" alt="4hhb --look silhouette --style surface"></td><td width="25%"><img src="gallery/svg-cutout.svg" alt="1ubq --look cutout"></td><td width="25%"><img src="gallery/svg-line.svg" alt="1crn --look line"></td><td width="25%"><img src="gallery/svg-contour.svg" alt="1ubq --style surface --look contour"></td></tr>
+<tr><td><code>4hhb --look silhouette --style surface</code></td><td><code>1ubq --look cutout</code></td><td><code>1crn --look line</code></td><td><code>1ubq --style surface --look contour</code></td></tr>
+<tr><td width="25%"><img src="gallery/svg-papercut.svg" alt="1ubq --style surface --look papercut"></td><td width="25%"><img src="gallery/svg-stained.svg" alt="1ubq --style surface --look stained"></td><td width="25%"><img src="gallery/svg-engraving.svg" alt="1crn --look engraving"></td><td width="25%"><img src="gallery/svg-ascii.svg" alt="1crn --look ascii"></td></tr>
+<tr><td><code>1ubq --style surface --look papercut</code></td><td><code>1ubq --style surface --look stained</code></td><td><code>1crn --look engraving</code></td><td><code>1crn --look ascii</code></td></tr>
 </table>
 
 ## Movies

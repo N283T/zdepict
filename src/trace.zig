@@ -247,7 +247,7 @@ pub fn writePath(w: *Writer, points: []const Point, scale: f32, shift: Point, ro
 pub const Cubic = struct {
     p: [4]Point,
 
-    fn at(self: Cubic, t: f32) Point {
+    pub fn at(self: Cubic, t: f32) Point {
         const s = 1 - t;
         const b = [4]f32{ s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t };
         var out: Point = .{ 0, 0 };
@@ -287,6 +287,25 @@ pub fn fit(arena: Allocator, points: []const Point, tolerance: f32) Allocator.Er
         }
         try fitter.run(span, u, t0, t1, 0);
     }
+    return out.items;
+}
+
+/// An open line as few cubic curves, as `fit` has it for a loop: cut where
+/// it turns sharply, with its ends where they are.
+pub fn fitOpen(arena: Allocator, points: []const Point, tolerance: f32) Allocator.Error![]Cubic {
+    var out: std.ArrayList(Cubic) = .empty;
+    const n = points.len;
+    if (n < 2) return out.items;
+    var fitter: Fitter = .{ .arena = arena, .out = &out, .tolerance2 = tolerance * tolerance };
+    const u = try arena.alloc(f32, n);
+    var from: usize = 0;
+    for (try cornersOf(arena, points)) |cut| {
+        // Around the ends the turn is that of the line closed up.
+        if (cut < stretch or cut + stretch >= n) continue;
+        try fitter.span(points[from .. cut + 1], u);
+        from = cut;
+    }
+    try fitter.span(points[from..], u);
     return out.items;
 }
 
@@ -342,6 +361,12 @@ const Fitter = struct {
     arena: Allocator,
     out: *std.ArrayList(Cubic),
     tolerance2: f32,
+
+    /// Appends curves along `points`, that leave both ends as they run
+    /// there. `u` is scratch at least as long.
+    fn span(self: *Fitter, points: []const Point, u: []f32) Allocator.Error!void {
+        return self.run(points, u[0..points.len], tangent(points, 0, 1), tangent(points, points.len - 1, -1), 0);
+    }
 
     /// Appends curves along `points`, that leave the first in the
     /// direction `t0` and the last in `t1`. `u` is scratch as long.
@@ -456,6 +481,13 @@ const Fitter = struct {
 /// Coordinates are multiplied by `scale` and rounded to `grain` hundredths.
 pub fn writeCurves(w: *Writer, curves: []const Cubic, scale: f32, grain: i32) Writer.Error!void {
     if (curves.len == 0) return;
+    try writeOpenCurves(w, curves, scale, grain);
+    try w.writeByte('z');
+}
+
+/// The same for a line whose ends do not meet.
+pub fn writeOpenCurves(w: *Writer, curves: []const Cubic, scale: f32, grain: i32) Writer.Error!void {
+    if (curves.len == 0) return;
     var pen = hundredths(curves[0].p[0], scale, grain);
     try w.writeByte('M');
     try writeHundredths(w, pen[0], true);
@@ -469,7 +501,6 @@ pub fn writeCurves(w: *Writer, curves: []const Cubic, scale: f32, grain: i32) Wr
             if (k == 2) pen = to;
         }
     }
-    try w.writeByte('z');
 }
 
 /// Writes a circle as two arcs, turning the way the loops of `loops` do
