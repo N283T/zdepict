@@ -1333,6 +1333,7 @@ fn writeFolds(w: *std.Io.Writer, fold: u32, found: zdepict.orient.Folds, assembl
 /// id and that are not there, and first what the file itself lacks. The exit status is not changed by it.
 fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *const zdepict.Loaded, options: zdepict.Options, wheres: []const struct { []const u8, ?[]const u8 }) void {
     warnUnnumbered(io, name, loaded);
+    warnPieces(io, name, loaded, options);
     const ids = options.draw.chain_ids;
     const Check = struct {
         fn one(i: std.Io, g: std.mem.Allocator, n: []const u8, l: *const zdepict.Loaded, chain_ids: zdepict.structure.ChainIds, option: []const u8, text: []const u8) void {
@@ -1380,6 +1381,61 @@ fn warnUnnumbered(io: std.Io, name: []const u8, loaded: *const zdepict.Loaded) v
     };
     if (model.unnumbered == 0) return;
     fail(io, "{s}: warning: {d} amino acids or nucleotides are drawn as ligands: their ATOM records have no label_seq_id, which mmCIF leaves out for ligands alone", .{ name, model.unnumbered });
+}
+
+/// Says which chains fall to pieces because their residues lie farther apart
+/// than bonded ones can, as in a stretched or a coarse model.
+fn warnPieces(io: std.Io, name: []const u8, loaded: *const zdepict.Loaded, options: zdepict.Options) void {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return,
+    };
+    if (!zdepict.solid.resolveStyle(model, options.draw.style).traced()) return;
+    var buffer: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    var pieces: Pieces = .{};
+    for (model.chains) |chain| pieces.add(model.chainId(chain.ordinal, options.draw.chain_ids), chain.residues[0].kind, zdepict.scene.stepsOf(chain));
+    if (pieces.steps.long == 0) return;
+    pieces.write(&w) catch {};
+    fail(io, "{s}: warning: {s}", .{ name, w.buffered() });
+}
+
+/// The chains that fall to pieces, for one line of warning.
+const Pieces = struct {
+    first: []const u8 = "",
+    chains: usize = 0,
+    limit: f32 = 0,
+    steps: zdepict.scene.Steps = .{},
+
+    fn add(self: *Pieces, id: []const u8, kind: zdepict.structure.ResidueKind, steps: zdepict.scene.Steps) void {
+        if (!steps.many()) return;
+        if (self.chains == 0) self.first = id;
+        self.chains += 1;
+        self.limit = @max(self.limit, if (kind == .protein) zdepict.scene.protein_break else zdepict.scene.nucleic_break);
+        self.steps.all += steps.all;
+        self.steps.long += steps.long;
+    }
+
+    fn write(self: *const Pieces, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        try w.print("chain '{s}'", .{self.first});
+        if (self.chains > 1) try w.print(" and {d} more are", .{self.chains - 1}) else try w.writeAll(" is");
+        try w.print(" drawn in pieces: {d} of {d} steps from one residue to the next are longer than {d:.1} Angstrom, too long for a bonded pair", .{ self.steps.long, self.steps.all, self.limit });
+    }
+};
+
+test "chains that fall to pieces are told in one line" {
+    var buffer: [512]u8 = undefined;
+    var pieces: Pieces = .{};
+    pieces.add("A", .protein, .{ .all = 100, .long = 1 });
+    try std.testing.expectEqual(@as(usize, 0), pieces.chains);
+    pieces.add("B", .protein, .{ .all = 19, .long = 19 });
+    var w: std.Io.Writer = .fixed(&buffer);
+    try pieces.write(&w);
+    try std.testing.expectEqualStrings("chain 'B' is drawn in pieces: 19 of 19 steps from one residue to the next are longer than 4.5 Angstrom, too long for a bonded pair", w.buffered());
+    pieces.add("C", .protein, .{ .all = 10, .long = 5 });
+    w = .fixed(&buffer);
+    try pieces.write(&w);
+    try std.testing.expect(std.mem.startsWith(u8, w.buffered(), "chain 'B' and 1 more are drawn in pieces: 24 of 29 steps"));
 }
 
 /// The ids one option gives that name nothing, for one line of warning:

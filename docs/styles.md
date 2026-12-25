@@ -35,6 +35,11 @@ zdepict -o 4hhb.png --style surface 4hhb.cif.gz
   cylinder run to the middle of its ends. `--nucleic slabs` and `rings`
   need the base's atoms and fall back to the rod without them; `--svg
   plain` always draws the rod.
+- A chain is drawn in one piece where neighbouring trace atoms are within
+  4.5 A in a protein (`CA`) and 8.5 A in a nucleic acid, and is cut where
+  they are farther apart. Where that cuts a stretched or coarse model at one
+  step in ten or more, a warning says so; bring its atoms closer, or draw it
+  with `--style residues`.
 - `backbone` draws the tube whatever the secondary structure.
   `--backbone-scale` also applies to `--within backbone`, not to `putty`
   or a cartoon's coil.

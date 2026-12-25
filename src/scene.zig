@@ -615,6 +615,31 @@ fn joined(here: structure.Residue, there: structure.Residue) bool {
     return here.kind == there.kind and vec.distance(here.trace, there.trace) <= limit;
 }
 
+/// The steps of a chain from a residue to the one numbered next to it, and
+/// how many are longer than such a pair can be bonded, so that the chain is
+/// drawn in pieces there. A step over residues missing from the numbering is
+/// none of these.
+pub const Steps = struct {
+    all: usize = 0,
+    long: usize = 0,
+
+    /// Whether the chain falls to pieces, rather than having a break or two.
+    pub fn many(self: Steps) bool {
+        return self.long > 0 and self.long * 10 >= self.all;
+    }
+};
+
+pub fn stepsOf(chain: structure.Chain) Steps {
+    var steps: Steps = .{};
+    if (chain.residues.len < 2) return steps;
+    for (chain.residues[0 .. chain.residues.len - 1], chain.residues[1..]) |here, there| {
+        if (here.kind != there.kind or there.seq < here.seq or there.seq - here.seq > 1) continue;
+        steps.all += 1;
+        if (!joined(here, there)) steps.long += 1;
+    }
+    return steps;
+}
+
 /// One piece of a chain: residues `first` to `last`, inclusive, of which
 /// the first and the last may be borrowed (`Piece.lead`, `Piece.tail`).
 pub const Span = struct { first: usize, last: usize, lead: bool = false, tail: bool = false, open_start: bool = false };
@@ -1420,6 +1445,26 @@ test "a link's side chain ends on the ribbon, not on the trace atom" {
     try std.testing.expectApproxEqAbs(@as(f32, 0), at[1], 1e-5);
     // An atom the cartoon does not pass stays where it is.
     try std.testing.expectEqual(atoms[1].pos, anchors.place(&s, view, 1));
+}
+
+test "steps too long to be bonded are told from residues that are missing" {
+    var residues: [21]structure.Residue = undefined;
+    for (&residues, 0..) |*residue, i| {
+        residue.* = .{ .seq = @intCast(i + 1), .kind = .protein, .trace = .{ 3.8 * @as(f32, @floatFromInt(i)), 0, 0 }, .guide = null };
+    }
+    const chain: structure.Chain = .{ .asym = "A", .entity = 0, .ordinal = 0, .residues = &residues };
+    try std.testing.expectEqual(Steps{ .all = 20, .long = 0 }, stepsOf(chain));
+    // One break is a break.
+    for (residues[10..]) |*residue| residue.trace[0] += 1;
+    try std.testing.expectEqual(Steps{ .all = 20, .long = 1 }, stepsOf(chain));
+    try std.testing.expect(!stepsOf(chain).many());
+    // Residues that the file leaves out are none.
+    for (residues[10..]) |*residue| residue.seq += 5;
+    try std.testing.expectEqual(Steps{ .all = 19, .long = 0 }, stepsOf(chain));
+    // A chain stretched all along falls to pieces.
+    for (&residues) |*residue| residue.trace[0] *= 1.25;
+    try std.testing.expectEqual(Steps{ .all = 19, .long = 19 }, stepsOf(chain));
+    try std.testing.expect(stepsOf(chain).many());
 }
 
 test "a chain is cut into runs of one style that meet their neighbours without a gap" {
