@@ -881,6 +881,7 @@ const Batch = struct {
                 try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = shot.out.written() });
                 const shown = file_name[0 .. file_name.len - @tagName(self.options.format).len - 1];
                 warnCut(self.io, shown, shot.summary);
+                warnSurface(self.io, shown, shot.summary.surface_spacing, shot.summary.surface_cell);
                 if (i == 0) warnCoords(self.io, job.name, shot.summary);
                 if (i == 0) warnLegend(self.io, job.name, shot.summary);
                 if (self.verbose) report(self.io, shown, shot.summary, shot.out.written().len);
@@ -894,6 +895,7 @@ const Batch = struct {
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
         try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = out.written() });
         warnCut(self.io, job.name, summary);
+        warnSurface(self.io, job.name, summary.surface_spacing, summary.surface_cell);
         warnCoords(self.io, job.name, summary);
         warnLegend(self.io, job.name, summary);
         if (self.verbose) report(self.io, job.name, summary, out.written().len);
@@ -1259,6 +1261,7 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         .text => unreachable,
     }
     const code = try emit(io, args, out.written());
+    for (panes) |*pane| if (pane.image) |image| warnSurface(io, pane.stem, image.surface_spacing, image.surface_spacing * image.scale);
     if (code != Exit.success or !args.verbose) return code;
     fail(io, "figure: {d} panels in {d} columns, {d} x {d} pixels", .{ count, columns, layout.width, layout.height });
     if (args.dpi) |dpi| fail(io, "figure: {d:.1} x {d:.1} mm at {d} dpi", .{ @as(f32, @floatFromInt(layout.width)) * 25.4 / dpi, @as(f32, @floatFromInt(layout.height)) * 25.4 / dpi, dpi });
@@ -1460,9 +1463,27 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
     reportSize(io, name, summary);
 }
 
+/// The pixels between the points of a coarse surface's grid from which its
+/// faces and lumps are plain to see.
+const coarse_cell = 10;
+
+/// A surface whose grid is coarse in the picture: a close-up of a large
+/// scene, or a scene of parts far apart.
+fn warnSurface(io: std.Io, name: []const u8, spacing: f32, cell: f32) void {
+    if (spacing <= zdepict.surface.fine or cell < coarse_cell) return;
+    fail(io, "{s}: warning: the surface is coarse, sampled every {d:.1} Angstrom ({d:.0} pixels), as one grid holds all of it; --hide what the picture does not need", .{ name, spacing, cell });
+}
+
+/// How coarse the grid of a surface is, where it is coarser than usual.
+fn reportSurface(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
+    if (summary.surface_spacing <= zdepict.surface.fine) return;
+    fail(io, "{s}: its surface is sampled every {d:.1} Angstrom, {d:.1} pixels, where a smaller one is every {d:.1}", .{ name, summary.surface_spacing, summary.surface_cell, zdepict.surface.fine });
+}
+
 /// The size of a PNG in pixels and its scale, then what it spans in
 /// Angstroms at that scale, for a scale bar.
 fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
+    reportSurface(io, name, summary);
     if (summary.scale <= 0) return;
     fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
     if (summary.mirror) fail(io, "{s}: a mirror image, left for right: its handedness is the wrong one", .{name});
@@ -2241,6 +2262,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
         try console.out(io, out.written());
     }
     warnCut(io, stem(path), summary);
+    warnSurface(io, stem(path), summary.surface_spacing, summary.surface_cell);
     warnCoords(io, stem(path), summary);
     warnLegend(io, stem(path), summary);
     if (args.verbose and args.views == null) report(io, stem(path), summary, out.written().len);

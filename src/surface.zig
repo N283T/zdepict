@@ -58,6 +58,8 @@ pub const Mesh = struct {
     /// which is smoother than the grid the owners are sampled on.
     margins: []f32,
     quads: [][4]u32,
+    /// The grid's spacing, in Angstroms.
+    spacing: f32 = 0,
 };
 
 const none = std.math.maxInt(u32);
@@ -444,6 +446,7 @@ pub fn build(arena: Allocator, atoms: []const structure.Atom, skip: []const bool
         .owners = owners.items,
         .margins = margins.items,
         .quads = quads.items,
+        .spacing = spacing,
     };
 }
 

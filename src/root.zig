@@ -344,6 +344,11 @@ pub const Summary = struct {
     drawn_at: [2]f32 = .{ 0, 0 },
     /// Of a PNG: the pixels the shapes cover (`Image.body`).
     body: ?[4]u32 = null,
+    /// Of a PNG or a shaded SVG with a surface: the spacing in Angstroms of
+    /// the grid it was sampled on (`Image.surface_spacing`), and in pixels
+    /// of the picture.
+    surface_spacing: f32 = 0,
+    surface_cell: f32 = 0,
     /// Of a PNG: the longest distance between the centres of two atoms
     /// drawn, in Angstroms, in three dimensions.
     longest: f32 = 0,
@@ -1442,6 +1447,9 @@ pub const Image = struct {
     /// shadow: left, top, right and bottom, the last two past the end;
     /// `null` where nothing is drawn.
     body: ?[4]u32 = null,
+    /// The spacing in Angstroms of the grid the surface was sampled on: 0
+    /// for none, `surface.fine`, or more for a large scene (`surface.build`).
+    surface_spacing: f32 = 0,
     /// The colour of the letters drawn over the picture and of their rim,
     /// whose blends a palette keeps (`quantize.reduceAlong`).
     lettering: ?[2]style.Rgb = null,
@@ -2127,6 +2135,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     defer glass.deinit(gpa);
     std.debug.assert(glass.rgba.len == image.rgba.len);
     image.body = bodyUnion(image.body, glass.body);
+    image.surface_spacing = @max(image.surface_spacing, glass.surface_spacing);
     // The rim lowers the opacity face-on, so that the middle clears.
     const face_on = glassFaceOn(opacity, rim);
     var i: usize = 0;
@@ -2403,7 +2412,7 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
         try ascii.paintOver(gpa, pixels, &grid);
         const drawn_scale = target.scale / @as(f32, @floatFromInt(ss));
         const per_sample = 1 / @as(f32, @floatFromInt(ss));
-        return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale, .origin = .{ target.origin_x * per_sample, target.origin_y * per_sample }, .body = bodyOf(target, ss, 1) };
+        return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale, .origin = .{ target.origin_x * per_sample, target.origin_y * per_sample }, .body = bodyOf(target, ss, 1), .surface_spacing = target.surface_spacing };
     }
 
     const pixels = try paint.finish(gpa, target, paintingOf(options, look, depth));
@@ -2411,12 +2420,12 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
     const per_sample = @as(f32, @floatFromInt(cell)) / @as(f32, @floatFromInt(ss));
     const origin: [2]f32 = .{ target.origin_x * per_sample, target.origin_y * per_sample };
     const body = bodyOf(target, ss, cell);
-    if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body };
+    if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body, .surface_spacing = target.surface_spacing };
 
     defer gpa.free(pixels);
     try fewColors(gpa, pixels);
     const big = try enlarged(gpa, pixels, width, height, cell, options.width, options.height, 1);
-    return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body };
+    return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body, .surface_spacing = target.surface_spacing };
 }
 
 /// Pixel art has no soft edges and few colours: hardens the alpha of
@@ -2807,6 +2816,8 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                             summary.annotated = try annotate.build(gpa, pictureOf(loaded, options, panes.glass.chosen, target.scale / k, .{ target.origin_x / k, target.origin_y / k }, options.width, options.height, paperOf(options, look)), options.annotations, &over);
                             try writeOver(gpa, w, &over, writeGlass, .{ loaded, &panes, sampled });
                         }
+                        summary.surface_spacing = target.surface_spacing;
+                        summary.surface_cell = target.surface_spacing * target.scale * @as(f32, @floatFromInt(panes.glass.cell)) / @as(f32, @floatFromInt(sampled.supersample));
                         summary.style = panes.glass.chosen;
                         summary.look = look;
                         return summary;
@@ -2824,6 +2835,8 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                     summary.annotated = try annotate.build(gpa, pictureOf(loaded, options, drawn.chosen, target.scale / k, .{ target.origin_x / k, target.origin_y / k }, options.width, options.height, paperOf(options, drawn.look)), options.annotations, &over);
                     try writeOver(gpa, w, &over, writeShaded, .{ &drawn, sampled });
                 }
+                summary.surface_spacing = drawn.target.surface_spacing;
+                summary.surface_cell = drawn.target.surface_spacing * drawn.target.scale * @as(f32, @floatFromInt(drawn.cell)) / @as(f32, @floatFromInt(sampled.supersample));
                 summary.style = drawn.chosen;
                 summary.look = drawn.look;
                 return summary;
@@ -2935,6 +2948,8 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             summary.drawn = .{ box.max[0] - box.min[0], box.max[1] - box.min[1] };
             summary.drawn_at = .{ image.origin[0] + box.min[0] * image.scale, image.origin[1] - box.max[1] * image.scale };
             summary.body = image.body;
+            summary.surface_spacing = image.surface_spacing;
+            summary.surface_cell = image.surface_spacing * image.scale;
             const longest = try longestEnds(gpa, loaded, options);
             summary.longest = longest.length;
             const view = turned(loaded.view, turnOf(sized(loaded, options)));
@@ -3305,6 +3320,24 @@ test "a residue without a trace that is drawn is fitted to, with no ligands besi
     const every = [_]style.ChainStyle{.{ .asym = "*", .style = null, .ligands = true }};
     const box = extent(&loaded, .{ .draw = .{ .style = .cartoon, .ligands = .none, .chain_styles = &every, .style_where = &only } });
     try std.testing.expect(box.max[0] - box.min[0] > 20);
+}
+
+test "the grid of a surface is told, and is coarser for parts far apart" {
+    const gpa = std.testing.allocator;
+    var spacings: [2]f32 = undefined;
+    for ([_][]const u8{ "4.0", "900.0" }, &spacings) |far, *spacing| {
+        const text = try std.mem.concat(gpa, u8, &.{ tiny_head, "C CA ALA A 1 0.0 0.0 0.0\nC CA ALA A 2 ", far, " ", far, " ", far, "\n" });
+        defer gpa.free(text);
+        var loaded = try load(gpa, text, .{});
+        defer loaded.deinit();
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        const summary = try write(gpa, &loaded, &out.writer, .{ .width = 80, .height = 60, .scale = 2, .draw = .{ .style = .surface } });
+        try std.testing.expectApproxEqAbs(summary.surface_spacing * 2, summary.surface_cell, 1e-4);
+        spacing.* = summary.surface_spacing;
+    }
+    try std.testing.expectEqual(surface.fine, spacings[0]);
+    try std.testing.expect(spacings[1] > 4);
 }
 
 test "a chain without a trace takes the style given to it, and is listed" {

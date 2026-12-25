@@ -85,6 +85,9 @@ pub const Target = struct {
     /// one, as those of a surface are: each pixel then takes the class of
     /// its own id's chain, where a triangle spans two chains.
     ids_are_chains: bool = false,
+    /// The spacing in Angstroms of the coarsest grid a surface drawn here
+    /// was sampled on; 0 where there is none.
+    surface_spacing: f32 = 0,
     /// The part each pixel is of, where these are kept (`keepParts`).
     parts: ?Parts = null,
 

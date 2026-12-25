@@ -705,6 +705,7 @@ pub fn draw(
                 const sides = try scene.surfaceSides(scratch, s, scheme, options.one_surface);
                 const painted = scheme.painted.groups.len > 0;
                 const made = try surface.cached(scratch, s.atoms, left_out, sides, surface.fine, budget, options.surface_smooth);
+                target.surface_spacing = @max(target.surface_spacing, made.spacing);
                 // Each pixel of the surface takes its own chain's tag.
                 target.ids_are_chains = !options.one_surface;
                 target.tag = 0;
