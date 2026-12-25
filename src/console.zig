@@ -16,14 +16,24 @@ pub const Capture = struct {
 /// Set while the shared library runs the program; `null` otherwise.
 pub var capture: ?*Capture = null;
 
-/// Writes `bytes` to standard output, or to the capture.
+/// Writes `bytes` to standard output, or to the capture. A reader that
+/// has closed its end of the pipe, as `head` does once it has its lines,
+/// wants no more of them: that is no error. Any other is told, and
+/// `error.Reported` returned.
 pub fn out(io: std.Io, bytes: []const u8) !void {
     if (capture) |c| {
         c.mutex.lockUncancelable(io);
         defer c.mutex.unlock(io);
         return c.out.writeAll(bytes) catch error.OutOfMemory;
     }
-    try std.Io.File.stdout().writeStreamingAll(io, bytes);
+    std.Io.File.stdout().writeStreamingAll(io, bytes) catch |failure| switch (failure) {
+        error.BrokenPipe => {},
+        else => {
+            var buffer: [256]u8 = undefined;
+            err(io, std.fmt.bufPrint(&buffer, "zdepict: cannot write to standard output: {s}\n", .{@errorName(failure)}) catch "zdepict: cannot write to standard output\n");
+            return error.Reported;
+        },
+    };
 }
 
 /// Writes `bytes`, a message ending with a line break, to standard error,

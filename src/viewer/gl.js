@@ -552,7 +552,7 @@ float levelAt(ivec2 q, ivec2 size, float zMin, float zRange) {
   if (there.a < 0.5) return -1.0;
   return clamp(floor((there.g - zMin) / zRange * uLevels), 0.0, uLevels - 1.0);
 }
-vec3 levelled(vec3 base, float level) { return base + (1.0 - base) * clamp(1.7 * uFog * (1.0 - level / max(uLevels - 1.0, 1.0)), 0.0, 0.92); }
+vec3 levelled(vec3 base, vec3 far, float level) { return base + (far - base) * clamp(1.7 * uFog * (1.0 - level / max(uLevels - 1.0, 1.0)), 0.0, 0.92); }
 // The shadow of the next sheet of papercut on the one at this level.
 float sheetShadow(ivec2 p, ivec2 size, float level, float zMin, float zRange) {
   vec2 from = vec2(p) + vec2(-0.0040, 0.0068) * uSize.x;
@@ -705,7 +705,8 @@ void main() {
   // The period of cyber's scan lines, in picture pixels.
   float scanPeriod = max(3.0, floor(0.0045 * uSize.y / uSamples + 0.5));
   vec3 paper = uHasPaper > 0.5 ? uPaper : vec3(1.0);
-  vec3 far = dark ? paper : vec3(1.0);
+  // What distance fades into: the background, or white without one.
+  vec3 far = paper;
 
   // Ink spreads from edge pixels over a disc of the outline's width.
   float e = 0.0;
@@ -865,7 +866,7 @@ void main() {
       if (engraved(normal, xf, yf, depth, shadeOf)) lines = 1.0;
       fog = 0.0;
     } else if (uLook == CONTOUR) {
-      base = levelled(base, levelAt(p, size, zMin, zRange));
+      base = levelled(base, far, levelAt(p, size, zMin, zRange));
       // How far the nearest level is, along the slope.
       float at = (depth - zMin) / zRange * uLevels, k = floor(at + 0.5);
       if (k > 0.5 && k < uLevels - 0.5 && uInk.x > 0.0) {
@@ -878,7 +879,7 @@ void main() {
       fog = 0.0;
     } else if (uLook == PAPERCUT) {
       float level = levelAt(p, size, zMin, zRange);
-      base = levelled(base, level);
+      base = levelled(base, far, level);
       if (uShadow > 0.5) base *= 1.0 - sheetShadow(p, size, level, zMin, zRange);
       fog = 0.0;
     } else if (uLook == STAINED) {

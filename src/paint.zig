@@ -9,7 +9,8 @@
 //! - Contact shadows: a pixel that lies deeper than the average depth around
 //!   it is darkened (depth-buffer unsharp masking, Luft et al. 2006), at a
 //!   small and a large radius. This is what makes grooves and pockets read.
-//! - Depth cue: far surfaces fade toward white.
+//! - Depth cue: far surfaces fade toward the background, or white where
+//!   there is none.
 //! - Ink: a pixel is inked when an edge within the outline width is nearer
 //!   than it by more than a threshold, or belongs to another object and is
 //!   nearer at all. Ink therefore lands on the farther side of every edge,
@@ -45,6 +46,9 @@ pub const Options = struct {
     occlusion: f32 = 1,
     /// 0 disables the depth cue.
     fog: f32 = 0.30,
+    /// What `fog` fades into, where the picture is a layer over another and
+    /// has no background of its own; `null` for its own (`Paints.far`).
+    far: ?Rgb = null,
     /// How much an outline takes the colour of the object it outlines:
     /// 0 is plain dark ink, 1 a dark shade of the object's own colour.
     ink_tint: f32 = 0.45,
@@ -690,7 +694,8 @@ pub const Paints = struct {
     paper: [3]f32,
     /// The background drawn; `null` for a transparent one.
     background: ?Rgb,
-    /// What distance fades into: the paper of a dark look, white otherwise.
+    /// What distance fades into: the background, or white where there is
+    /// none; in a dark look its paper all the same.
     far: [3]f32,
     plain_ink: [3]f32,
     /// Whether the ink leans to the colour of what it outlines.
@@ -715,7 +720,7 @@ pub const Paints = struct {
             .look = look,
             .paper = paper,
             .background = if (options.transparent) null else papered,
-            .far = if (isDark(look)) paper else .{ 255, 255, 255 },
+            .far = if (isDark(look)) paper else if (options.far) |given| floats(given) else if (options.transparent) .{ 255, 255, 255 } else paper,
             .plain_ink = if (own_ink) |given| floats(given) else switch (look) {
                 .sketch, .hatch => .{ 0x3a, 0x36, 0x33 },
                 .comic => .{ 0x12, 0x12, 0x16 },

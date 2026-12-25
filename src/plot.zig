@@ -233,7 +233,7 @@ pub const Levels = struct {
     }
 };
 
-/// How far the colour of a level this far `back` fades toward white: the
+/// How far the colour of a level this far `back` fades toward the background: the
 /// depth fade, in the steps of the levels, and stronger, as it is all that
 /// tells one level from the next.
 pub fn levelFade(options: paint.Options, back: f32) f32 {
@@ -769,17 +769,28 @@ pub const Panes = struct {
     }
 
     /// A flat colour for each face, by the light on it, and the way each two
-    /// that meet are folded.
+    /// that meet are folded. A face over the border of two colours takes the
+    /// one that covers more of it, not a mixture that is neither.
     fn colorFaces(arena: Allocator, target: *const Target, options: paint.Options, labels: []u32, count: u32) Allocator.Error!Panes {
         const w = target.width;
         const h = target.height;
-        const Face = struct { color: [3]f64 = @splat(0), normal: [3]f64 = @splat(0), at: [2]f64 = @splat(0), depth: f64 = 0, count: f64 = 0 };
+        const Face = struct { color: [3]f64 = @splat(0), normal: [3]f64 = @splat(0), at: [2]f64 = @splat(0), depth: f64 = 0, count: f64 = 0, hue: u8 = 0, colored: f64 = 0 };
         const faces = try arena.alloc(Face, count + 1);
         @memset(faces, .{});
+        // The hue that covers most of each face; of two alike, the first.
+        const hues = try huesOf(arena, target);
+        const kinds = @as(usize, std.mem.max(u8, hues)) + 1;
+        const covered = try arena.alloc(u32, faces.len * kinds);
+        @memset(covered, 0);
+        for (labels, hues) |label, hue| covered[label * kinds + hue] += 1;
+        for (faces, 0..) |*face, label| face.hue = @intCast(std.mem.indexOfMax(u32, covered[label * kinds ..][0..kinds]));
         for (labels, 0..) |label, i| {
             if (label == 0) continue;
             const face = &faces[label];
-            for (&face.color, target.albedo[i]) |*k, own| k.* += @floatFromInt(own);
+            if (hues[i] == face.hue) {
+                for (&face.color, target.albedo[i]) |*k, own| k.* += @floatFromInt(own);
+                face.colored += 1;
+            }
             for (&face.normal, target.normal[i]) |*k, own| k.* += own;
             face.at[0] += @floatFromInt(i % w);
             face.at[1] -= @floatFromInt(i / w);
@@ -792,7 +803,7 @@ pub const Panes = struct {
         for (faces, colors) |*face, *rgb| {
             rgb.* = .{ 0, 0, 0 };
             if (face.count == 0) continue;
-            for (&face.color) |*k| k.* /= face.count;
+            for (&face.color) |*k| k.* /= face.colored;
             for (&face.at) |*k| k.* /= face.count;
             const long = @max(@sqrt(face.normal[0] * face.normal[0] + face.normal[1] * face.normal[1] + face.normal[2] * face.normal[2]), 1e-6);
             for (&face.normal) |*k| k.* /= long;
@@ -805,8 +816,8 @@ pub const Panes = struct {
             for (&c) |*k| {
                 k.* *= std.math.clamp(lit, 0, 1);
                 k.* += (255 - k.*) * std.math.clamp(1.4 * (lit - 1), 0, 0.5);
-                k.* += (255 - k.*) * std.math.clamp(options.fog * back, 0, 1);
             }
+            for (&c, paints.far) |*k, far| k.* += (far - k.*) * std.math.clamp(options.fog * back, 0, 1);
             for (rgb, c) |*byte, k| byte.* = @intFromFloat(std.math.clamp(@round(k), 0, 255));
         }
         var out: Panes = .{ .labels = labels, .colors = colors };
@@ -1143,7 +1154,7 @@ pub const Plan = struct {
     pub fn levelColor(self: *const Plan, albedo: style.Rgb, level: u32) [3]f32 {
         var c = self.paints.base(albedo);
         const fade = levelFade(self.options, self.levels.back(level));
-        for (&c) |*k| k.* += (255 - k.*) * fade;
+        for (&c, self.paints.far) |*k, far| k.* += (far - k.*) * fade;
         return c;
     }
 
@@ -1310,6 +1321,30 @@ test "the levels of a ball are rings, and its sheets lie within one another" {
     for (sheets.masks[1..], sheets.masks[0 .. sheets.masks.len - 1]) |over, under| {
         for (over, under) |a, b| if (a >= 0.5) try std.testing.expect(b >= 0.5);
     }
+}
+
+test "a face of folded paper is of one of the colours it covers" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var target = try Target.init(arena, 400, 400);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 20);
+    target.sphere(.{ 0, 0, 0 }, 1, .{ 200, 0, 0 }, 1);
+    // One half of the ball is of another colour.
+    for (target.albedo, target.id, 0..) |*rgb, id, i| {
+        if (id != raster.background and i % 400 > 190) rgb.* = .{ 0, 0, 200 };
+    }
+    const panes: Panes = try .folded(arena, &target, .{ .look = .origami, .supersample = 1, .fog = 0 });
+    var seen: [2]bool = @splat(false);
+    for (panes.labels, 0..) |label, i| {
+        if (label == 0) continue;
+        const rgb = panes.colors[label];
+        // Lit past full light a face turns pale, by as much in both.
+        try std.testing.expectEqual(@min(rgb[0], rgb[2]), rgb[1]);
+        if (i % 400 < 100) seen[0] = seen[0] or rgb[0] > rgb[2];
+        if (i % 400 > 300) seen[1] = seen[1] or rgb[2] > rgb[0];
+    }
+    try std.testing.expect(seen[0] and seen[1]);
 }
 
 test "panes are of one body and none is too small to see" {

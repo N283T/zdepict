@@ -115,6 +115,9 @@ pub const Panel = struct {
 };
 
 pub const Args = struct {
+    /// What `--help` prints, where the program has it: a message that
+    /// refuses a number takes the option's range from it.
+    help: []const u8 = "",
     inputs: std.ArrayList([]const u8) = .empty,
     output: ?[]const u8 = null,
     out_dir: ?[]const u8 = null,
@@ -323,21 +326,21 @@ pub fn isSelection(text: []const u8) bool {
 /// the next pair. False if `add` is, or if the list ends with ids and no
 /// value, or a pair names no id.
 pub fn forEachPair(value: []const u8, context: anytype) bool {
-    var waiting: [256][]const u8 = undefined;
+    // Reads from the first id still without a value, once one is found.
+    var waiting = std.mem.tokenizeScalar(u8, value, ',');
     var count: usize = 0;
-    var items = std.mem.tokenizeScalar(u8, value, ',');
+    var items = waiting;
     while (items.next()) |item| {
         const at = std.mem.indexOfScalar(u8, item, '=') orelse {
-            if (count == waiting.len) return false;
-            waiting[count] = item;
             count += 1;
             continue;
         };
         const given = item[at + 1 ..];
-        for (waiting[0..count]) |id| {
-            if (!context.add(id, given)) return false;
+        for (0..count) |_| {
+            if (!context.add(waiting.next().?, given)) return false;
         }
         count = 0;
+        waiting = items;
         var ids = std.mem.tokenizeScalar(u8, item[0..at], '+');
         var any = false;
         while (ids.next()) |id| {
@@ -347,6 +350,63 @@ pub fn forEachPair(value: []const u8, context: anytype) bool {
         if (!any) return false;
     }
     return count == 0;
+}
+
+/// The least and the greatest number option `name` takes, as `help` gives
+/// them after its name: `<0-8>` or `<0..1>`; `null` where it gives none.
+pub fn rangeIn(help: []const u8, name: []const u8) ?[2][]const u8 {
+    var lines = std.mem.splitScalar(u8, help, '\n');
+    while (lines.next()) |line| {
+        const text = std.mem.trimStart(u8, line, " ");
+        if (!std.mem.startsWith(u8, text, name) or !std.mem.startsWith(u8, text[name.len..], " <")) continue;
+        const from = name.len + 2;
+        const to = std.mem.indexOfScalarPos(u8, text, from, '>') orelse return null;
+        const range = text[from..to];
+        const dots = std.mem.indexOf(u8, range, "..");
+        const at = dots orelse std.mem.indexOfScalar(u8, range, '-') orelse return null;
+        const ends = [2][]const u8{ range[0..at], range[at + @as(usize, if (dots == null) 1 else 2) ..] };
+        for (ends) |end| _ = std.fmt.parseFloat(f32, end) catch return null;
+        return ends;
+    }
+    return null;
+}
+
+/// How many numbers `value` gives `--camera`, where that is not the count it
+/// takes; `null` for another option.
+fn cameraCount(name: []const u8, value: []const u8) ?usize {
+    if (!std.mem.eql(u8, name, "--camera")) return null;
+    const count = std.mem.countScalar(u8, value, ',') + 1;
+    return if (count == 13) null else count;
+}
+
+/// What is wrong with 13 numbers given to `--camera`; `null` where that is
+/// not a matter of what they mean together.
+fn cameraFault(name: []const u8, value: []const u8) ?[]const u8 {
+    if (!std.mem.eql(u8, name, "--camera")) return null;
+    var numbers: [13]f32 = undefined;
+    var parts = std.mem.splitScalar(u8, value, ',');
+    for (&numbers) |*n| n.* = std.fmt.parseFloat(f32, std.mem.trim(u8, parts.next() orelse return null, " ")) catch return null;
+    return switch (zdepict.Camera.check(numbers)) {
+        .camera => "the last number, the pixels per Angstrom, is at most 1000",
+        .fault => |fault| switch (fault) {
+            .number => "each has to be finite, and the last, the pixels per Angstrom, above 0",
+            .flat => "the first nine are no rotation: its three rows have to stand square to one another, and one has no length or lies in the plane of the others",
+            .mirror => "the first nine are a mirror image and no rotation: the rows are left-handed, and the third has to be the first cross the second. Turn the signs of the third row round (--mirror flips a finished picture)",
+        },
+    };
+}
+
+/// `value` for a message: a long one is cut in the middle.
+fn excerpt(arena: std.mem.Allocator, value: []const u8) std.mem.Allocator.Error![]const u8 {
+    const head = 120;
+    const tail = 40;
+    if (value.len <= head + tail + 40) return value;
+    // Not in the middle of a letter of several bytes.
+    var from: usize = head;
+    while (from > 0 and value[from] & 0xc0 == 0x80) from -= 1;
+    var to = value.len - tail;
+    while (to < value.len and value[to] & 0xc0 == 0x80) to += 1;
+    return std.fmt.allocPrint(arena, "{s} ... {s} ({d} characters)", .{ value[0..from], value[to..], value.len });
 }
 
 /// Applies one option that takes a value; false if the value is invalid.
@@ -1114,12 +1174,19 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             } else return .{ .usage = try std.fmt.allocPrint(arena, "{s} needs a value", .{arg}) };
             if (!apply(args, name, value)) {
                 var buffer: [512]u8 = undefined;
+                const shown = try excerpt(arena, value);
                 return .{ .usage = if (badColor(name, value)) |bad|
-                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; '{s}' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a", .{ name, value, bad })
+                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; '{s}' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a", .{ name, shown, try excerpt(arena, bad) })
                 else if (zdepict.select.suggest(&buffer, value)) |meant|
-                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ name, value, meant })
+                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; a word and an address are joined with &, as '{s}'", .{ name, shown, meant })
+                else if (cameraCount(name, value)) |given|
+                    try std.fmt.allocPrint(arena, "invalid value for --camera: it takes 13 numbers (a rotation row by row, the point in the middle, pixels per Angstrom), and {d} {s} given", .{ given, if (given == 1) "is" else "are" })
+                else if (cameraFault(name, value)) |wrong|
+                    try std.fmt.allocPrint(arena, "invalid value for --camera: {s}; {s}", .{ shown, wrong })
+                else if (rangeIn(args.help, name)) |ends|
+                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; it takes a number from {s} to {s}", .{ name, shown, ends[0], ends[1] })
                 else
-                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}", .{ name, value }) };
+                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}", .{ name, shown }) };
             }
         } else if (arg.len > 1 and arg[0] == '-') {
             return .{ .usage = try std.fmt.allocPrint(arena, "unknown option: {s}", .{arg}) };

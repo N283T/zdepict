@@ -59,6 +59,7 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Error!void {
     }
 
     if (try block.category("atom_site")) |category| {
+        const record = try category.column("group_PDB");
         const x = try category.column("Cartn_x");
         const y = try category.column("Cartn_y");
         const z = try category.column("Cartn_z");
@@ -109,6 +110,8 @@ pub fn parse(builder: *structure.Builder, source: []const u8) Error!void {
                 .occupancy = occupancy.float(row),
                 .number = auth_seq.int(row),
                 .insertion = structure.insertionOf(try insertion.str(row)),
+                // Only asked of a residue without a number.
+                .polymer = if (seq_id == null) (if (try record.str(row)) |text| std.mem.eql(u8, text, "ATOM") else false) else false,
             });
         }
     }

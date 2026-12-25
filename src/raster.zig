@@ -85,6 +85,9 @@ pub const Target = struct {
     /// one, as those of a surface are: each pixel then takes the class of
     /// its own id's chain, where a triangle spans two chains.
     ids_are_chains: bool = false,
+    /// The spacing in Angstroms of the coarsest grid a surface drawn here
+    /// was sampled on; 0 where there is none.
+    surface_spacing: f32 = 0,
     /// The part each pixel is of, where these are kept (`keepParts`).
     parts: ?Parts = null,
 
@@ -260,28 +263,30 @@ pub const Target = struct {
 
     /// A triangle with a colour at each corner, blended across it.
     pub fn blended(self: *Target, p: [3]Vec3, n: [3]Vec3, colors: [3]Rgb, id: u32) void {
-        self.owned(p, n, colors, .{ id, id, id }, .{ 0, 0, 0 });
+        self.owned(p, n, colors, .{ id, id, id }, .{ 0, 0, 0 }, .{ 0, 0, 0 });
     }
 
-    /// A triangle whose corners may belong to different objects. Between
-    /// two objects, `leads` says how far inside its own object each corner
-    /// is (negative when it is over the border), and the border is where
-    /// that falls to zero across the triangle; with no leads, or three
-    /// objects, each point takes the corner it is nearest to. Corners of
-    /// one object blend their colours.
-    pub fn owned(self: *Target, p: [3]Vec3, n: [3]Vec3, colors: [3]Rgb, ids: [3]u32, leads: [3]f32) void {
+    /// A triangle whose corners may lie on different sides of a border: of
+    /// two objects, or of two colours of one object that do not blend.
+    /// Between two sides, `leads` says how far inside its own side each
+    /// corner is (negative when it is over the border), and the border is
+    /// where that falls to zero across the triangle; with no leads, or
+    /// three sides, each point takes the corner it is nearest to. Corners
+    /// of one side are of one object, and blend their colours.
+    pub fn owned(self: *Target, p: [3]Vec3, n: [3]Vec3, colors: [3]Rgb, ids: [3]u32, sides: [3]u64, leads: [3]f32) void {
         const id = ids[0];
-        const shared = ids[1] != id or ids[2] != id;
-        // The corner that stands for the other object, when there is one
-        // other; and each corner's lead as seen from the first object.
+        const side = sides[0];
+        const shared = sides[1] != side or sides[2] != side;
+        // The corner that stands for the other side, when there is one
+        // other; and each corner's lead as seen from the first side.
         var other: ?usize = null;
         var signed: [3]f32 = undefined;
         if (shared) {
-            const two = ids[1] == id or ids[2] == id or ids[1] == ids[2];
+            const two = sides[1] == side or sides[2] == side or sides[1] == sides[2];
             const led = leads[0] != 0 or leads[1] != 0 or leads[2] != 0;
             if (two and led) {
-                other = if (ids[1] != id) 1 else 2;
-                for (0..3) |k| signed[k] = if (ids[k] == id) leads[k] else -leads[k];
+                other = if (sides[1] != side) 1 else 2;
+                for (0..3) |k| signed[k] = if (sides[k] == side) leads[k] else -leads[k];
             }
         }
         if (self.record) |mesh| return mesh.blended(p, n, colors, self.tagged(id));
@@ -359,7 +364,7 @@ test "a triangle shared by two objects is split between them" {
     target.origin_x = 0;
     target.origin_y = 20;
     const up: Vec3 = .{ 0, 0, 1 };
-    target.owned(.{ .{ 0, 0, 0 }, .{ 20, 0, 0 }, .{ 0, 20, 0 } }, .{ up, up, up }, .{ .{ 255, 0, 0 }, .{ 0, 0, 255 }, .{ 255, 0, 0 } }, .{ 1, 2, 1 }, .{ 0, 0, 0 });
+    target.owned(.{ .{ 0, 0, 0 }, .{ 20, 0, 0 }, .{ 0, 20, 0 } }, .{ up, up, up }, .{ .{ 255, 0, 0 }, .{ 0, 0, 255 }, .{ 255, 0, 0 } }, .{ 1, 2, 1 }, .{ 1, 2, 1 }, .{ 0, 0, 0 });
     // Near the second corner the pixels are its own, unmixed; elsewhere
     // the first object's.
     const near = 18 * 20 + 16;
@@ -368,6 +373,28 @@ test "a triangle shared by two objects is split between them" {
     const far = 18 * 20 + 2;
     try std.testing.expectEqual(@as(u32, 1), target.id[far]);
     try std.testing.expectEqual(Rgb{ 255, 0, 0 }, target.albedo[far]);
+}
+
+test "two colours of one object that do not blend meet in a line, under one id" {
+    const gpa = std.testing.allocator;
+    var target = try Target.init(gpa, 40, 40);
+    defer target.deinit(gpa);
+    target.scale = 1;
+    target.origin_x = 0;
+    target.origin_y = 40;
+    const up: Vec3 = .{ 0, 0, 1 };
+    const red: Rgb = .{ 255, 0, 0 };
+    const blue: Rgb = .{ 0, 0, 255 };
+    target.owned(.{ .{ 0, 0, 0 }, .{ 40, 0, 0 }, .{ 0, 40, 0 } }, .{ up, up, up }, .{ red, blue, red }, .{ 1, 1, 1 }, .{ 7, 8, 7 }, .{ 3, 1, 3 });
+    var counts: [2]usize = .{ 0, 0 };
+    for (target.id, target.albedo) |id, rgb| {
+        if (id == 0) continue;
+        try std.testing.expectEqual(@as(u32, 1), id);
+        const is_red = std.mem.eql(u8, &rgb, &red);
+        try std.testing.expect(is_red or std.mem.eql(u8, &rgb, &blue));
+        counts[@intFromBool(is_red)] += 1;
+    }
+    try std.testing.expect(counts[1] > 3 * counts[0] and counts[0] > 0);
 }
 
 test "leads move the border between two objects off the middle" {
@@ -381,7 +408,7 @@ test "leads move the border between two objects off the middle" {
     const blue: Rgb = .{ 0, 0, 255 };
     // The first object leads by 3 at its corners, the second by 1 at its
     // own: the border lies a quarter of the way from the second's corner.
-    target.owned(.{ .{ 0, 0, 0 }, .{ 40, 0, 0 }, .{ 0, 40, 0 } }, .{ up, up, up }, .{ red, blue, red }, .{ 1, 2, 1 }, .{ 3, 1, 3 });
+    target.owned(.{ .{ 0, 0, 0 }, .{ 40, 0, 0 }, .{ 0, 40, 0 } }, .{ up, up, up }, .{ red, blue, red }, .{ 1, 2, 1 }, .{ 1, 2, 1 }, .{ 3, 1, 3 });
     try std.testing.expectEqual(@as(u32, 1), target.id[39 * 40 + 24]);
     try std.testing.expectEqual(@as(u32, 2), target.id[39 * 40 + 34]);
 }

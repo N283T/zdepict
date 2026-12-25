@@ -566,9 +566,10 @@ PNG, and an SVG that is shaded:
       --ascii-columns <n> Columns of characters of the ascii look
                           (default: one for every 8 pixels of the
                           width; the rows follow from the height)
-      --outline <px>      Ink width, and of cutout the width of the gaps;
-                          0 for none (default: the look's own, 1.4 for
-                          most)
+      --outline <0-8>     Ink width in pixels, and of cutout the width of
+                          the gaps; 0 for none (default: the look's own,
+                          1.4 for most). --scale-lines widens it with
+                          the picture
       --outline-color <hex>
                           Colour of the outline in every look, untinted
                           (default: the look's own ink, tinted as
@@ -639,7 +640,9 @@ PNG, and an SVG that is shaded:
       --no-shadow         No drop shadow
       --occlusion <0-3>   Contact shadows: darkens what lies behind its
                           surroundings; 0 for none (default: 1)
-      --fog <0-1>         Depth fade (default: 0.3)
+      --fog <0-1>         Depth fade: how far what lies at the back goes
+                          into the background, or into white where
+                          there is none (default: 0.3)
       --supersample <n>   Antialiasing factor, 1-4 (default: 3)
       --colors <n>        Palette size, 2-256, or 0 for full colour
                           (default: 256; a palette makes a smaller file)
@@ -697,6 +700,10 @@ zdepict -o aspirin-flat.png 'smiles2d:CC(=O)Oc1ccccc1C(=O)O aspirin'
 
 <details><summary>More on input formats</summary>
 
+- In mmCIF a residue is of a polymer where it has a `label_seq_id`, and
+  what has none is a ligand. Some programs write `.` there for a protein as
+  well: its residues are then drawn as ligands, with a warning that counts
+  them.
 - The file name does not matter. `.gro` is GROMACS's format; SDF covers
   molfiles too.
 - PQR is read as PDB, in PDB's columns or split by spaces.
@@ -782,6 +789,9 @@ assembly	1	1 copy
 
 <details><summary>More on --list</summary>
 
+- A chain is `protein`, `nucleic` or `no trace`: one without a `CA`, `P`
+  or `C4'` atom to draw a ribbon along, such as bases alone. Only the
+  styles that draw atoms, and `surface`, draw it.
 - Fields are separated by tabs. The `entry` line (`_entry.id`,
   `_struct.title`) and a ligand's name (`_chem_comp.name`) come from an
   mmCIF or BinaryCIF file only.

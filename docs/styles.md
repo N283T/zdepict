@@ -8,7 +8,7 @@ zdepict -o 4hhb.png --style surface 4hhb.cif.gz
 
 | Style | What it draws |
 |---|---|
-| `auto` | `cartoon`, or `atoms` above 3500 residues (the default). |
+| `auto` | `cartoon`, or `atoms` above 3500 residues (the default). Ligands without a polymer are balls and sticks, as beside a cartoon. |
 | `cartoon` | Ribbons, arrows and tubes, a rod per base, ligands as ball and stick. |
 | `backbone` | One smooth tube along each chain. |
 | `putty` | That tube, thicker where the B-factor is higher. |
@@ -35,6 +35,11 @@ zdepict -o 4hhb.png --style surface 4hhb.cif.gz
   cylinder run to the middle of its ends. `--nucleic slabs` and `rings`
   need the base's atoms and fall back to the rod without them; `--svg
   plain` always draws the rod.
+- A chain is drawn in one piece where neighbouring trace atoms are within
+  4.5 A in a protein (`CA`) and 8.5 A in a nucleic acid, and is cut where
+  they are farther apart. Where that cuts a stretched or coarse model at one
+  step in ten or more, a warning says so; bring its atoms closer, or draw it
+  with `--style residues`.
 - `backbone` draws the tube whatever the secondary structure.
   `--backbone-scale` also applies to `--within backbone`, not to `putty`
   or a cartoon's coil.
@@ -50,9 +55,17 @@ zdepict -o 4hhb.png --style surface 4hhb.cif.gz
   one per atom, a sphere of the van der Waals radius plus 0.3 A around a
   lone atom. It is not the solvent-excluded surface, but like it, it
   closes holes a 1.4 A probe cannot pass.
-- The surface grid is 0.8 A, coarser for very large structures. Each patch
-  takes the colour of the atom nearest it, so every colouring applies;
-  `element` colours it by atom.
+- The surface is sampled on a grid of 0.8 A. One grid holds all that is
+  drawn as a surface, the empty space between and what lies outside the
+  picture included, and it has a limit to its size: a large structure, or
+  parts far apart, get a coarser one, and rounder, larger lobes. The limit
+  grows with the picture's pixels, `--supersample` included, up to five
+  times, so a large picture of an assembly shows finer knobs than a small
+  one. `-v` reports a grid coarser than 0.8 A, and a warning says so where
+  its points are 10 pixels apart or more. For a finer one `--hide` the
+  chains the picture does not need.
+- Each patch takes the colour of the atom nearest it, so every colouring
+  applies; `element` colours it by atom.
 - With `--svg plain` the surface is its faces toward the reader in two tones, with
   ink along its outline and where two chains meet, on a grid of 1.2 A or
   more to keep the file near 1 to 2 MB.
@@ -221,7 +234,8 @@ later one over an earlier one.
   additives included, waters not). The sticks end on the ribbon: carbon in
   the colour of its residue, the rest by element. An amino acid is drawn
   from `CB` on (a glycine shows nothing), a nucleotide whole. It needs
-  `--ligands` other than `spheres` and `none`. Side chains a link shows (a
+  `--ligands` other than `spheres` and `none`, as links do; the side chains
+  that `--sticks` names are drawn with any `--ligands`. Side chains a link shows (a
   disulfide's cysteines, a glycosylated asparagine) are coloured the same
   way.
 

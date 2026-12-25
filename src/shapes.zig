@@ -18,7 +18,8 @@
 //! - `ink`, `background` (or null) and `colors`: `rrggbb`.
 //! - `light`: the unit vector to the light. `grazed` and `inside`: how dark
 //!   a face it grazes and the inside of a helix are. `fog`: how far the
-//!   farthest shapes fade to white, and their ink of that.
+//!   farthest shapes fade to the background (white without one), and their
+//!   ink of that.
 //! - `shapes`: a list for each, in the order the scene has them. Lengths are
 //!   in hundredths of an Angstrom, x right, y up and z toward the reader.
 //!

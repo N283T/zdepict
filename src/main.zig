@@ -567,9 +567,10 @@ pub const usage =
     \\      --ascii-columns <n> Columns of characters of the ascii look
     \\                          (default: one for every 8 pixels of the
     \\                          width; the rows follow from the height)
-    \\      --outline <px>      Ink width, and of cutout the width of the gaps;
-    \\                          0 for none (default: the look's own, 1.4 for
-    \\                          most)
+    \\      --outline <0-8>     Ink width in pixels, and of cutout the width of
+    \\                          the gaps; 0 for none (default: the look's own,
+    \\                          1.4 for most). --scale-lines widens it with
+    \\                          the picture
     \\      --outline-color <hex>
     \\                          Colour of the outline in every look, untinted
     \\                          (default: the look's own ink, tinted as
@@ -640,7 +641,9 @@ pub const usage =
     \\      --no-shadow         No drop shadow
     \\      --occlusion <0-3>   Contact shadows: darkens what lies behind its
     \\                          surroundings; 0 for none (default: 1)
-    \\      --fog <0-1>         Depth fade (default: 0.3)
+    \\      --fog <0-1>         Depth fade: how far what lies at the back goes
+    \\                          into the background, or into white where
+    \\                          there is none (default: 0.3)
     \\      --supersample <n>   Antialiasing factor, 1-4 (default: 3)
     \\      --colors <n>        Palette size, 2-256, or 0 for full colour
     \\                          (default: 256; a palette makes a smaller file)
@@ -698,9 +701,17 @@ fn ssWord(summary: zdepict.Summary) []const u8 {
 }
 
 fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
-    var buffer: [1024]u8 = undefined;
-    const text = std.fmt.bufPrint(&buffer, "zdepict: " ++ format ++ "\n", args) catch "zdepict: error (the message was too long to print)\n";
-    console.err(io, text);
+    // What does not fit is cut.
+    var buffer: [4096]u8 = undefined;
+    const cut = " ... (cut)\n";
+    var w: std.Io.Writer = .fixed(buffer[0 .. buffer.len - cut.len]);
+    var end = cut.len;
+    if (w.print("zdepict: " ++ format ++ "\n", args)) |_| {
+        end = 0;
+    } else |_| {}
+    const len = w.buffered().len;
+    @memcpy(buffer[len..][0..end], cut[0..end]);
+    console.err(io, buffer[0 .. len + end]);
 }
 
 /// The input's file name without its directory and without the extensions
@@ -872,6 +883,8 @@ const Batch = struct {
                 try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = shot.out.written() });
                 const shown = file_name[0 .. file_name.len - @tagName(self.options.format).len - 1];
                 warnCut(self.io, shown, shot.summary);
+                warnSurface(self.io, shown, shot.summary.surface_spacing, shot.summary.surface_cell);
+                warnNothing(self.io, shown, shot.summary.empty, self.options);
                 if (i == 0) warnCoords(self.io, job.name, shot.summary);
                 if (i == 0) warnLegend(self.io, job.name, shot.summary);
                 if (self.verbose) report(self.io, shown, shot.summary, shot.out.written().len);
@@ -885,6 +898,8 @@ const Batch = struct {
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
         try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = out.written() });
         warnCut(self.io, job.name, summary);
+        warnSurface(self.io, job.name, summary.surface_spacing, summary.surface_cell);
+        warnNothing(self.io, job.name, summary.empty, self.options);
         warnCoords(self.io, job.name, summary);
         warnLegend(self.io, job.name, summary);
         if (self.verbose) report(self.io, job.name, summary, out.written().len);
@@ -963,7 +978,7 @@ fn drawPicture(io: std.Io, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded
     const list = (try views.parse(arena, text)).?;
     const letters = lettersOf(args, .{ args.options.width, args.options.height });
     var options = args.options;
-    if (letters) |given| options.margin = @max(options.margin, given.clearance());
+    if (letters) |given| options.margin = @max(zdepict.marginOf(options), given.clearance());
     const shots = try Shot.drawAll(gpa, arena, loaded, options, list, true, args.jobs orelse (std.Thread.getCpuCount() catch 1));
     defer for (shots) |*shot| shot.deinit(gpa);
     const tiles = try arena.alloc(zdepict.Image, shots.len);
@@ -1144,6 +1159,7 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         }
         const one = try arena.create(Args);
         one.reset();
+        one.help = usage;
         one.dpi = args.dpi;
         const tokens = try std.mem.concat(arena, []const u8, &.{ shared, own });
         switch (try cli.parse(one, arena, tokens)) {
@@ -1174,7 +1190,7 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         options.width = layout.cell[0];
         options.height = layout.cell[1];
         options.dpi = null;
-        if (letters) |l| options.margin = @max(options.margin, l.clearance());
+        if (letters) |l| options.margin = @max(zdepict.marginOf(options), l.clearance());
         pane.* = .{ .name = name, .stem = stem(one.inputs.items[0]), .args = one, .options = options, .out = .init(gpa) };
         made += 1;
     }
@@ -1249,6 +1265,7 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         .text => unreachable,
     }
     const code = try emit(io, args, out.written());
+    for (panes) |*pane| if (pane.image) |image| warnSurface(io, pane.stem, image.surface_spacing, image.surface_spacing * image.scale);
     if (code != Exit.success or !args.verbose) return code;
     fail(io, "figure: {d} panels in {d} columns, {d} x {d} pixels", .{ count, columns, layout.width, layout.height });
     if (args.dpi) |dpi| fail(io, "figure: {d:.1} x {d:.1} mm at {d} dpi", .{ @as(f32, @floatFromInt(layout.width)) * 25.4 / dpi, @as(f32, @floatFromInt(layout.height)) * 25.4 / dpi, dpi });
@@ -1314,14 +1331,21 @@ fn writeFolds(w: *std.Io.Writer, fold: u32, found: zdepict.orient.Folds, assembl
 /// options give select nothing in `loaded`: those of `--paint`,
 /// `--style-where`, `--hide`, `--show`, `--over`, `--sticks` and `--spotlight`, and
 /// `wheres`, those of the
-/// `--where` options. The exit status is not changed by it.
+/// `--where` options. So are the chains and the ligands that options name by
+/// id and that are not there, and first what the file itself lacks. The exit status is not changed by it.
 fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *const zdepict.Loaded, options: zdepict.Options, wheres: []const struct { []const u8, ?[]const u8 }) void {
+    warnUnnumbered(io, name, loaded);
+    warnPieces(io, name, loaded, options);
     const ids = options.draw.chain_ids;
     const Check = struct {
         fn one(i: std.Io, g: std.mem.Allocator, n: []const u8, l: *const zdepict.Loaded, chain_ids: zdepict.structure.ChainIds, option: []const u8, text: []const u8) void {
             if (text.len == 0) return;
-            if (zdepict.selectsNothing(g, l, text, chain_ids) catch false)
-                fail(i, "{s}: warning: {s} '{s}' selects nothing", .{ n, option, text });
+            if (!(zdepict.selectsNothing(g, l, text, chain_ids) catch false)) return;
+            // Waters are left out as they are read, and to hide them too is
+            // to ask for what is so.
+            const waters = zdepict.namesUnreadWaters(l, text);
+            if (waters and std.mem.eql(u8, option, "--hide")) return;
+            fail(i, "{s}: warning: {s} '{s}' selects nothing{s}", .{ n, option, text, if (waters) ": its waters are read with --waters" else "" });
         }
     };
     for (options.draw.paints) |paint| Check.one(io, gpa, name, loaded, ids, "--paint", paint.selection);
@@ -1336,6 +1360,130 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     for (wheres) |where_| {
         if (where_[1]) |text| Check.one(io, gpa, name, loaded, ids, where_[0], text);
     }
+    const draw = options.draw;
+    var absent: Absent = .{};
+    for (draw.chain_colors) |one| absent.check(one.asym, zdepict.namesNoChain(loaded, one.asym, ids, .polymer));
+    absent.warn(io, name, "--chain-color", "no polymer chain");
+    for (draw.chain_styles) |one| absent.check(one.asym, zdepict.namesNoChain(loaded, one.asym, ids, .any));
+    absent.warn(io, name, "--chain-style", "no chain");
+    for (draw.hatch_angles) |one| absent.check(one.asym, zdepict.namesNoChain(loaded, one.asym, ids, .any));
+    absent.warn(io, name, "--hatch-angle", "no chain");
+    for (options.solid) |one| absent.check(one, zdepict.namesNoChain(loaded, one, ids, .polymer));
+    absent.warn(io, name, "--solid", "no polymer chain");
+    for (draw.ligand_colors) |one| absent.check(one.id, zdepict.namesNoLigand(loaded, one.id));
+    absent.warn(io, name, "--ligand-color", "no ligand");
+}
+
+/// Says where residues of a polymer are drawn as ligands because the file
+/// gives them no place in the sequence.
+fn warnUnnumbered(io: std.Io, name: []const u8, loaded: *const zdepict.Loaded) void {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return,
+    };
+    if (model.unnumbered == 0) return;
+    fail(io, "{s}: warning: {d} amino acids or nucleotides are drawn as ligands: their ATOM records have no label_seq_id, which mmCIF leaves out for ligands alone", .{ name, model.unnumbered });
+}
+
+/// Says which chains fall to pieces because their residues lie farther apart
+/// than bonded ones can, as in a stretched or a coarse model.
+fn warnPieces(io: std.Io, name: []const u8, loaded: *const zdepict.Loaded, options: zdepict.Options) void {
+    const model = switch (loaded.subject) {
+        .entry => |*model| model,
+        .compound => return,
+    };
+    if (!zdepict.solid.resolveStyle(model, options.draw.style).traced()) return;
+    var buffer: [512]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    var pieces: Pieces = .{};
+    for (model.chains) |chain| pieces.add(model.chainId(chain.ordinal, options.draw.chain_ids), chain.residues[0].kind, zdepict.scene.stepsOf(chain));
+    if (pieces.steps.long == 0) return;
+    pieces.write(&w) catch {};
+    fail(io, "{s}: warning: {s}", .{ name, w.buffered() });
+}
+
+/// The chains that fall to pieces, for one line of warning.
+const Pieces = struct {
+    first: []const u8 = "",
+    chains: usize = 0,
+    limit: f32 = 0,
+    steps: zdepict.scene.Steps = .{},
+
+    fn add(self: *Pieces, id: []const u8, kind: zdepict.structure.ResidueKind, steps: zdepict.scene.Steps) void {
+        if (!steps.many()) return;
+        if (self.chains == 0) self.first = id;
+        self.chains += 1;
+        self.limit = @max(self.limit, if (kind == .protein) zdepict.scene.protein_break else zdepict.scene.nucleic_break);
+        self.steps.all += steps.all;
+        self.steps.long += steps.long;
+    }
+
+    fn write(self: *const Pieces, w: *std.Io.Writer) std.Io.Writer.Error!void {
+        try w.print("chain '{s}'", .{self.first});
+        if (self.chains > 1) try w.print(" and {d} more are", .{self.chains - 1}) else try w.writeAll(" is");
+        try w.print(" drawn in pieces: {d} of {d} steps from one residue to the next are longer than {d:.1} Angstrom, too long for a bonded pair", .{ self.steps.long, self.steps.all, self.limit });
+    }
+};
+
+test "chains that fall to pieces are told in one line" {
+    var buffer: [512]u8 = undefined;
+    var pieces: Pieces = .{};
+    pieces.add("A", .protein, .{ .all = 100, .long = 1 });
+    try std.testing.expectEqual(@as(usize, 0), pieces.chains);
+    pieces.add("B", .protein, .{ .all = 19, .long = 19 });
+    var w: std.Io.Writer = .fixed(&buffer);
+    try pieces.write(&w);
+    try std.testing.expectEqualStrings("chain 'B' is drawn in pieces: 19 of 19 steps from one residue to the next are longer than 4.5 Angstrom, too long for a bonded pair", w.buffered());
+    pieces.add("C", .protein, .{ .all = 10, .long = 5 });
+    w = .fixed(&buffer);
+    try pieces.write(&w);
+    try std.testing.expect(std.mem.startsWith(u8, w.buffered(), "chain 'B' and 1 more are drawn in pieces: 24 of 29 steps"));
+}
+
+/// The ids one option gives that name nothing, for one line of warning:
+/// the first few by name, and how many more there are.
+const Absent = struct {
+    first: [8][]const u8 = undefined,
+    count: usize = 0,
+
+    fn check(self: *Absent, id: []const u8, absent: bool) void {
+        if (!absent) return;
+        if (self.count < self.first.len) self.first[self.count] = id;
+        self.count += 1;
+    }
+
+    fn write(self: *const Absent, w: *std.Io.Writer, option: []const u8, what: []const u8) std.Io.Writer.Error!void {
+        try w.print("{s} ", .{option});
+        const shown = @min(self.count, self.first.len);
+        for (self.first[0..shown], 0..) |id, i| try w.print("{s}'{s}'", .{ if (i > 0) ", " else "", id });
+        if (self.count > shown) try w.print(" and {d} more", .{self.count - shown});
+        try w.print(" {s} {s}", .{ if (self.count > 1) "name" else "names", what });
+    }
+
+    /// Says so of `option`, whose ids name `what`, and starts anew.
+    fn warn(self: *Absent, io: std.Io, name: []const u8, option: []const u8, what: []const u8) void {
+        defer self.count = 0;
+        if (self.count == 0) return;
+        var buffer: [512]u8 = undefined;
+        var w: std.Io.Writer = .fixed(&buffer);
+        // Longer than the buffer, it is cut.
+        self.write(&w, option, what) catch {};
+        fail(io, "{s}: warning: {s}", .{ name, w.buffered() });
+    }
+};
+
+test "ids that name nothing are told in one line" {
+    var buffer: [512]u8 = undefined;
+    var absent: Absent = .{};
+    absent.check("A", false);
+    absent.check("Q", true);
+    var w: std.Io.Writer = .fixed(&buffer);
+    try absent.write(&w, "--chain-color", "no polymer chain");
+    try std.testing.expectEqualStrings("--chain-color 'Q' names no polymer chain", w.buffered());
+    for (0..9) |_| absent.check("A#9", true);
+    w = .fixed(&buffer);
+    try absent.write(&w, "--chain-style", "no chain");
+    try std.testing.expectEqualStrings("--chain-style 'Q', 'A#9', 'A#9', 'A#9', 'A#9', 'A#9', 'A#9', 'A#9' and 2 more name no chain", w.buffered());
 }
 
 /// Says where a chemical component is drawn from the other set of
@@ -1379,9 +1527,37 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
     reportSize(io, name, summary);
 }
 
+/// A picture without one shape in it, and what to give for the side chains
+/// of `--sticks`, which are drawn on a ribbon or not at all.
+fn warnNothing(io: std.Io, name: []const u8, empty: bool, options: zdepict.Options) void {
+    if (!empty) return;
+    if (options.draw.sticks.len > 0)
+        fail(io, "{s}: warning: nothing is drawn in the picture; --sticks draws side chains on chains that are shown, --style-where '{s}=sticks' residues of a hidden one too", .{ name, options.draw.sticks })
+    else
+        fail(io, "{s}: warning: nothing is drawn in the picture", .{name});
+}
+
+/// The pixels between the points of a coarse surface's grid from which its
+/// faces and lumps are plain to see.
+const coarse_cell = 10;
+
+/// A surface whose grid is coarse in the picture: a close-up of a large
+/// scene, or a scene of parts far apart.
+fn warnSurface(io: std.Io, name: []const u8, spacing: f32, cell: f32) void {
+    if (spacing <= zdepict.surface.fine or cell < coarse_cell) return;
+    fail(io, "{s}: warning: the surface is coarse, sampled every {d:.1} Angstrom ({d:.0} pixels), as one grid holds all of it; --hide what the picture does not need", .{ name, spacing, cell });
+}
+
+/// How coarse the grid of a surface is, where it is coarser than usual.
+fn reportSurface(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
+    if (summary.surface_spacing <= zdepict.surface.fine) return;
+    fail(io, "{s}: its surface is sampled every {d:.1} Angstrom, {d:.1} pixels, where a smaller one is every {d:.1}", .{ name, summary.surface_spacing, summary.surface_cell, zdepict.surface.fine });
+}
+
 /// The size of a PNG in pixels and its scale, then what it spans in
 /// Angstroms at that scale, for a scale bar.
 fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
+    reportSurface(io, name, summary);
     if (summary.scale <= 0) return;
     fail(io, "{s}: {d} x {d} pixels, {d:.3} pixels per Angstrom", .{ name, summary.width, summary.height, summary.scale });
     if (summary.mirror) fail(io, "{s}: a mirror image, left for right: its handedness is the wrong one", .{name});
@@ -1418,14 +1594,21 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     };
 }
 
-pub fn main(init: std.process.Init) !u8 {
+pub fn main(init: std.process.Init) u8 {
+    return program(init) catch |err| {
+        if (err != error.Reported) fail(init.io, "{s}", .{@errorName(err)});
+        return Exit.failure;
+    };
+}
+
+fn program(init: std.process.Init) !u8 {
     const io = init.io;
     const gpa = init.gpa;
     var arena_state = std.heap.ArenaAllocator.init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    var args: Args = .{};
+    var args: Args = .{ .help = usage };
     var list: std.ArrayList([]const u8) = .empty;
     // Windows hands over one command line, which only the allocating
     // iterator can split; it does the same as the plain one elsewhere.
@@ -1435,11 +1618,11 @@ pub fn main(init: std.process.Init) !u8 {
     switch (try cli.parse(&args, arena, list.items)) {
         .go => {},
         .help => {
-            try std.Io.File.stdout().writeStreamingAll(io, usage);
+            try console.out(io, usage);
             return Exit.success;
         },
         .version => {
-            try std.Io.File.stdout().writeStreamingAll(io, "zdepict " ++ build_options.version ++ "\n");
+            try console.out(io, "zdepict " ++ build_options.version ++ "\n");
             return Exit.success;
         },
         .usage => |message| {
@@ -1834,6 +2017,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
     for (others.shown, 0..) |other, i| {
         if (report_.apart.isSet(i)) Others.leftApart(io, stem(inputs[0]), other);
     }
+    warnNothing(io, stem(inputs[0]), report_.empty, args.options);
     if (args.verbose) fail(io, "{s}: {d} frames, {d} bytes", .{ stem(inputs[0]), report_.frames, report_.bytes });
     return Exit.success;
 }
@@ -2153,6 +2337,8 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
         try console.out(io, out.written());
     }
     warnCut(io, stem(path), summary);
+    warnSurface(io, stem(path), summary.surface_spacing, summary.surface_cell);
+    warnNothing(io, stem(path), summary.empty, args.options);
     warnCoords(io, stem(path), summary);
     warnLegend(io, stem(path), summary);
     if (args.verbose and args.views == null) report(io, stem(path), summary, out.written().len);
@@ -2227,6 +2413,76 @@ test "several chains may share one style or colour" {
     // An id with nothing after it, and a value with no id, are refused.
     try std.testing.expect(!apply(&args, "--chain-style", "A=surface,B"));
     try std.testing.expect(!apply(&args, "--chain-color", "=#ff0000"));
+}
+
+test "any number of chains may share one style or colour" {
+    var text: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer text.deinit();
+    for (1..601) |i| try text.writer.print("{s}{d}", .{ if (i > 1) "," else "", i });
+    try text.writer.writeAll("=#ff0000,Z=#00ff00");
+    var args: Args = .{};
+    try std.testing.expect(apply(&args, "--chain-color", text.written()));
+    const given = args.options.draw.chain_colors;
+    try std.testing.expectEqual(@as(usize, 601), given.len);
+    try std.testing.expectEqualStrings("1", given[0].asym);
+    try std.testing.expectEqualStrings("600", given[599].asym);
+    try std.testing.expectEqual([3]u8{ 255, 0, 0 }, given[599].rgb);
+    try std.testing.expectEqual([3]u8{ 0, 255, 0 }, given[600].rgb);
+}
+
+test "a refused value too long to read is cut, and the reason is still told" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var args: Args = .{};
+    var value: [1405]u8 = undefined;
+    for (value[0..1400], 0..) |*c, i| c.* = if (i % 2 == 0) 'A' else ',';
+    @memcpy(value[1400..], "B=red");
+    const message = (try cli.parse(&args, arena.allocator(), &.{ "--chain-color", &value })).usage;
+    try std.testing.expect(message.len < 400);
+    try std.testing.expect(std.mem.indexOf(u8, message, "B=red (1405 characters); 'red' is not a colour") != null);
+}
+
+test "a --camera of too few or too many numbers is told how many it takes" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const takes = "invalid value for --camera: it takes 13 numbers (a rotation row by row, the point in the middle, pixels per Angstrom), and ";
+    for ([_][2][]const u8{
+        .{ "1,0,0,0,1,0,0,0,1", takes ++ "9 are given" },
+        .{ "5", takes ++ "1 is given" },
+        .{ "1,0,0,0,1,0,0,0,1,0,0,0,1,1", takes ++ "14 are given" },
+        .{ "1,0,0,0,1,0,0,0,x,0,0,0,1", "invalid value for --camera: 1,0,0,0,1,0,0,0,x,0,0,0,1" },
+        .{ "1,0,0,0,1,0,0,0,-1,0,0,0,1", "invalid value for --camera: 1,0,0,0,1,0,0,0,-1,0,0,0,1; the first nine are a mirror image and no rotation: the rows are left-handed, and the third has to be the first cross the second. Turn the signs of the third row round (--mirror flips a finished picture)" },
+        .{ "1,0,0,2,0,0,0,0,1,0,0,0,1", "invalid value for --camera: 1,0,0,2,0,0,0,0,1,0,0,0,1; the first nine are no rotation: its three rows have to stand square to one another, and one has no length or lies in the plane of the others" },
+        .{ "1,0,0,0,1,0,0,0,1,0,0,0,0", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,0; each has to be finite, and the last, the pixels per Angstrom, above 0" },
+        .{ "1,0,0,0,1,0,0,0,1,0,0,0,2000", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,2000; the last number, the pixels per Angstrom, is at most 1000" },
+    }) |case| {
+        var args: Args = .{};
+        try std.testing.expectEqualStrings(case[1], (try cli.parse(&args, arena.allocator(), &.{ "--camera", case[0] })).usage);
+    }
+}
+
+test "a number out of range is refused with the range, as the help gives it" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_][3][]const u8{
+        .{ "--outline", "8.1", "invalid value for --outline: 8.1; it takes a number from 0 to 8" },
+        .{ "--dots", "9", "invalid value for --dots: 9; it takes a number from 0.2 to 5" },
+        .{ "--see-through", "2", "invalid value for --see-through: 2; it takes a number from 0 to 1" },
+    }) |case| {
+        var args: Args = .{ .help = usage };
+        try std.testing.expectEqualStrings(case[2], (try cli.parse(&args, arena.allocator(), case[0..2])).usage);
+    }
+    // The ends of every range of the help are taken.
+    var some: usize = 0;
+    for (cli.valued) |name| {
+        const ends = cli.rangeIn(usage, name) orelse continue;
+        some += 1;
+        for (ends) |end| {
+            var args: Args = .{};
+            try std.testing.expect(apply(&args, name, end));
+        }
+    }
+    try std.testing.expect(some > 20);
 }
 
 test "a style is given to a selection after its last equals sign, and a later one is over an earlier one" {

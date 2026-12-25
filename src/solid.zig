@@ -52,6 +52,28 @@ const ball_radius: f32 = 0.42;
 const ligand_stick_radius: f32 = 0.22;
 pub const tube_sides = 12;
 
+/// How finely a tube is made, for its size in the picture: as few faces as
+/// do not show.
+const Detail = struct {
+    /// Faces around it, a multiple of `tube_sides`.
+    sides: usize = tube_sides,
+    /// Multiplies the rings along it.
+    along: u32 = 1,
+
+    /// Of a tube of `radius` Angstroms, at `scale` samples to the Angstrom.
+    /// A mesh is recorded at a scale of 1, and so is always coarse.
+    fn of(radius: f32, scale: f32) Detail {
+        const samples = radius * scale;
+        // Between two corners a polygon falls short of its circle by
+        // 3.4% of the radius with 12, 0.9% with 24 and 0.2% with 48.
+        const finer: usize = if (samples > 120) 4 else if (samples > 30) 2 else 1;
+        // The outside of a bend is as much longer than the curve as the
+        // tube is thick.
+        const step = scale * @max(1, radius / backbone_radius);
+        return .{ .sides = tube_sides * finer, .along = if (step > 270) 4 else if (step > 90) 2 else 1 };
+    }
+};
+
 const Ring = struct {
     center: Vec3,
     side: Vec3,
@@ -72,12 +94,11 @@ fn ringNormal(r: Ring, cos: f32, sin: f32) Vec3 {
 }
 
 /// Joins two rings with an elliptical skin.
-fn ellipseSegment(t: *Target, r0: Ring, r1: Ring, rgb: Rgb, id: u32) void {
-    const sides = tube_sides;
+fn ellipseSegment(t: *Target, r0: Ring, r1: Ring, sides: usize, rgb: Rgb, id: u32) void {
     var k: usize = 0;
     while (k < sides) : (k += 1) {
-        const t0 = std.math.tau * @as(f32, @floatFromInt(k)) / sides;
-        const t1 = std.math.tau * @as(f32, @floatFromInt(k + 1)) / sides;
+        const t0 = std.math.tau * @as(f32, @floatFromInt(k)) / @as(f32, @floatFromInt(sides));
+        const t1 = std.math.tau * @as(f32, @floatFromInt(k + 1)) / @as(f32, @floatFromInt(sides));
         const c0 = @cos(t0);
         const s0 = @sin(t0);
         const c1 = @cos(t1);
@@ -91,12 +112,11 @@ fn ellipseSegment(t: *Target, r0: Ring, r1: Ring, rgb: Rgb, id: u32) void {
     }
 }
 
-fn ellipseCap(t: *Target, r: Ring, facing: Vec3, rgb: Rgb, id: u32) void {
-    const sides = tube_sides;
+fn ellipseCap(t: *Target, r: Ring, facing: Vec3, sides: usize, rgb: Rgb, id: u32) void {
     var k: usize = 0;
     while (k < sides) : (k += 1) {
-        const t0 = std.math.tau * @as(f32, @floatFromInt(k)) / sides;
-        const t1 = std.math.tau * @as(f32, @floatFromInt(k + 1)) / sides;
+        const t0 = std.math.tau * @as(f32, @floatFromInt(k)) / @as(f32, @floatFromInt(sides));
+        const t1 = std.math.tau * @as(f32, @floatFromInt(k + 1)) / @as(f32, @floatFromInt(sides));
         t.triangle(
             .{ r.center, ringPoint(r, @cos(t0), @sin(t0)), ringPoint(r, @cos(t1), @sin(t1)) },
             .{ facing, facing, facing },
@@ -217,7 +237,7 @@ fn rod(t: *Target, a: Vec3, b: Vec3, radius: f32, rgb: Rgb, id: u32) void {
     const r0: Ring = .{ .center = a, .side = side, .normal = normal, .a = radius, .b = radius };
     var r1 = r0;
     r1.center = b;
-    ellipseSegment(t, r0, r1, rgb, id);
+    ellipseSegment(t, r0, r1, tube_sides, rgb, id);
     t.sphere(a, radius, rgb, id);
     t.sphere(b, radius, rgb, id);
 }
@@ -322,9 +342,16 @@ const PieceDrawer = struct {
         }
         const cylinders = self.helix == .cylinder;
         const runs: []const scene.HelixRun = if (cylinders) try scene.straighten(self.scratch, p) else &.{};
-        const path = try ribbon.trace(self.scratch, p.trace, p.guide, p.ss, self.params);
         const tube: f32 = self.scale * if (p.kind == .nucleic) nucleic_radius else self.radius;
-        const sub: usize = self.params.subdivisions;
+        var thickest = tube;
+        if (self.putty) |range| if (p.kind != .nucleic) {
+            for (residues) |residue| thickest = @max(thickest, scene.puttyRadius(style.bLevel(range, residue.b_factor)));
+        };
+        const detail: Detail = .of(thickest, t.scale);
+        var params = self.params;
+        params.subdivisions *= detail.along;
+        const path = try ribbon.trace(self.scratch, p.trace, p.guide, p.ss, params);
+        const sub: usize = params.subdivisions;
 
         if (p.kind == .nucleic) {
             for (residues, 0..) |residue, i| {
@@ -342,7 +369,7 @@ const PieceDrawer = struct {
                 const side = vec.normalizeOr(vec.cross(along, helper), .{ 1, 0, 0 });
                 const radius = scene.helix_cylinder_radius;
                 var end: Ring = .{ .center = axis[0], .side = side, .normal = vec.cross(along, side), .a = radius, .b = radius };
-                ellipseCap(t, end, vec.scale(along, -1), p.color[i], id);
+                ellipseCap(t, end, vec.scale(along, -1), tube_sides, p.color[i], id);
                 const n: f32 = @floatFromInt(j - i + 1);
                 // A piece per residue, in the residue's colour.
                 for (i..j + 1) |r| {
@@ -351,7 +378,7 @@ const PieceDrawer = struct {
                     cylinder(t, vec.lerp(axis[0], axis[1], t0), vec.lerp(axis[0], axis[1], t1), radius, 20, p.color[r], id);
                 }
                 end.center = axis[1];
-                ellipseCap(t, end, along, p.color[j], id);
+                ellipseCap(t, end, along, tube_sides, p.color[j], id);
             }
         }
 
@@ -388,7 +415,7 @@ const PieceDrawer = struct {
             const as_tube = cylinders and segment.ss == .helix;
             switch (if (as_tube) .coil else segment.ss) {
                 .coil => {
-                    ellipseSegment(t, r0, r1, rgb, id);
+                    ellipseSegment(t, r0, r1, detail.sides, rgb, id);
                     // Segments share the ring between them, so the tube is
                     // one skin; a sphere closes it only where it begins and
                     // ends. One at every joint would show through the skin
@@ -402,12 +429,12 @@ const PieceDrawer = struct {
                     r1.a = segment.w1;
                     r0.b = helix_thickness;
                     r1.b = helix_thickness;
-                    ellipseSegment(t, r0, r1, rgb, id);
+                    ellipseSegment(t, r0, r1, detail.sides, rgb, id);
                     if (previous == null or previous.?.ss != .helix or previous.?.run != segment.run) {
-                        ellipseCap(t, r0, vec.scale(tangent, -1), rgb, id);
+                        ellipseCap(t, r0, vec.scale(tangent, -1), detail.sides, rgb, id);
                     }
                     if (next == null or next.?.ss != .helix or next.?.run != segment.run) {
-                        ellipseCap(t, r1, tangent, rgb, id);
+                        ellipseCap(t, r1, tangent, detail.sides, rgb, id);
                     }
                 },
                 .strand => {
@@ -430,9 +457,55 @@ const PieceDrawer = struct {
 /// What was drawn, for the caller's report.
 pub const Result = struct { style: style.Style };
 
+/// The style `requested` means for `s`: `auto` is `atoms` for a large
+/// structure, and for a polymer without a trace to draw a cartoon along.
+/// Ligands alone are balls and sticks, as they are beside a cartoon.
 pub fn resolveStyle(s: *const structure.Structure, requested: style.Style) style.Style {
     if (requested != .auto) return requested;
-    return if (s.residueCount() > atoms_threshold or s.chains.len == 0) .atoms else .cartoon;
+    if (s.chains.len > 0) return if (s.residueCount() > atoms_threshold) .atoms else .cartoon;
+    if (s.atoms.len == 0 or s.hetero_count < s.atoms.len) return .atoms;
+    const groups = s.atoms[s.atoms.len - 1].group - s.atoms[0].group + 1;
+    return if (groups > atoms_threshold) .atoms else .cartoon;
+}
+
+test "a tube is rounder the larger it is drawn, and no finer than shows" {
+    const plain: Detail = .{};
+    // A cartoon's loops and a backbone in a picture of the usual size, at
+    // three samples to the pixel, and a mesh.
+    try std.testing.expectEqual(plain, Detail.of(coil_radius, 3 * 15));
+    try std.testing.expectEqual(plain, Detail.of(backbone_radius, 3 * 15));
+    try std.testing.expectEqual(plain, Detail.of(5 * backbone_radius, 1));
+    // The corners stay within a third of a pixel of the circle.
+    for ([_]f32{ 0.32, 0.5, 1.5, 2.5 }) |radius| for ([_]f32{ 15, 28, 60, 100 }) |scale| {
+        const samples = 3 * scale;
+        const detail: Detail = .of(radius, samples);
+        const short = radius * samples * (1 - @cos(std.math.pi / @as(f32, @floatFromInt(detail.sides))));
+        if (radius * scale < 200) try std.testing.expect(short < 1.1);
+    };
+}
+
+test "ligands alone are balls and sticks in the style auto, a polymer without a trace is spheres" {
+    const gpa = std.testing.allocator;
+    const head =
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\
+    ;
+    var ligand = try structure.read(gpa, head ++ "N N1 LIG A . 0 0 0\nO O1 LIG A . 1.4 0 0\n", .{});
+    defer ligand.deinit();
+    try std.testing.expectEqual(style.Style.cartoon, resolveStyle(&ligand, .auto));
+    try std.testing.expectEqual(style.Style.surface, resolveStyle(&ligand, .surface));
+    var traceless = try structure.read(gpa, head ++ "N N1 DG A 1 0 0 0\nO O1 LIG B . 1.4 0 0\n", .{});
+    defer traceless.deinit();
+    try std.testing.expectEqual(style.Style.atoms, resolveStyle(&traceless, .auto));
 }
 
 /// View-space extent of what `draw` will draw for `chosen`.
@@ -459,6 +532,15 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
     }.f;
     // Each chain in its own style: by its atoms, or along its trace.
     var any_atomic = chosen.atomic() or (options.byResidue() and own == null);
+    // A chain without a trace is not among the chains.
+    for (options.chain_styles) |one| {
+        if (one.style != null and one.style.?.atomic()) any_atomic = true;
+    }
+    // A residue without a trace is in no chain's list and is drawn by its
+    // atoms all the same.
+    if (own) |passes| for (std.enums.values(style.Style)) |one| {
+        if (one != .auto and one.atomic() and passes.present.contains(one)) any_atomic = true;
+    };
     for (s.chains, 0..) |chain, chain_index| {
         const whole = options.chainStyle(chain.id(options.chain_ids), s.copyOf(chain.ordinal), chosen);
         if (own == null and whole == null) continue;
@@ -490,9 +572,7 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
                 style_of = passes.atom_styles[index] orelse continue;
             } else if (options.byResidue()) {
                 style_of = .atoms;
-            } else if (cursor.chainOf(s, atom)) |chain| {
-                style_of = options.chainStyle(s.chains[chain].id(options.chain_ids), s.copyOf(s.chains[chain].ordinal), chosen) orelse continue;
-            }
+            } else style_of = chainStyleOf(s, options, chosen, &cursor, atom) orelse continue;
             if (!atom.hetero and !style_of.atomic()) continue;
             const pad: f32 = if (style_of == .surface) surface_pad else 1.9;
             // Large ligands reach farther: a lone ion as far as twice its
@@ -500,8 +580,25 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
             grow(&min, &max, view.apply(atom.pos), if (atom.hetero) @max(pad, 2.1 * options.heteroScale(atom)) else pad);
         }
     }
+    // The side chains asked for, or within reach of a ligand, can stand out
+    // farther than the ribbon they end on.
+    if (!chosen.atomic() and (options.sticks.len > 0 or options.pocket > 0)) beside: {
+        const scratch = arena_state.allocator();
+        const passes = own orelse scene.Passes.init(scratch, s, options, chosen) catch break :beside;
+        const all = scene.besides(scratch, s, options, chosen, passes) catch break :beside;
+        for ((all orelse break :beside).shown) |index| {
+            if (!passes.hides(s, index)) grow(&min, &max, view.apply(s.atoms[index].pos), 1.9);
+        }
+    }
     if (min[0] > max[0]) return .{ .min = .{ -1, -1 }, .max = .{ 1, 1 } };
     return .{ .min = min, .max = max };
+}
+
+/// The style of the chain polymer atom `atom` is in, one without a trace
+/// too; `null` where it is hidden.
+fn chainStyleOf(s: *const structure.Structure, options: style.Options, chosen: style.Style, cursor: *scene.ResidueCursor, atom: structure.Atom) ?style.Style {
+    const id = if (cursor.chainOf(s, atom)) |index| s.chains[index].id(options.chain_ids) else s.chainId(atom.chain, options.chain_ids);
+    return options.chainStyle(id, s.copyOf(atom.chain), chosen);
 }
 
 /// How far past the centres of its atoms the surface of `s` reaches in the
@@ -515,10 +612,7 @@ fn surfacePad(s: *const structure.Structure, chosen: style.Style, options: style
     var cursor: scene.ResidueCursor = .{};
     for (s.atoms, 0..) |atom, i| {
         if (atom.hetero) continue;
-        const style_of = if (own) |passes| passes.atom_styles[i] orelse continue else blk: {
-            const index = cursor.chainOf(s, atom) orelse continue;
-            break :blk options.chainStyle(s.chains[index].id(options.chain_ids), s.copyOf(s.chains[index].ordinal), chosen) orelse continue;
-        };
+        const style_of = (if (own) |passes| passes.atom_styles[i] else chainStyleOf(s, options, chosen, &cursor, atom)) orelse continue;
         if (style_of != .surface) continue;
         for (0..3) |k| {
             lo[k] = @min(lo[k], atom.pos[k]);
@@ -661,7 +755,10 @@ pub fn draw(
                 const pixels: f32 = @floatFromInt(target.width * target.height);
                 const roomy = @import("builtin").cpu.arch != .wasm32 and target.record == null;
                 const budget = if (roomy) surface.max_points * std.math.clamp(pixels / (2400.0 * 1800.0), 1, 5) else surface.max_points;
-                const made = try surface.cached(scratch, s.atoms, left_out, surface.fine, budget, options.surface_smooth);
+                const sides = try scene.surfaceSides(scratch, s, scheme, options.one_surface);
+                const painted = scheme.painted.groups.len > 0;
+                const made = try surface.cached(scratch, s.atoms, left_out, sides, surface.fine, budget, options.surface_smooth);
+                target.surface_spacing = @max(target.surface_spacing, made.spacing);
                 // Each pixel of the surface takes its own chain's tag.
                 target.ids_are_chains = !options.one_surface;
                 target.tag = 0;
@@ -674,7 +771,8 @@ pub fn draw(
                 }
                 for (made.quads) |quad| {
                     // Colours run smoothly from corner to corner within a
-                    // chain; where two chains meet, the border is where
+                    // chain; where two chains or a paint and what is not
+                    // painted so meet, the border is where
                     // the lead of one over the other falls to zero, which
                     // is a smooth line through the grid's cells and not
                     // one that follows them.
@@ -691,6 +789,10 @@ pub fn draw(
                             .{ facing[a], facing[b], facing[c] },
                             .{ colors[made.owners[a]], colors[made.owners[b]], colors[made.owners[c]] },
                             ids,
+                            if (options.one_surface and !painted)
+                                .{ 0, 0, 0 }
+                            else
+                                .{ sides[made.owners[a]], sides[made.owners[b]], sides[made.owners[c]] },
                             .{ made.margins[a], made.margins[b], made.margins[c] },
                         );
                     }
@@ -752,10 +854,9 @@ pub fn draw(
     var scheme = style.Scheme.init(options, s, chosen);
     scheme.setMark(s, options.mark);
     scheme.painted = try scene.painted(scratch, s, options);
-    if ((chosen != .atoms or options.ligands == .sticks) and options.ligands != .none) {
+    if (chosen != .atoms or options.ligands == .sticks) {
         const spheres = options.ligands == .spheres;
-        if (!spheres) {
-            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket, try scene.sticksOf(scratch, s, options), try passes.hiddenAtoms(scratch, s));
+        if (try scene.besides(scratch, s, options, chosen, passes)) |all| {
             const found = all.bonds;
             const anchors: scene.Anchors = if (chosen.traced())
                 try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)
@@ -802,7 +903,7 @@ pub fn draw(
                 );
             }
         }
-        for (s.atoms, 0..) |atom, i| {
+        if (options.ligands != .none) for (s.atoms, 0..) |atom, i| {
             if (!atom.hetero or passes.hides(s, i) or out(only, i)) continue;
             const lone = bonds.isLone(s.atoms, i);
             // Ball and stick, or as sticks a joint as thick as a single
@@ -811,7 +912,7 @@ pub fn draw(
             const radius = options.heteroScale(atom) * if (spheres) style.vdwRadius(atom.element) else if (lone) loneRadius(atom) else ball;
             target.setAtom(atom, !spheres);
             target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);
-        }
+        };
     }
     return .{ .style = chosen };
 }
@@ -896,21 +997,25 @@ pub fn loneRadius(atom: structure.Atom) f32 {
     return if (structure.isWater(atom)) 0.55 else 1.25;
 }
 
-/// View-space extent of what `drawCompound` will draw.
-pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: style.Style) Box {
+/// The least a picture of a component is fitted to each way, in Angstroms: a
+/// lone ion would otherwise fill it.
+pub const least_compound: f32 = 6;
+
+/// View-space extent of what `drawCompound` will draw, `scale` being the
+/// `ligand_scale` of its options, and `least` Angstroms each way or more.
+pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: style.Style, scale: f32, least: f32) Box {
     var min: [2]f32 = @splat(std.math.inf(f32));
     var max: [2]f32 = @splat(-std.math.inf(f32));
     for (c.atoms) |atom| {
         const p = view.apply(atom.pos);
-        const pad = if (chosen == .atoms) style.vdwRadius(atom.element) else style.ballRadius(atom.element) + 0.1;
+        const pad = scale * (if (chosen == .atoms) style.vdwRadius(atom.element) else style.ballRadius(atom.element) + 0.1);
         for (0..2) |k| {
             min[k] = @min(min[k], p[k] - pad);
             max[k] = @max(max[k], p[k] + pad);
         }
     }
-    // A lone ion would otherwise fill the whole picture.
     for (0..2) |k| {
-        const short = 6 - (max[k] - min[k]);
+        const short = least - (max[k] - min[k]);
         if (short > 0) {
             min[k] -= 0.5 * short;
             max[k] += 0.5 * short;
@@ -923,7 +1028,11 @@ pub fn compoundExtent(c: *const compound.Compound, view: orient.View, chosen: st
 /// `sticks` style, or as van der Waals spheres for the `atoms` style. Every atom is an object of its own, and so
 /// are the first, second and third sticks of all bonds, so ink separates each
 /// ball from its bonds and the sticks of a double bond from each other.
-pub fn drawCompound(target: *Target, c: *const compound.Compound, view: orient.View, options: style.Options) void {
+pub fn drawCompound(gpa: Allocator, target: *Target, c: *const compound.Compound, view: orient.View, options: style.Options) Allocator.Error!void {
+    var scratch_arena = std.heap.ArenaAllocator.init(gpa);
+    defer scratch_arena.deinit();
+    const colors = try scene.compoundColors(scratch_arena.allocator(), c, options);
+    const scale = options.ligand_scale;
     const spacefill = options.style == .atoms;
     target.tag = if (spacefill) 0 else raster.fine_tag;
     defer target.tag = 0;
@@ -933,20 +1042,20 @@ pub fn drawCompound(target: *Target, c: *const compound.Compound, view: orient.V
             const d = c.atoms[bond.b];
             const pa = view.apply(a.pos);
             const pd = view.apply(d.pos);
-            const radius: f32 = if (bond.order == 1) 0.15 else 0.08;
+            const radius: f32 = scale * @as(f32, if (bond.order == 1) 0.15 else 0.08);
             const offsets = compound.bondOffsets(c, bond_index, view);
             for (offsets.slice(), 1..) |offset, id| {
                 const from = vec.add(pa, offset);
                 const to = vec.add(pd, offset);
                 const mid = vec.lerp(from, to, 0.5);
-                halfBond(target, from, mid, radius, style.compoundColor(a.element, options), @intCast(id));
-                halfBond(target, to, mid, radius, style.compoundColor(d.element, options), @intCast(id));
+                halfBond(target, from, mid, radius, colors[bond.a], @intCast(id));
+                halfBond(target, to, mid, radius, colors[bond.b], @intCast(id));
             }
         }
     }
     for (c.atoms, 0..) |atom, i| {
         // As sticks an atom is only the joint its bonds meet in.
-        const radius = if (spacefill) style.vdwRadius(atom.element) else if (options.style == .sticks) 0.15 else style.ballRadius(atom.element);
-        target.sphere(view.apply(atom.pos), radius, style.compoundColor(atom.element, options), @intCast(i + 4));
+        const radius = scale * if (spacefill) style.vdwRadius(atom.element) else if (options.style == .sticks) 0.15 else style.ballRadius(atom.element);
+        target.sphere(view.apply(atom.pos), radius, colors[i], @intCast(i + 4));
     }
 }

@@ -72,7 +72,11 @@ interfaces and a ligand with its site.
   `--style-where`, `--over`, `--sticks`, `--spotlight` and the `--where` options that
   matches no atom gets a warning on standard error, such as `zdepict:
   4hhb: warning: --paint '/Q' selects nothing`. The picture is drawn and
-  the exit status is unchanged.
+  the exit status is unchanged. So does a chain or a ligand that
+  `--chain-color`, `--chain-style`, `--hatch-angle`, `--solid` or
+  `--ligand-color` names and that is not there: `--chain-color 'Q' names
+  no polymer chain`. `--hide ':HOH'` gets none where the entry has waters
+  and `--waters` is not given: they are hidden already.
 - `--sticks` draws side chains as `--pocket` does around ligands.
 
 </details>
@@ -98,6 +102,8 @@ interfaces and a ligand with its site.
   colours only the atoms it names. A ribbon, tube, putty and `residues`
   have one colour a residue, so there it colours the whole residue of any
   atom named: `/A:30-40@CA` colours the ribbon of residues 30 to 40.
+- On a surface a paint ends in a line, as two chains do, where the colours
+  of a gradient such as `--color rainbow` run into each other.
 - A selection with an atom or element term (`@NE2`, `@O*`, `element N`)
   paints exactly those atoms, whatever their element: `--paint
   ':HEM@N*=#ff00ff'` colours the four nitrogens of each haem.
@@ -105,8 +111,8 @@ interfaces and a ligand with its site.
   their carbon atoms; the other atoms keep their elements' colours, unless
   `--element-color` names their element (or `*`), which the paint is
   over: `--element-color '*=#1d1d1d' --paint ':RWF=#d12a1f'` draws warfarin
-  all red among black ligands. A water is its oxygen alone, so `:HOH`
-  paints all of it.
+  all red among black ligands. An ion, a sulfate or a water has no
+  carbon, so `:CA`, `:SO4` and `:HOH` paint all of it.
 - A paint of whole residues after one of atoms gives those atoms back
   their elements' colours.
 
@@ -166,9 +172,14 @@ a usage error (exit status 2).
   it. It applies to every style and to SVG.
 - `--element-color` applies wherever atoms are coloured by element:
   ligands, sticks and balls, and small molecules. `*` is every element
-  not listed, so `'*=#ff5fa2'` draws a small molecule in one colour.
+  not listed, so `'*=#ff5fa2'` draws a small molecule in one colour. The
+  carbon of a protein or nucleic acid takes its chain's colour, and leaves
+  it only for a `C=` of its own, not for `*`: under `--color element`, the
+  default of sticks and balls, and on chains without a `--chain-color`.
 - On a small molecule `--ligand-carbon` sets the carbon colour, and
-  `--style sticks` draws the bonds without balls.
+  `--style sticks` draws the bonds without balls. `--ligand-color`,
+  `--paint` and `--ligand-scale` treat it as a ligand of its id (`UNL` for
+  a SMILES string); it has no chain for `--chain-color` to name.
 
 </details>
 

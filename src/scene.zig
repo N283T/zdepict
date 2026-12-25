@@ -103,6 +103,29 @@ pub const Scene = struct {
     pub fn deinit(self: *Scene, gpa: Allocator) void {
         gpa.free(self.prims);
     }
+
+    /// Depth cue: colours the shapes as they are over `paper`, which the far
+    /// ones fade toward; a scene is built for white. Both the fade and the
+    /// face shade are quantised, so neighbouring faces share a colour and the
+    /// painter can merge them.
+    pub fn fade(self: *Scene, paper: Rgb) void {
+        var z_min = std.math.inf(f32);
+        var z_max = -std.math.inf(f32);
+        for (self.prims) |prim| {
+            z_min = @min(z_min, prim.z);
+            z_max = @max(z_max, prim.z);
+        }
+        const fog_levels = 6;
+        const range = z_max - z_min;
+        for (self.prims) |*prim| {
+            const nearness: f32 = if (range > 1e-3) (prim.z - z_min) / range else 1;
+            const level = @round(nearness * fog_levels) / fog_levels;
+            const fog = fog_strength * (1 - level);
+            const shade = @round(prim.shade * 10) / 10;
+            prim.color = style.mix(style.scaled(prim.base, shade), paper, fog);
+            prim.ink = style.mix(style.ink, paper, fog * ink_fog);
+        }
+    }
 };
 
 /// `auto` draws one sphere per residue above this many residues.
@@ -121,6 +144,36 @@ pub const nucleic_break: f32 = 8.5;
 pub const light: Vec3 = .{ -0.35, 0.50, 0.79 };
 pub const grazed: f32 = 0.74;
 pub const inside: f32 = 0.74;
+/// The colour of each atom of a chemical component: `style.compoundColor`,
+/// but where a paint or a `ligand_colors` names it, which colour it as they
+/// do a ligand of an entry.
+pub fn compoundColors(scratch: Allocator, c: *const compound.Compound, options: style.Options) Allocator.Error![]const style.Rgb {
+    const colors = try scratch.alloc(style.Rgb, c.atoms.len);
+    for (c.atoms, colors) |atom, *color| color.* = style.compoundColor(atom.element, options);
+    if (options.paints.len == 0 and options.ligand_colors.len == 0) return colors;
+    const model = try compound.asEntry(scratch, c, null);
+    var scheme = style.Scheme.init(options, &model, .balls);
+    scheme.painted = try paintedOnly(scratch, &model, options);
+    for (model.atoms, colors) |atom, *color| {
+        if (scheme.painted.atom(atom) != null or scheme.ligandColor(atom) != null) color.* = scheme.ligand(atom);
+    }
+    return colors;
+}
+
+/// What the surface tells its atoms apart by: their chain, and the colour a
+/// paint gives them, so that a paint ends in a line of its own and the
+/// colours of a gradient still blend. `whole`, for a surface that is one
+/// object, leaves the chains out where anything is painted.
+pub fn surfaceSides(scratch: Allocator, s: *const structure.Structure, scheme: style.Scheme, whole: bool) Allocator.Error![]const u64 {
+    const sides = try scratch.alloc(u64, s.atoms.len);
+    const chains = !whole or scheme.painted.groups.len == 0;
+    for (s.atoms, sides) |atom, *side| {
+        side.* = if (chains) @as(u64, atom.chain) << 25 else 0;
+        if (scheme.painted.atom(atom)) |rgb| side.* |= 1 << 24 | @as(u64, rgb[0]) << 16 | @as(u64, rgb[1]) << 8 | rgb[2];
+    }
+    return sides;
+}
+
 /// How far under its segment a cap is painted, and ink over it.
 pub const cap_under: f32 = 0.01;
 pub const ink_over: f32 = 0.01;
@@ -211,8 +264,9 @@ pub fn heteroHiddenBy(s: *const structure.Structure, options: style.Options, def
 
 /// The styles a picture is drawn in. Chains may each have their own, so a
 /// picture is drawn in passes, one per style, each over the chains of that
-/// style. Atoms that belong to no chain, and all hetero atoms, go with the
-/// picture's own style. A hetero atom is hidden when its own chain id is,
+/// style. All hetero atoms go with the
+/// picture's own style; so do those of a polymer chain without a trace,
+/// unless a style was given to it. A hetero atom is hidden when its own chain id is,
 /// and with the hidden chain whose author id it shares: the chain a ligand
 /// was deposited with. A chain may be hidden with its ligands left drawn
 /// (`style.ChainStyle.ligands`). Any residue, polymer or hetero, is hidden
@@ -226,6 +280,11 @@ pub const Passes = struct {
     default: style.Style,
     /// Per chain; `null` for a hidden one.
     per_chain: []?style.Style,
+    /// By the ordinal of an atom's chain: the style of a polymer chain that
+    /// has no trace and so is not among the chains, such as nucleotides
+    /// that are bases alone. Empty where there is none, or the options
+    /// give no chain a style.
+    untraced: []const ?style.Style = &.{},
     /// By the ordinal of an atom's chain (in an assembly, of its copy),
     /// modulo the length: whether the hetero atoms that carry it are
     /// hidden.
@@ -265,8 +324,33 @@ pub const Passes = struct {
             }
         }
         var passes: Passes = .{ .default = default, .per_chain = per_chain, .hetero_hidden = hetero_hidden, .left_out = left_out };
+        if (options.chain_styles.len > 0) passes.untraced = try untracedStyles(scratch, s, options, default);
         if (options.byResidue()) try passes.resolveResidues(scratch, s, options);
         return passes;
+    }
+
+    fn untracedStyles(scratch: Allocator, s: *const structure.Structure, options: style.Options, default: style.Style) Allocator.Error![]const ?style.Style {
+        var styles: []?style.Style = &.{};
+        var last: ?u32 = null;
+        for (s.atoms) |atom| {
+            if (atom.hetero or last == atom.chain) continue;
+            last = atom.chain;
+            if (chainIndexOf(s, atom.chain) != null) continue;
+            if (styles.len == 0) {
+                var top: u32 = 0;
+                for (s.atoms) |one| top = @max(top, one.chain);
+                styles = try scratch.alloc(?style.Style, @as(usize, top) + 1);
+                @memset(styles, default);
+            }
+            styles[atom.chain] = options.chainStyle(s.chainId(atom.chain, options.chain_ids), s.copyOf(atom.chain), default);
+        }
+        return styles;
+    }
+
+    /// The style of the polymer chain with this ordinal, one without a
+    /// trace; `null` where it is hidden.
+    fn untracedStyle(self: Passes, ordinal: u32) ?style.Style {
+        return if (ordinal < self.untraced.len) self.untraced[ordinal] else self.default;
     }
 
     /// Fills `atom_styles`, `residue_styles` and `present`.
@@ -276,7 +360,7 @@ pub const Passes = struct {
         for (s.atoms, own) |atom, *chosen| {
             chosen.* = self.default;
             if (atom.hetero) continue;
-            if (cursor.chainOf(s, atom)) |index| chosen.* = self.per_chain[index];
+            chosen.* = if (cursor.chainOf(s, atom)) |index| self.per_chain[index] else self.untracedStyle(atom.chain);
         }
         for (options.style_where) |one| {
             const mask = try select.lenient(scratch, s, one.selection, options.chain_ids);
@@ -328,6 +412,9 @@ pub const Passes = struct {
         for (self.per_chain) |one| {
             if (one != null and one.? == chosen) return true;
         }
+        for (self.untraced) |one| {
+            if (one != null and one.? == chosen) return true;
+        }
         return false;
     }
 
@@ -339,9 +426,8 @@ pub const Passes = struct {
             const one = self.atom_styles[index] orelse return false;
             return one == chosen;
         }
-        const chain = chain_index orelse return chosen == self.default;
-        const one = self.per_chain[chain] orelse return false;
-        return one == chosen;
+        const own = if (chain_index) |chain| self.per_chain[chain] else self.untracedStyle(atom.chain);
+        return own != null and own.? == chosen;
     }
 
     /// The style residue `residue` of chain `chain` is drawn in; `null`
@@ -353,7 +439,7 @@ pub const Passes = struct {
 
     /// By atom, whether `hides` it; empty where nothing is hidden.
     pub fn hiddenAtoms(self: Passes, scratch: Allocator, s: *const structure.Structure) Allocator.Error![]const bool {
-        const chain_hidden = std.mem.indexOfScalar(?style.Style, self.per_chain, null) != null;
+        const chain_hidden = std.mem.indexOfScalar(?style.Style, self.per_chain, null) != null or std.mem.indexOfScalar(?style.Style, self.untraced, null) != null;
         const residue_hidden = std.mem.indexOfScalar(?style.Style, self.atom_styles, null) != null;
         if (!(self.hetero_hidden.len > 0 or self.left_out.len > 0 or chain_hidden or residue_hidden)) return &.{};
         const out = try scratch.alloc(bool, s.atoms.len);
@@ -367,7 +453,7 @@ pub const Passes = struct {
         const atom = s.atoms[index];
         if (atom.hetero) return self.heteroHidden(atom, index);
         if (self.atom_styles.len > 0) return self.atom_styles[index] == null;
-        const chain = chainIndexOf(s, atom.chain) orelse return false;
+        const chain = chainIndexOf(s, atom.chain) orelse return self.untracedStyle(atom.chain) == null;
         return self.per_chain[chain] == null;
     }
 
@@ -550,6 +636,31 @@ pub const Bases = struct {
 fn joined(here: structure.Residue, there: structure.Residue) bool {
     const limit = if (here.kind == .protein and there.kind == .protein) protein_break else nucleic_break;
     return here.kind == there.kind and vec.distance(here.trace, there.trace) <= limit;
+}
+
+/// The steps of a chain from a residue to the one numbered next to it, and
+/// how many are longer than such a pair can be bonded, so that the chain is
+/// drawn in pieces there. A step over residues missing from the numbering is
+/// none of these.
+pub const Steps = struct {
+    all: usize = 0,
+    long: usize = 0,
+
+    /// Whether the chain falls to pieces, rather than having a break or two.
+    pub fn many(self: Steps) bool {
+        return self.long > 0 and self.long * 10 >= self.all;
+    }
+};
+
+pub fn stepsOf(chain: structure.Chain) Steps {
+    var steps: Steps = .{};
+    if (chain.residues.len < 2) return steps;
+    for (chain.residues[0 .. chain.residues.len - 1], chain.residues[1..]) |here, there| {
+        if (here.kind != there.kind or there.seq < here.seq or there.seq - here.seq > 1) continue;
+        steps.all += 1;
+        if (!joined(here, there)) steps.long += 1;
+    }
+    return steps;
 }
 
 /// One piece of a chain: residues `first` to `last`, inclusive, of which
@@ -891,6 +1002,25 @@ pub fn sticksOf(scratch: Allocator, s: *const structure.Structure, options: styl
 
 /// What the spotlight leaves of the colour of each residue. A selection of
 /// nothing lights everything.
+/// The bonds drawn as sticks beside the polymer, with the polymer atoms
+/// they show: those of the ligands with their links and the pocket, and the
+/// side chains `options.sticks` asks for, which are there whatever is made of
+/// the ligands. `null` where there is none to look for.
+pub fn besides(scratch: Allocator, s: *const structure.Structure, options: style.Options, chosen: style.Style, passes: Passes) Allocator.Error!?bonds.Found {
+    const traced = !chosen.atomic();
+    if (options.ligands != .none and options.ligands != .spheres)
+        return try bonds.findWith(scratch, s, options.links, traced, options.pocket, try sticksOf(scratch, s, options), try passes.hiddenAtoms(scratch, s));
+    if (!traced or options.sticks.len == 0) return null;
+    const all = try bonds.findWith(scratch, s, .none, true, 0, try sticksOf(scratch, s, options), try passes.hiddenAtoms(scratch, s));
+    var kept: usize = 0;
+    for (all.bonds) |bond| {
+        if (s.atoms[bond.a].hetero) continue;
+        all.bonds[kept] = bond;
+        kept += 1;
+    }
+    return .{ .bonds = all.bonds[0..kept], .shown = all.shown };
+}
+
 fn litBy(scratch: Allocator, s: *const structure.Structure, options: style.Options) Allocator.Error!style.Lit {
     const given = options.spotlight;
     if (given.selection.len == 0 or given.dim <= 0) return .{};
@@ -968,6 +1098,14 @@ fn paintedOnly(scratch: Allocator, s: *const structure.Structure, options: style
         var end = start + 1;
         while (end < s.atoms.len and s.atoms[end].group == s.atoms[start].group) end += 1;
         defer start = end;
+        // A ligand without carbon, such as an ion or a sulfate, has none for
+        // the paint of its residue to show on: it takes it whole.
+        const carbon = for (s.atoms[start..end]) |atom| {
+            if (!atom.hetero or std.mem.eql(u8, &atom.element, "C ")) break true;
+        } else false;
+        if (!carbon) for (s.atoms[start..end], own[start..end]) |atom, rgb| {
+            if (rgb) |chosen| try exact.put(scratch, style.Painted.atomKey(atom), chosen);
+        };
         const first = own[start];
         const alike = for (own[start + 1 .. end]) |rgb| {
             if ((rgb == null) != (first == null) or (rgb != null and !std.mem.eql(u8, &rgb.?, &first.?))) break false;
@@ -1047,7 +1185,7 @@ fn drawPass(
             // Coarser than for pixels, and coarser the larger the structure:
             // every face is written into the file.
             const thousands = @as(f32, @floatFromInt(s.atoms.len)) / 1000;
-            const made = try surface.build(scratch, s.atoms, left_out, @max(1.2, 0.73 * std.math.cbrt(thousands)), surface.max_points, options.surface_smooth);
+            const made = try surface.build(scratch, s.atoms, left_out, try surfaceSides(scratch, s, scheme, false), @max(1.2, 0.73 * std.math.cbrt(thousands)), surface.max_points, options.surface_smooth);
             const places = try scratch.alloc(Vec3, made.positions.len);
             for (made.positions, places) |p, *place| place.* = view.apply(p);
 
@@ -1162,10 +1300,9 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
     scheme.setMark(s, options.mark);
     scheme.painted = try painted(scratch, s, options);
 
-    if (chosen != .atoms and options.ligands != .none) {
+    if (chosen != .atoms) {
         const spheres = options.ligands == .spheres;
-        if (!spheres) {
-            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket, try sticksOf(scratch, s, options), try passes.hiddenAtoms(scratch, s));
+        if (try besides(scratch, s, options, chosen, passes)) |all| {
             const found = all.bonds;
             const anchors: Anchors = if (chosen.traced())
                 try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)
@@ -1200,7 +1337,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
                 }
             }
         }
-        for (s.atoms, 0..) |atom, i| {
+        if (options.ligands != .none) for (s.atoms, 0..) |atom, i| {
             if (!atom.hetero or passes.hides(s, i)) continue;
             const lone = bonds.isLone(s.atoms, i);
             // As sticks, a joint as wide as a single bond's stick.
@@ -1208,7 +1345,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             const radius = options.heteroScale(atom) * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) (if (structure.isWater(atom)) @as(f32, 0.5) else 1.15) else ball;
             b.body = bodyOf(atom);
             try b.ball(view.apply(atom.pos), radius, scheme.ligand(atom));
-        }
+        };
     }
 
     const prims = try b.prims.toOwnedSlice(gpa);
@@ -1225,6 +1362,8 @@ pub fn buildCompound(gpa: Allocator, c: *const compound.Compound, view: orient.V
     var b: Builder = .{ .gpa = gpa, .scratch = scratch_arena.allocator() };
     errdefer b.prims.deinit(gpa);
 
+    const colors = try compoundColors(b.scratch, c, options);
+    const scale = options.ligand_scale;
     const spacefill = options.style == .atoms;
     if (!spacefill) {
         for (c.bonds, 0..) |bond, bond_index| {
@@ -1237,15 +1376,15 @@ pub fn buildCompound(gpa: Allocator, c: *const compound.Compound, view: orient.V
                 const from = vec.add(pa, offset);
                 const to = vec.add(pd, offset);
                 const mid = vec.lerp(from, to, 0.5);
-                const width: f32 = if (bond.order == 1) 0.30 else 0.17;
-                try b.stick(from, mid, width, style.compoundColor(a.element, options));
-                try b.stick(mid, to, width, style.compoundColor(d.element, options));
+                const width: f32 = scale * @as(f32, if (bond.order == 1) 0.30 else 0.17);
+                try b.stick(from, mid, width, colors[bond.a]);
+                try b.stick(mid, to, width, colors[bond.b]);
             }
         }
     }
-    for (c.atoms) |atom| {
-        const radius = if (spacefill) style.vdwRadius(atom.element) * 0.92 else if (options.style == .sticks) 0.15 else style.ballRadius(atom.element);
-        try b.ball(view.apply(atom.pos), radius, style.compoundColor(atom.element, options));
+    for (c.atoms, colors) |atom, color| {
+        const radius = scale * if (spacefill) style.vdwRadius(atom.element) * 0.92 else if (options.style == .sticks) 0.15 else style.ballRadius(atom.element);
+        try b.ball(view.apply(atom.pos), radius, color);
     }
     const prims = try b.prims.toOwnedSlice(gpa);
     var scene: Scene = .{ .prims = prims, .min = .{ 0, 0 }, .max = .{ 0, 0 }, .style = if (spacefill) .atoms else .cartoon };
@@ -1256,13 +1395,9 @@ pub fn buildCompound(gpa: Allocator, c: *const compound.Compound, view: orient.V
 /// Resolves colours against the scene's depth range and measures its extent.
 fn finish(scene: *Scene) void {
     if (scene.prims.len == 0) return;
-    var z_min = std.math.inf(f32);
-    var z_max = -std.math.inf(f32);
     var min: [2]f32 = @splat(std.math.inf(f32));
     var max: [2]f32 = @splat(-std.math.inf(f32));
     for (scene.prims) |prim| {
-        z_min = @min(z_min, prim.z);
-        z_max = @max(z_max, prim.z);
         const count: usize = switch (prim.kind) {
             .ribbon, .face => 4,
             .tube, .ink => 2,
@@ -1279,19 +1414,25 @@ fn finish(scene: *Scene) void {
     scene.min = min;
     scene.max = max;
 
-    // Depth cue: far things fade toward the paper. Both the fade and the face
-    // shade are quantised, so neighbouring faces share a colour and the
-    // painter can merge them.
-    const fog_levels = 6;
-    const range = z_max - z_min;
-    for (scene.prims) |*prim| {
-        const nearness: f32 = if (range > 1e-3) (prim.z - z_min) / range else 1;
-        const level = @round(nearness * fog_levels) / fog_levels;
-        const fog = fog_strength * (1 - level);
-        const shade = @round(prim.shade * 10) / 10;
-        prim.color = style.mix(style.scaled(prim.base, shade), .{ 255, 255, 255 }, fog);
-        prim.ink = style.mix(style.ink, .{ 255, 255, 255 }, fog * ink_fog);
-    }
+    scene.fade(.{ 255, 255, 255 });
+}
+
+test "far shapes fade toward the paper they are on" {
+    const grey: Rgb = .{ 100, 100, 100 };
+    var prims = [_]Prim{
+        .{ .kind = .ball, .strip = 0, .index = 0, .z = 0, .base = grey, .size = 1 },
+        .{ .kind = .ball, .strip = 1, .index = 0, .z = 10, .base = grey, .size = 1 },
+    };
+    var scene: Scene = .{ .prims = &prims, .min = .{ 0, 0 }, .max = .{ 0, 0 }, .style = .atoms };
+    finish(&scene);
+    const white = [_]Rgb{ prims[0].color, prims[0].ink, prims[1].color };
+    try std.testing.expect(white[0][0] > 150);
+    scene.fade(.{ 0, 0, 80 });
+    try std.testing.expect(prims[0].color[0] < 60);
+    try std.testing.expectEqual(grey, prims[1].color);
+    // Over white it is as it was built.
+    scene.fade(.{ 255, 255, 255 });
+    try std.testing.expectEqual(white, [_]Rgb{ prims[0].color, prims[0].ink, prims[1].color });
 }
 
 test "a link's side chain ends on the ribbon, not on the trace atom" {
@@ -1329,6 +1470,26 @@ test "a link's side chain ends on the ribbon, not on the trace atom" {
     try std.testing.expectApproxEqAbs(@as(f32, 0), at[1], 1e-5);
     // An atom the cartoon does not pass stays where it is.
     try std.testing.expectEqual(atoms[1].pos, anchors.place(&s, view, 1));
+}
+
+test "steps too long to be bonded are told from residues that are missing" {
+    var residues: [21]structure.Residue = undefined;
+    for (&residues, 0..) |*residue, i| {
+        residue.* = .{ .seq = @intCast(i + 1), .kind = .protein, .trace = .{ 3.8 * @as(f32, @floatFromInt(i)), 0, 0 }, .guide = null };
+    }
+    const chain: structure.Chain = .{ .asym = "A", .entity = 0, .ordinal = 0, .residues = &residues };
+    try std.testing.expectEqual(Steps{ .all = 20, .long = 0 }, stepsOf(chain));
+    // One break is a break.
+    for (residues[10..]) |*residue| residue.trace[0] += 1;
+    try std.testing.expectEqual(Steps{ .all = 20, .long = 1 }, stepsOf(chain));
+    try std.testing.expect(!stepsOf(chain).many());
+    // Residues that the file leaves out are none.
+    for (residues[10..]) |*residue| residue.seq += 5;
+    try std.testing.expectEqual(Steps{ .all = 19, .long = 0 }, stepsOf(chain));
+    // A chain stretched all along falls to pieces.
+    for (&residues) |*residue| residue.trace[0] *= 1.25;
+    try std.testing.expectEqual(Steps{ .all = 19, .long = 19 }, stepsOf(chain));
+    try std.testing.expect(stepsOf(chain).many());
 }
 
 test "a chain is cut into runs of one style that meet their neighbours without a gap" {
