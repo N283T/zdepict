@@ -153,7 +153,8 @@ large_at() {
     "$bin" --width "$width" --height "$height" --scale-lines "$@" -o "$GALLERY_LARGE/$file" "$input"
 }
 
-rm -f "$out"/*.png "$out"/*.svg "$out"/*.gif
+# The pictures of the add-ons (docs/addons.md) are not drawn here and stay.
+find "$out" -maxdepth 1 -type f \( -name '*.png' -o -name '*.svg' -o -name '*.gif' \) ! -name 'addon-*' -exec rm -f {} +
 
 cat > "$page" <<'EOF'
 # Gallery
@@ -348,7 +349,7 @@ shot large-3j3q.png 3j3q --palette earth
 section "Labels" "Names, a legend and a scale bar on the picture, placed where they cover least. In an SVG they are text."
 shot label-haem.png 4hhb --label ':HEM' --label '/A:87,58' --legend top-right --scale-bar auto
 shot label-plddt.png AF_AFP04637F1 --color plddt --legend bottom-left --label '/A:100-290=DNA-binding domain' --label '/A:325-356=tetramerisation'
-shot label-gfp.png 1ema --color ss --legend bottom-right --label ':CRO=chromophore' --label ':222,203,148' --look soft
+shot label-gfp.png 1ema --color ss --legend bottom-right --label ':CRO=chromophore' --label ':222,203,148' --look soft --zoom 0.95
 shot label-blueprint.png 1hsg --look blueprint --label ':MK1=indinavir' --label ':25' --scale-bar auto
 
 section "Several structures" "Drawn together with \`--with\`, and with \`--align\` laid over the first. \`--move\` and \`--turn\` place each of them."
