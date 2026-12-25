@@ -869,6 +869,22 @@ zdepict-spin img {
   color: var(--ink-2);
 }
 
+/* The call for work made with zdepict: a picture as wide as the page's text. */
+.vacancy {
+  display: block;
+  flex: 0 0 100%;
+}
+
+.vacancy img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.shots + .vacancy {
+  margin-top: 28px;
+}
+
 /* Commands folded away under a picture. */
 .cmd {
   margin-top: 12px;
