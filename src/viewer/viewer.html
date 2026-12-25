@@ -584,6 +584,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div id="styleGrid" class="pictures" role="group" aria-label="Style"></div>
     <label class="field" title="How a cartoon draws helices"><span>Helix</span><select id="helix"></select></label>
     <label class="field" title="How the bases of a nucleic acid are drawn"><span>Bases</span><select id="nucleic"></select></label>
+    <label class="field slide" title="Thickness of a cartoon's nucleic acid, tubes and bases, times this; bold in a small picture at the right"><span>Nucleic size</span><input id="nucleicScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="Radius of the tube of the backbone style, times this; fine filaments at the left"><span>Tube size</span><input id="backboneScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="How smooth the surface is: fewer, rounder lobes to the right, close to the atoms at the left"><span>Smoothness</span><input id="surfaceSmooth" type="range" min="0.5" max="6" step="0.05" value="1"><output></output></label>
   </div></details>
@@ -597,9 +598,10 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div class="field ink" title="One colour for the outline of the glass, such as a light one on a dark background"><label for="glassInkOn">Glass ink</label><input id="glassInk" type="color" value="#ffffff" title="Colour of the glass's outline"><input id="glassInkOn" type="checkbox"></div>
     <label class="field" title="What is also drawn of the surface's own chains, inside the glass"><span>Within</span><select id="within"></select></label>
     <label class="field on" title="Draw the ligands once more over the glass, in their own colours"><span>Ligands over</span><input id="over" type="checkbox"></label>
-    <label class="field" title="A selection drawn over the glass as sticks, in its own colours, such as :CRO"><span>Over</span><input id="overSel" type="text" spellcheck="false" placeholder=":CRO"></label>
+    <label class="field" title="A selection drawn over the surface, in its own colours, such as :CRO; the word polymer is all of it"><span>Over</span><input id="overSel" type="text" spellcheck="false" placeholder=":CRO"></label>
+    <label class="field" title="The style of what Over draws: cartoon lays the fold on the surface, opaque where See-through is off (--over-style)"><span>Over style</span><select id="overStyle"></select></label>
     <div class="field ink" title="One colour for all that Over draws, every element alike"><label for="overColorOn">Over colour</label><input id="overColor" type="color" value="#ff20c0" title="Colour of what Over draws"><input id="overColorOn" type="checkbox"></div>
-    <label class="field slide" title="Radius of the sticks Over draws, times this"><span>Over size</span><input id="overScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
+    <label class="field slide" title="Radius of the sticks or tubes Over draws, times this"><span>Over size</span><input id="overScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
     <label class="field" title="Ids of chains whose surface stays opaque under the glass of the others, such as A,B"><span>Solid chains</span><input id="solid" type="text" spellcheck="false" placeholder="A,B"></label>
   </div></details>
   <details open data-part="ligands"><summary><svg class="icon"><use href="#i-molecule"/></svg>Ligands</summary><div class="body">
@@ -636,6 +638,9 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field on" title="The hatch look's lines laid by the light instead of the shade: light lines on dark paper"><span>Hatch by light</span><input id="hatchInvert" type="checkbox"></label>
   </div></details>
   <details open data-part="levels"><summary><svg class="icon"><use href="#i-hatch"/></svg>Levels</summary><div class="body">
+    <label class="field" title="How many squares the pixel look has across the picture; empty for the look's own number (--pixel-columns)"><span>Squares</span><input id="pixelColumns" type="number" min="4" max="2000" step="1" placeholder="auto"></label>
+    <label class="field slide" title="How many times as wide as high a square of the pixel look is (--pixel-aspect)"><span>Square width</span><input id="pixelAspect" type="range" min="0.25" max="4" step="0.05" value="1"><output></output></label>
+    <label class="field" title="The only colours the pixel look uses, such as #d3142a,#ffffff; empty for 28 of the picture's own (--pixel-colors)"><span>Square colours</span><input id="pixelColors" type="text" spellcheck="false" placeholder="#d3142a,#ffffff"></label>
     <label class="field" title="How many levels of depth the contour look has, or sheets the papercut look; empty for the look's own"><span>Levels</span><input id="levels" type="number" min="2" max="40" step="1" placeholder="auto"></label>
   </div></details>
   <details open data-part="outline"><summary><svg class="icon"><use href="#i-pen"/></svg>Outline</summary><div class="body">
@@ -661,6 +666,8 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div class="part" id="paletteBox"><span class="name">Palette</span>
       <select id="palette" class="chosen" aria-label="Palette"></select>
       <div id="paletteGrid" class="strips" role="group" aria-label="Palette"></div></div>
+    <label class="field" title="Colours of your own for the scale of bfactor and rainbow, two or more, from its low end to its high one, such as #ffe98a,#ff8a12,#d8280c (--ramp)"><span>Ramp</span><input id="ramp" type="text" spellcheck="false" placeholder="#ffe98a,#d8280c"></label>
+    <label class="field" title="What the ends of that scale stand for: values of the B-factor column for bfactor, residue numbers for rainbow; empty for the file's own (--ramp-range)"><span>Ramp ends</span><input id="rampRange" type="text" spellcheck="false" placeholder="low,high"></label>
     <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a" aria-label="Ligand carbon colour"><span>Ligand carbon</span></div>
   </div></details>
   <details open data-part="back"><summary><svg class="icon"><use href="#i-picture"/></svg>Background</summary><div class="body">
@@ -683,6 +690,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
   <details data-part="copies"><summary><svg class="icon"><use href="#i-copies"/></svg>Rings and copies</summary><div class="body">
     <label class="field" title="Colour the chains, of every copy, in turn round the axis the picture looks along (Along axis), clockwise from the top, such as #d04a4a,#c8c8c8; a chain's own colour is over it"><span>Ring colours</span><input id="ringColors" type="text" spellcheck="false" placeholder="#d04a4a,#c8c8c8"></label>
     <label class="field" title="Colour the chains of an assembly by their copy, the first colour for copy 1, such as #d04a4a,#4a7cd0; a chain's own colour and the ring's are over it"><span>Copy colours</span><input id="copyColors" type="text" spellcheck="false" placeholder="#d04a4a,#4a7cd0"></label>
+    <label class="field" title="Colour the copies of a helical assembly, or the chains of a filament, by its strands: how many there are, a colon and colours, such as 5:#d3142a,#ffffff; without the number, as many as colours (--strand-colors)"><span>Strand colours</span><input id="strandColors" type="text" spellcheck="false" placeholder="5:#d3142a,#ffffff"></label>
   </div></details>
   </div>
   <div class="menu" data-menu="view">
@@ -896,7 +904,7 @@ function setSlots(m) {
   for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
-    m.ligandColors || [], m.hide || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [],
+    m.ligandColors || [], m.hide || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [], m.ramp || [], m.strandColors || [], m.pixelColors || [],
     m.styleWhere || [], m.hatchAngles || [], m.centerOn || "", m.labels || [], m.spotlight || ""]);
   if (tints === tinted) return;
   tinted = tints;
@@ -908,6 +916,12 @@ function setSlots(m) {
   wasm.zs_ligand_colors_clear();
   wasm.zs_ring_colors_clear();
   for (const rgb of m.ringColors || []) wasm.zs_ring_color(rgb);
+  wasm.zs_strand_colors_clear();
+  for (const rgb of m.strandColors || []) wasm.zs_strand_color(rgb);
+  wasm.zs_pixel_colors_clear();
+  for (const rgb of m.pixelColors || []) wasm.zs_pixel_color(rgb);
+  wasm.zs_ramp_clear();
+  for (const rgb of m.ramp || []) wasm.zs_ramp_color(rgb);
   wasm.zs_copy_colors_clear();
   for (const rgb of m.copyColors || []) wasm.zs_copy_color(rgb);
   wasm.zs_hatch_angles_clear();
@@ -1475,11 +1489,13 @@ function idleSliders() {
 // The surface as glass: opaque with the slider at the right, where the
 // rest of the box has nothing to act on.
 function seeThrough() { return hasThrough() ? Number(document.getElementById("through").value) : null; }
-function hasThrough() { return Number(document.getElementById("through").value) < 1; }
+// Whether the surface is glass: see-through, or opaque with something of
+// Over on it.
+function hasThrough() { return Number(document.getElementById("through").value) < 1 || !!document.getElementById("overSel").value.trim(); }
 function throughShow() {
   const range = document.getElementById("through"), on = hasThrough();
-  range.parentElement.querySelector("output").textContent = on ? Number(range.value).toFixed(2).replace(/0$/, "") : "off";
-  for (const id of ["within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overSel", "overColorOn", "overColor", "overScale", "solid"]) document.getElementById(id).disabled = !on;
+  range.parentElement.querySelector("output").textContent = Number(range.value) < 1 ? Number(range.value).toFixed(2).replace(/0$/, "") : "off";
+  for (const id of ["within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overStyle", "overColorOn", "overColor", "overScale", "solid"]) document.getElementById(id).disabled = !on;
 }
 // A list of ids as typed, such as "so4, PEG", as the command line has it.
 // What is left out: one selection, which hide and show widen and narrow.
@@ -1509,6 +1525,11 @@ async function hideOrShow(rest, verb, shown) {
   return say(`${shown ? "Shown again" : "Hidden"}: ${rest}, ${count} atoms.`);
 }
 // The levels asked for, 0 for the look's own.
+function pixelColumns() { const given = document.getElementById("pixelColumns").value; return given === "" ? 0 : Math.min(2000, Math.max(4, Math.round(Number(given)) || 4)); }
+function pixelColors() {
+  const given = document.getElementById("pixelColors").value.split(/[\s,]+/).filter(Boolean).map(colourOf);
+  return given.length <= 64 && !given.includes(null) && !given.includes(undefined) ? given : [];
+}
 function levelsAsked() { const given = document.getElementById("levels").value; return given === "" ? 0 : Math.min(40, Math.max(2, Math.round(Number(given)) || 2)); }
 function idList(id) { return document.getElementById(id).value.split(/[\s,]+/).filter(Boolean).join(","); }
 function spotlight() { return document.getElementById("spotlight").value.trim(); }
@@ -1516,7 +1537,7 @@ function ligandScale() { return Number(document.getElementById("ligandScale").va
 function readouts() {
   idleSliders();
   arrange();
-  for (const id of ["ligandScale", "glassShade", "overScale", "glassRim", "backboneScale", "dots", "surfaceSmooth", "spotlightReach", "spotlightDim"]) {
+  for (const id of ["ligandScale", "glassShade", "overScale", "pixelAspect", "glassRim", "backboneScale", "nucleicScale", "dots", "surfaceSmooth", "spotlightReach", "spotlightDim"]) {
     const range = document.getElementById(id);
     range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(2).replace(/0$/, "");
   }
@@ -1559,7 +1580,8 @@ function describe(quality) {
     has_outline_color: document.getElementById("outlineColorOn").checked ? 1 : 0,
     outline_color: parseInt(document.getElementById("outlineColor").value.slice(1), 16),
     dots_pure: document.getElementById("dotsPure").checked ? 1 : 0,
-    hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0, levels: levelsAsked(),
+    hatch_invert: document.getElementById("hatchInvert").checked ? 1 : 0, levels: levelsAsked(), strands: strandColors().strands, pixel_columns: pixelColumns(),
+    over_style: names.style.indexOf(document.getElementById("overStyle").value) + 1,
     mirror: mirrored() ? 1 : 0,
     has_label_color: labelColor != null ? 1 : 0, label_color: labelColor ?? 0,
     legend: placeCode(legendAt), has_scale_bar: scaleBar != null ? 1 : 0, scale_bar_at: placeCode(scaleBarAt), annotated: 0,
@@ -1568,7 +1590,7 @@ function describe(quality) {
   const m = {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
-    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, spotlight: spotlight(), ringColors: ringColors(), copyColors: copyColors(),
+    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, spotlight: spotlight(), ringColors: ringColors(), copyColors: copyColors(), ramp: ramp(), strandColors: strandColors().colors, pixelColors: pixelColors(),
     ligandColors: [...ligandColors], hide: hideText(),
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
@@ -1584,12 +1606,15 @@ function describe(quality) {
       see_through: Number(document.getElementById("through").value),
       ligand_scale: ligandScale(),
       glass_shade: Number(document.getElementById("glassShade").value),
+      pixel_aspect: Number(document.getElementById("pixelAspect").value),
       over_scale: Number(document.getElementById("overScale").value),
       glass_rim: Number(document.getElementById("glassRim").value),
       spotlight_reach: Number(document.getElementById("spotlightReach").value),
       spotlight_dim: Number(document.getElementById("spotlightDim").value),
       dots: Number(document.getElementById("dots").value),
       backbone_scale: Number(document.getElementById("backboneScale").value),
+      ramp_low: rampRange() ? rampRange()[0] : 0, ramp_high: rampRange() ? rampRange()[1] : 0,
+      nucleic_scale: Number(document.getElementById("nucleicScale").value),
       surface_smooth: Number(document.getElementById("surfaceSmooth").value),
       water_scale: waterScale(),
       hatch_angle: Number(document.getElementById("hatchAngle").value),
@@ -1718,24 +1743,29 @@ function stylesShown() {
   const chosen = document.getElementById("style").value;
   const used = new Set([chosen === "auto" ? (mesh && mesh.auto) || "cartoon" : chosen, ...shows.values(), ...styleWheres.map(one => one[1])]);
   if (hasThrough()) used.add(document.getElementById("within").value);
+  if (hasThrough() && document.getElementById("overSel").value.trim()) used.add(document.getElementById("overStyle").value);
   return used;
 }
-const WITH_THROUGH = ["within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overSel", "overColorOn", "overColor", "overScale", "solid"];
+const WITH_THROUGH = ["within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overStyle", "overColorOn", "overColor", "overScale", "solid"];
 function wantedNow() {
   const used = stylesShown(), look = lookShown(), on = id => document.getElementById(id).checked, compound = !!(info && info.component);
   const wanted = {
-    helix: used.has("cartoon"), nucleic: used.has("cartoon") && !!(info && info.nucleic), backboneScale: used.has("backbone"), surfaceSmooth: used.has("surface"),
+    helix: used.has("cartoon"), nucleic: used.has("cartoon") && !!(info && info.nucleic), nucleicScale: (used.has("cartoon") || used.has("putty")) && !!(info && info.nucleic), backboneScale: used.has("backbone"), surfaceSmooth: used.has("surface"),
     through: used.has("surface"), uprightEnd: on("upright") || !!document.getElementById("uprightAxis").value,
     componentCoords: compound, ss: !compound, altloc: !compound, assembly: !compound, fill: look === "chalk" || look === "neon" || look === "cyber",
   };
+  const color = document.getElementById("color").value;
+  wanted.ramp = wanted.rampRange = color === "bfactor" || color === "rainbow" || color === "auto" && (used.has("putty") || !!(info && info.chains === 1));
   for (const id of WITH_THROUGH) wanted[id] = hasThrough() && used.has("surface");
   for (const id of ["glassRimColorOn", "glassRimColor"]) wanted[id] = wanted[id] && slider("glassRim") > 0;
-  for (const id of ["overColorOn", "overColor", "overScale"]) wanted[id] = wanted[id] && !!document.getElementById("overSel").value.trim();
+  wanted.overSel = used.has("surface");
+  for (const id of ["overStyle", "overColorOn", "overColor", "overScale"]) wanted[id] = wanted[id] && !!document.getElementById("overSel").value.trim();
   for (const id of ["waterScale", "watersWithin", "watersWhere", "watersBuried"]) wanted[id] = on("waters");
   for (const id of ["dots", "dotsColorOn", "dotsColor", "dotsPure"]) wanted[id] = look === "comic";
   for (const id of ["hatchAngle", "hatchInvert"]) wanted[id] = look === "hatch";
   for (const id of ["hatchPaperOn", "hatchPaper"]) wanted[id] = look === "hatch" || look === "engraving";
   for (const id of ["hatchColorOn", "hatchColor"]) wanted[id] = look === "hatch" || look === "engraving" || look === "wagara";
+  wanted.pixelColumns = wanted.pixelAspect = wanted.pixelColors = look === "pixel";
   wanted.levels = look === "contour" || look === "papercut";
   for (const id of ["spotlightReach", "spotlightDim"]) wanted[id] = !!spotlight();
   // What cutout cuts away has no colour, and papercut no line.
@@ -2383,6 +2413,7 @@ function commandLine() {
     if (document.getElementById("glassRimColorOn").checked) add("--glass-rim-color", document.getElementById("glassRimColor").value);
     if (m.over) {
       add("--over", m.over);
+      if (document.getElementById("overStyle").value !== "sticks") add("--over-style", document.getElementById("overStyle").value);
       if (document.getElementById("overColorOn").checked) add("--over-color", document.getElementById("overColor").value);
       if (Math.abs(m.floats.over_scale - 1) > 1e-6) add("--over-scale", short(m.floats.over_scale));
     }
@@ -2391,6 +2422,7 @@ function commandLine() {
   if (Math.abs(m.floats.ligand_scale - 1) > 1e-6) add("--ligand-scale", short(m.floats.ligand_scale));
   if (m.floats.water_scale > 0) add("--water-scale", short(m.floats.water_scale));
   if (Math.abs(m.floats.backbone_scale - 1) > 1e-6) add("--backbone-scale", short(m.floats.backbone_scale));
+  if (Math.abs(m.floats.nucleic_scale - 1) > 1e-6) add("--nucleic-scale", short(m.floats.nucleic_scale));
   if (Math.abs(m.floats.dots - 1) > 1e-6) add("--dots", short(m.floats.dots));
   if (document.getElementById("dotsColorOn").checked) add("--dots-color", document.getElementById("dotsColor").value);
   if (document.getElementById("hatchColorOn").checked) add("--hatch-color", document.getElementById("hatchColor").value);
@@ -2399,6 +2431,11 @@ function commandLine() {
   if (document.getElementById("dotsPure").checked) add("--dots-pure");
   if (document.getElementById("hatchInvert").checked) add("--hatch-invert");
   if (m.floats.hatch_angle !== 45) add("--hatch-angle", short(m.floats.hatch_angle));
+  if (document.getElementById("look").value === "pixel") {
+    if (m.ints.pixel_columns) add("--pixel-columns", String(m.ints.pixel_columns));
+    if (Math.abs(m.floats.pixel_aspect - 1) > 1e-6) add("--pixel-aspect", short(m.floats.pixel_aspect));
+    if (m.pixelColors.length) add("--pixel-colors", m.pixelColors.map(rgb => "#" + hex6(rgb)).join(","));
+  }
   if (m.ints.levels) add("--levels", String(m.ints.levels));
   if (m.hatchAngles.length) add("--hatch-angle", m.hatchAngles.map(([id, angle]) => id + "=" + short(angle)).join(","));
   if (Math.abs(m.floats.surface_smooth - 1) > 1e-6) add("--surface-smooth", short(m.floats.surface_smooth));
@@ -2408,6 +2445,9 @@ function commandLine() {
   if (backHex()) add("--background", "#" + backHex());
   if (ligandCarbon) add("--ligand-carbon", "#" + ligandCarbon);
   if (m.ringColors.length) add("--ring-colors", m.ringColors.map(rgb => "#" + hex6(rgb)).join(","));
+  if (m.ramp.length) add("--ramp", m.ramp.map(rgb => "#" + hex6(rgb)).join(","));
+  if (rampRange()) add("--ramp-range", rampRange().join(","));
+  if (m.strandColors.length) add("--strand-colors", strandText(strandColors()));
   if (m.copyColors.length) add("--copy-colors", m.copyColors.map(rgb => "#" + hex6(rgb)).join(","));
   for (const [id, colour] of tints) add("--chain-color", id + "=#" + hex6(colour));
   for (const [id, name] of shows) add("--chain-style", id + "=" + name);
@@ -2540,7 +2580,7 @@ function standIn() {
 function askChains() {
   if (!hasModel || !(menu === "colour" && document.getElementById("chainsBox").open || menu === "open" && models.length)) return;
   const key = [loadSerial, document.getElementById("palette").value, document.getElementById("color").value,
-    document.getElementById("chain_ids").value, document.getElementById("ringColors").value, document.getElementById("copyColors").value].join();
+    document.getElementById("chain_ids").value, document.getElementById("ringColors").value, document.getElementById("copyColors").value, document.getElementById("strandColors").value].join();
   if (key === chainsFor) return;
   chainsFor = key;
   const m = describe("settled");
@@ -2590,6 +2630,7 @@ outline, fog, detail, tint, shade, light, gloss, fill and a number; preset
 shadow on/off · ligandcarbon <colour> · ligandcarbon off
 through <0-1> the surface as glass; through off
 over <selection> · solid <chains>: over / kept under the glass
+overstyle cartoon: over polymer lays the fold on the surface
 within <style> · within off: what is in the glass · ligandsover on/off
 glass <colour> · glass off: the glass in one colour
 glassshade <0-1> · glassrim <0-1> · glassink <colour> · glassink off
@@ -2597,15 +2638,20 @@ glassrimcolor <colour> · glassrimcolor off: the glass at its edge
 overcolor <colour> · overcolor off · oversize <0.2-5>
 background <colour>: background black · background auto
 tubesize <0.2-5> the backbone's tube · dots <0.2-5> comic's dots
+nucleicsize <0.2-5> the thickness of a cartoon's nucleic acid
 smoothness <0.5-6> the surface · upright on/off · waters on/off
 waterswithin <Å> · waterswithin off · along <n> · along off
 dotscolor <colour> · hatchcolor <colour> (off): comic's dots, hatch's lines
 hatchpaper <colour> · hatchpaper off: the paper hatch prints on
+squares <4-2000> (off) · squarewidth <0.25-4> · squarecolors <colour>,… (off): the pixel look
 levels <2-40> · levels off: levels of contour, sheets of papercut
 outlinecolor <colour> · outlinecolor off: one ink for every outline
 watersize <0.2-5> · watersize off · altloc <id> · altloc off
 ringcolors <colour>,<colour>… · ringcolors off: a ring's chains in turn
+ramp <colour>,<colour>… · ramp off: the scale of bfactor and rainbow
+ramprange <low>,<high> · ramprange off: what its ends stand for
 copycolors <colour>,<colour>… · copycolors off: an assembly's copies in turn
+strandcolors 5:<colour>,<colour>… · strandcolors off: a filament's strands
 dotspure on/off · hatchinvert on/off · hatchangle <-90 to 90>
 mirror on/off: the picture left for right, of the wrong handedness
 watersburied on/off: only the waters no solvent can reach
@@ -2889,6 +2935,14 @@ const VIEW_COMMANDS = {
     refresh();
     say((wanted === "off" ? "Nothing more in the glass." : `within: ${wanted}`) + (hasThrough() ? "" : " (once the surface is see-through: through 0.4)"));
   },
+  overstyle(rest, verb) {
+    const box = document.getElementById("overStyle"), wanted = rest.toLowerCase();
+    const styles = [...box.options].map(option => option.value);
+    if (!styles.includes(wanted)) return say(`${verb} takes a style (${styles.join(", ")}).`, true);
+    box.value = wanted;
+    refresh();
+    say(`over style: ${wanted}` + (document.getElementById("overSel").value.trim() ? "" : " (once something is over the surface: over polymer)"));
+  },
   defaults() { document.getElementById("defaults").click(); say("Every setting as the page opened."); },
   async label(rest, verb) {
     if (!rest) return say(`${verb} takes a selection, and = and a text to say something else: label /A:87 · label /A:87 = proximal His · label :HEM @2,-1.5`, true);
@@ -3006,18 +3060,18 @@ const ALSO = {
   through: "seethrough transparency transparent opacity translucent", color: "colorby coloring", back: "backgroundcolor backdrop", waters: "solvent h2o", spin: "rotate turntable", palette: "colorblind", assembly: "biologicalunit symmetry oligomer", contrast: "lighting",
   shade: "contactshadow ambientocclusion", fog: "depthfade depthcue", outline: "outlinewidth linewidth thickness", snap: "screenshot", mode: "darkmode lightmode",
   pdbId: "fetch pdbid smiles molecule", pdbAdd: "model overlay", superpose: "align superpose superimpose matchmaker overlay", help: "help shortcuts keys", centerOn: "center", ss: "secondarystructure", chain_ids: "chainids", hideSel: "hide show remove", overScale: "overscale",
-  backboneScale: "backbonescale", mirror: "flip handedness", saveGo: "savepicture savepng image export download", filmGo: "savemovie savegif savemp4 video animation export download", info: "info",
+  backboneScale: "backbonescale", nucleicScale: "nucleicscale dna rna", mirror: "flip handedness", saveGo: "savepicture savepng image export download", filmGo: "savemovie savegif savemp4 video animation export download", info: "info",
 };
 // Why a control may have nothing to act on.
 function needs(id) {
   if (WITH_THROUGH.includes(id) && !(hasThrough() && stylesShown().has("surface"))) return "a see-through surface (style surface, through 0.4)";
   return {
-    helix: "the cartoon style", nucleic: "a cartoon of a nucleic acid", backboneScale: "the backbone style", surfaceSmooth: "the surface style", through: "the surface style",
-    glassRimColorOn: "Glass rim above 0", glassRimColor: "Glass rim above 0", overColorOn: "a selection in Over", overColor: "a selection in Over", overScale: "a selection in Over",
+    helix: "the cartoon style", nucleic: "a cartoon of a nucleic acid", nucleicScale: "a cartoon of a nucleic acid", backboneScale: "the backbone style", surfaceSmooth: "the surface style", through: "the surface style",
+    glassRimColorOn: "Glass rim above 0", glassRimColor: "Glass rim above 0", overColorOn: "a selection in Over", overColor: "a selection in Over", overScale: "a selection in Over", overStyle: "a selection in Over", overSel: "the surface style",
     waterScale: "Waters switched on", watersWithin: "Waters switched on", watersWhere: "Waters switched on", watersBuried: "Waters switched on",
     dots: "the comic look", dotsColorOn: "the comic look", dotsColor: "the comic look", dotsPure: "the comic look",
     hatchAngle: "the hatch look", hatchColorOn: "the hatch, engraving or wagara look", hatchColor: "the hatch, engraving or wagara look", hatchPaperOn: "the hatch or engraving look", hatchPaper: "the hatch or engraving look", hatchInvert: "the hatch look",
-    levels: "the contour or papercut look", spotlightReach: "a selection in Light on", spotlightDim: "a selection in Light on",
+    levels: "the contour or papercut look", pixelColumns: "the pixel look", pixelAspect: "the pixel look", pixelColors: "the pixel look", spotlightReach: "a selection in Light on", spotlightDim: "a selection in Light on",
     fill: "the chalk, neon or cyber look", uprightEnd: "Upright, or an Upright axis", componentCoords: "a chemical component open by itself",
     ss: "a structure with chains", altloc: "a structure with chains", assembly: "a structure with chains",
   }[id] || "";
@@ -3400,7 +3454,10 @@ async function run(line) {
     oversize: ["overScale", 0.2, 5, "over size", true],
     overscale: ["overScale", 0.2, 5, "over size", true],
     tubesize: ["backboneScale", 0.2, 5, "tube size", false],
+    nucleicsize: ["nucleicScale", 0.2, 5, "nucleic size", false],
+    nucleicscale: ["nucleicScale", 0.2, 5, "nucleic size", false],
     backbonescale: ["backboneScale", 0.2, 5, "tube size", false],
+    squarewidth: ["pixelAspect", 0.25, 4, "square width", false],
     dots: ["dots", 0.2, 5, "dots", false],
     spotlightreach: ["spotlightReach", 0, 20, "spotlight reach", false],
     spotlightdim: ["spotlightDim", 0, 1, "spotlight dim", false],
@@ -3428,6 +3485,24 @@ async function run(line) {
     readouts();
     refresh();
     return say(`${name}: ${range.value}${glassy ? later : ""}`);
+  }
+  if (control === "squares") {
+    const off = rest.toLowerCase() === "off", value = Number(rest);
+    if (!off && (rest === "" || !(value >= 4 && value <= 2000))) return say("squares takes a number from 4 to 2000, or off.", true);
+    document.getElementById("pixelColumns").value = off ? "" : String(Math.round(value));
+    refresh();
+    return say(off ? "As many squares as the look has." : `squares: ${Math.round(value)}`);
+  }
+  if (control === "squarecolors" || control === "squarecolours") {
+    const field = document.getElementById("pixelColors"), had = field.value;
+    field.value = rest.toLowerCase() === "off" ? "" : rest;
+    if (field.value && !pixelColors().length) {
+      field.value = had;
+      return say(`${verb} takes up to 64 colours parted by commas, or off: ${verb} #d3142a,#ffffff`, true);
+    }
+    if (field.value) field.value = pixelColors().map(rgb => "#" + hex6(rgb)).join(",");
+    refresh();
+    return say(field.value ? `square colours: ${field.value}` : "The squares take the picture's own colours.");
   }
   if (control === "levels") {
     const off = rest.toLowerCase() === "off", value = Number(rest);
@@ -3468,6 +3543,42 @@ async function run(line) {
     else field.value = rest;
     load();
     return say(altloc() ? `altloc: ${altloc()}` : "The first alternate location is drawn.");
+  }
+  if (control === "strandcolors" || control === "strandcolours") {
+    const field = document.getElementById("strandColors");
+    if (rest.toLowerCase() === "off") field.value = "";
+    else {
+      const given = strandsIn(rest);
+      if (!given) return say(`${verb} takes colours parted by commas, after how many strands there are and a colon if you like, or off: ${verb} 5:#d3142a,#ffffff`, true);
+      field.value = strandText(given);
+    }
+    refresh();
+    return say(field.value ? `strand colours: ${field.value}` : "No strand colours.");
+  }
+  if (control === "ramp") {
+    const field = document.getElementById("ramp");
+    if (rest.toLowerCase() === "off") {
+      field.value = "";
+    } else {
+      const parts = rest.split(/[\s,]+/).filter(Boolean);
+      const bad = parts.find(one => colourOf(one) == null);
+      if (bad !== undefined) return say(`Not a colour: ${bad}`, true);
+      if (parts.length < 2) return say("ramp takes two or more colours parted by commas, or off.", true);
+      field.value = parts.map(one => "#" + hex6(colourOf(one))).join(",");
+    }
+    refresh();
+    return say(field.value ? `ramp: ${field.value}` : "The scale has its own colours.");
+  }
+  if (control === "ramprange") {
+    const field = document.getElementById("rampRange");
+    if (rest.toLowerCase() === "off") field.value = "";
+    else {
+      const ends = rampEnds(rest);
+      if (!ends) return say("ramprange takes a low and a higher number, or off: ramprange 10,60", true);
+      field.value = ends.join(",");
+    }
+    refresh();
+    return say(field.value ? `ramp range: ${field.value}` : "The scale has the file's own ends.");
   }
   if (control === "ringcolors" || control === "ringcolours") {
     const field = document.getElementById("ringColors");
@@ -3647,7 +3758,8 @@ help shows how one is written.`, true);
     if (rest === "" || rest.toLowerCase() === "off") {
       field.value = "";
       refresh();
-      return say("Nothing drawn over the glass.");
+      throughShow();
+      return say("Nothing drawn over the surface.");
     }
     if (hasModel) {
       const count = await countSelected(rest);
@@ -3656,7 +3768,8 @@ help shows how one is written.`, true);
     }
     field.value = rest;
     refresh();
-    return say(`Over the glass: ${rest}${later}`);
+    throughShow();
+    return say(`Over the surface: ${rest}`);
   }
   if (control === "ligandcolor" || control === "ligandcolour") {
     const words = rest.split(/\s+/).filter(Boolean);
@@ -3953,6 +4066,26 @@ function waterScale() {
 function ringColors() {
   return document.getElementById("ringColors").value.split(/[\s,]+/).filter(Boolean).map(colourOf).filter(rgb => rgb != null);
 }
+// The colours of a filament's strands and how many strands there are, 0 for
+// as many as colours; null for what is neither.
+function strandsIn(text) {
+  const parts = /^\s*(?:(\d+)\s*:)?(.*)$/.exec(text), strands = parts[1] ? Number(parts[1]) : 0;
+  const colors = parts[2].split(/[\s,]+/).filter(Boolean).map(colourOf);
+  return colors.length && colors.length <= 64 && !colors.includes(null) && !colors.includes(undefined) && strands <= 360 && (strands > 0 || !parts[1]) ? { strands, colors } : null;
+}
+function strandText(given) { return (given.strands ? given.strands + ":" : "") + given.colors.map(rgb => "#" + hex6(rgb)).join(","); }
+function strandColors() { return strandsIn(document.getElementById("strandColors").value) || { strands: 0, colors: [] }; }
+// The colours of the scale as numbers, where there are two or more, and what
+// its ends stand for, or null for the file's own.
+function ramp() {
+  const own = document.getElementById("ramp").value.split(/[\s,]+/).filter(Boolean).map(colourOf).filter(rgb => rgb != null);
+  return own.length > 1 ? own.slice(0, 32) : [];
+}
+function rampEnds(text) {
+  const ends = text.split(/[\s,]+/).filter(Boolean).map(Number);
+  return ends.length === 2 && ends.every(Number.isFinite) && ends[0] < ends[1] ? ends : null;
+}
+function rampRange() { return rampEnds(document.getElementById("rampRange").value); }
 // The colours of an assembly's copies as numbers, those that are colours.
 function copyColors() {
   return document.getElementById("copyColors").value.split(/[\s,]+/).filter(Boolean).map(colourOf).filter(rgb => rgb != null);
@@ -4714,15 +4847,15 @@ function meshBase() {
   return [loadSerial, pickSerial, ...controls.map(name => document.getElementById(name).selectedIndex),
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
     JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), hideText(), JSON.stringify([...ligandColors]),
-    document.getElementById("backboneScale").value, document.getElementById("surfaceSmooth").value,
-    waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles), mirrored(), centerOn(),
+    document.getElementById("backboneScale").value, document.getElementById("nucleicScale").value, document.getElementById("surfaceSmooth").value,
+    waterScale(), ringColors().join("/"), copyColors().join("/"), strandText(strandColors()), ramp().join("/"), JSON.stringify(rampRange()), JSON.stringify(hatchAngles), mirrored(), centerOn(),
     // What fades, fades to the background.
     ...(spotlight() ? [spotlight(), document.getElementById("spotlightReach").value, document.getElementById("spotlightDim").value, backHex()] : []),
     // What the layers of glass are made of; how see-through it is and how
     // it is shaded are the painting's.
     ...(hasThrough() ? ["glass", document.getElementById("within").value, document.getElementById("over").checked,
       document.getElementById("glassOn").checked && document.getElementById("glass").value, idList("solid"),
-      document.getElementById("overSel").value.trim(), document.getElementById("overColorOn").checked && document.getElementById("overColor").value,
+      document.getElementById("overSel").value.trim(), document.getElementById("overStyle").value, document.getElementById("overColorOn").checked && document.getElementById("overColor").value,
       document.getElementById("overScale").value] : [])].join();
 }
 
@@ -5143,6 +5276,9 @@ function wire() {
   const within = document.getElementById("within");
   within.add(new Option("nothing", ""));
   for (const value of names.style) if (value !== "auto" && value !== "surface") within.add(new Option(value, value));
+  const overStyle = document.getElementById("overStyle");
+  for (const value of names.style) if (value !== "auto" && value !== "surface") overStyle.add(new Option(value, value));
+  overStyle.value = "sticks";
   for (const name of controls) {
     const select = document.getElementById(name);
     for (const value of names[name]) select.add(new Option(value, value));
@@ -5274,7 +5410,8 @@ function wire() {
     document.getElementById("glassInk").value = "#" + (startWith.glass_ink != null ? hex6(startWith.glass_ink) : "ffffff");
     document.getElementById("glassRimColorOn").checked = startWith.glass_rim_color != null;
     document.getElementById("glassRimColor").value = "#" + (startWith.glass_rim_color != null ? hex6(startWith.glass_rim_color) : "ffffff");
-    document.getElementById("overSel").value = startWith.over || "";
+    document.getElementById("overSel").value = startWith.see_through != null && startWith.over || "";
+    document.getElementById("overStyle").value = startWith.over_style || "sticks";
     document.getElementById("overColorOn").checked = startWith.over_color != null;
     document.getElementById("overColor").value = "#" + (startWith.over_color != null ? hex6(startWith.over_color) : "ff20c0");
     document.getElementById("overScale").value = startWith.over_scale > 0 ? startWith.over_scale : 1;
@@ -5282,6 +5419,7 @@ function wire() {
     throughShow();
     document.getElementById("ligandScale").value = startWith.ligand_scale > 0 ? startWith.ligand_scale : 1;
     document.getElementById("backboneScale").value = startWith.backbone_scale > 0 ? startWith.backbone_scale : 1;
+    document.getElementById("nucleicScale").value = startWith.nucleic_scale > 0 ? startWith.nucleic_scale : 1;
     document.getElementById("dots").value = startWith.dots > 0 ? startWith.dots : 1;
     document.getElementById("dotsColorOn").checked = startWith.dots_color != null;
     document.getElementById("dotsColor").value = "#" + (startWith.dots_color != null ? hex6(startWith.dots_color) : "d0306f");
@@ -5293,6 +5431,9 @@ function wire() {
     document.getElementById("outlineColor").value = "#" + (startWith.outline_color != null ? hex6(startWith.outline_color) : "222228");
     document.getElementById("waterScale").value = startWith.water_scale > 0 ? String(startWith.water_scale) : "";
     document.getElementById("ringColors").value = (startWith.ring_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
+    document.getElementById("ramp").value = (startWith.ramp || []).map(rgb => "#" + hex6(rgb)).join(",");
+    document.getElementById("rampRange").value = startWith.ramp_range ? startWith.ramp_range.join(",") : "";
+    document.getElementById("strandColors").value = (startWith.strand_colors || []).length ? strandText({ strands: startWith.strands || 0, colors: startWith.strand_colors }) : "";
     document.getElementById("copyColors").value = (startWith.copy_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("dotsPure").checked = !!startWith.dots_pure;
     document.getElementById("mirror").checked = !!startWith.mirror;
@@ -5302,6 +5443,9 @@ function wire() {
     document.getElementById("spotlightDim").value = startWith.spotlight_dim != null ? startWith.spotlight_dim : 1;
     document.getElementById("hatchInvert").checked = !!startWith.hatch_invert;
     document.getElementById("hatchAngle").value = startWith.hatch_angle != null ? startWith.hatch_angle : 45;
+    document.getElementById("pixelColumns").value = startWith.pixel_columns > 0 ? String(startWith.pixel_columns) : "";
+    document.getElementById("pixelAspect").value = startWith.pixel_aspect > 0 ? startWith.pixel_aspect : 1;
+    document.getElementById("pixelColors").value = (startWith.pixel_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("levels").value = startWith.levels > 0 ? String(startWith.levels) : "";
     hatchAngles = (startWith.hatch_angles || []).map(given => [given.id, given.angle]);
     document.getElementById("surfaceSmooth").value = startWith.surface_smooth > 0 ? startWith.surface_smooth : 1;
@@ -5428,6 +5572,7 @@ function wire() {
   document.getElementById("shadow").addEventListener("change", refresh);
   document.getElementById("ligandScale").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("backboneScale").addEventListener("input", () => { readouts(); interact(); });
+  document.getElementById("nucleicScale").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("dots").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("surfaceSmooth").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("upright").addEventListener("change", load);
@@ -5455,12 +5600,13 @@ function wire() {
   document.getElementById("altloc").addEventListener("change", load);
   document.getElementById("waterScale").addEventListener("change", refresh);
   document.getElementById("ringColors").addEventListener("change", refresh);
+  for (const id of ["ramp", "rampRange", "strandColors", "pixelColors"]) document.getElementById(id).addEventListener("change", refresh);
   document.getElementById("copyColors").addEventListener("change", refresh);
   document.getElementById("dotsPure").addEventListener("change", interact);
   document.getElementById("mirror").addEventListener("change", interact);
   document.getElementById("hatchInvert").addEventListener("change", interact);
   document.getElementById("hatchAngle").addEventListener("input", () => { readouts(); interact(); });
-  document.getElementById("levels").addEventListener("input", () => { readouts(); interact(); });
+  for (const id of ["levels", "pixelColumns", "pixelAspect"]) document.getElementById(id).addEventListener("input", () => { readouts(); interact(); });
   for (const [check, field] of [["dotsColorOn", "dotsColor"], ["hatchColorOn", "hatchColor"], ["hatchPaperOn", "hatchPaper"], ["outlineColorOn", "outlineColor"]]) {
     document.getElementById(check).addEventListener("change", interact);
     document.getElementById(field).addEventListener("input", () => { document.getElementById(check).checked = true; interact(); });
@@ -5475,9 +5621,10 @@ function wire() {
       else if (count === 0) say(`Nothing matches ${given}.`, true);
       else say("");
     }
+    throughShow();
     refresh();
   });
-  for (const id of ["through", "within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overColorOn", "overColor", "overScale"]) {
+  for (const id of ["through", "within", "over", "glassOn", "glass", "glassShade", "glassRim", "glassInkOn", "glassInk", "glassRimColorOn", "glassRimColor", "overStyle", "overColorOn", "overColor", "overScale"]) {
     const live = ["through", "glass", "glassShade", "glassRim", "glassInk", "glassRimColor", "overColor", "overScale"].includes(id);
     document.getElementById(id).addEventListener(live ? "input" : "change", () => {
       throughShow();

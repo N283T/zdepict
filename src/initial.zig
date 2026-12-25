@@ -70,6 +70,8 @@ pub const Initial = struct {
     over: []const u8 = "",
     /// 0xRRGGBB: one colour for what `over` draws.
     over_color: ?u32 = null,
+    /// The style of what `over` draws.
+    over_style: style.Style = .sticks,
     /// Multiplies the radius of what `over` draws.
     over_scale: f32 = 1,
     /// With `see_through`: chains whose surface stays opaque.
@@ -89,6 +91,8 @@ pub const Initial = struct {
     ligand_scale: f32 = 1,
     /// Multiplies the radius of the backbone style's tube.
     backbone_scale: f32 = 1,
+    /// Multiplies the thickness of nucleic acid in a cartoon.
+    nucleic_scale: f32 = 1,
     /// Multiplies the size of the comic look's dots.
     dots: f32 = 1,
     /// 0xRRGGBB: the colour of the comic look's dots.
@@ -131,6 +135,14 @@ pub const Initial = struct {
     ring_colors: Colors = .{},
     /// The colours of the copies of an assembly in turn.
     copy_colors: Colors = .{},
+    /// The colours of the strands of a helix, and how many there are, 0 for
+    /// as many as colours.
+    strand_colors: Colors = .{},
+    strands: u32 = 0,
+    /// The colours of the scale of `bfactor` and `rainbow`, and what its
+    /// ends stand for.
+    ramp: Colors = .{},
+    ramp_range: ?[2]f32 = null,
     /// The comic look in two tones.
     dots_pure: bool = false,
     /// A mirror image (`--mirror`).
@@ -141,6 +153,11 @@ pub const Initial = struct {
     hatch_angle: f32 = 45,
     /// That angle on chains of their own.
     hatch_angles: []const style.HatchAngle = &.{},
+    /// `--pixel-columns`, 0 for the look's own number, `--pixel-aspect` and
+    /// `--pixel-colors`.
+    pixel_columns: u32 = 0,
+    pixel_aspect: f32 = 1,
+    pixel_colors: Colors = .{},
     /// `--levels`; 0 for the look's own.
     levels: u32 = 0,
     /// 0xRRGGBB: the paper the hatch look prints on.

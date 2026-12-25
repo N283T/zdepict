@@ -150,6 +150,12 @@ pub const Args = struct {
     chain_color_count: usize = 0,
     /// What `options.draw.ring_colors` points into.
     ring_colors: [64]zdepict.style.Rgb = undefined,
+    /// What `options.draw.strand_colors` points into.
+    strand_colors: [64]zdepict.style.Rgb = undefined,
+    /// What `options.pixel_colors` points into.
+    pixel_colors: [64]zdepict.style.Rgb = undefined,
+    /// What `options.draw.ramp` points into.
+    ramp: [32]zdepict.style.Rgb = undefined,
     /// What `options.draw.copy_colors` points into.
     copy_colors: [64]zdepict.style.Rgb = undefined,
     /// What `options.draw.hatch_angles` points into.
@@ -239,24 +245,25 @@ pub const Args = struct {
 };
 
 pub const valued = [_][]const u8{
-    "-o",              "--output",          "--format",          "--width",          "--height",           "--background",     "--style",
-    "--color",         "--palette",         "--ligands",         "--links",          "--smooth",           "--look",           "--outline",
-    "--fog",           "--supersample",     "--assembly",        "--colors",         "--rotate",           "--zoom",           "--component",
-    "--pan",           "--out-dir",         "--inputs",          "-j",               "--jobs",             "-t",               "--trajectory",
-    "--fps",           "--first",           "--last",            "--stride",         "--frames",           "--smooth-frames",  "--occlusion",
-    "--spin-fine",     "--chain-color",     "--ligand-carbon",   "--helix",          "--nucleic",          "--chain-style",    "--chain-ids",
-    "--pocket",        "--sticks",          "--paint",           "--ink-tint",       "--detail",           "--contrast",       "--gloss",
-    "--glow",          "--saturation",      "--scale",           "--element-color",  "--see-through",      "--within",         "--fill",
-    "--glass",         "--hide",            "--solid",           "--along",          "--upright-axis",     "--ligand-color",   "--ligand-scale",
-    "--over",          "--trim-margin",     "--where",           "--where-centroid", "--where-copies",     "--where-b",        "--glass-shade",
-    "--glass-rim",     "--glass-ink",       "--glass-rim-color", "--over-color",     "--over-scale",       "--backbone-scale", "--surface-smooth",
-    "--dots",          "--hatch-lines",     "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",
-    "--altloc",        "--water-scale",     "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",
-    "--outline-color", "--center-on",       "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",
-    "--with",          "--label",           "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",
-    "--camera",        "--ascii-columns",   "--terminal",        "--size",           "--dpi",              "--panel",          "--gap",
-    "--letters",       "--letter-size",     "--letter-place",    "--letter-style",   "--show",             "--svg",            "--levels",
-    "--spotlight",     "--spotlight-reach", "--spotlight-dim",
+    "-o",               "--output",        "--format",          "--width",          "--height",        "--background",       "--style",
+    "--color",          "--palette",       "--ligands",         "--links",          "--smooth",        "--look",             "--outline",
+    "--fog",            "--supersample",   "--assembly",        "--colors",         "--rotate",        "--zoom",             "--component",
+    "--pan",            "--out-dir",       "--inputs",          "-j",               "--jobs",          "-t",                 "--trajectory",
+    "--fps",            "--first",         "--last",            "--stride",         "--frames",        "--smooth-frames",    "--occlusion",
+    "--spin-fine",      "--chain-color",   "--ligand-carbon",   "--helix",          "--nucleic",       "--chain-style",      "--chain-ids",
+    "--pocket",         "--sticks",        "--paint",           "--ink-tint",       "--detail",        "--contrast",         "--gloss",
+    "--glow",           "--saturation",    "--scale",           "--element-color",  "--see-through",   "--within",           "--fill",
+    "--glass",          "--hide",          "--solid",           "--along",          "--upright-axis",  "--ligand-color",     "--ligand-scale",
+    "--over",           "--trim-margin",   "--where",           "--where-centroid", "--where-copies",  "--where-b",          "--glass-shade",
+    "--glass-rim",      "--glass-ink",     "--glass-rim-color", "--over-color",     "--over-style",    "--over-scale",       "--backbone-scale",
+    "--surface-smooth", "--dots",          "--hatch-lines",     "--waters-within",  "--hatch-angle",   "--hatch-color",      "--dots-color",
+    "--dots-angle",     "--altloc",        "--water-scale",     "--ring-colors",    "--upright-end",   "--copy-colors",      "--hatch-paper",
+    "--style-where",    "--outline-color", "--center-on",       "--waters-where",   "--ss",            "--component-coords", "--views",
+    "--columns",        "--with",          "--label",           "--label-size",     "--label-color",   "--legend",           "--scale-bar",
+    "--scale-bar-at",   "--camera",        "--ascii-columns",   "--terminal",       "--size",          "--dpi",              "--panel",
+    "--gap",            "--letters",       "--letter-size",     "--letter-place",   "--letter-style",  "--show",             "--svg",
+    "--levels",         "--spotlight",     "--spotlight-reach", "--spotlight-dim",  "--nucleic-scale", "--ramp",             "--ramp-range",
+    "--pixel-columns",  "--pixel-aspect",  "--pixel-colors",    "--strand-colors",
 };
 
 /// The options whose value is one colour.
@@ -267,7 +274,20 @@ pub const one_color = [_][]const u8{
 };
 
 /// The options whose value is a list of `id=colour` pairs, or of colours.
-pub const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors" };
+pub const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors", "--ramp", "--strand-colors", "--pixel-colors" };
+
+/// What option `name` takes, for the message that refuses its value;
+/// `null` where the name and the help say enough.
+fn takes(name: []const u8) ?[]const u8 {
+    const eql = std.mem.eql;
+    if (eql(u8, name, "--ramp")) return "2 to 32 colours, such as '#ffe98a,#d8280c'";
+    if (eql(u8, name, "--strand-colors")) return "colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'";
+    if (eql(u8, name, "--pixel-columns")) return "a whole number from 4 to 2000";
+    if (eql(u8, name, "--pixel-aspect")) return "a number from 0.25 to 4: how many times as wide as high a square is";
+    if (eql(u8, name, "--pixel-colors")) return "up to 64 colours, parted by commas";
+    if (eql(u8, name, "--ramp-range")) return "a low and a higher number, such as 10,60";
+    return null;
+}
 
 /// The first colour in the value of option `name` that is not one, for
 /// the message that refuses it; `null` where every colour is one or the
@@ -287,9 +307,10 @@ pub fn badColor(name: []const u8, value: []const u8) ?[]const u8 {
             const given = value[at + 1 ..];
             return if (zdepict.style.parseColor(given) == null) given else null;
         }
-        var parts = std.mem.splitScalar(u8, value, ',');
+        const colors = if (eql(u8, name, "--strand-colors")) value[if (std.mem.indexOfScalar(u8, value, ':')) |at| at + 1 else 0..] else value;
+        var parts = std.mem.splitScalar(u8, colors, ',');
         while (parts.next()) |part| {
-            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors") or eql(u8, name, "--copy-colors")) part else continue;
+            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors") or eql(u8, name, "--copy-colors") or eql(u8, name, "--ramp") or eql(u8, name, "--strand-colors") or eql(u8, name, "--pixel-colors")) part else continue;
             if (zdepict.style.parseColor(given) == null) return given;
         }
         return null;
@@ -649,6 +670,10 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--over")) {
         if (!isSelection(value)) return false;
         o.over = value;
+    } else if (eql(u8, name, "--over-style")) {
+        const chosen = std.meta.stringToEnum(style.Style, value) orelse return false;
+        if (chosen == .surface or chosen == .auto) return false;
+        o.over_style = chosen;
     } else if (eql(u8, name, "--over-color")) {
         o.over_color = style.parseColor(value) orelse return false;
     } else if (eql(u8, name, "--over-scale")) {
@@ -711,6 +736,10 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.draw.backbone_scale = v;
+    } else if (eql(u8, name, "--nucleic-scale")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.draw.nucleic_scale = v;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
     } else if (eql(u8, name, "--hide") or eql(u8, name, "--show")) {
@@ -867,6 +896,38 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             count += 1;
         }
         o.draw.ring_colors = args.ring_colors[0..count];
+    } else if (eql(u8, name, "--strand-colors")) {
+        const colon = std.mem.indexOfScalar(u8, value, ':');
+        var strands: u32 = 0;
+        if (colon) |at| {
+            strands = std.fmt.parseInt(u32, std.mem.trim(u8, value[0..at], " "), 10) catch return false;
+            if (strands < 1 or strands > 360) return false;
+        }
+        var count: usize = 0;
+        var parts = std.mem.splitScalar(u8, if (colon) |at| value[at + 1 ..] else value, ',');
+        while (parts.next()) |part| {
+            if (count == args.strand_colors.len) return false;
+            args.strand_colors[count] = style.parseColor(std.mem.trim(u8, part, " ")) orelse return false;
+            count += 1;
+        }
+        o.draw.strand_colors = args.strand_colors[0..count];
+        o.draw.strands = strands;
+    } else if (eql(u8, name, "--ramp")) {
+        var count: usize = 0;
+        var parts = std.mem.splitScalar(u8, value, ',');
+        while (parts.next()) |part| {
+            if (count == args.ramp.len) return false;
+            args.ramp[count] = style.parseColor(std.mem.trim(u8, part, " ")) orelse return false;
+            count += 1;
+        }
+        if (count < 2) return false;
+        o.draw.ramp = args.ramp[0..count];
+    } else if (eql(u8, name, "--ramp-range")) {
+        const at = std.mem.indexOfScalar(u8, value, ',') orelse return false;
+        const low = std.fmt.parseFloat(f32, std.mem.trim(u8, value[0..at], " ")) catch return false;
+        const high = std.fmt.parseFloat(f32, std.mem.trim(u8, value[at + 1 ..], " ")) catch return false;
+        if (!(low < high and @abs(low) <= 1e6 and @abs(high) <= 1e6)) return false;
+        o.draw.ramp_range = .{ low, high };
     } else if (eql(u8, name, "--copy-colors")) {
         var count: usize = 0;
         var parts = std.mem.splitScalar(u8, value, ',');
@@ -898,6 +959,23 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.hatch_lines = v;
+    } else if (eql(u8, name, "--pixel-columns")) {
+        const n = std.fmt.parseInt(u32, value, 10) catch return false;
+        if (n < zdepict.pixel_look.columns_range[0] or n > zdepict.pixel_look.columns_range[1]) return false;
+        o.pixel_columns = n;
+    } else if (eql(u8, name, "--pixel-aspect")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= zdepict.pixel_look.aspect_range[0] and v <= zdepict.pixel_look.aspect_range[1])) return false;
+        o.pixel_aspect = v;
+    } else if (eql(u8, name, "--pixel-colors")) {
+        var count: usize = 0;
+        var parts = std.mem.splitScalar(u8, value, ',');
+        while (parts.next()) |part| {
+            if (count == args.pixel_colors.len) return false;
+            args.pixel_colors[count] = style.parseColor(std.mem.trim(u8, part, " ")) orelse return false;
+            count += 1;
+        }
+        o.pixel_colors = args.pixel_colors[0..count];
     } else if (eql(u8, name, "--levels")) {
         const v = std.fmt.parseInt(u32, value, 10) catch return false;
         if (v < 2 or v > 40) return false;
@@ -964,6 +1042,7 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .waters = options.waters,
         .surface_smooth = options.draw.surface_smooth,
         .backbone_scale = options.draw.backbone_scale,
+        .nucleic_scale = options.draw.nucleic_scale,
         .dots = options.dots,
         .dots_color = if (options.dots_color) |rgb| zdepict.style.pack(rgb) else null,
         .hatch_color = if (options.hatch_color) |rgb| zdepict.style.pack(rgb) else null,
@@ -990,18 +1069,26 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .upright_end = if (options.axis_end) |thick| (if (thick) "thick" else "thin") else if (options.upright and options.stand.thick_up) "thick" else "",
         .ring_colors = .{ .list = options.draw.ring_colors },
         .copy_colors = .{ .list = options.draw.copy_colors },
+        .strand_colors = .{ .list = options.draw.strand_colors },
+        .strands = options.draw.strands,
+        .ramp = .{ .list = options.draw.ramp },
+        .ramp_range = options.draw.ramp_range,
         .background = if (options.background) |rgb| zdepict.style.pack(rgb) else null,
         .dots_pure = options.dots_pure,
         .hatch_invert = options.hatch_invert,
         .mirror = options.mirror,
         .hatch_angle = options.hatch_angle,
         .levels = options.levels orelse 0,
+        .pixel_columns = options.pixel_columns orelse 0,
+        .pixel_aspect = options.pixel_aspect,
+        .pixel_colors = .{ .list = options.pixel_colors },
         .hatch_angles = options.draw.hatch_angles,
         .hatch_paper = if (options.hatch_paper) |rgb| zdepict.style.pack(rgb) else null,
         .outline_color = if (options.ink) |rgb| zdepict.style.pack(rgb) else null,
         .over = options.over,
         .over_color = if (options.over_color) |rgb| zdepict.style.pack(rgb) else null,
         .over_scale = options.over_scale,
+        .over_style = options.over_style,
         .solid = options.solid,
         .paints = options.draw.paints,
         .style_where = options.draw.style_where,
@@ -1183,6 +1270,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
                     try std.fmt.allocPrint(arena, "invalid value for --camera: it takes 13 numbers (a rotation row by row, the point in the middle, pixels per Angstrom), and {d} {s} given", .{ given, if (given == 1) "is" else "are" })
                 else if (cameraFault(name, value)) |wrong|
                     try std.fmt.allocPrint(arena, "invalid value for --camera: {s}; {s}", .{ shown, wrong })
+                else if (takes(name)) |what|
+                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; it takes {s}", .{ name, shown, what })
                 else if (rangeIn(args.help, name)) |ends|
                     try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; it takes a number from {s} to {s}", .{ name, shown, ends[0], ends[1] })
                 else

@@ -74,6 +74,7 @@ const gro = @import("gro.zig");
 const dictionary = @import("dictionary.zig");
 const bcif = @import("bcif.zig");
 const vec = @import("vec.zig");
+const filament = @import("filament.zig");
 
 const Allocator = std.mem.Allocator;
 const Vec3 = vec.Vec3;
@@ -83,6 +84,8 @@ pub const ResidueKind = enum { protein, nucleic };
 
 pub const Residue = struct {
     seq: i32,
+    /// `Atom.number` of its atoms.
+    number: i32 = 0,
     kind: ResidueKind,
     /// `CA` for protein, `P` or `C4'` for nucleic acid.
     trace: Vec3,
@@ -350,6 +353,9 @@ pub const Structure = struct {
     /// `no_rank` for any other ordinal. Set by
     /// whoever chooses the view.
     ring_rank: []u32 = &.{},
+    /// The helix the copies of the assembly, or the chains, lie on, where
+    /// they do. Set by whoever chooses the view.
+    lattice: ?filament.Lattice = null,
     /// Of an assembly: the rotations of the operators that made its
     /// copies of one set of chains: those of all the
     /// `pdbx_struct_assembly_gen` rows that list the same chains, of the
@@ -1466,12 +1472,14 @@ pub const Builder = struct {
         const p = self.pending orelse return;
         self.pending = null;
         const comp_key = if (p.first_atom < self.atoms.items.len) self.atoms.items[p.first_atom].comp_key else 0;
+        const number = if (p.first_atom < self.atoms.items.len) self.atoms.items[p.first_atom].number else p.seq;
         const residue: Residue = if (p.ca) |ca|
-            .{ .seq = p.seq, .kind = .protein, .trace = ca, .guide = p.o, .b_factor = p.b_ca, .comp_key = comp_key }
+            .{ .seq = p.seq, .number = number, .kind = .protein, .trace = ca, .guide = p.o, .b_factor = p.b_ca, .comp_key = comp_key }
         else if (p.p orelse p.c4) |trace|
             .{
                 .comp_key = comp_key,
                 .seq = p.seq,
+                .number = number,
                 .kind = .nucleic,
                 .trace = trace,
                 .guide = null,

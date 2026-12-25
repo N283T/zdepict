@@ -235,6 +235,7 @@ shot color-residue.png 1ubq --style residues --color residue
 shot color-hydrophobicity.png 1fqy --style surface --color hydrophobicity
 shot color-element.png 1crn --style balls --color element
 shot color-plddt.png AF_AFP04637F1 --color plddt
+shot color-ramp.png 1w27 --color bfactor --ramp '#2b1a4a,#c8402a,#ffe9a8' --ramp-range 10,60
 
 section "Palettes" "The colours that chains and entities are given." 5
 shot palette-default.png 1aon
@@ -250,6 +251,7 @@ shot own-ligand-carbon.png 1atp --ligand-carbon '#f7a41d' --zoom 1.6
 shot own-wagara-grey.png 4hhb --style surface --look wagara --chain-color '*=#5f7d8c'
 shot own-spotlight-chain.png 4hhb --style surface --spotlight /A
 shot own-spotlight-site.png 4hhb --spotlight ':HEM & /A' --center-on ':HEM & /A' --zoom 2.2
+shot own-strands.png 2c0x --assembly 1 --style surface --strand-colors '#c8102e,#c8102e,#ffffff,#c8102e,#ffffff' --background '#dfe7ec'
 shot own-background.png 1ehz --background '#1b2a41'
 shot own-paint-ss.png 1tim --paint helix=#e0705a --paint strand=#3b6fb6 --paint coil=#d9d2c3
 shot own-chain-families.png 4ug0 --chain-ids auth --chain-color 'L*=#3b6fb6,L5=#a9c4e4,S*=#e08a3c,S2=#f3cf9f' --ligands none
@@ -260,6 +262,7 @@ shot cartoon-cylinder.png 1mbn --helix cylinder
 shot nucleic-rods.png 1ehz
 shot nucleic-slabs.png 1ehz --nucleic slabs
 shot nucleic-rings.png 1bna --nucleic rings
+shot nucleic-scale.png 1kx5 --nucleic-scale 1.8
 shot nucleic-protein.png 1tgh
 shot nucleosome.png 1aoi
 shot smooth.png 1mbn --smooth 6
@@ -289,7 +292,7 @@ shot inside-neon.png 1hsg --style surface --look neon --fill 2
 # into the section's text.
 where=$("$bin" --width 480 --height 360 --where-centroid ':MK1' -o "$out/finer-where.png" "$(entry 1hsg)")
 large finer-where.png "$(entry 1hsg)"
-section "Finer control" "One option at a time. \`--glass\` gives the glass one colour and \`--ligands-over\` draws the ligands over it; \`--glass-rim 1\` clears the glass face-on and leaves it dense where it turns away, as glass does, with a light outline (\`--glass-ink\`) and a light edge (\`--glass-rim-color\`) over a dark background. \`--solid\` keeps a chain opaque under the glass of the others, and \`--over\` lifts any selection over the glass, here the chromophore of GFP in one colour (\`--over-color\`). \`--along 5\` looks down a five-fold axis, of a virus capsid or of a ring of five chains, and \`--ring-colors\` colours the chains of a ring in turn round it, of every copy of an assembly. \`--hide\` leaves out what crystallisation added, by any selection, \`--ligand-color\` and \`--ligand-scale\` pick out one ligand, and \`--chain-color '*=...'\` colours every chain but those named. \`--backbone-scale 0.4\` thins the tube of the backbone style to filaments and \`--dots 2\` enlarges the comic look's dots, on atoms or on a surface. \`--waters-within 3.5\` keeps the waters that touch the protein and leaves out the rest of the solvent, \`--hatch-color\` engraves in a colour of its own, here with lines closer than the look's own (\`--hatch-lines 0.75\`), \`--hatch-invert\` lays light lines by the light on dark paper, as scraperboard does, \`--dots-pure\` prints the comic look in two tones, flat colour and solid ink, and \`--surface-smooth 4\` melts the atoms into rounder lobes. The AlphaFold model of calmodulin, coloured by its confidence, is from the [AlphaFold Protein Structure Database](https://alphafold.ebi.ac.uk) (CC BY 4.0), as RCSB carries it. \`--where-centroid ':MK1'\` writes where the inhibitor of the last picture is, in pixels from its top left corner:
+section "Finer control" "One option at a time. \`--glass\` gives the glass one colour and \`--ligands-over\` draws the ligands over it; \`--glass-rim 1\` clears the glass face-on and leaves it dense where it turns away, as glass does, with a light outline (\`--glass-ink\`) and a light edge (\`--glass-rim-color\`) over a dark background. \`--solid\` keeps a chain opaque under the glass of the others, and \`--over\` lifts any selection over the glass, here the chromophore of GFP in one colour (\`--over-color\`). \`--along 5\` looks down a five-fold axis, of a virus capsid or of a ring of five chains, and \`--ring-colors\` colours the chains of a ring in turn round it, of every copy of an assembly. \`--hide\` leaves out what crystallisation added, by any selection, \`--ligand-color\` and \`--ligand-scale\` pick out one ligand, and \`--chain-color '*=...'\` colours every chain but those named. \`--backbone-scale 0.4\` thins the tube of the backbone style to filaments and \`--dots 2\` enlarges the comic look's dots, on atoms or on a surface. \`--waters-within 3.5\` keeps the waters that touch the protein and leaves out the rest of the solvent, \`--hatch-color\` engraves in a colour of its own, here with lines closer than the look's own (\`--hatch-lines 0.75\`), \`--hatch-invert\` lays light lines by the light on dark paper, as scraperboard does, \`--dots-pure\` prints the comic look in two tones, flat colour and solid ink, and \`--surface-smooth 4\` melts the atoms into rounder lobes. \`--over-style cartoon\` lays the fold on an opaque surface, and \`--pixel-columns\`, \`--pixel-aspect\` and \`--pixel-colors\` set the squares of the pixel look. The AlphaFold model of calmodulin, coloured by its confidence, is from the [AlphaFold Protein Structure Database](https://alphafold.ebi.ac.uk) (CC BY 4.0), as RCSB carries it. \`--where-centroid ':MK1'\` writes where the inhibitor of the last picture is, in pixels from its top left corner:
 
 \`\`\`text
 $where
@@ -314,6 +317,9 @@ shot finer-hatch-color.png 1mbn --look hatch --hatch-color '#2f4f8f' --hatch-lin
 shot finer-hatch-invert.png 1mbn --look hatch --hatch-invert --background '#1d1b1a' --hatch-color '#f2ead8'
 shot finer-dots-pure.png 4hhb --style surface --look comic --dots-pure --dots 2
 shot finer-surface-smooth.png 1ubq --style surface --surface-smooth 4
+shot finer-over-style.png 4hhb --style surface --see-through 1 --surface-smooth 3 --glass '#f2f0ea' --over polymer --over-style cartoon --ligands-over --look soft
+shot finer-pixel-columns.png 4hhb --style surface --look pixel --pixel-columns 48
+shot finer-pixel-colors.png 4hhb --style surface --look pixel --pixel-columns 60 --pixel-aspect 1.3 --pixel-colors '#c8102e,#1d6d3b,#f4efe4' --chain-color A=#c8102e,B=#c8102e,C=#1d6d3b,D=#1d6d3b --outline 0 --background '#f4efe4'
 cell finer-where.png "1hsg --where-centroid :MK1"
 
 section "Assemblies and large structures" "\`--assembly\` builds a biological assembly from the entry's operations. A very large structure is drawn coarser by itself."

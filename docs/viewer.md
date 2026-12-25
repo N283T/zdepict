@@ -131,15 +131,17 @@ does so for every setting and leaves the view.
   nothing to act on, so one set by a typed command can be found. The
   browser remembers which parts are folded.
 - **Structure**: the style, and with a cartoon its helices and (of a
-  nucleic acid) bases; Tube size `--backbone-scale` with a backbone,
-  Smoothness `--surface-smooth` with a surface.
+  nucleic acid) bases and Nucleic size `--nucleic-scale`; Tube size
+  `--backbone-scale` with a backbone, Smoothness `--surface-smooth` with
+  a surface.
 - **See-through**, for what is drawn as a surface: the Surface slider
-  (`--see-through`) is off at the right. Once it is lower, Within,
-  Ligands over, Glass, Over and Solid chains are `--within`,
-  `--ligands-over`, `--glass`, `--over` and `--solid`. Glass shade, Glass
-  rim, Glass ink, Rim colour, Over colour and Over size are
-  `--glass-shade`, `--glass-rim`, `--glass-ink`, `--glass-rim-color`,
-  `--over-color` and `--over-scale`. The moving view draws the glass too,
+  (`--see-through`) is off at the right. Over is `--over`, and lies on an
+  opaque surface too; Over style, Over colour and Over size are
+  `--over-style`, `--over-color` and `--over-scale`. Once the slider is
+  lower, or Over is given, Within, Ligands over, Glass and Solid chains
+  are `--within`, `--ligands-over`, `--glass` and `--solid`. Glass shade,
+  Glass rim, Glass ink and Rim colour are `--glass-shade`, `--glass-rim`,
+  `--glass-ink` and `--glass-rim-color`. The moving view draws the glass too,
   but for the sticker look, which moves as a draft.
 - **Ligands**: how they are drawn, Ligand size `--ligand-scale`, Pocket
   `--pocket`, Links `--links`, Hide `--hide`: a selection, such as
@@ -158,12 +160,17 @@ does so for every setting and leaves the view.
   `--hatch-color`, Hatch paper `--hatch-paper`, Hatch by light
   `--hatch-invert`; the two colours serve the engraving look too, and Hatch
   colour the figures of wagara.
-  **Levels** `--levels`, with the contour and papercut looks.
+  **Levels** `--levels`, with the contour and papercut looks. Squares,
+  Square width and Square colours, with the pixel look, are
+  `--pixel-columns`, `--pixel-aspect` and `--pixel-colors`.
 - **Colour**: the palette is greyed where the colouring does not use it.
+  With `bfactor` and `rainbow`, Ramp and Ramp ends are `--ramp` and
+  `--ramp-range`.
   Background takes any colour as `custom`, and a page written with
   `--background` opens on it. Ring colours and Copy colours are
-  `--ring-colors` and `--copy-colors`. Light on, Reach and Dim of
-  Spotlight are `--spotlight`, `--spotlight-reach` and `--spotlight-dim`.
+  `--ring-colors` and `--copy-colors`, Strand colours `--strand-colors`.
+  Light on, Reach and Dim of Spotlight are `--spotlight`,
+  `--spotlight-reach` and `--spotlight-dim`.
 - **Chains**: a colour and a style (or `hidden`) for each chain, and a
   colour for all. Ids switches the list, and the chain a click names,
   between the file's ids and the authors' (choices made by id are
@@ -200,17 +207,20 @@ control's name and a value set it (`look sticker`, `pocket 5`, `gloss
 | `spotlight <selection>`, `spotlight off`, `spotlightreach 4`, `spotlightdim 0.5` | `--spotlight`, `--spotlight-reach`, `--spotlight-dim` |
 | `stylewhere b>=70 surface`, `stylewhere off` (a later one is over an earlier one) | `--style-where` |
 | `ligandcolor HEM <colour>`, `ligandcolor HEM off`, `ligandcolor off` | `--ligand-color` |
-| `ligandsize`, `watersize 0.5` (`off`), `tubesize 0.4`, `oversize 2`, `dots 2`, `smoothness 2` | `--ligand-scale`, `--water-scale`, `--backbone-scale`, `--over-scale`, `--dots`, `--surface-smooth` |
+| `ligandsize`, `watersize 0.5` (`off`), `tubesize 0.4`, `nucleicsize 1.6`, `oversize 2`, `dots 2`, `smoothness 2` | `--ligand-scale`, `--water-scale`, `--backbone-scale`, `--nucleic-scale`, `--over-scale`, `--dots`, `--surface-smooth` |
 | `hide <selection>`, `show <selection>`, `show` (all back) | `--hide` |
-| `over <selection>`, `solid <chains>` | `--over`, `--solid` |
+| `over <selection>`, `overstyle cartoon`, `solid <chains>` | `--over`, `--over-style`, `--solid` |
 | `glass white` (`off`), `glassshade 0`, `glassrim 1`, `glassink white` (`off`), `glassrimcolor white` (`off`), `overcolor #ff20c0` (`off`) | `--glass`, `--glass-shade`, `--glass-rim`, `--glass-ink`, `--glass-rim-color`, `--over-color` |
 | `upright on`, `waters on` (`off`), `waterswithin 3.5`, `watersburied on` (`off`), `waterswhere within 5 of :HEM` (`off`) | `--upright`, `--waters`, `--waters-within`, `--waters-buried`, `--waters-where` |
 | `centeron :HEM` (`off`), `uprightaxis 8` (`off`), `uprightend thick` (`thin`, `off`), `along 5` (`off`), `mirror on` (`off`) | `--center-on`, `--upright-axis`, `--upright-end`, `--along`, `--mirror` |
 | `ss compute` (`file`, `auto`), `componentcoords model` (`ideal`), `altloc B` (`off`) | `--ss`, `--component-coords`, `--altloc` |
+| `ramp #ffe98a,#d8280c` (`off`), `ramprange 10,60` (`off`) | `--ramp`, `--ramp-range` |
+| `strandcolors 5:#d3142a,#ffffff` (`off`) | `--strand-colors` |
 | `ringcolors #d04a4a,#c8c8c8` (`off`), `copycolors #d04a4a,#4a7cd0` (`off`) | `--ring-colors`, `--copy-colors` |
 | `dotscolor #d0306f`, `dotspure on` (`off`), `hatchcolor navy` (`off`), `hatchpaper white` (`off`), `outlinecolor red` (`off`), `hatchinvert on` (`off`) | `--dots-color`, `--dots-pure`, `--hatch-color`, `--hatch-paper`, `--outline-color`, `--hatch-invert` |
 | `hatchangle 30`, `hatchangle A=30,B=120`, `hatchangle chains off` | `--hatch-angle` |
 | `levels 12` (`off`) | `--levels` |
+| `squares 48` (`off`), `squarewidth 1.3`, `squarecolors #d3142a,#ffffff` (`off`) | `--pixel-columns`, `--pixel-aspect`, `--pixel-colors` |
 | `background black` (any CSS colour, or `background auto`) | `--background` |
 | `chaincolor A orange` (`off`), `chainstyle B surface` (`hidden`, `off`), `ligandcarbon green` (`off`) | `--chain-color`, `--chain-style`, `--ligand-carbon` |
 | `assembly 1` (`off`), `within cartoon` (`off`), `ligandsover on` (`off`), `shadow on` (`off`) | `--assembly`, `--within`, `--ligands-over`, `--no-shadow` |

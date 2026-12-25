@@ -56,6 +56,7 @@ A look is a preset, and these options adjust it:
 | `--saturation` | Strength of colour; 0 is grey. |
 | `--fill` | How heavily `chalk`, `neon` and `cyber` fill their shapes. |
 | `--levels` | The levels of depth of `contour`, the sheets of `papercut`. |
+| `--pixel-columns`, `--pixel-aspect`, `--pixel-colors` | The squares of `pixel`: how many across, their shape, their colours. |
 | `--fog` | How far what lies at the back fades into the background. |
 | `--occlusion`, `--no-shadow` | The same in every look. |
 
@@ -254,6 +255,42 @@ tone. `--contrast` sets how dark they are: 0.4 is near flat colour, about
   cell makes no spot of its own.
 - Under the dots, faces turned from the light are a flat shade darker, and
   contact shadows darken the colour half as much as in `toon`.
+
+</details>
+
+## Pixel
+
+`pixel` draws the picture in large squares, some 110 along its shorter
+side and more on the longer. Their number, shape and colours can be
+chosen, for icons, bead and cross-stitch patterns or a knitting chart.
+
+```bash
+zdepict --look pixel --pixel-columns 48 --style surface -o 4hhb.png 4hhb.cif.gz
+zdepict --look pixel --pixel-columns 60 --pixel-aspect 1.3 \
+  --pixel-colors '#c8102e,#1d6d3b,#f4efe4' --background '#f4efe4' \
+  --outline 0 --style surface -o chart.png 4hhb.cif.gz
+```
+
+| Option | Effect |
+|---|---|
+| `--pixel-columns 48` | Squares across the picture; the rows follow from the height. |
+| `--pixel-aspect 1.3` | A square 1.3 times as wide as high, as a knitted stitch is. |
+| `--pixel-colors '#c8102e,#1d6d3b'` | Only these colours. |
+| `--outline 0` | No dark squares along the edges. |
+
+<details><summary>More on pixel</summary>
+
+- The squares share the picture evenly: with `--width` a multiple of their
+  number all are the same size, else some are a pixel wider than others.
+- A picture as wide as its squares (`--width 48 --pixel-columns 48`) has
+  one pixel for each, for a program that reads the pattern. To enlarge a
+  small picture keep the pixels sharp: `magick small.png -filter point
+  -resize 1000% large.png`, or `image-rendering: pixelated` in a page.
+- Each square takes the colour of the list that looks nearest, hue before
+  lightness, so a shade stays in its own colour. A background keeps the
+  colour given with `--background`. Leave shades in the list to keep the
+  form, or give `--contrast 0 --occlusion 0` for flat areas.
+- An SVG has the same squares as rectangles.
 
 </details>
 

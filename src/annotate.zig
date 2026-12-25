@@ -452,18 +452,28 @@ fn legendOf(arena: Allocator, model: *const structure.Structure, picture: Pictur
         },
         .bfactor => {
             const stops = try arena.alloc(Rgb, 9);
-            for (stops, 0..) |*s, i| s.* = style.bfactor(@as(f32, @floatFromInt(i)) / 8);
-            try entries.append(arena, .{ .scale = .{
-                .stops = stops,
-                .low = try std.fmt.allocPrint(arena, "{d:.0}", .{scheme.b_low}),
-                .high = try std.fmt.allocPrint(arena, "{d:.0}", .{scheme.b_high}),
-                .title = "B-factor (Å²)",
-            } });
+            for (stops, 0..) |*s, i| s.* = scheme.onRamp(@as(f32, @floatFromInt(i)) / 8);
+            try entries.append(arena, .{
+                .scale = .{
+                    .stops = stops,
+                    // The ends that were given are written as they were given.
+                    .low = if (scheme.ramp_range) |ends| try std.fmt.allocPrint(arena, "{d}", .{ends[0]}) else try std.fmt.allocPrint(arena, "{d:.0}", .{scheme.b_low}),
+                    .high = if (scheme.ramp_range) |ends| try std.fmt.allocPrint(arena, "{d}", .{ends[1]}) else try std.fmt.allocPrint(arena, "{d:.0}", .{scheme.b_high}),
+                    .title = "B-factor (Å²)",
+                },
+            });
         },
         .rainbow => {
             const stops = try arena.alloc(Rgb, 9);
-            for (stops, 0..) |*s, i| s.* = style.rainbow(@as(f32, @floatFromInt(i)) / 8);
-            try entries.append(arena, .{ .scale = .{ .stops = stops, .low = "N", .high = "C", .title = "Chain" } });
+            for (stops, 0..) |*s, i| s.* = scheme.onRamp(@as(f32, @floatFromInt(i)) / 8);
+            if (scheme.ramp_range) |ends| {
+                try entries.append(arena, .{ .scale = .{
+                    .stops = stops,
+                    .low = try std.fmt.allocPrint(arena, "{d}", .{ends[0]}),
+                    .high = try std.fmt.allocPrint(arena, "{d}", .{ends[1]}),
+                    .title = "Residue",
+                } });
+            } else try entries.append(arena, .{ .scale = .{ .stops = stops, .low = "N", .high = "C", .title = "Chain" } });
         },
         .hydrophobicity => {
             const stops = try arena.dupe(Rgb, &.{

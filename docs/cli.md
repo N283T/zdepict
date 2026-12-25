@@ -180,6 +180,10 @@ Drawing:
       --nucleic <name>    rods, slabs or rings: how the bases of a
                           nucleic acid are drawn (default: rods; rings
                           fills the sugar and the rings of each base)
+      --nucleic-scale <0.2-5>
+                          Multiply the thickness of the nucleic acid of a
+                          cartoon, backbone tubes and bases alike: 1.6
+                          keeps DNA bold in a small picture (default: 1)
       --color <name>      auto, chain, entity, ss, rainbow, plddt,
                           element, bfactor, hydrophobicity, residue
                           or model
@@ -187,6 +191,17 @@ Drawing:
                           rainbow for one, element for sticks and
                           balls, bfactor for putty, model with
                           --with)
+      --ramp <hex,...>    Colours of your own for the scale of --color
+                          bfactor and rainbow, two or more, from its low
+                          end to its high one, evenly spaced, such as
+                          '#ffe98a,#ff8a12,#d8280c'
+      --ramp-range <low>,<high>
+                          What the ends of that scale stand for, with or
+                          without --ramp: values of the B-factor column
+                          for bfactor (default: the entry's mean, two
+                          standard deviations either side), residue
+                          numbers for rainbow (default: the ends of each
+                          chain). What lies beyond has the end's colour
       --palette <name>    default, pastel, vivid, earth or colorblind
       --chain-color <id>=<hex>
                           Give a chain a colour of its own, such as
@@ -214,6 +229,15 @@ Drawing:
                           numbers them), the list over again past its
                           end; --chain-color and --ring-colors are
                           over it
+      --strand-colors [<n>:]<hex,...>
+                          Colour the copies of a helical assembly by its
+                          strands, seen as a helix of n strands (an
+                          n-start helix; without n, as many as there are
+                          colours), such as '5:#d3142a,#ffffff'. The first
+                          colour is for the strand of copy 1, the list
+                          over again past its end. Without an assembly it
+                          is the chains of one entity that are ordered.
+                          --chain-color and --ring-colors are over it
       --chain-style <id>=<name>
                           Draw a chain in a style of its own, or not at
                           all with 'hidden', such as 'A=surface' or
@@ -262,12 +286,18 @@ Drawing:
       --over <selection>  With --see-through: draw these residues over
                           the surface too, as sticks in their own
                           colours, such as ':CRO'
-      --over-color <hex>  With --over: those sticks in this one colour
+      --over-style <style>
+                          With --over: the style of those residues, such
+                          as cartoon; with --over polymer and
+                          --see-through 1 the fold lies on an opaque
+                          surface (default: sticks)
+      --over-color <hex>  With --over: those residues in this one colour
                           (--paint is over it)
       --over-scale <0.2-5>
                           With --over: multiply the radius of those
-                          sticks; --ligand-scale does not apply to
-                          them (default: 1)
+                          sticks, or of a backbone's tubes; --ligand-scale
+                          and --backbone-scale do not apply to them
+                          (default: 1)
       --within <style>    With --see-through: also draw the chains of
                           the surface in this style under it, such as
                           cartoon
@@ -636,6 +666,18 @@ PNG, and an SVG that is shaded:
                           Also by chain, as --chain-color names them,
                           such as 'A=30,B=120' ('*' every chain not
                           named)
+      --pixel-columns <4-2000>
+                          Of the pixel look: so many squares across the
+                          picture (default: 110 along its shorter side, or
+                          a little more)
+      --pixel-aspect <0.25-4>
+                          Of the pixel look: how many times as wide as
+                          high a square is, such as 1.3 for a knitted
+                          stitch (default: 1)
+      --pixel-colors <hex,...>
+                          Of the pixel look: only these colours, up to 64,
+                          each square in the nearest; the background keeps
+                          its own (default: 28 of the picture's)
       --levels <2-40>     Levels of depth of the contour look (default:
                           16), or sheets of the papercut look (default:
                           7)

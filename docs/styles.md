@@ -23,6 +23,7 @@ zdepict -o 4hhb.png --style surface 4hhb.cif.gz
 |---|---|
 | `--helix cylinder` | Helices as straight cylinders. |
 | `--nucleic slabs`, `rings` | A box over each base, or the sugar and base rings filled. |
+| `--nucleic-scale 1.6` | Thicker (or thinner) nucleic acid in a cartoon, tubes and bases alike, 0.2 to 5. |
 | `--backbone-scale 0.3` | Thinner (or thicker) `backbone` tubes, 0.2 to 5. |
 | `--surface-smooth 3` | A smoother surface of fewer, rounder lobes, 0.5 to 6 (default 1). |
 
@@ -42,7 +43,9 @@ zdepict -o 4hhb.png --style surface 4hhb.cif.gz
   with `--style residues`.
 - `backbone` draws the tube whatever the secondary structure.
   `--backbone-scale` also applies to `--within backbone`, not to `putty`
-  or a cartoon's coil.
+  or a cartoon's coil. `--nucleic-scale` is the one for a cartoon's nucleic
+  acid (and for that of `putty`): in a small picture, or one of a ribosome
+  or a nucleosome, 1.5 to 2 keeps the strands and their colours readable.
 - `putty`: the radius runs from 0.2 A at the entry's lowest B-factor to
   1.5 A at its highest (two standard deviations either side of the mean),
   and it is coloured by B-factor unless told otherwise.
@@ -324,8 +327,19 @@ zdepict 1flv.cif --style surface --see-through 0.25 --glass '#dfeaf4' \
 | `--glass-ink '#ffffff'` | The glass's outline colour. |
 | `--ligands-over` | Draws the ligands again over the glass. |
 | `--over ':CRO'` | Draws these residues over the glass too, as sticks. |
-| `--over-color '#e0309a'` | Those sticks in one colour. |
+| `--over-style cartoon` | Draws them in this style instead. |
+| `--over-color '#e0309a'` | Those residues in one colour. |
 | `--over-scale 2` | Multiplies their radius, 0.2 to 5. |
+
+The fold can lie on the surface instead of in it: `--see-through 1` keeps
+the surface opaque, and `--over polymer --over-style cartoon` draws the
+cartoon on top.
+
+```sh
+zdepict 4hhb.cif.gz --style surface --see-through 1 --surface-smooth 3 \
+  --glass '#f2f0ea' --over polymer --over-style cartoon --ligands-over \
+  --look soft -o fold-on-surface.png
+```
 
 <details><summary>More on --see-through</summary>
 
@@ -369,6 +383,12 @@ zdepict 1flv.cif --style surface --see-through 0.25 --glass '#dfeaf4' \
   ligand it names in the ligands' style. With `--ligands-over` both are
   one layer, sorted by depth together. `--paint` is over `--over-color`,
   and `--ligand-scale` does not apply to what `--over` lifts.
+- `--over-style` takes any style but `surface`. A cartoon over the surface
+  has the colours of its chains, as the surface has: tell them apart with
+  `--glass` (one colour for the surface) or `--over-color` (one for the
+  cartoon), or with a smooth surface (`--surface-smooth 3`). All of it is
+  drawn, that of the chains behind too, sorted by depth. `--over-scale`
+  multiplies the tubes of `backbone` there, and does nothing to a cartoon.
 
 </details>
 

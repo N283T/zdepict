@@ -492,6 +492,23 @@ pub const Options = struct {
     /// the first for copy 1, the list over again past its end; under
     /// `chain_colors` and `ring_colors` but over the one for `*`.
     copy_colors: []const Rgb = &.{},
+    /// Colours for the strands of the helix the copies or the chains lie
+    /// on (`structure.Structure.lattice`), the list over again past its
+    /// end; under `chain_colors` and `ring_colors`, over `copy_colors` and
+    /// the one for `*`.
+    strand_colors: []const Rgb = &.{},
+    /// How many strands the helix is seen as; 0 for as many as there are
+    /// colours.
+    strands: u32 = 0,
+    /// The colours of the scale of `bfactor` and of `rainbow`, evenly spaced
+    /// from the low end to the high one, at least two; empty for the
+    /// scale's own.
+    ramp: []const Rgb = &.{},
+    /// What the ends of that scale stand for: B-factors for `bfactor`,
+    /// residue numbers (`structure.Residue.number`) for `rainbow`. What is
+    /// beyond them has the colour of the end. `null` for the spread of the
+    /// entry's B-factors, and for the ends of each chain.
+    ramp_range: ?[2]f32 = null,
     /// Chains drawn in a style of their own, or hidden.
     chain_styles: []const ChainStyle = &.{},
     /// Polymer residues drawn in a style of their own, or hidden, over
@@ -502,6 +519,8 @@ pub const Options = struct {
     layer: Layer = .whole,
     /// With `layer` `under`: the style of the residues of the surface.
     layer_within: ?Style = null,
+    /// With `layer` `lifted`: the style of the residues laid over the glass.
+    layer_over: Style = .sticks,
     /// With `layer` `under` or `over`: the chains whose surface is kept
     /// solid (`--solid`).
     layer_solid: []const []const u8 = &.{},
@@ -546,6 +565,9 @@ pub const Options = struct {
     /// Multiplies the radius of the tube of the `backbone` style, of
     /// protein and nucleic acid alike.
     backbone_scale: f32 = 1,
+    /// Multiplies the radius of the backbone tubes, and the thickness of
+    /// the bases, of nucleic acid in a cartoon (and in `putty`).
+    nucleic_scale: f32 = 1,
     /// How smooth the `surface` style is, 0.5 to 6: see `surface.build`.
     surface_smooth: f32 = 1,
     /// Every atom drawn by itself (sticks, balls, ligands) in this one
@@ -626,8 +648,13 @@ pub const Options = struct {
             .under => if (glass) self.layer_within else own,
             .over => if (glass) .surface else null,
             .bare => null,
-            .lifted => if (own == null) null else .sticks,
+            .lifted => if (own == null) null else self.layer_over,
         };
+    }
+
+    /// How many strands `strand_colors` are for.
+    pub fn strandCount(self: Options) u32 {
+        return if (self.strands > 0) self.strands else @intCast(self.strand_colors.len);
     }
 
     /// Whether residues are styled or hidden one by one, past their
@@ -844,9 +871,15 @@ const rainbow_stops = [_]Rgb{
 
 /// `t` runs from 0 (blue) to 1 (red).
 pub fn rainbow(t: f32) Rgb {
-    const x = std.math.clamp(t, 0, 1) * @as(f32, rainbow_stops.len - 1);
-    const i: usize = @min(@as(usize, @intFromFloat(x)), rainbow_stops.len - 2);
-    return mix(rainbow_stops[i], rainbow_stops[i + 1], x - @as(f32, @floatFromInt(i)));
+    return along(&rainbow_stops, t);
+}
+
+/// The colour at `t`, 0 to 1, of a scale through `stops`, two or more,
+/// evenly spaced.
+fn along(stops: []const Rgb, t: f32) Rgb {
+    const x = std.math.clamp(t, 0, 1) * @as(f32, @floatFromInt(stops.len - 1));
+    const i: usize = @min(@as(usize, @intFromFloat(x)), stops.len - 2);
+    return mix(stops[i], stops[i + 1], x - @as(f32, @floatFromInt(i)));
 }
 
 pub fn plddt(value: f32) Rgb {
@@ -1065,6 +1098,9 @@ pub const Scheme = struct {
     chain_colors: []const ChainColor = &.{},
     ring_colors: []const Rgb = &.{},
     copy_colors: []const Rgb = &.{},
+    strand_colors: []const Rgb = &.{},
+    /// How many strands there are, 1 or more where they have colours.
+    strands: u32 = 0,
     chain_ids: structure.ChainIds = .label,
     /// Set by whoever draws, from `Options.paints`.
     painted: Painted = .{},
@@ -1082,6 +1118,22 @@ pub const Scheme = struct {
     /// The B-factors that `bfactor` draws blue and red.
     b_low: f32 = 0,
     b_high: f32 = 1,
+    /// See `Options.ramp`.
+    ramp: []const Rgb = &.{},
+    /// See `Options.ramp_range`.
+    ramp_range: ?[2]f32 = null,
+
+    /// Whether the colouring is one that `Options.ramp` recolours.
+    pub fn ramped(self: Scheme) bool {
+        return self.by == .bfactor or self.by == .rainbow;
+    }
+
+    /// The colour at `t`, 0 to 1, of the scale of a colouring that is
+    /// `ramped`.
+    pub fn onRamp(self: Scheme, t: f32) Rgb {
+        if (self.ramp.len >= 2) return along(self.ramp, t);
+        return if (self.by == .bfactor) bfactor(t) else rainbow(t);
+    }
 
     pub fn setMark(self: *Scheme, s: *const structure.Structure, atom_index: ?u32) void {
         const index = atom_index orelse return;
@@ -1189,6 +1241,8 @@ pub const Scheme = struct {
             .chain_colors = options.chain_colors,
             .ring_colors = options.ring_colors,
             .copy_colors = options.copy_colors,
+            .strand_colors = options.strand_colors,
+            .strands = options.strandCount(),
             .chain_ids = options.chain_ids,
             .ligand_carbon = options.ligand_carbon,
             .ligand_colors = options.ligand_colors,
@@ -1196,9 +1250,11 @@ pub const Scheme = struct {
             .element_colors = options.element_colors,
             .by_atom = by_atom,
             .one_color = options.one_color,
+            .ramp = options.ramp,
+            .ramp_range = options.ramp_range,
         };
         if (resolved == .bfactor) {
-            const range = bRange(s);
+            const range = options.ramp_range orelse bRange(s);
             scheme.b_low = range[0];
             scheme.b_high = range[1];
         }
@@ -1212,7 +1268,8 @@ pub const Scheme = struct {
 
     /// The colour chosen for this chain by itself, if one was (for its copy
     /// of an assembly alone, `A#2`, before every copy, `A`), else its
-    /// colour by its place in a ring (`ring_colors`), else by its copy
+    /// colour by its place in a ring (`ring_colors`), else by its strand of
+    /// a helix (`strand_colors`), else by its copy
     /// (`copy_colors`), else the one chosen for `*`, every chain not named.
     fn given(self: Scheme, c: structure.Chain) ?Rgb {
         const copy = if (self.model) |model| model.copyOf(c.ordinal) else 1;
@@ -1231,6 +1288,13 @@ pub const Scheme = struct {
             if (self.model) |model| {
                 if (c.ordinal < model.ring_rank.len and model.ring_rank[c.ordinal] != structure.no_rank)
                     return self.ring_colors[model.ring_rank[c.ordinal] % self.ring_colors.len];
+            }
+        }
+        if (best == null and self.strand_colors.len > 0) {
+            if (self.model) |model| {
+                if (model.lattice) |*lattice| {
+                    if (lattice.strand(c.ordinal, self.strands)) |strand| return self.strand_colors[strand % self.strand_colors.len];
+                }
             }
         }
         if (best == null and self.copy_colors.len > 0) return self.copy_colors[(copy - 1) % self.copy_colors.len];
@@ -1275,17 +1339,20 @@ pub const Scheme = struct {
     /// The colour of residue `index` of chain `c` without paint.
     fn unpainted(self: Scheme, c: structure.Chain, chain_index: usize, index: usize) Rgb {
         const r = c.residues[index];
+        if (self.one_color) |one| return one;
         // A colour chosen for the chain is over every colouring.
         if (self.given(c)) |rgb| return rgb;
         return switch (self.by) {
             .auto, .chain, .entity, .element, .model => self.chain(c, chain_index),
             .ss => ssColor(r.ss, r.kind),
-            .rainbow => rainbow(if (c.residues.len > 1)
+            .rainbow => self.onRamp(if (self.ramp_range) |range|
+                bLevel(range, @floatFromInt(r.number))
+            else if (c.residues.len > 1)
                 @as(f32, @floatFromInt(index)) / @as(f32, @floatFromInt(c.residues.len - 1))
             else
                 0.5),
             .plddt => plddt(r.b_factor),
-            .bfactor => bfactor(bLevel(.{ self.b_low, self.b_high }, r.b_factor)),
+            .bfactor => self.onRamp(bLevel(.{ self.b_low, self.b_high }, r.b_factor)),
             .hydrophobicity => hydrophobicityColor(r.comp_key),
             .residue => residueColor(r.comp_key),
         };
@@ -1535,6 +1602,53 @@ test "parseColor" {
     try std.testing.expectEqual(Rgb{ 255, 255, 255 }, parseColor("#fff").?);
     try std.testing.expectEqual(Rgb{ 0x12, 0xab, 0xef }, parseColor("#12ABef").?);
     try std.testing.expect(parseColor("white") == null);
+}
+
+test "a scale of one's own is laid between the ends given" {
+    const gpa = std.testing.allocator;
+    var s = try structure.read(gpa,
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.auth_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\_atom_site.B_iso_or_equiv
+        \\C CA ALA A 1 101 0.0 0 0 10
+        \\C CA ALA A 2 102 3.8 0 0 20
+        \\C CA ALA A 3 105 7.6 0 0 90
+        \\
+    , .{});
+    defer s.deinit();
+    const c = s.chains[0];
+    const ends = [_]Rgb{ .{ 0, 0, 0 }, .{ 200, 0, 0 }, .{ 200, 200, 0 } };
+    // The B-factors, with their own spread and with the ends given.
+    var scheme: Scheme = .init(.{ .color = .bfactor, .ramp = &ends }, &s, .cartoon);
+    try std.testing.expect(scheme.ramped());
+    try std.testing.expectEqual(ends[0], scheme.residue(c, 0, 0));
+    try std.testing.expectEqual(ends[2], scheme.residue(c, 0, 2));
+    scheme = .init(.{ .color = .bfactor, .ramp = &ends, .ramp_range = .{ 15, 25 } }, &s, .cartoon);
+    try std.testing.expectEqual(ends[0], scheme.residue(c, 0, 0));
+    try std.testing.expectEqual(ends[1], scheme.residue(c, 0, 1));
+    try std.testing.expectEqual(ends[2], scheme.residue(c, 0, 2));
+    // The usual colours take the ends too.
+    scheme = .init(.{ .color = .bfactor, .ramp_range = .{ 15, 25 } }, &s, .cartoon);
+    try std.testing.expectEqual(bfactor(0.5), scheme.residue(c, 0, 1));
+    // A rainbow goes by the place in the chain, or by the residue's number.
+    scheme = .init(.{ .color = .rainbow, .ramp = &ends }, &s, .cartoon);
+    try std.testing.expectEqual(ends[1], scheme.residue(c, 0, 1));
+    scheme = .init(.{ .color = .rainbow, .ramp = &ends, .ramp_range = .{ 102, 108 } }, &s, .cartoon);
+    try std.testing.expectEqual(ends[0], scheme.residue(c, 0, 1));
+    try std.testing.expectEqual(ends[1], scheme.residue(c, 0, 2));
+    // Nothing else is on a scale.
+    scheme = .init(.{ .color = .chain, .ramp = &ends }, &s, .cartoon);
+    try std.testing.expect(!scheme.ramped());
+    try std.testing.expectEqual(paletteColor(.default, 0), scheme.residue(c, 0, 1));
 }
 
 test "rainbow runs blue to red" {

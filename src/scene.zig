@@ -803,6 +803,9 @@ const PieceDrawer = struct {
     width: f32 = coil_width,
     /// Multiplies the width of the tubes of protein and nucleic acid.
     scale: f32 = 1,
+    /// Multiplies the width of the tubes and the rods of nucleic acid, on
+    /// top of `scale`.
+    nucleic_scale: f32 = 1,
     helix: style.Helix = .ribbon,
     /// The B-factors the `putty` style draws thinnest and thickest.
     putty: ?[2]f32 = null,
@@ -815,15 +818,15 @@ const PieceDrawer = struct {
             for (residues, 0..) |residue, i| {
                 if (!p.owns(i)) continue;
                 const to = residue.base_tip orelse continue;
-                try b.stick(p.trace[i], self.view.apply(to), 0.7, p.color[i]);
+                try b.stick(p.trace[i], self.view.apply(to), 0.7 * self.nucleic_scale, p.color[i]);
             }
         }
-        if (p.trace.len == 1) return b.ball(p.trace[0], 0.9 * self.scale, p.color[0]);
+        if (p.trace.len == 1) return b.ball(p.trace[0], 0.9 * self.scale * (if (p.kind == .nucleic) self.nucleic_scale else 1), p.color[0]);
 
         const cylinders: []const HelixRun = if (self.helix == .cylinder) try straighten(b.scratch, p) else &.{};
         const path = try ribbon.trace(b.scratch, p.trace, p.guide, p.ss, self.params);
         const strip = b.strip();
-        var width: f32 = self.scale * if (p.kind == .nucleic) nucleic_width else self.width;
+        var width: f32 = self.scale * if (p.kind == .nucleic) nucleic_width * self.nucleic_scale else self.width;
         var previous_run: ?usize = null;
         var previous_arrow = false;
         {
@@ -1154,6 +1157,7 @@ fn drawPass(
                 .params = params,
                 .width = if (chosen == .backbone) backbone_width else coil_width,
                 .scale = if (chosen == .backbone) options.backbone_scale else 1,
+                .nucleic_scale = if (chosen == .backbone) 1 else options.nucleic_scale,
                 .helix = if (chosen == .cartoon) options.helix else .ribbon,
                 .putty = if (chosen == .putty) style.bRange(s) else null,
             };

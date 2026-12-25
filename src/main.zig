@@ -181,6 +181,10 @@ pub const usage =
     \\      --nucleic <name>    rods, slabs or rings: how the bases of a
     \\                          nucleic acid are drawn (default: rods; rings
     \\                          fills the sugar and the rings of each base)
+    \\      --nucleic-scale <0.2-5>
+    \\                          Multiply the thickness of the nucleic acid of a
+    \\                          cartoon, backbone tubes and bases alike: 1.6
+    \\                          keeps DNA bold in a small picture (default: 1)
     \\      --color <name>      auto, chain, entity, ss, rainbow, plddt,
     \\                          element, bfactor, hydrophobicity, residue
     \\                          or model
@@ -188,6 +192,17 @@ pub const usage =
     \\                          rainbow for one, element for sticks and
     \\                          balls, bfactor for putty, model with
     \\                          --with)
+    \\      --ramp <hex,...>    Colours of your own for the scale of --color
+    \\                          bfactor and rainbow, two or more, from its low
+    \\                          end to its high one, evenly spaced, such as
+    \\                          '#ffe98a,#ff8a12,#d8280c'
+    \\      --ramp-range <low>,<high>
+    \\                          What the ends of that scale stand for, with or
+    \\                          without --ramp: values of the B-factor column
+    \\                          for bfactor (default: the entry's mean, two
+    \\                          standard deviations either side), residue
+    \\                          numbers for rainbow (default: the ends of each
+    \\                          chain). What lies beyond has the end's colour
     \\      --palette <name>    default, pastel, vivid, earth or colorblind
     \\      --chain-color <id>=<hex>
     \\                          Give a chain a colour of its own, such as
@@ -215,6 +230,15 @@ pub const usage =
     \\                          numbers them), the list over again past its
     \\                          end; --chain-color and --ring-colors are
     \\                          over it
+    \\      --strand-colors [<n>:]<hex,...>
+    \\                          Colour the copies of a helical assembly by its
+    \\                          strands, seen as a helix of n strands (an
+    \\                          n-start helix; without n, as many as there are
+    \\                          colours), such as '5:#d3142a,#ffffff'. The first
+    \\                          colour is for the strand of copy 1, the list
+    \\                          over again past its end. Without an assembly it
+    \\                          is the chains of one entity that are ordered.
+    \\                          --chain-color and --ring-colors are over it
     \\      --chain-style <id>=<name>
     \\                          Draw a chain in a style of its own, or not at
     \\                          all with 'hidden', such as 'A=surface' or
@@ -263,12 +287,18 @@ pub const usage =
     \\      --over <selection>  With --see-through: draw these residues over
     \\                          the surface too, as sticks in their own
     \\                          colours, such as ':CRO'
-    \\      --over-color <hex>  With --over: those sticks in this one colour
+    \\      --over-style <style>
+    \\                          With --over: the style of those residues, such
+    \\                          as cartoon; with --over polymer and
+    \\                          --see-through 1 the fold lies on an opaque
+    \\                          surface (default: sticks)
+    \\      --over-color <hex>  With --over: those residues in this one colour
     \\                          (--paint is over it)
     \\      --over-scale <0.2-5>
     \\                          With --over: multiply the radius of those
-    \\                          sticks; --ligand-scale does not apply to
-    \\                          them (default: 1)
+    \\                          sticks, or of a backbone's tubes; --ligand-scale
+    \\                          and --backbone-scale do not apply to them
+    \\                          (default: 1)
     \\      --within <style>    With --see-through: also draw the chains of
     \\                          the surface in this style under it, such as
     \\                          cartoon
@@ -637,6 +667,18 @@ pub const usage =
     \\                          Also by chain, as --chain-color names them,
     \\                          such as 'A=30,B=120' ('*' every chain not
     \\                          named)
+    \\      --pixel-columns <4-2000>
+    \\                          Of the pixel look: so many squares across the
+    \\                          picture (default: 110 along its shorter side, or
+    \\                          a little more)
+    \\      --pixel-aspect <0.25-4>
+    \\                          Of the pixel look: how many times as wide as
+    \\                          high a square is, such as 1.3 for a knitted
+    \\                          stitch (default: 1)
+    \\      --pixel-colors <hex,...>
+    \\                          Of the pixel look: only these colours, up to 64,
+    \\                          each square in the nearest; the background keeps
+    \\                          its own (default: 28 of the picture's)
     \\      --levels <2-40>     Levels of depth of the contour look (default:
     \\                          16), or sheets of the papercut look (default:
     \\                          7)
@@ -1377,6 +1419,41 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     absent.warn(io, name, "--solid", "no polymer chain");
     for (draw.ligand_colors) |one| absent.check(one.id, zdepict.namesNoLigand(loaded, one.id));
     absent.warn(io, name, "--ligand-color", "no ligand");
+    warnRamp(io, name, loaded, draw);
+    warnStrands(io, name, loaded, draw);
+}
+
+/// Says that the strands of a helix were to be coloured where there is no
+/// helix, or not one of so many strands.
+fn warnStrands(io: std.Io, name: []const u8, loaded: *const zdepict.Loaded, draw: zdepict.style.Options) void {
+    if (draw.strand_colors.len == 0) return;
+    const lattice = switch (loaded.subject) {
+        .entry => |*model| model.lattice,
+        .compound => null,
+    } orelse return fail(io, "{s}: warning: --strand-colors colours nothing: neither the copies of an assembly (--assembly) nor the chains of one entity lie on a helix", .{name});
+    const fold = lattice.helix.fold;
+    if (draw.strandCount() % fold != 0)
+        fail(io, "{s}: warning: --strand-colors colours nothing: this helix has {d} subunits at each height, so its strands are {d}, {d} and so on, not {d}", .{ name, fold, fold, 2 * fold, draw.strandCount() });
+}
+
+/// Says that a colour scale was asked for where nothing is coloured by one.
+fn warnRamp(io: std.Io, name: []const u8, loaded: *const zdepict.Loaded, draw: zdepict.style.Options) void {
+    if (draw.ramp.len == 0 and draw.ramp_range == null) return;
+    switch (loaded.subject) {
+        .entry => |*model| {
+            const own = zdepict.solid.resolveStyle(model, draw.style);
+            if (zdepict.style.Scheme.init(draw, model, own).ramped()) return;
+            // The putty of a chain or of some residues is coloured so too.
+            for (draw.chain_styles) |one| if (one.style) |chosen| {
+                if (zdepict.style.Scheme.init(draw, model, chosen).ramped()) return;
+            };
+            for (draw.style_where) |one| if (one.style) |chosen| {
+                if (zdepict.style.Scheme.init(draw, model, chosen).ramped()) return;
+            };
+        },
+        .compound => {},
+    }
+    fail(io, "{s}: warning: {s} colours nothing: it is for --color bfactor and rainbow", .{ name, if (draw.ramp.len > 0) "--ramp" else "--ramp-range" });
 }
 
 /// Says where residues of a polymer are drawn as ligands because the file
@@ -1593,9 +1670,23 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
         const middle = @as(f32, @floatFromInt(b[0] + b[2])) / 2;
         fail(io, "{s}: they stand on the point {d:.1},{d} (the middle of their bottom edge, from the top left corner)", .{ name, middle, b[3] });
     }
+    if (summary.helix) |helix| {
+        var beside: [48]u8 = undefined;
+        fail(io, "{s}: its {d} {s} lie on a {s}-handed helix{s}, {d:.2} Angstrom and {d:.2} degrees from one to the next", .{
+            name,
+            helix.units,
+            if (summary.helix_of_copies) "copies" else "chains of one entity",
+            if (helix.twist < 0) "left" else "right",
+            if (helix.fold > 1) std.fmt.bufPrint(&beside, ", {d} at each height", .{helix.fold}) catch "" else "",
+            helix.rise,
+            @abs(helix.twist),
+        });
+    }
     if (summary.b_by) |by| switch (by) {
         .plddt => fail(io, "{s}: pLDDT coloured in bands at 50, 70 and 90; the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_seen[0], summary.b_seen[1] }),
-        else => fail(io, "{s}: B-factors coloured from {d:.2} (blue) to {d:.2} (red); the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_scale[0], summary.b_scale[1], summary.b_seen[0], summary.b_seen[1] }),
+        else => if (summary.b_ends) |colors| fail(io, "{s}: B-factors coloured from {d:.2} (#{x:0>6}) to {d:.2} (#{x:0>6}); the residues' values run from {d:.2} to {d:.2}", .{
+            name, summary.b_scale[0], zdepict.style.pack(colors[0]), summary.b_scale[1], zdepict.style.pack(colors[1]), summary.b_seen[0], summary.b_seen[1],
+        }) else fail(io, "{s}: B-factors coloured from {d:.2} (blue) to {d:.2} (red); the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_scale[0], summary.b_scale[1], summary.b_seen[0], summary.b_seen[1] }),
     };
 }
 
@@ -2472,6 +2563,14 @@ test "a number out of range is refused with the range, as the help gives it" {
     for ([_][3][]const u8{
         .{ "--outline", "8.1", "invalid value for --outline: 8.1; it takes a number from 0 to 8" },
         .{ "--dots", "9", "invalid value for --dots: 9; it takes a number from 0.2 to 5" },
+        .{ "--ramp", "#fff", "invalid value for --ramp: #fff; it takes 2 to 32 colours, such as '#ffe98a,#d8280c'" },
+        .{ "--ramp", "#fff,red", "invalid value for --ramp: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
+        .{ "--strand-colors", "0:#fff", "invalid value for --strand-colors: 0:#fff; it takes colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'" },
+        .{ "--strand-colors", "5:#fff,red", "invalid value for --strand-colors: 5:#fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
+        .{ "--pixel-columns", "3", "invalid value for --pixel-columns: 3; it takes a whole number from 4 to 2000" },
+        .{ "--pixel-colors", "#fff,red", "invalid value for --pixel-colors: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
+        .{ "--over-style", "surface", "invalid value for --over-style: surface" },
+        .{ "--ramp-range", "9,3", "invalid value for --ramp-range: 9,3; it takes a low and a higher number, such as 10,60" },
         .{ "--see-through", "2", "invalid value for --see-through: 2; it takes a number from 0 to 1" },
     }) |case| {
         var args: Args = .{ .help = usage };
