@@ -39,7 +39,8 @@ pub const usage =
     \\gzip or Zstandard. The format is told from the content.
     \\In place of a file, smiles:CCO is a molecule written as SMILES, given a
     \\3D shape, and smiles2d:CCO the same drawn flat. A name may follow the
-    \\SMILES after a space: 'smiles:CCO ethanol'.
+    \\SMILES after a space: 'smiles:CCO ethanol'. dna:GATTACA is a straight,
+    \\ideal B-DNA duplex of that sequence, a structure as from a file.
     \\
     \\zdepict view opens the input in the viewer, in the browser: turn it,
     \\choose how it is drawn, and save pictures or the command that makes
@@ -791,7 +792,11 @@ fn fail(io: std.Io, comptime format: []const u8, args: anytype) void {
 /// The input's file name without its directory and without the extensions
 /// that say what it is: `dir/4hhb.cif.gz` gives `4hhb`.
 fn stem(path: []const u8) []const u8 {
-    if (molecule.written(path)) |one| return if (one.name.len > 0) one.name else one.smiles;
+    if (molecule.written(path)) |one| {
+        if (one.name.len > 0) return one.name;
+        // A sequence can be thousands of letters long.
+        return if (one.layout == .dna) one.smiles[0..@min(one.smiles.len, 40)] else one.smiles;
+    }
     var name = std.fs.path.basename(path);
     for ([_][]const u8{ ".gz", ".zst" }) |extension| {
         if (std.ascii.endsWithIgnoreCase(name, extension)) name = name[0 .. name.len - extension.len];
@@ -1913,7 +1918,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
     for (inputs) |path| {
         if (molecule.written(path) == null) continue;
         const why = if (args.trajectory != null) "--trajectory" else if (args.models) "--models" else if (args.options.component != null or args.all_components) "--component" else continue;
-        fail(io, "{s} goes with a file, not with a molecule written as SMILES", .{why});
+        fail(io, "{s} goes with a file, not with a molecule written in place of one", .{why});
         return Exit.usage_error;
     }
     if (args.options.superpose and args.with_count == 0) {
@@ -1936,7 +1941,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
             return Exit.usage_error;
         }
         for ([_][]const []const u8{ inputs, args.with[0..args.with_count] }) |paths| for (paths) |path| {
-            if (molecule.written(path) == null and !movie.isForeign(path)) continue;
+            if (if (molecule.written(path)) |one| one.isStructure() else !movie.isForeign(path)) continue;
             fail(io, "{s} cannot be drawn together with others: --with takes structures in PDBx/mmCIF, BinaryCIF or PDB", .{path});
             return Exit.usage_error;
         };
@@ -2302,7 +2307,7 @@ fn readable(io: std.Io, gpa: std.mem.Allocator, name: []const u8, source: []cons
 fn nameMolecule(initial: *html.Initial, buffer: *[80]u8, path: []const u8) void {
     const one = molecule.written(path) orelse return;
     var name: [64]u8 = undefined;
-    initial.name = std.fmt.bufPrint(buffer, "{s}.mol", .{molecule.fileName(&name, one)}) catch unreachable;
+    initial.name = std.fmt.bufPrint(buffer, "{s}{s}", .{ molecule.fileName(&name, one), one.extension() }) catch unreachable;
     initial.id = path;
 }
 

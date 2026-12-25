@@ -37,7 +37,8 @@ MOL2 or XYZ for a small molecule; any of them may be compressed with
 gzip or Zstandard. The format is told from the content.
 In place of a file, smiles:CCO is a molecule written as SMILES, given a
 3D shape, and smiles2d:CCO the same drawn flat. A name may follow the
-SMILES after a space: 'smiles:CCO ethanol'.
+SMILES after a space: 'smiles:CCO ethanol'. dna:GATTACA is a straight,
+ideal B-DNA duplex of that sequence, a structure as from a file.
 
 zdepict view opens the input in the viewer, in the browser: turn it,
 choose how it is drawn, and save pictures or the command that makes
@@ -771,6 +772,15 @@ zdepict -o aspirin.png 'smiles:CC(=O)Oc1ccccc1C(=O)O aspirin'
 zdepict -o aspirin-flat.png 'smiles2d:CC(=O)Oc1ccccc1C(=O)O aspirin'
 ```
 
+And DNA, as its sequence from 5' to 3':
+
+```sh
+zdepict -o dna.png dna:GATTACAGATTACAGATTACA
+```
+
+It is a model, an ideal B-DNA duplex that is straight and repeats exactly
+every ten pairs, not a determined structure.
+
 <details><summary>More on input formats</summary>
 
 - In mmCIF a residue is of a polymer where it has a `label_seq_id`, and
@@ -807,8 +817,20 @@ zdepict -o aspirin-flat.png 'smiles2d:CC(=O)Oc1ccccc1C(=O)O aspirin'
   some seconds; a drug takes a tenth of one. For some molecules, most of them
   metal complexes, none is found, and that is an error: `smiles2d:` draws
   them. Of 991 components of the PDB's dictionary 980 were given a shape.
-- `-t`, `--models` and `--component` go with a file, not with SMILES. A movie
-  of it turning is made as of any input.
+- `-t`, `--models` and `--component` go with a file, not with SMILES or
+  `dna:`. A movie of it turning is made as of any input.
+- `dna:` takes 2 to 10,000 letters, `A`, `C`, `G` and `T`, and a name after
+  a space. Chain `A` is the strand given and `B` its complement, numbered on
+  from it, as in 1BNA. Each pair is turned by 36 degrees and raised by 3.4 A
+  from the one before it; the axis is z, with the middle at 0. The bases are
+  those of the standard reference frame (Olson et al., 2001), and the
+  backbone, C2'-endo, is a mean of crystal structures of B-DNA fitted to
+  usual bond lengths and angles. Every nucleotide has its phosphate, so all
+  are alike. A real duplex bends and varies with its sequence, and proteins,
+  A-DNA and RNA are not made.
+- `dna:` is a structure as from a file: every style and colour applies, and it
+  goes with `--with` and `--move`. A shell repeats a sequence for you:
+  `dna:$(printf 'GATTACA%.0s' {1..10})`.
 - A molfile with 2D coordinates is seen the way it was drawn, never from
   behind.
 - XYZ has no bonds: atoms closer than 1.9 A are bonded, 1.3 A when either

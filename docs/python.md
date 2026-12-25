@@ -66,7 +66,8 @@ without a structure it is an empty viewer to drop files on.
 ## What a structure may be
 
 - A path, as a string or a `pathlib.Path`, to any file the command line
-  reads, compressed or not; or a molecule written as `smiles:CCO`.
+  reads, compressed or not; or a molecule written as `smiles:CCO`, or
+  B-DNA as `dna:GATTACA`.
 - The text of a PDBx/mmCIF, PDB or SDF file: a string with a line break in
   it.
 - The bytes of a file, as read or downloaded: BinaryCIF and gzip too.

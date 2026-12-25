@@ -380,7 +380,8 @@ Open's ID field, the field on the empty page, and the typed command
 - a chemical component: `ATP`, `HEM`, `A1BJI` or `ccd:ATP`;
 - a UniProt accession, for its AlphaFold model: `P69905` or `afdb:P69905`;
 - a molecule written as SMILES: `smiles:CCO`, or `smiles2d:CCO` to draw it
-  flat, with a name after a space if you like (`smiles:CCO ethanol`).
+  flat, with a name after a space if you like (`smiles:CCO ethanol`);
+- ideal B-DNA of a sequence: `dna:GATTACA`, which Add takes as well.
 
 A molecule is made in the page and nothing is sent anywhere, as
 [`zdepict` makes it](cli.md#input). Everything else the browser fetches

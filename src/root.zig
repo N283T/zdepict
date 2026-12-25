@@ -12,6 +12,7 @@ const std = @import("std");
 pub const bcif = @import("bcif.zig");
 pub const bonds = @import("bonds.zig");
 pub const fit = @import("fit.zig");
+pub const dna = @import("dna.zig");
 pub const Relief = @import("relief.zig").Relief;
 pub const gif = @import("gif.zig");
 pub const cif = @import("cif.zig");
