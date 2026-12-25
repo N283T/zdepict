@@ -38,6 +38,9 @@ pub const Parts = struct {
     of: []u16,
     /// That of what is drawn next.
     now: u16 = 0,
+    /// Where not empty, the part each pixel is of in a drawing of the same
+    /// size: a pixel then takes what is of that part alone. Not owned.
+    under: []const u16 = &.{},
 
     pub const Name = struct {
         /// Unique, and fit to be an id in an SVG: `chain-A`.
@@ -49,6 +52,11 @@ pub const Parts = struct {
     fn deinit(self: *Parts, gpa: Allocator) void {
         self.names.deinit();
         gpa.free(self.of);
+    }
+
+    /// Whether pixel `i` does not take what is drawn next (`under`).
+    fn hides(self: *const Parts, i: usize) bool {
+        return self.under.len > 0 and self.under[i] != self.now;
     }
 
     fn ofChain(self: *const Parts, ordinal: usize) u16 {
@@ -259,6 +267,7 @@ pub const Target = struct {
                 const z = center[2] + dz * inv_scale;
                 const i = row + x;
                 if (z <= self.depth[i]) continue;
+                if (self.parts) |*parts| if (parts.hides(i)) continue;
                 self.depth[i] = z;
                 self.normal[i] = .{ dx * inv_r, -dy * inv_r, dz * inv_r };
                 self.albedo[i] = rgb;
@@ -332,6 +341,7 @@ pub const Target = struct {
                 const z = w0 * p[0][2] + w1 * p[1][2] + w2 * p[2][2];
                 const i = row + x;
                 if (z <= self.depth[i]) continue;
+                if (self.parts) |*parts| if (parts.hides(i)) continue;
                 var normal = vec.normalizeOr(.{
                     w0 * n[0][0] + w1 * n[1][0] + w2 * n[2][0],
                     w0 * n[0][1] + w1 * n[1][1] + w2 * n[2][1],
@@ -474,5 +484,28 @@ test "two drawings laid one over the other keep what is nearer in each pixel" {
     for ([_]*const Target{ &near, &copy }) |one| {
         try std.testing.expectEqual(@as(u32, 1), one.id[20 * 40 + 20]);
         try std.testing.expectEqual(@as(u32, 2), one.id[20 * 40 + 32]);
+    }
+}
+
+test "a drawing under another takes what is of its part, however near the rest is" {
+    const gpa = std.testing.allocator;
+    var skin: [64]u16 = @splat(1);
+    @memset(skin[32..], 2);
+    var target = try Target.init(gpa, 8, 8);
+    defer target.deinit(gpa);
+    target.fit(.{ -1, -1 }, .{ 1, 1 }, 0);
+    try target.keepParts(gpa);
+    const parts = &target.parts.?;
+    parts.under = &skin;
+    // The second part is the nearer one everywhere, by a ball and by a
+    // triangle, and is seen in its own half alone.
+    parts.now = 1;
+    target.sphere(.{ 0, 0, 0 }, 4, .{ 1, 1, 1 }, 1);
+    parts.now = 2;
+    target.sphere(.{ 0, 0, 5 }, 4, .{ 2, 2, 2 }, 2);
+    target.triangle(.{ .{ -9, -9, 20 }, .{ 9, -9, 20 }, .{ 0, 20, 20 } }, @splat(.{ 0, 0, 1 }), .{ 3, 3, 3 }, 3);
+    for (target.id, parts.of, skin) |id, of, own| {
+        try std.testing.expectEqual(own, of);
+        try std.testing.expectEqual(@as(u32, if (own == 1) 1 else 3), id);
     }
 }

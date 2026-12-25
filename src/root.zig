@@ -2673,15 +2673,15 @@ fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, asked: Options) std.m
     if (options.lamps.len > 0 and loaded.subject == .entry)
         lamps = try .of(gpa, &loaded.subject.entry, view, options.lamps, options.lamp_reach, options.draw.chain_ids, grid.wide / grid.high);
     errdefer if (lamps) |*placed| placed.deinit(gpa);
-    var fold: ?raster.Target = if (look.folds()) try foldOf(gpa, loaded, options, view, chosen, look, ss * grid.finer(), size) else null;
+    var fold: ?raster.Target = if (look.folds()) try foldOf(gpa, loaded, options, view, chosen, look, ss * grid.finer(), &target) else null;
     errdefer if (fold) |*one| one.deinit(gpa);
     return .{ .fold = fold, .target = try grid.sample(gpa, &target, ss), .chosen = chosen, .look = look, .grid = grid, .lamps = lamps, .place = .{ .view = view, .aspect = grid.wide / grid.high } };
 }
 
 /// The cartoon of the chains of `loaded` that `options` draws as a surface,
 /// alone and where the surface is, its loops in `style.coil_color`; `null`
-/// where there is none.
-fn foldOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style, look: style.Look, ss: u32, size: [2]usize) std.mem.Allocator.Error!?raster.Target {
+/// where there is none. `skin` is the drawing of the surface.
+fn foldOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style, look: style.Look, ss: u32, skin: *const raster.Target) std.mem.Allocator.Error!?raster.Target {
     const model = switch (loaded.subject) {
         .entry => |*model| model,
         .compound => return null,
@@ -2718,10 +2718,14 @@ fn foldOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options, view:
     only.draw.paints = &.{};
     only.draw.one_color = null;
     only.draw.spotlight = .{};
-    var target = try raster.Target.init(gpa, size[0], size[1]);
+    var target = try raster.Target.init(gpa, skin.width, skin.height);
     errdefer target.deinit(gpa);
     try target.keepParts(gpa);
+    // In velvet the fold of a body is not hidden by that of another, which
+    // lies under its skin too.
+    if (look == .velvet) target.parts.?.under = skin.parts.?.of;
     _ = try drawSolid(gpa, loaded, &target, only, view, look, ss);
+    target.parts.?.under = &.{};
     return target;
 }
 
