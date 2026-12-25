@@ -205,6 +205,9 @@ pub const Options = struct {
     /// Fit the picture to everything in the entry, whatever is hidden, so
     /// that pictures of parts of it lie over one another.
     keep_frame: bool = false,
+    /// Fit the picture closely to the atoms drawn as balls, sticks or
+    /// spheres. Set by `sized`, whose picture ends there.
+    snug: bool = false,
     /// Draw the chains whose style is `surface` this opaque, 0 to 1, over
     /// the rest of the picture; `null` draws them as they are.
     see_through: ?f32 = null,
@@ -1654,7 +1657,7 @@ fn resolveLook(requested: style.Look, chosen: style.Style, is_compound: bool) st
 pub fn extent(loaded: *const Loaded, options: Options) solid.Box {
     const view = turned(loaded.view, turnOf(options));
     return switch (loaded.subject) {
-        .entry => |*model| solid.extent(framedModel(loaded, options), view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options)),
+        .entry => |*model| solid.extent(framedModel(loaded, options), view, framedStyle(options, solid.resolveStyle(model, options.draw.style)), framed(options), options.snug or snugOf(options)),
         .compound => |*c| solid.compoundExtent(c, view, compoundStyle(options.draw.style), framed(options).ligand_scale, if (options.trim) 0 else solid.least_compound),
     };
 }
@@ -1776,6 +1779,7 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
     // zoom is in that scale already.
     out.scale = trimmed.scale;
     out.zoom = 1;
+    out.snug = snugOf(options);
     const look = trimmed.look;
     if (options.scale_lines) {
         out.outline = outlineFor(options, look);
@@ -1786,6 +1790,14 @@ pub fn sized(loaded: *const Loaded, options: Options) Options {
     }
     out.trim = false;
     return out;
+}
+
+/// Whether `trim` cuts closely to the atoms: where the frame is that of what
+/// is drawn, and in the middle of the picture. Elsewhere the room around it
+/// is what keeps the picture from being cut.
+fn snugOf(options: Options) bool {
+    if (!options.trim or options.keep_frame or options.camera != null or options.center != null or options.center_on.len > 0) return false;
+    return options.pan[0] == 0 and options.pan[1] == 0;
 }
 
 /// The size, in pixels, of what `trim` makes of `options`, before the
@@ -1807,6 +1819,7 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
     const placed = place(loaded, options, view, chosen, look, 1);
     // Cut to what is drawn, however small: the least a component is fitted to
     // is for its scale, which is found.
+    options.snug = snugOf(given);
     const box = boxOf(loaded, options, view, chosen, 0);
     const room = roomOf(options, look, 1);
     // The room's share of the width is of the new width: solve for it.
@@ -1845,7 +1858,7 @@ pub fn fittedScale(loaded: *const Loaded, given: Options) f32 {
 /// chemical component.
 fn boxOf(loaded: *const Loaded, options: Options, view: orient.View, chosen: style.Style, least: f32) solid.Box {
     var box: solid.Box = switch (loaded.subject) {
-        .entry => solid.extent(framedModel(loaded, options), view, framedStyle(options, chosen), framed(options)),
+        .entry => solid.extent(framedModel(loaded, options), view, framedStyle(options, chosen), framed(options), options.snug),
         .compound => |*c| solid.compoundExtent(c, view, chosen, framed(options).ligand_scale, least),
     };
     if (options.steady) box = .{ .min = .{ -loaded.radius, -loaded.radius }, .max = .{ loaded.radius, loaded.radius } };
@@ -3506,6 +3519,39 @@ test "a trimmed picture is no larger than what is drawn, at the same scale" {
         }
     }
     try std.testing.expect(left < 70 and image.width - right < 70);
+}
+
+test "a trimmed picture of atoms alone ends where they do" {
+    const gpa = std.testing.allocator;
+    // A ligand of a nitrile, whose triple bond lies along one edge, beside
+    // an ion, whose ball is the larger.
+    const text = "data_T\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n" ++
+        "_atom_site.label_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n_atom_site.group_PDB\n" ++
+        "C C1 LIG A . 0.0 0.0 0.0 HETATM\nC C2 LIG A . 1.46 0.0 0.0 HETATM\nN N1 LIG A . 2.6 0.0 0.0 HETATM\n" ++
+        "ZN ZN ZN B . 6.0 5.0 0.5 HETATM\nC CA GLY C 1 40.0 0.0 0.0 ATOM\nC CA GLY C 2 43.8 0.0 0.0 ATOM\n";
+    var loaded = try load(gpa, text, .{});
+    defer loaded.deinit();
+    for ([_]style.Options{
+        .{ .look = .flat },
+        .{ .look = .flat, .ligands = .sticks },
+        .{ .look = .flat, .ligands = .spheres },
+        .{ .look = .flat, .style = .atoms },
+        .{ .look = .flat, .ligand_scale = 0.4 },
+        .{ .look = .flat, .ligand_scale = 2.5 },
+    }) |draw| {
+        var options: Options = .{ .width = 900, .height = 900, .trim = true, .trim_margin = 6, .shadow = false, .outline = 0, .draw = draw };
+        options.draw.hide = &.{.{ .selection = "/C" }};
+        var image = try rasterize(gpa, &loaded, sized(&loaded, options));
+        defer image.deinit(gpa);
+        const body = image.body.?;
+        // No nearer to an edge than the margin, and no farther than it by
+        // more than the slack of the sticks beside a centre.
+        const slack: f32 = if (draw.ligands == .sticks or draw.ligand_scale < 1) 0.3 else 0.05;
+        const most: u32 = 7 + @as(u32, @intFromFloat(@ceil(slack * image.scale)));
+        for ([_]u32{ body[0], body[1], image.width - body[2], image.height - body[3] }) |left| {
+            try std.testing.expect(left >= 5 and left <= most);
+        }
+    }
 }
 
 test "a trimmed picture too small for its scale says what size would hold it" {

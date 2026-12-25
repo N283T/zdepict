@@ -50,6 +50,10 @@ const ball_stick_radius: f32 = 0.15;
 const ball_radius: f32 = 0.42;
 /// Radius of a single bond's stick among the ligands.
 const ligand_stick_radius: f32 = 0.22;
+/// The sticks of a double or triple bond, and how far apart the two of a
+/// double one lie.
+const thin_stick_radius: f32 = 0.12;
+const bond_gap: f32 = 0.46;
 pub const tube_sides = 12;
 
 /// How finely a tube is made, for its size in the picture: as few faces as
@@ -512,8 +516,10 @@ test "ligands alone are balls and sticks in the style auto, a polymer without a 
     try std.testing.expectEqual(style.Style.atoms, resolveStyle(&traceless, .auto));
 }
 
-/// View-space extent of what `draw` will draw for `chosen`.
-pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.Style, options: style.Options) Box {
+/// View-space extent of what `draw` will draw for `chosen`, with some room
+/// around it. With `snug` what is drawn as balls, sticks or spheres ends it
+/// as it is drawn; a ribbon, a tube and a surface keep their room.
+pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.Style, options: style.Options, snug: bool) Box {
     // Residues in styles of their own are found as a picture finds them;
     // without the memory for that, every residue counts by its atoms.
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
@@ -578,6 +584,15 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
                 style_of = .atoms;
             } else style_of = chainStyleOf(s, options, chosen, &cursor, atom) orelse continue;
             if (!atom.hetero and !style_of.atomic()) continue;
+            if (snug and (atom.hetero or style_of != .surface)) {
+                const spheres = chosen == .atoms or (own != null and own.?.present.contains(.atoms));
+                grow(&min, &max, view.apply(atom.pos), if (atom.hetero) heteroReach(s, index, options, spheres) else switch (style_of) {
+                    .atoms => style.vdwRadius(atom.element),
+                    .sticks => stick_radius * options.stick_scale,
+                    else => ball_radius * options.stick_scale,
+                });
+                continue;
+            }
             const pad: f32 = if (style_of == .surface) surface_pad else 1.9;
             // Large ligands reach farther: a lone ion as far as twice its
             // radius, and a sphere of `atoms` nearly as far.
@@ -596,6 +611,18 @@ pub fn extent(s: *const structure.Structure, view: orient.View, chosen: style.St
     }
     if (min[0] > max[0]) return .{ .min = .{ -1, -1 }, .max = .{ 1, 1 } };
     return .{ .min = min, .max = max };
+}
+
+/// How far from its centre anything of a hetero atom is drawn: its ball, or
+/// the sticks of a triple bond, which lie beside its centre. `spheres` says
+/// that the picture has atoms of the `atoms` style, of which it may be one.
+fn heteroReach(s: *const structure.Structure, index: usize, options: style.Options, spheres: bool) f32 {
+    const atom = s.atoms[index];
+    const by = options.heteroScale(atom);
+    if (options.ligands == .spheres or (spheres and options.ligands != .sticks)) return by * style.vdwRadius(atom.element);
+    if (bonds.isLone(s.atoms, index)) return by * loneRadius(atom);
+    const ball: f32 = if (options.ligands == .sticks) ligand_stick_radius else 0.45;
+    return @max(by * ball, 0.7 * bond_gap + options.ligand_scale * thin_stick_radius);
 }
 
 /// The style of the chain polymer atom `atom` is in, one without a trace
@@ -882,8 +909,8 @@ pub fn draw(
                     null;
                 // Side chains drawn with the ligands keep their sticks.
                 const scale = if (a.hetero and c.hetero) options.ligand_scale else 1;
-                const radius = scale * @as(f32, if (bond.kind == .metal) 0.1 else if (bond.order == 1) ligand_stick_radius else 0.12);
-                for (bonds.offsets(pa, pc, bond.order, neighbour, 0.46).slice()) |offset| {
+                const radius = scale * @as(f32, if (bond.kind == .metal) 0.1 else if (bond.order == 1) ligand_stick_radius else thin_stick_radius);
+                for (bonds.offsets(pa, pc, bond.order, neighbour, bond_gap).slice()) |offset| {
                     const from = vec.add(pa, offset);
                     const to = vec.add(pc, offset);
                     const mid = vec.lerp(from, to, 0.5);
