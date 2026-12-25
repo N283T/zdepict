@@ -16,6 +16,7 @@
 const std = @import("std");
 const vec = @import("vec.zig");
 const orient = @import("orient.zig");
+const paint = @import("paint.zig");
 const select = @import("select.zig");
 const structure = @import("structure.zig");
 const style = @import("style.zig");
@@ -862,7 +863,7 @@ pub const SideColors = struct {
             color.* = scheme.ligand(atom);
             if (!std.mem.eql(u8, &atom.element, "C ")) continue;
             const chain = cursor.chainOf(s, atom) orelse continue;
-            color.* = if (cursor.residueOf(s, atom)) |r| scheme.residueAt(atom, s.chains[chain], chain, r) else scheme.painted.atom(atom) orelse scheme.chain(s.chains[chain], chain);
+            color.* = if (cursor.residueOf(s, atom)) |r| scheme.residueAt(atom, s.chains[chain], chain, r) else scheme.inLight(atom, scheme.painted.atom(atom) orelse scheme.chain(s.chains[chain], chain));
         }
         return .{ .shown = shown, .colors = colors };
     }
@@ -888,8 +889,46 @@ pub fn sticksOf(scratch: Allocator, s: *const structure.Structure, options: styl
     return select.lenient(scratch, s, options.sticks, options.chain_ids);
 }
 
-/// Resolves the colours the options give to selections.
+/// What the spotlight leaves of the colour of each residue. A selection of
+/// nothing lights everything.
+fn litBy(scratch: Allocator, s: *const structure.Structure, options: style.Options) Allocator.Error!style.Lit {
+    const given = options.spotlight;
+    if (given.selection.len == 0 or given.dim <= 0) return .{};
+    const chosen = try select.lenient(scratch, s, given.selection, options.chain_ids);
+    if (std.mem.indexOfScalar(bool, chosen, true) == null) return .{};
+    const reach = std.math.clamp(given.reach, 0, style.Spotlight.max_reach);
+    const away = try select.distances(scratch, s.atoms, chosen, reach);
+    var top: u32 = 0;
+    for (s.atoms) |atom| top = @max(top, atom.group);
+    const groups = try scratch.alloc(f32, @as(usize, top) + 1);
+    @memset(groups, 0);
+    for (s.atoms, chosen, away) |atom, lit, d| groups[atom.group] = @max(groups[atom.group], if (lit) 1 else style.Lit.kept(@max(d, 1e-3), reach));
+    const chains = try scratch.alloc([]f32, s.chains.len);
+    for (chains, s.chains) |*of_chain, chain| {
+        of_chain.* = try scratch.alloc(f32, chain.residues.len);
+        @memset(of_chain.*, 0);
+    }
+    var cursor: ResidueCursor = .{};
+    for (s.atoms) |atom| {
+        const chain = cursor.chainOf(s, atom) orelse continue;
+        if (cursor.residueOf(s, atom)) |r| chains[chain][r] = groups[atom.group];
+    }
+    return .{
+        .groups = groups,
+        .chains = chains,
+        .dim = given.dim,
+        .ground = given.ground orelse paint.defaultBackground(options.look) orelse .{ 255, 255, 255 },
+    };
+}
+
+/// Resolves the colours the options give to selections, and the spotlight.
 pub fn painted(scratch: Allocator, s: *const structure.Structure, options: style.Options) Allocator.Error!style.Painted {
+    var out = try paintedOnly(scratch, s, options);
+    out.lit = try litBy(scratch, s, options);
+    return out;
+}
+
+fn paintedOnly(scratch: Allocator, s: *const structure.Structure, options: style.Options) Allocator.Error!style.Painted {
     if (options.paints.len == 0) return .{};
     var top: u32 = 0;
     for (s.atoms) |atom| top = @max(top, atom.group);
@@ -906,17 +945,17 @@ pub fn painted(scratch: Allocator, s: *const structure.Structure, options: style
     // The atoms a paint names by name or element take it whatever their
     // element; a later paint of whole residues gives them back theirs.
     var exact: std.AutoHashMapUnmanaged(u64, style.Rgb) = .empty;
-    for (options.paints) |paint| {
-        const mask = try select.lenientAtoms(scratch, s, paint.selection, options.chain_ids);
-        const by_atom = select.namesAtoms(scratch, paint.selection);
+    for (options.paints) |one| {
+        const mask = try select.lenientAtoms(scratch, s, one.selection, options.chain_ids);
+        const by_atom = select.namesAtoms(scratch, one.selection);
         var cursor: ResidueCursor = .{};
         for (s.atoms, mask, own) |atom, chosen, *rgb| {
             if (!chosen) continue;
-            rgb.* = paint.rgb;
-            if (by_atom) try exact.put(scratch, style.Painted.atomKey(atom), paint.rgb) else _ = exact.remove(style.Painted.atomKey(atom));
-            groups[atom.group] = paint.rgb;
+            rgb.* = one.rgb;
+            if (by_atom) try exact.put(scratch, style.Painted.atomKey(atom), one.rgb) else _ = exact.remove(style.Painted.atomKey(atom));
+            groups[atom.group] = one.rgb;
             const chain = cursor.chainOf(s, atom) orelse continue;
-            if (cursor.residueOf(s, atom)) |r| chains[chain][r] = paint.rgb;
+            if (cursor.residueOf(s, atom)) |r| chains[chain][r] = one.rgb;
         }
     }
     // A residue whose atoms are not all painted alike is painted atom by
@@ -1003,7 +1042,7 @@ fn drawPass(
                 else if (residue_index) |r|
                     scheme.residueAt(atom, s.chains[chain_index.?], chain_index.?, r)
                 else
-                    scheme.chain(s.chains[chain_index.?], chain_index.?);
+                    scheme.inLight(atom, scheme.chain(s.chains[chain_index.?], chain_index.?));
             }
             // Coarser than for pixels, and coarser the larger the structure:
             // every face is written into the file.

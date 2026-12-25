@@ -652,7 +652,7 @@ pub fn draw(
                     else
                         // A residue that could not be traced is painted
                         // by its atoms.
-                        scheme.painted.atom(atom) orelse scheme.chain(s.chains[chain_index.?], chain_index.?);
+                        scheme.inLight(atom, scheme.painted.atom(atom) orelse scheme.chain(s.chains[chain_index.?], chain_index.?));
                 }
                 // A large picture of a large structure gets a finer grid
                 // than the usual budget allows, where there is memory for

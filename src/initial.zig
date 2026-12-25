@@ -30,6 +30,11 @@ pub const Initial = struct {
     /// A; 0 for no pocket.
     pocket: f32 = 0,
     sticks: []const u8 = "",
+    /// What keeps its colours while the rest fades, or empty; how far the
+    /// light reaches past it, in Angstroms, and how far the rest fades.
+    spotlight: []const u8 = "",
+    spotlight_reach: f32 = 8,
+    spotlight_dim: f32 = 1,
     /// The look's own when `null`.
     outline: ?f32 = null,
     fog: f32 = 0.30,

@@ -913,7 +913,7 @@ void main() {
       if (class_ > 0u && class_ <= 8u) {
         float period = 0.034 * uSize.x * (class_ == 1u ? 1.35 : class_ == 3u || class_ == 8u ? 1.15 : class_ == 4u ? 0.9 : 1.0);
         if (figured(class_, (xf + 0.30 * uScale * depth) / period, (yf + 0.45 * uScale * depth) / period))
-          base = uHatchInk.w > 0.5 ? uHatchInk.rgb : dot(base, vec3(0.30, 0.59, 0.11)) < 0.745 ? base + (vec3(0.992, 0.973, 0.933) - base) * 0.80 : base * 0.52;
+          base = uHatchInk.w > 0.5 ? uHatchInk.rgb : dot(base, vec3(0.30, 0.59, 0.11)) < 0.745 ? base + (vec3(0.992, 0.973, 0.933) - base) * 0.80 : base * (0.80 - 0.28 * clamp((max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b))) * 5.3125, 0.0, 1.0));
       }
     } else if (uLook == BLUEPRINT) {
       float step_ = 0.05 + 0.07 * smooth_(0.24, 0.30, lambert) + 0.06 * smooth_(0.66, 0.72, lambert);

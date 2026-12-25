@@ -675,6 +675,11 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div class="row all"><input id="allChains" type="color" value="#4c8ec9" aria-label="Colour for all chains"><span>All chains</span><button data-clear="chains" title="Every chain back to the palette and one style" aria-label="Reset all chains"><svg class="icon"><use href="#i-undo"/></svg></button></div>
     <div id="chainRows"></div>
   </div></details>
+  <details open data-part="spotlight"><summary><svg class="icon"><use href="#i-spheres"/></svg>Spotlight</summary><div class="body">
+    <label class="field" title="Keep the colours of a selection and let the rest fade, the less the nearer it is, such as :HEM or /A; empty for every colour (--spotlight)"><span>Light on</span><input id="spotlight" type="text" spellcheck="false" placeholder="off"></label>
+    <label class="field slide" title="How far the light reaches past the selection, in Angstroms; 0 stops it at its edge (--spotlight-reach)"><span>Reach</span><input id="spotlightReach" type="range" min="0" max="20" step="0.5" value="8"><output></output></label>
+    <label class="field slide" title="How far the rest fades (--spotlight-dim)"><span>Dim</span><input id="spotlightDim" type="range" min="0" max="1" step="0.05" value="1"><output></output></label>
+  </div></details>
   <details data-part="copies"><summary><svg class="icon"><use href="#i-copies"/></svg>Rings and copies</summary><div class="body">
     <label class="field" title="Colour the chains, of every copy, in turn round the axis the picture looks along (Along axis), clockwise from the top, such as #d04a4a,#c8c8c8; a chain's own colour is over it"><span>Ring colours</span><input id="ringColors" type="text" spellcheck="false" placeholder="#d04a4a,#c8c8c8"></label>
     <label class="field" title="Colour the chains of an assembly by their copy, the first colour for copy 1, such as #d04a4a,#4a7cd0; a chain's own colour and the ring's are over it"><span>Copy colours</span><input id="copyColors" type="text" spellcheck="false" placeholder="#d04a4a,#4a7cd0"></label>
@@ -892,7 +897,7 @@ function setSlots(m) {
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
     m.ligandColors || [], m.hide || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [],
-    m.styleWhere || [], m.hatchAngles || [], m.centerOn || "", m.labels || []]);
+    m.styleWhere || [], m.hatchAngles || [], m.centerOn || "", m.labels || [], m.spotlight || ""]);
   if (tints === tinted) return;
   tinted = tints;
   wasm.zs_chain_colors_clear();
@@ -922,6 +927,7 @@ function setSlots(m) {
   // A style by its number.
   each(m.styleWhere, wasm.zs_style_where);
   each([[m.sticks || "", 0]], wasm.zs_sticks);
+  each([[m.spotlight || "", 0]], wasm.zs_spotlight);
   if (m.hide) each([[m.hide, 0]], wasm.zs_hide);
   each([[m.over || "", 0]], wasm.zs_over);
   each([[m.solid || "", 0]], wasm.zs_solid);
@@ -1505,11 +1511,12 @@ async function hideOrShow(rest, verb, shown) {
 // The levels asked for, 0 for the look's own.
 function levelsAsked() { const given = document.getElementById("levels").value; return given === "" ? 0 : Math.min(40, Math.max(2, Math.round(Number(given)) || 2)); }
 function idList(id) { return document.getElementById(id).value.split(/[\s,]+/).filter(Boolean).join(","); }
+function spotlight() { return document.getElementById("spotlight").value.trim(); }
 function ligandScale() { return Number(document.getElementById("ligandScale").value); }
 function readouts() {
   idleSliders();
   arrange();
-  for (const id of ["ligandScale", "glassShade", "overScale", "glassRim", "backboneScale", "dots", "surfaceSmooth"]) {
+  for (const id of ["ligandScale", "glassShade", "overScale", "glassRim", "backboneScale", "dots", "surfaceSmooth", "spotlightReach", "spotlightDim"]) {
     const range = document.getElementById(id);
     range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(2).replace(/0$/, "");
   }
@@ -1561,7 +1568,7 @@ function describe(quality) {
   const m = {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
-    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, ringColors: ringColors(), copyColors: copyColors(),
+    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, spotlight: spotlight(), ringColors: ringColors(), copyColors: copyColors(),
     ligandColors: [...ligandColors], hide: hideText(),
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
@@ -1579,6 +1586,8 @@ function describe(quality) {
       glass_shade: Number(document.getElementById("glassShade").value),
       over_scale: Number(document.getElementById("overScale").value),
       glass_rim: Number(document.getElementById("glassRim").value),
+      spotlight_reach: Number(document.getElementById("spotlightReach").value),
+      spotlight_dim: Number(document.getElementById("spotlightDim").value),
       dots: Number(document.getElementById("dots").value),
       backbone_scale: Number(document.getElementById("backboneScale").value),
       surface_smooth: Number(document.getElementById("surfaceSmooth").value),
@@ -1728,6 +1737,7 @@ function wantedNow() {
   for (const id of ["hatchPaperOn", "hatchPaper"]) wanted[id] = look === "hatch" || look === "engraving";
   for (const id of ["hatchColorOn", "hatchColor"]) wanted[id] = look === "hatch" || look === "engraving" || look === "wagara";
   wanted.levels = look === "contour" || look === "papercut";
+  for (const id of ["spotlightReach", "spotlightDim"]) wanted[id] = !!spotlight();
   // What cutout cuts away has no colour, and papercut no line.
   for (const id of ["outlineColorOn", "outlineColor"]) wanted[id] = look !== "cutout" && look !== "papercut";
   return wanted;
@@ -2402,6 +2412,11 @@ function commandLine() {
   for (const [id, colour] of tints) add("--chain-color", id + "=#" + hex6(colour));
   for (const [id, name] of shows) add("--chain-style", id + "=" + name);
   if (sticks) add("--sticks", sticks);
+  if (spotlight()) {
+    add("--spotlight", spotlight());
+    if (m.floats.spotlight_reach !== 8) add("--spotlight-reach", short(m.floats.spotlight_reach));
+    if (m.floats.spotlight_dim !== 1) add("--spotlight-dim", short(m.floats.spotlight_dim));
+  }
   for (const [selection, colour] of paints) add("--paint", selection + "=#" + hex6(colour));
   for (const [selection, name] of styleWheres) add("--style-where", selection + "=" + name);
   for (const one of labels) add("--label", labelValue(one));
@@ -2563,6 +2578,8 @@ stylewhere <selection> <style> residues in a style: stylewhere b>=70 surface
 hide <selection>             leave residues out: hide /A:1-20, hide :SO4,PEG
 show <selection> · show      back again: hide all, show /A | :HEM · all back
 paint off · sticks off · stylewhere off · clear
+spotlight <selection> · spotlight off: its colours kept, the rest faded
+spotlightreach <0 to 20> · spotlightdim <0 to 1>
 chaincolor <chain> <colour>  chaincolor A orange · chaincolor A off · chaincolor off
 chainstyle <chain> <style>   chainstyle B surface, or hidden · chainstyle B off
 assembly <id> · assembly off · chain_ids label/auth
@@ -3000,7 +3017,7 @@ function needs(id) {
     waterScale: "Waters switched on", watersWithin: "Waters switched on", watersWhere: "Waters switched on", watersBuried: "Waters switched on",
     dots: "the comic look", dotsColorOn: "the comic look", dotsColor: "the comic look", dotsPure: "the comic look",
     hatchAngle: "the hatch look", hatchColorOn: "the hatch, engraving or wagara look", hatchColor: "the hatch, engraving or wagara look", hatchPaperOn: "the hatch or engraving look", hatchPaper: "the hatch or engraving look", hatchInvert: "the hatch look",
-    levels: "the contour or papercut look",
+    levels: "the contour or papercut look", spotlightReach: "a selection in Light on", spotlightDim: "a selection in Light on",
     fill: "the chalk, neon or cyber look", uprightEnd: "Upright, or an Upright axis", componentCoords: "a chemical component open by itself",
     ss: "a structure with chains", altloc: "a structure with chains", assembly: "a structure with chains",
   }[id] || "";
@@ -3172,6 +3189,7 @@ function lacks(place) {
 const TYPED = [
   ["paint", "<selection> <colour>", "Colours residues: paint /A:10-20 orange", "highlight color mark residues"],
   ["sticks", "<selection>", "Draws side chains: sticks within 4 of ligand", "sidechains show residues atoms"],
+  ["spotlight", "<selection>", "Keeps the colours of a selection and fades the rest: spotlight :HEM", "focus emphasis emphasize highlight dim fade grey gray"],
   ["stylewhere", "<selection> <style>", "Residues in a style of their own: stylewhere b>=70 surface", "part region representation"],
   ["residues", "<selection>", "Names the residues of a selection: residues within 4 of :HEM", "contacts neighbours neighbors near binding site pocket list"],
   ["list", "", "What the file holds: chains, ligands, assemblies", "contents"],
@@ -3307,8 +3325,9 @@ async function run(line) {
     sticks = "";
     styleWheres = [];
     document.getElementById("hideSel").value = "";
+    document.getElementById("spotlight").value = "";
     refresh();
-    return say("Cleared the painted colours, the side chains, the residues' styles and what was hidden.");
+    return say("Cleared the painted colours, the side chains, the residues' styles, the spotlight and what was hidden.");
   }
   if (verb === "stylewhere") {
     if (rest.toLowerCase() === "off" || rest === "") {
@@ -3383,6 +3402,8 @@ async function run(line) {
     tubesize: ["backboneScale", 0.2, 5, "tube size", false],
     backbonescale: ["backboneScale", 0.2, 5, "tube size", false],
     dots: ["dots", 0.2, 5, "dots", false],
+    spotlightreach: ["spotlightReach", 0, 20, "spotlight reach", false],
+    spotlightdim: ["spotlightDim", 0, 1, "spotlight dim", false],
     hatchangle: ["hatchAngle", -90, 90, "hatch angle", false],
     smoothness: ["surfaceSmooth", 0.5, 6, "smoothness", false],
     surfacesmooth: ["surfaceSmooth", 0.5, 6, "smoothness", false],
@@ -3481,8 +3502,8 @@ async function run(line) {
     return say(`${name}: ${wanted}`);
   }
   // Selections: the waters kept (read with the file) and the centre.
-  if (control === "waterswhere" || control === "centeron" || control === "centreon") {
-    const id = control === "waterswhere" ? "watersWhere" : "centerOn";
+  if (control === "waterswhere" || control === "centeron" || control === "centreon" || control === "spotlight") {
+    const id = control === "waterswhere" ? "watersWhere" : control === "spotlight" ? "spotlight" : "centerOn";
     if (rest === "") return say(`${verb} takes a selection, or off.`, true);
     const off = rest.toLowerCase() === "off";
     if (!off && hasModel && names && (await countSelected(rest)) < 0) return say(`Not a selection: ${rest}
@@ -3493,7 +3514,9 @@ help shows how one is written.`, true);
       load();
       return say(off ? "Every water, as Waters and Waters within keep them." : `waters where: ${rest}`);
     }
+    readouts();
     refresh();
+    if (id === "spotlight") return say(off ? "Every colour as it is." : `spotlight: ${rest}`);
     return say(off ? "The usual middle." : `centre on: ${rest}`);
   }
   if (control === "uprightaxis") {
@@ -4677,6 +4700,8 @@ function meshBase() {
     JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), hideText(), JSON.stringify([...ligandColors]),
     document.getElementById("backboneScale").value, document.getElementById("surfaceSmooth").value,
     waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles), mirrored(), centerOn(),
+    // What fades, fades to the background.
+    ...(spotlight() ? [spotlight(), document.getElementById("spotlightReach").value, document.getElementById("spotlightDim").value, backHex()] : []),
     // What the layers of glass are made of; how see-through it is and how
     // it is shaded are the painting's.
     ...(hasThrough() ? ["glass", document.getElementById("within").value, document.getElementById("over").checked,
@@ -5256,6 +5281,9 @@ function wire() {
     document.getElementById("dotsPure").checked = !!startWith.dots_pure;
     document.getElementById("mirror").checked = !!startWith.mirror;
     document.getElementById("centerOn").value = startWith.center_on || "";
+    document.getElementById("spotlight").value = startWith.spotlight || "";
+    document.getElementById("spotlightReach").value = startWith.spotlight_reach != null ? startWith.spotlight_reach : 8;
+    document.getElementById("spotlightDim").value = startWith.spotlight_dim != null ? startWith.spotlight_dim : 1;
     document.getElementById("hatchInvert").checked = !!startWith.hatch_invert;
     document.getElementById("hatchAngle").value = startWith.hatch_angle != null ? startWith.hatch_angle : 45;
     document.getElementById("levels").value = startWith.levels > 0 ? String(startWith.levels) : "";
@@ -5373,6 +5401,7 @@ function wire() {
     sticks = "";
     styleWheres = [];
     document.getElementById("hideSel").value = "";
+    document.getElementById("spotlight").value = "";
     tints.clear();
     shows.clear();
     showChains();
@@ -5405,6 +5434,8 @@ function wire() {
     load();
   });
   document.getElementById("centerOn").addEventListener("change", refresh);
+  document.getElementById("spotlight").addEventListener("change", () => { readouts(); refresh(); });
+  for (const id of ["spotlightReach", "spotlightDim"]) document.getElementById(id).addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("altloc").addEventListener("change", load);
   document.getElementById("waterScale").addEventListener("change", refresh);
   document.getElementById("ringColors").addEventListener("change", refresh);

@@ -222,6 +222,8 @@ pub const Painted = struct {
     /// (`select.namesAtoms`), and its colour: those take it whatever
     /// their element, not on their carbon alone.
     exact: std.AutoHashMapUnmanaged(u64, Rgb) = .empty,
+    /// What `Options.spotlight` leaves of each colour, painted or not.
+    lit: Lit = .{},
 
     pub fn group(self: Painted, index: u32) ?Rgb {
         return if (index < self.groups.len) self.groups[index] else null;
@@ -254,6 +256,72 @@ pub const Painted = struct {
         if (chain_index >= self.chains.len) return null;
         const of_chain = self.chains[chain_index];
         return if (index < of_chain.len) of_chain[index] else null;
+    }
+};
+
+/// A part of the picture kept in its colours while the rest fades to pale
+/// grey, the less the nearer it is to that part, as round a pool of light.
+pub const Spotlight = struct {
+    /// What is lit; empty for no spotlight. Residues are lit whole.
+    selection: []const u8 = "",
+    /// How far the light reaches past them, in angstroms; 0 for no further.
+    reach: f32 = 8,
+    /// How far the rest fades, 0 to 1.
+    dim: f32 = 1,
+    /// The colour the rest fades towards; `null` for the picture's paper.
+    ground: ?Rgb = null,
+
+    pub const max_reach = 20;
+};
+
+/// A `Spotlight` resolved against one structure.
+pub const Lit = struct {
+    /// How much of its colour each residue keeps, 0 to 1: by `Atom.group`,
+    /// and by polymer chain, then by residue of it. Empty where all do.
+    groups: []const f32 = &.{},
+    chains: []const []const f32 = &.{},
+    dim: f32 = 1,
+    ground: Rgb = .{ 255, 255, 255 },
+
+    /// How much a residue `away` angstroms from what is lit keeps. What
+    /// touches it keeps a good part, yet is told from it.
+    pub fn kept(away: f32, reach: f32) f32 {
+        const touching = 3.5;
+        if (away <= 0) return 1;
+        if (away >= reach) return 0;
+        const t = std.math.clamp((away - touching) / @max(reach - touching, 1e-3), 0, 1);
+        return 0.6 * (1 - t * t * (3 - 2 * t));
+    }
+
+    fn group(self: Lit, index: u32) f32 {
+        return if (index < self.groups.len) self.groups[index] else 1;
+    }
+
+    fn residue(self: Lit, chain_index: usize, index: usize) f32 {
+        if (chain_index >= self.chains.len or index >= self.chains[chain_index].len) return 1;
+        return self.chains[chain_index][index];
+    }
+
+    /// `rgb` of what keeps `share` of its colour. Out of the light it is a
+    /// grey near the ground's, in which dark and light are still told
+    /// apart, with a trace of its hue.
+    fn faded(self: Lit, rgb: Rgb, share: f32) Rgb {
+        const lost = (1 - share) * std.math.clamp(self.dim, 0, 1);
+        if (lost <= 0) return rgb;
+        const tone = luma(rgb);
+        var out: Rgb = undefined;
+        for (&out, rgb, self.ground) |*k, own, under| {
+            const given: f32 = @floatFromInt(own);
+            const paper: f32 = @floatFromInt(under);
+            const grey = 118 + 0.35 * (tone - 128) + 0.18 * (given - tone);
+            const pale = grey + (paper - grey) * 0.60;
+            k.* = @intFromFloat(std.math.clamp(@round(given + (pale - given) * lost), 0, 255));
+        }
+        return out;
+    }
+
+    fn luma(rgb: Rgb) f32 {
+        return 0.30 * @as(f32, @floatFromInt(rgb[0])) + 0.59 * @as(f32, @floatFromInt(rgb[1])) + 0.11 * @as(f32, @floatFromInt(rgb[2]));
     }
 };
 
@@ -445,6 +513,8 @@ pub const Options = struct {
     /// Colours given to selections, over every colouring; a later one is
     /// over an earlier one.
     paints: []const Paint = &.{},
+    /// Keeps the colours of one part and lets the rest fade.
+    spotlight: Spotlight = .{},
     /// Which id `chain_colors`, `chain_styles` and selections name chains
     /// by.
     chain_ids: structure.ChainIds = .label,
@@ -978,6 +1048,17 @@ pub const Scheme = struct {
     /// the group that is marked (and for the polymer residue that is,
     /// where a link shows its side chain).
     pub fn ligand(self: Scheme, a: structure.Atom) Rgb {
+        return self.inLight(a, self.ligandOwn(a));
+    }
+
+    /// `rgb`, the colour of atom `a` or of what is drawn for it, as
+    /// `Options.spotlight` leaves it.
+    pub fn inLight(self: Scheme, a: structure.Atom, rgb: Rgb) Rgb {
+        if (self.painted.lit.groups.len == 0 or self.marks(a)) return rgb;
+        return self.painted.lit.faded(rgb, self.painted.lit.group(a.group));
+    }
+
+    fn ligandOwn(self: Scheme, a: structure.Atom) Rgb {
         if (self.one_color) |one| return if (self.marks(a)) highlight else self.painted.atom(a) orelse one;
         if (self.ligandColor(a)) |own| return if (self.marks(a)) mix(own, highlight, 0.7) else own;
         // A water is its oxygen alone, so paint colours the whole of it.
@@ -1063,7 +1144,7 @@ pub const Scheme = struct {
 
     /// Whether residues of one chain differ in colour.
     pub fn perResidue(self: Scheme) bool {
-        return self.by.perResidue() or self.painted.chains.len > 0;
+        return self.by.perResidue() or self.painted.chains.len > 0 or self.painted.lit.chains.len > 0;
     }
 
     /// The colour chosen for this chain by itself, if one was (for its copy
@@ -1104,6 +1185,12 @@ pub const Scheme = struct {
     /// Colour of residue `index` of chain `c`, the `chain_index`-th chain.
     pub fn residue(self: Scheme, c: structure.Chain, chain_index: usize, index: usize) Rgb {
         if (self.marksResidue(c, c.residues[index].seq)) return highlight;
+        const own = self.residueOwn(c, chain_index, index);
+        if (self.painted.lit.chains.len == 0) return own;
+        return self.painted.lit.faded(own, self.painted.lit.residue(chain_index, index));
+    }
+
+    fn residueOwn(self: Scheme, c: structure.Chain, chain_index: usize, index: usize) Rgb {
         if (self.painted.residue(chain_index, index)) |rgb| return rgb;
         return self.unpainted(c, chain_index, index);
     }
@@ -1113,8 +1200,12 @@ pub const Scheme = struct {
     /// (`Painted.split`), the atom's paint or else the residue's colour
     /// without paint.
     pub fn residueAt(self: Scheme, a: structure.Atom, c: structure.Chain, chain_index: usize, index: usize) Rgb {
-        if (!self.painted.isSplit(a.group)) return self.residue(c, chain_index, index);
         if (self.marksResidue(c, c.residues[index].seq)) return highlight;
+        return self.inLight(a, self.residueAtOwn(a, c, chain_index, index));
+    }
+
+    fn residueAtOwn(self: Scheme, a: structure.Atom, c: structure.Chain, chain_index: usize, index: usize) Rgb {
+        if (!self.painted.isSplit(a.group)) return self.residueOwn(c, chain_index, index);
         return self.painted.atom(a) orelse self.unpainted(c, chain_index, index);
     }
 
@@ -1146,10 +1237,14 @@ pub const Scheme = struct {
     /// that colour and every other atom the colour of its element.
     pub fn atom(self: Scheme, a: structure.Atom, s: *const structure.Structure, chain_index: ?usize, residue_index: ?usize) Rgb {
         if (self.marks(a)) return highlight;
+        return self.inLight(a, self.atomOwn(a, s, chain_index, residue_index));
+    }
+
+    fn atomOwn(self: Scheme, a: structure.Atom, s: *const structure.Structure, chain_index: ?usize, residue_index: ?usize) Rgb {
         if (self.one_color) |one| return self.painted.atom(a) orelse one;
         const by_element = self.by_atom or self.by == .element;
         if (a.hetero or chain_index == null) {
-            if (by_element) return self.ligand(a);
+            if (by_element) return self.ligandOwn(a);
             if (self.ligandColor(a)) |own| return own;
             // A water is the colour of oxygen, and an element given a
             // colour of its own has it, as they have in every style; paint
@@ -1165,7 +1260,7 @@ pub const Scheme = struct {
         if (by_element and !carbon) return self.elementOf(a);
         const c = s.chains[chain_index.?];
         const base = self.painted.atom(a) orelse
-            if (residue_index) |r| self.residueAt(a, c, chain_index.?, r) else self.chain(c, chain_index.?);
+            if (residue_index) |r| self.residueAtOwn(a, c, chain_index.?, r) else self.chain(c, chain_index.?);
         if (by_element) return base;
         if (carbon) return mix(base, .{ 255, 255, 255 }, 0.22);
         return mix(base, .{ 0, 0, 0 }, 0.06);

@@ -236,23 +236,24 @@ pub const Args = struct {
 };
 
 pub const valued = [_][]const u8{
-    "-o",              "--output",        "--format",          "--width",          "--height",           "--background",     "--style",
-    "--color",         "--palette",       "--ligands",         "--links",          "--smooth",           "--look",           "--outline",
-    "--fog",           "--supersample",   "--assembly",        "--colors",         "--rotate",           "--zoom",           "--component",
-    "--pan",           "--out-dir",       "--inputs",          "-j",               "--jobs",             "-t",               "--trajectory",
-    "--fps",           "--first",         "--last",            "--stride",         "--frames",           "--smooth-frames",  "--occlusion",
-    "--spin-fine",     "--chain-color",   "--ligand-carbon",   "--helix",          "--nucleic",          "--chain-style",    "--chain-ids",
-    "--pocket",        "--sticks",        "--paint",           "--ink-tint",       "--detail",           "--contrast",       "--gloss",
-    "--glow",          "--saturation",    "--scale",           "--element-color",  "--see-through",      "--within",         "--fill",
-    "--glass",         "--hide",          "--solid",           "--along",          "--upright-axis",     "--ligand-color",   "--ligand-scale",
-    "--over",          "--trim-margin",   "--where",           "--where-centroid", "--where-copies",     "--where-b",        "--glass-shade",
-    "--glass-rim",     "--glass-ink",     "--glass-rim-color", "--over-color",     "--over-scale",       "--backbone-scale", "--surface-smooth",
-    "--dots",          "--hatch-lines",   "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",
-    "--altloc",        "--water-scale",   "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",
-    "--outline-color", "--center-on",     "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",
-    "--with",          "--label",         "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",
-    "--camera",        "--ascii-columns", "--terminal",        "--size",           "--dpi",              "--panel",          "--gap",
-    "--letters",       "--letter-size",   "--letter-place",    "--letter-style",   "--show",             "--svg",            "--levels",
+    "-o",              "--output",          "--format",          "--width",          "--height",           "--background",     "--style",
+    "--color",         "--palette",         "--ligands",         "--links",          "--smooth",           "--look",           "--outline",
+    "--fog",           "--supersample",     "--assembly",        "--colors",         "--rotate",           "--zoom",           "--component",
+    "--pan",           "--out-dir",         "--inputs",          "-j",               "--jobs",             "-t",               "--trajectory",
+    "--fps",           "--first",           "--last",            "--stride",         "--frames",           "--smooth-frames",  "--occlusion",
+    "--spin-fine",     "--chain-color",     "--ligand-carbon",   "--helix",          "--nucleic",          "--chain-style",    "--chain-ids",
+    "--pocket",        "--sticks",          "--paint",           "--ink-tint",       "--detail",           "--contrast",       "--gloss",
+    "--glow",          "--saturation",      "--scale",           "--element-color",  "--see-through",      "--within",         "--fill",
+    "--glass",         "--hide",            "--solid",           "--along",          "--upright-axis",     "--ligand-color",   "--ligand-scale",
+    "--over",          "--trim-margin",     "--where",           "--where-centroid", "--where-copies",     "--where-b",        "--glass-shade",
+    "--glass-rim",     "--glass-ink",       "--glass-rim-color", "--over-color",     "--over-scale",       "--backbone-scale", "--surface-smooth",
+    "--dots",          "--hatch-lines",     "--waters-within",   "--hatch-angle",    "--hatch-color",      "--dots-color",     "--dots-angle",
+    "--altloc",        "--water-scale",     "--ring-colors",     "--upright-end",    "--copy-colors",      "--hatch-paper",    "--style-where",
+    "--outline-color", "--center-on",       "--waters-where",    "--ss",             "--component-coords", "--views",          "--columns",
+    "--with",          "--label",           "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",
+    "--camera",        "--ascii-columns",   "--terminal",        "--size",           "--dpi",              "--panel",          "--gap",
+    "--letters",       "--letter-size",     "--letter-place",    "--letter-style",   "--show",             "--svg",            "--levels",
+    "--spotlight",     "--spotlight-reach", "--spotlight-dim",
 };
 
 /// The options whose value is one colour.
@@ -490,6 +491,17 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
     } else if (eql(u8, name, "--sticks")) {
         if (!isSelection(value)) return false;
         o.draw.sticks = value;
+    } else if (eql(u8, name, "--spotlight")) {
+        if (!isSelection(value)) return false;
+        o.draw.spotlight.selection = value;
+    } else if (eql(u8, name, "--spotlight-reach")) {
+        const reach = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(reach >= 0 and reach <= style.Spotlight.max_reach)) return false;
+        o.draw.spotlight.reach = reach;
+    } else if (eql(u8, name, "--spotlight-dim")) {
+        const dim = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(dim >= 0 and dim <= 1)) return false;
+        o.draw.spotlight.dim = dim;
     } else if (eql(u8, name, "--paint")) {
         const at = std.mem.lastIndexOfScalar(u8, value, '=') orelse return false;
         if (args.paint_count == max_chain_colors or !isSelection(value[0..at])) return false;
@@ -869,6 +881,9 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .chain_ids = @tagName(options.draw.chain_ids),
         .pocket = options.draw.pocket,
         .sticks = options.draw.sticks,
+        .spotlight = options.draw.spotlight.selection,
+        .spotlight_reach = options.draw.spotlight.reach,
+        .spotlight_dim = options.draw.spotlight.dim,
         .outline = options.outline,
         .fog = options.fog,
         .shade = options.occlusion,

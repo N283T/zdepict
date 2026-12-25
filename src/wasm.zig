@@ -148,6 +148,9 @@ const Slot = enum(usize) {
     water_scale,
     /// Degrees; the page writes 45 for the usual angle.
     hatch_angle,
+    /// Of `zs_spotlight`: in Angstroms, and 0 to 1.
+    spotlight_reach,
+    spotlight_dim,
     /// The width of a character of the ascii look, in pixels; 0 for its
     /// own.
     ascii_cell,
@@ -723,6 +726,19 @@ export fn zs_sticks(ptr: [*]const u8, len: usize) u32 {
     return 1;
 }
 
+/// What keeps its colours in the pictures that follow while the rest fades;
+/// empty for no spotlight. A copy.
+var spotlight: []u8 = &.{};
+
+/// Lights this selection; an empty one lights everything. Returns 1 on
+/// success.
+export fn zs_spotlight(ptr: [*]const u8, len: usize) u32 {
+    const text = gpa.dupe(u8, ptr[0..len]) catch return 0;
+    gpa.free(spotlight);
+    spotlight = text;
+    return 1;
+}
+
 /// The selection of the waters kept (`--waters-where`), read when a file
 /// is loaded, and the selection whose centre is put at the middle of the
 /// picture (`--center-on`); empty for none. Copies.
@@ -1091,6 +1107,11 @@ fn options(width: u32, height: u32) zdepict.Options {
             .style_where = style_where.items,
             .pocket = float(.pocket, 0),
             .sticks = sticks,
+            .spotlight = .{
+                .selection = spotlight,
+                .reach = std.math.clamp(float(.spotlight_reach, 0), 0, zdepict.style.Spotlight.max_reach),
+                .dim = std.math.clamp(float(.spotlight_dim, 0), 0, 1),
+            },
             .paints = paints.items,
             .chain_ids = enumOf(zdepict.structure.ChainIds, .chain_ids),
             .ligand_carbon = if (int(.has_ligand_carbon) != 0) rgbOf(int(.ligand_carbon)) else null,

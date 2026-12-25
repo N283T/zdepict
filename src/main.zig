@@ -300,6 +300,17 @@ pub const usage =
     \\                          auth), :30-280 the author's residue numbers.
     \\                          A selection that selects nothing is warned
     \\                          of on standard error.
+    \\      --spotlight <selection>
+    \\                          Keep the colours of these residues and let the
+    \\                          rest fade to pale grey, the less the nearer it
+    \\                          is to them, such as ':HEM' or '/A'. Dark looks
+    \\                          and backgrounds fade it to dark
+    \\      --spotlight-reach <0-20>
+    \\                          How far the light reaches past them, in
+    \\                          Angstroms; 0 stops it at their edge
+    \\                          (default: 8)
+    \\      --spotlight-dim <0-1>
+    \\                          How far the rest fades (default: 1)
     \\      --ligand-carbon <hex>
     \\                          Colour of the ligands' carbon atoms
     \\                          (default: grey)
@@ -1320,6 +1331,7 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     Check.one(io, gpa, name, loaded, ids, "--center-on", options.center_on);
     Check.one(io, gpa, name, loaded, ids, "--waters-where", options.waters_where);
     Check.one(io, gpa, name, loaded, ids, "--sticks", options.draw.sticks);
+    Check.one(io, gpa, name, loaded, ids, "--spotlight", options.draw.spotlight.selection);
     for (options.annotations.labels) |label| Check.one(io, gpa, name, loaded, ids, "--label", label.selection);
     for (wheres) |where_| {
         if (where_[1]) |text| Check.one(io, gpa, name, loaded, ids, where_[0], text);

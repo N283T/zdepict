@@ -291,6 +291,17 @@ Drawing:
                           auth), :30-280 the author's residue numbers.
                           A selection that selects nothing is warned
                           of on standard error.
+      --spotlight <selection>
+                          Keep the colours of these residues and let the
+                          rest fade to pale grey, the less the nearer it
+                          is to them, such as ':HEM' or '/A'. Dark looks
+                          and backgrounds fade it to dark
+      --spotlight-reach <0-20>
+                          How far the light reaches past them, in
+                          Angstroms; 0 stops it at their edge
+                          (default: 8)
+      --spotlight-dim <0-1>
+                          How far the rest fades (default: 1)
       --ligand-carbon <hex>
                           Colour of the ligands' carbon atoms
                           (default: grey)

@@ -43,6 +43,39 @@ const Atom = structure.Atom;
 
 pub const Error = error{BadSelection} || Allocator.Error;
 
+/// How far each atom is from the nearest of those of `from`, in angstroms;
+/// infinite past `reach`.
+pub fn distances(arena: Allocator, atoms: []const Atom, from: []const bool, reach: f32) Allocator.Error![]f32 {
+    const out = try arena.alloc(f32, atoms.len);
+    @memset(out, std.math.inf(f32));
+    const Cell = [3]i32;
+    const size = @max(reach, 1);
+    const cellOf = struct {
+        fn of(p: vec.Vec3, by: f32) Cell {
+            return .{ vec.cell(p[0] / by), vec.cell(p[1] / by), vec.cell(p[2] / by) };
+        }
+    }.of;
+    var cells: std.AutoHashMapUnmanaged(Cell, std.ArrayList(vec.Vec3)) = .empty;
+    for (atoms, from, out) |atom, chosen, *away| {
+        if (!chosen) continue;
+        away.* = 0;
+        const entry = try cells.getOrPut(arena, cellOf(atom.pos, size));
+        if (!entry.found_existing) entry.value_ptr.* = .empty;
+        try entry.value_ptr.append(arena, atom.pos);
+    }
+    if (cells.count() == 0) return out;
+    for (atoms, out) |atom, *away| {
+        if (away.* == 0) continue;
+        const home = cellOf(atom.pos, size);
+        for ([_]i32{ -1, 0, 1 }) |dx| for ([_]i32{ -1, 0, 1 }) |dy| for ([_]i32{ -1, 0, 1 }) |dz| {
+            const list = cells.get(.{ home[0] + dx, home[1] + dy, home[2] + dz }) orelse continue;
+            for (list.items) |other| away.* = @min(away.*, vec.distance(atom.pos, other));
+        };
+        if (away.* > reach) away.* = std.math.inf(f32);
+    }
+    return out;
+}
+
 /// Whether each atom of `s` is selected by `text`. An empty text selects
 /// nothing.
 pub fn evaluate(arena: Allocator, s: *const structure.Structure, text: []const u8, ids: structure.ChainIds) Error![]bool {
@@ -486,39 +519,7 @@ const Parser = struct {
     fn near(self: *Parser, from: []const bool, reach: f32) Allocator.Error![]bool {
         const atoms = self.s.atoms;
         const out = try self.mask(false);
-        const Cell = [3]i32;
-        const cellOf = struct {
-            fn of(p: vec.Vec3, size: f32) Cell {
-                return .{ vec.cell(p[0] / size), vec.cell(p[1] / size), vec.cell(p[2] / size) };
-            }
-        }.of;
-        var cells: std.AutoHashMapUnmanaged(Cell, std.ArrayList(u32)) = .empty;
-        for (atoms, from, 0..) |atom, chosen, i| {
-            if (!chosen) continue;
-            const entry = try cells.getOrPut(self.arena, cellOf(atom.pos, reach));
-            if (!entry.found_existing) entry.value_ptr.* = .empty;
-            try entry.value_ptr.append(self.arena, @intCast(i));
-        }
-        if (cells.count() == 0) return out;
-        for (atoms, out) |atom, *hit| {
-            const home = cellOf(atom.pos, reach);
-            var dx: i32 = -1;
-            search: while (dx <= 1) : (dx += 1) {
-                var dy: i32 = -1;
-                while (dy <= 1) : (dy += 1) {
-                    var dz: i32 = -1;
-                    while (dz <= 1) : (dz += 1) {
-                        const list = cells.get(.{ home[0] + dx, home[1] + dy, home[2] + dz }) orelse continue;
-                        for (list.items) |other| {
-                            if (vec.distance(atom.pos, atoms[other].pos) <= reach) {
-                                hit.* = true;
-                                break :search;
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        for (out, try distances(self.arena, atoms, from, reach)) |*hit, away| hit.* = away <= reach;
         wholeGroups(atoms, out);
         return out;
     }

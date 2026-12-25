@@ -1630,8 +1630,11 @@ fn place(loaded: *const Loaded, options: Options, view: orient.View, chosen: sty
 }
 
 /// `options` with `center` found from `center_on`: the mean of the
-/// positions of the atoms it selects, where it selects any.
-pub fn centered(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Options {
+/// positions of the atoms it selects, where it selects any. What a
+/// spotlight leaves out fades to the background asked for.
+pub fn centered(gpa: std.mem.Allocator, loaded: *const Loaded, given: Options) std.mem.Allocator.Error!Options {
+    var options = given;
+    if (options.draw.spotlight.ground == null) options.draw.spotlight.ground = options.background;
     if (options.center_on.len == 0 or options.center != null) return options;
     const model = switch (loaded.subject) {
         .entry => |*model| model,
