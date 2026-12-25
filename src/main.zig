@@ -535,8 +535,9 @@ pub const usage =
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
     \\                          blueprint, chalk, neon, cyber, sticker,
     \\                          silhouette, cutout, line, contour, papercut,
-    \\                          stained, engraving, pixel or ascii (default:
-    \\                          auto; toon for cartoons, flat otherwise).
+    \\                          stained, engraving, origami, wagara, pixel or
+    \\                          ascii (default: auto; toon for cartoons, flat
+    \\                          otherwise).
     \\                          sticker adds a white border around the whole
     \\                          shape; silhouette is flat shapes; cutout is cut
     \\                          paper, a clear gap where one part passes in
@@ -545,7 +546,10 @@ pub const usage =
     \\                          along each level of depth; papercut is sheets
     \\                          of paper laid by depth; stained is stained
     \\                          glass; engraving is lines that bend over the
-    \\                          form, as on a banknote. ascii is characters: a
+    \\                          form, as on a banknote; origami is folded
+    \\                          paper in flat faces; wagara gives each chain a
+    \\                          pattern of Japanese textiles, told apart
+    \\                          without colour too. ascii is characters: a
     \\                          ramp of them for tone and - _ / | \ for
     \\                          edges, set in Noto Sans Mono in a PNG and as
     \\                          rows of text in an SVG, on dark paper.
@@ -594,13 +598,16 @@ pub const usage =
     \\                          without shading, gloss or depth fade
     \\      --hatch-lines <0.2-5>
     \\                          Multiply the spacing of the lines of the
-    \\                          hatch and engraving looks; 0.5 is twice as
-    \\                          fine (default: 1)
+    \\                          hatch and engraving looks, and the size of
+    \\                          the patterns of wagara; 0.5 is twice as fine
+    \\                          (default: 1)
     \\      --hatch-color <hex> Colour of the lines of the hatch and engraving
     \\                          looks, and of their outline unless
     \\                          --outline-color is given (default: the ink's,
     \\                          tinted as --ink-tint says; for engraving a
-    \\                          dark shade of what they lie on)
+    \\                          dark shade of what they lie on), or of the
+    \\                          figures of wagara (default: pale, or on a
+    \\                          pale chain dark)
     \\      --hatch-paper <hex> The paper the shapes of the hatch and engraving
     \\                          looks are printed on, which their colour tints
     \\                          (default: the background)

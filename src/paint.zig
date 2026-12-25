@@ -20,6 +20,7 @@
 const std = @import("std");
 const raster = @import("raster.zig");
 const style = @import("style.zig");
+const motif = @import("motif.zig");
 const plot = @import("plot.zig");
 
 const Allocator = std.mem.Allocator;
@@ -170,6 +171,8 @@ pub fn tuning(look: style.Look) Tuning {
         .contour => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0 },
         .papercut => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
         .stained => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 2.0 },
+        .origami => .{ .ao_small = 0, .ao_large = 0, .ao_limit = 0, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0 },
+        .wagara => .{ .ao_small = 0.30, .ao_large = 0.45, .ao_limit = 0.35, .ink_from = 0.7, .ink_full = 1.8, .id_ink = 1.0, .ink_strength = 1.0 },
         .engraving => .{ .ao_small = 0.40, .ao_large = 0.60, .ao_limit = 0.55, .ink_from = 0.6, .ink_full = 1.4, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 0.8 },
         .sticker => .{ .ao_small = 0.25, .ao_large = 0.35, .ao_limit = 0.36, .ink_from = 0.7, .ink_full = 1.5, .id_ink = 1.0, .ink_strength = 1.0, .ink_width = 1.3 },
         // Its tones are painted as `soft` is, and its edges are characters.
@@ -614,6 +617,8 @@ pub const Tones = struct {
             .auto, .toon, .pixel => .{ .base = 0.66, .add = .{ 0.20, 0.14 }, .gloss = 0.22 },
             // Cel shading, brighter: print colours.
             .sticker => .{ .base = 0.74, .add = .{ 0.16, 0.10 }, .gloss = 0.30 },
+            // Cloth has little shine and a soft second tone.
+            .wagara => .{ .base = 0.76, .add = .{ 0.15, 0.09 } },
             .sketch => .{ .base = 0.78, .add = .{ 0.14, 0.10 }, .at = .{ .{ 0.20, 0.30 }, .{ 0.62, 0.72 } } },
             // Under the dots, faces turned from the light are a shade
             // darker, as a colourist lays a flat second tone: the form of
@@ -623,7 +628,7 @@ pub const Tones = struct {
             .chalk => .{ .base = 0.16, .add = .{ 0.26, 0.20 }, .at = .{ .{ 0.20, 0.34 }, .{ 0.62, 0.74 } } },
             .neon => .{ .base = 0.10, .add = .{ 0.07, 0.08 } },
             .cyber => .{ .base = 0.11, .add = .{ 0.06, 0.08 } },
-            .soft, .flat, .hatch, .silhouette, .cutout, .ascii, .line, .contour, .papercut, .stained, .engraving => null,
+            .soft, .flat, .hatch, .silhouette, .cutout, .ascii, .line, .contour, .papercut, .stained, .engraving, .origami => null,
         };
     }
 };
@@ -670,7 +675,7 @@ pub fn contactShare(options: Options) f32 {
 /// `papercut` in the colours of their levels.
 pub fn fogShare(options: Options) f32 {
     return switch (options.look) {
-        .silhouette, .cutout, .hatch, .engraving, .line, .contour, .papercut, .stained => 0,
+        .silhouette, .cutout, .hatch, .engraving, .line, .contour, .papercut, .stained, .origami => 0,
         .comic => if (options.dots_pure) 0 else 0.35,
         .sticker => 0.35,
         else => 1,
@@ -705,7 +710,7 @@ pub const Paints = struct {
         // Pure dots of a colour of their own outline in it too: two inks are
         // not two tones.
         const own_ink = options.ink orelse if (look == .comic and options.dots_pure) options.dot_color else null;
-        const tinted = options.ink == null and (look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker or look == .silhouette or look == .hatch);
+        const tinted = options.ink == null and (look == .toon or look == .flat or look == .soft or look == .pixel or look == .sticker or look == .silhouette or look == .hatch or look == .wagara);
         return .{
             .look = look,
             .paper = paper,
@@ -756,8 +761,24 @@ pub const Paints = struct {
             .cyber => out = vivid(saturated(given, strength), 1.35),
             // Light comes through glass.
             .stained => out = vivid(saturated(given, strength), 1.45),
+            // Dyed cloth: light colours are dyed too.
+            .wagara => {
+                out = saturated(given, strength);
+                for (&out) |*k| k.* *= 0.94;
+            },
             else => out = saturated(given, strength),
         }
+        return out;
+    }
+
+    /// The colour of the figure of `wagara` on a body of this colour: the
+    /// cloth left undyed, or on a light one a deeper dye.
+    pub fn figure(self: *const Paints, albedo: Rgb) [3]f32 {
+        if (self.hatch_ink) |given| return given;
+        var out = self.base(albedo);
+        const bright = 0.30 * out[0] + 0.59 * out[1] + 0.11 * out[2];
+        const undyed: [3]f32 = .{ 0xfd, 0xf8, 0xee };
+        for (&out, undyed) |*k, light_| k.* = if (bright < 190) k.* + (light_ - k.*) * 0.80 else k.* * 0.52;
         return out;
     }
 
@@ -1338,6 +1359,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
     var engraving: Engraving = try .of(gpa, target, options);
     defer engraving.deinit(gpa);
     const burin: plot.Burin = .of(target, options);
+    const cloth: motif.Cloth = .of(target, options);
     const dot_ink: ?[3]f32 = if (options.dot_color) |given| floats(given) else null;
     // A shadow would show grey through the gaps of `cutout`.
     const use_shadow = options.shadow and !dark and look != .hatch and look != .engraving and look != .cutout;
@@ -1397,12 +1419,13 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                         var c: [3]f32 = undefined;
                         const tones = Tones.of(look);
                         switch (look) {
-                            .auto, .toon, .pixel, .sticker, .sketch => {
+                            .auto, .toon, .pixel, .sticker, .sketch, .wagara => {
                                 lit = tones.?.lit(lambert);
                                 highlight = tones.?.highlight(highlight_cos);
+                                if (look == .wagara and cloth.inside(i, xf, yf) > 0) base = paints.figure(albedo);
                             },
                             .silhouette, .cutout => {},
-                            .line, .contour, .papercut, .stained => unreachable,
+                            .line, .contour, .papercut, .stained, .origami => unreachable,
                             .flat => lit = flatLit(normal[2]),
                             // The ascii look reads its tones from `soft`.
                             .soft, .ascii => {

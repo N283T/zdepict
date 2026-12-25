@@ -23,10 +23,12 @@ const TUNING = {
   papercut: { ao: [0, 0, 0], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
   stained: { ao: [0, 0, 0], from: 0.7, full: 1.5, idInk: 1, strength: 1, width: 2 },
   engraving: { ao: [0.40, 0.60, 0.55], from: 0.6, full: 1.4, idInk: 1, strength: 1, width: 0.8 },
+  origami: { ao: [0, 0, 0], from: 0.7, full: 1.5, idInk: 1, strength: 0.75, width: 0.8 },
+  wagara: { ao: [0.30, 0.45, 0.35], from: 0.7, full: 1.8, idInk: 1, strength: 1, width: 1 },
   // Reads its light from the soft look, as ascii.zig does.
   ascii: { ao: [0.40, 0.55, 0.55], from: 0, full: 0, idInk: 0, strength: 0, width: 1 },
 };
-const LOOKS = ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "chalk", "neon", "sticker", "silhouette", "cyber", "cutout", "line", "contour", "papercut", "stained", "engraving"];
+const LOOKS = ["toon", "flat", "soft", "sketch", "comic", "hatch", "blueprint", "chalk", "neon", "sticker", "silhouette", "cyber", "cutout", "line", "contour", "papercut", "stained", "engraving", "origami", "wagara"];
 // The lines of `line` would not show on a dark page.
 const PAPER = { line: [255, 255, 255], blueprint: [0x1c, 0x4a, 0x86], chalk: [0x26, 0x34, 0x2d], neon: [0x06, 0x07, 0x0f], cyber: [0x05, 0x0a, 0x16], hatch: [0xf4, 0xef, 0xe3], engraving: [0xf7, 0xf5, 0xec], ascii: [0x12, 0x14, 0x18] };
 const PLAIN_INK = { sketch: [0x3a, 0x36, 0x33], hatch: [0x3a, 0x36, 0x33], comic: [0x12, 0x12, 0x16], blueprint: [0xee, 0xf4, 0xff], stained: [0x17, 0x17, 0x1b] };
@@ -467,7 +469,7 @@ uniform vec4 uRimColor;      // the colour the glass turns to at its rim; w is 1
 out vec4 oColor;
 
 const vec3 light = normalize(vec3(-0.42, 0.56, 0.72));
-const int TOON = 0, FLAT = 1, SOFT = 2, SKETCH = 3, COMIC = 4, HATCH = 5, BLUEPRINT = 6, CHALK = 7, NEON = 8, STICKER = 9, SILHOUETTE = 10, CYBER = 11, CUTOUT = 12, LINE = 13, CONTOUR = 14, PAPERCUT = 15, STAINED = 16, ENGRAVING = 17;
+const int TOON = 0, FLAT = 1, SOFT = 2, SKETCH = 3, COMIC = 4, HATCH = 5, BLUEPRINT = 6, CHALK = 7, NEON = 8, STICKER = 9, SILHOUETTE = 10, CYBER = 11, CUTOUT = 12, LINE = 13, CONTOUR = 14, PAPERCUT = 15, STAINED = 16, ENGRAVING = 17, ORIGAMI = 18, WAGARA = 19;
 // The grid, the corner marks and the rim light of cyber.
 const vec3 cyan = vec3(0.180, 0.902, 1.0);
 
@@ -578,6 +580,80 @@ vec3 paneAt(vec2 at, float side) {
   }
   return vec3(first, abs(dot(0.5 * (first + second) - at, normalize(second - first))));
 }
+// The corner of the paper of origami in a square of the grid.
+vec2 cornerAt(vec2 cell, float side) {
+  uint u = uint(cell.x + 2.0), v = uint(cell.y + 2.0);
+  return (cell + 0.15 + 0.7 * vec2(grain(u, 3u * v + 1u), grain(u + 101u, 3u * v + 2u))) * side;
+}
+float beside(vec2 a, vec2 b, vec2 p) { vec2 d = b - a, e = p - a; return (d.x * e.y - d.y * e.x) / max(length(d), 1e-3); }
+// The middle of the triangle a point is in, and how far it is from a fold.
+vec3 faceAt(vec2 at, float side) {
+  vec2 home = floor(at / side);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 cell = home + vec2(float(i), float(j));
+    vec2 a = cornerAt(cell, side), b = cornerAt(cell + vec2(1.0, 0.0), side), c = cornerAt(cell + 1.0, side), d = cornerAt(cell + vec2(0.0, 1.0), side);
+    vec2 three[4] = vec2[4](a, b, c, d);
+    for (int k = 0; k < 2; k++) {
+      vec2 q = three[k == 0 ? 1 : 2], r = three[k == 0 ? 2 : 3];
+      float x = beside(a, q, at), y = beside(q, r, at), z = beside(r, a, at);
+      if ((x >= 0.0 && y >= 0.0 && z >= 0.0) || (x <= 0.0 && y <= 0.0 && z <= 0.0)) return vec3((a + q + r) / 3.0, min(abs(x), min(abs(y), abs(z))));
+    }
+  }
+  return vec3(at, side);
+}
+// Whether a point of the cloth of wagara is in the figure of its chain, as
+// in motif.zig.
+float tent(float x) { return 0.25 - abs(fract(x) - 0.5); }
+bool figured(uint motif, float x, float y) {
+  const float high = 0.8660254;
+  if (motif == 1u) {
+    float row = floor((y + 0.5) / 0.25);
+    for (int k = 0; k < 5; k++) {
+      float at = row - float(k), across = x - 0.5 * mod(at, 2.0);
+      across -= floor(across + 0.5);
+      float away = length(vec2(across, y - at * 0.25));
+      if (away > 0.5 || y > at * 0.25) continue;
+      return min(abs(away - 0.44), min(abs(away - 0.29), abs(away - 0.14))) < 0.042;
+    }
+    return false;
+  }
+  if (motif == 2u) return (tent(x) > 0.0) == (tent(y) > 0.0);
+  if (motif == 3u) {
+    float b = y / high, u = fract(x - 0.5 * b), v = fract(b);
+    if (u + v > 1.0) { u = 1.0 - u; v = 1.0 - v; }
+    float r = 1.0 - u - v, low = min(u, min(v, r)), top = max(u, max(v, r));
+    return min(high * low, (1.0 - 2.0 * low - top) * 0.5) < 0.030;
+  }
+  if (motif == 4u) {
+    float row = floor(y / 0.5 + 0.5), across = x - 0.5 * mod(row, 2.0);
+    float away = length(vec2(across - floor(across + 0.5), y - 0.5 * row));
+    return away < 0.24 && away > 0.085;
+  }
+  if (motif == 5u) {
+    float u = x / 0.5, column = floor(u), across = abs(u - column - 0.5);
+    return tent(y - 0.7 * across + 0.5 * mod(column, 2.0)) > 0.0 && across > 0.024 && across < 0.476;
+  }
+  if (motif == 6u) {
+    int within = 0;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++)
+      if (length(vec2(x, y) - floor(vec2(x, y) + 0.5) - vec2(float(i), float(j))) < 0.68710678) within++;
+    return within > 1;
+  }
+  if (motif == 7u) {
+    float row = floor(y / 0.5), u = (x - 0.25 * mod(row, 2.0)) / 0.5;
+    return y / 0.5 - row > 2.0 * abs(fract(u) - 0.5);
+  }
+  float first = 9.0, second = 9.0, line = floor(y / high + 0.5);
+  for (int j = -1; j <= 1; j++) {
+    float at = line + float(j), shift = 0.5 * mod(at, 2.0), column = floor(x - shift + 0.5);
+    for (int i = -1; i <= 1; i++) {
+      float away = length(vec2(x - shift - column - float(i), y - at * high));
+      if (away < first) { second = first; first = away; } else second = min(second, away);
+    }
+  }
+  float edge = (second * second - first * first) * 0.5;
+  return edge < 0.036 || (edge > 0.142 && edge < 0.203);
+}
 // Whether a line of engraving covers the point: as Burin.inside in plot.zig.
 bool engraved(vec3 normal, float xf, float yf, float depth, float shade) {
   float gap = max(3.2, 0.0062 * uSize.x / uSamples) * uSamples;
@@ -669,7 +745,7 @@ void main() {
   if (uLook == CUTOUT) { covered = covered && e < 0.5; e = 0.0; }
   // There is nothing between the lines of line.
   if (uLook == LINE) covered = false;
-  bool tinted = uOwnInk < 0.5 && (uLook == TOON || uLook == FLAT || uLook == SOFT || uLook == STICKER || uLook == SILHOUETTE || uLook == HATCH);
+  bool tinted = uOwnInk < 0.5 && (uLook == TOON || uLook == FLAT || uLook == SOFT || uLook == STICKER || uLook == SILHOUETTE || uLook == HATCH || uLook == WAGARA);
   // The outline of hatch is drawn with the pen of its lines, unless an ink
   // is given for every outline.
   vec3 inkHere = e > 0.0 && uOwnInk < 0.5 ? ((uLook == HATCH || uLook == ENGRAVING) && uHatchInk.w > 0.5 ? uHatchInk.rgb : inkColour(texelFetch(uAlbedo, source, 0).rgb, tinted)) : uPlainInk;
@@ -818,6 +894,27 @@ void main() {
       base = vivid(base, 1.45) * clamp(bright, 0.0, 1.0);
       if (uInk.x > 0.0) base += (uPlainInk - base) * clamp(0.5 * uInk.x + 0.5 - pane.z, 0.0, 1.0);
       fog = 0.0;
+    } else if (uLook == ORIGAMI) {
+      float side = 0.034 * uSize.x;
+      vec3 face = faceAt(vec2(xf, yf), side);
+      int reduced = int(max(log2(side) - 1.5, 0.0));
+      ivec2 middle = clamp(ivec2(face.x, uSize.y - 1.0 - face.y), ivec2(0), size - 1) >> reduced;
+      ivec2 last = textureSize(uNormal, reduced) - 1;
+      float some = texelFetch(uAlbedo, min(middle, last), reduced).a;
+      float light_ = some > 0.3 ? max(dot(texelFetch(uNormal, min(middle, last), reduced).xyz / some, light), 0.0) : max(lambert, 0.0);
+      float bright = 1.0 - (1.0 - (0.50 + 0.62 * light_)) * uContrast;
+      base *= clamp(bright, 0.0, 1.0);
+      base += (1.0 - base) * clamp(1.4 * (bright - 1.0), 0.0, 0.5);
+      if (uInk.x > 0.0) base += (1.0 - base) * 0.4 * clamp(0.25 * uInk.x + 0.5 - face.z, 0.0, 1.0);
+    } else if (uLook == WAGARA) {
+      base *= 0.94;
+      lit = 0.76 + 0.15 * smooth_(0.24, 0.30, lambert) + 0.09 * smooth_(0.66, 0.72, lambert);
+      uint class_ = tagAt(p) & 127u;
+      if (class_ > 0u && class_ <= 8u) {
+        float period = 0.034 * uSize.x * (class_ == 1u ? 1.35 : class_ == 3u || class_ == 8u ? 1.15 : class_ == 4u ? 0.9 : 1.0);
+        if (figured(class_, (xf + 0.30 * uScale * depth) / period, (yf + 0.45 * uScale * depth) / period))
+          base = uHatchInk.w > 0.5 ? uHatchInk.rgb : dot(base, vec3(0.30, 0.59, 0.11)) < 0.745 ? base + (vec3(0.992, 0.973, 0.933) - base) * 0.80 : base * 0.52;
+      }
     } else if (uLook == BLUEPRINT) {
       float step_ = 0.05 + 0.07 * smooth_(0.24, 0.30, lambert) + 0.06 * smooth_(0.66, 0.72, lambert);
       base = paper + (1.0 - paper) * step_;
@@ -838,7 +935,7 @@ void main() {
     } else {
       lit = 0.10 + 0.07 * smooth_(0.24, 0.30, lambert) + 0.08 * smooth_(0.66, 0.72, lambert);
     }
-    bool plotted = uLook == CONTOUR || uLook == PAPERCUT || uLook == STAINED;
+    bool plotted = uLook == CONTOUR || uLook == PAPERCUT || uLook == STAINED || uLook == ORIGAMI;
     lit = plotted ? 1.0 : max(1.0 - (1.0 - lit) * uContrast, 0.0);
     highlight = min(highlight * uGloss, 1.0);
     float shaded = max(uLook == HATCH || uLook == ENGRAVING || plotted || (uLook == COMIC && uDotsPure > 0.5) ? 1.0 : ((dark && !glows) || uLook == COMIC) ? 1.0 - 0.5 * occlusion : 1.0 - occlusion, 0.0);

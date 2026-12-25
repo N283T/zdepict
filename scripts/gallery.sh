@@ -201,6 +201,8 @@ shot look-contour.png 4hhb --look contour
 shot look-papercut.png 4hhb --look papercut
 shot look-stained.png 4hhb --look stained
 shot look-engraving.png 4hhb --look engraving
+shot look-origami.png 4hhb --look origami
+shot look-wagara.png 4hhb --look wagara
 shot look-pixel.png 4hhb --look pixel
 shot look-ascii.png 4hhb --look ascii
 
@@ -216,6 +218,8 @@ shot mix-putty-sketch.png 1mbn --style putty --look sketch
 shot mix-sticks-cyber.png 1hsg --style sticks --look cyber
 shot mix-surface-ascii.png 1ubq --style surface --look ascii
 shot mix-surface-engraving.png 4hhb --style surface --look engraving
+shot mix-surface-origami.png 1igt --style surface --look origami
+shot mix-surface-wagara.png 4hhb --style surface --look wagara
 shot mix-surface-papercut.png 4hhb --style surface --look papercut
 shot mix-surface-stained.png 1gfl --style surface --look stained
 shot mix-surface-contour.png 1ubq --style surface --look contour --levels 24
@@ -243,6 +247,7 @@ section "Colours of your own" "A chain, or any selection of residues, in a colou
 shot own-chain-color.png 4hhb --chain-color A=#d04a4a,C=#d04a4a,B=#e8e2d4,D=#e8e2d4
 shot own-paint.png 1ubq --color chain --paint :1-17=#f7a41d --paint :23-34=#3b6fb6
 shot own-ligand-carbon.png 1atp --ligand-carbon '#f7a41d' --zoom 1.6
+shot own-wagara-grey.png 4hhb --style surface --look wagara --chain-color '*=#5f7d8c'
 shot own-background.png 1ehz --background '#1b2a41'
 
 section "Helices and bases" "How a cartoon draws helices, and a nucleic acid its bases."
@@ -405,6 +410,7 @@ shot svg-contour.svg 1ubq --style surface --look contour
 shot svg-papercut.svg 1ubq --style surface --look papercut
 shot svg-stained.svg 1ubq --style surface --look stained
 shot svg-engraving.svg 1crn --look engraving
+shot svg-origami.svg 1ubq --style surface --look origami
 shot svg-ascii.svg 1crn --look ascii
 
 section "Movies" "A turn of the structure, the models of an entry, or a trajectory, as GIF, APNG, MP4 or WebM." 3

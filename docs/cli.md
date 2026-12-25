@@ -526,8 +526,9 @@ PNG, and an SVG that is shaded:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
                           blueprint, chalk, neon, cyber, sticker,
                           silhouette, cutout, line, contour, papercut,
-                          stained, engraving, pixel or ascii (default:
-                          auto; toon for cartoons, flat otherwise).
+                          stained, engraving, origami, wagara, pixel or
+                          ascii (default: auto; toon for cartoons, flat
+                          otherwise).
                           sticker adds a white border around the whole
                           shape; silhouette is flat shapes; cutout is cut
                           paper, a clear gap where one part passes in
@@ -536,7 +537,10 @@ PNG, and an SVG that is shaded:
                           along each level of depth; papercut is sheets
                           of paper laid by depth; stained is stained
                           glass; engraving is lines that bend over the
-                          form, as on a banknote. ascii is characters: a
+                          form, as on a banknote; origami is folded
+                          paper in flat faces; wagara gives each chain a
+                          pattern of Japanese textiles, told apart
+                          without colour too. ascii is characters: a
                           ramp of them for tone and - _ / | \ for
                           edges, set in Noto Sans Mono in a PNG and as
                           rows of text in an SVG, on dark paper.
@@ -585,13 +589,16 @@ PNG, and an SVG that is shaded:
                           without shading, gloss or depth fade
       --hatch-lines <0.2-5>
                           Multiply the spacing of the lines of the
-                          hatch and engraving looks; 0.5 is twice as
-                          fine (default: 1)
+                          hatch and engraving looks, and the size of
+                          the patterns of wagara; 0.5 is twice as fine
+                          (default: 1)
       --hatch-color <hex> Colour of the lines of the hatch and engraving
                           looks, and of their outline unless
                           --outline-color is given (default: the ink's,
                           tinted as --ink-tint says; for engraving a
-                          dark shade of what they lie on)
+                          dark shade of what they lie on), or of the
+                          figures of wagara (default: pale, or on a
+                          pale chain dark)
       --hatch-paper <hex> The paper the shapes of the hatch and engraving
                           looks are printed on, which their colour tints
                           (default: the background)
@@ -1587,6 +1594,8 @@ The panels are in the order given, filling rows from the left.
 | `papercut` | Sheets of coloured paper laid by depth, each with its shadow on the one below. |
 | `stained` | Stained glass: panes of bright colour, lit one by one, in dark lead. |
 | `engraving` | Fine lines that bend over the form and swell in the shade, as on a banknote. |
+| `origami` | Folded paper: flat faces lit one by one, a light line where they fold towards you and a dark one where they fold away. |
+| `wagara` | Printed cloth: each chain in a pattern of Japanese textiles, so that chains are told apart without colour too. |
 | `ascii` | Characters, as text art: a ramp of them for tone, `- _ / \| \` for edges, on dark paper. |
 
 | ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) | ![cutout](gallery/mix-cartoon-cutout.png) |
@@ -1596,6 +1605,10 @@ The panels are in the order given, filling rows from the left.
 | ![contour](gallery/svg-contour.svg) | ![papercut](gallery/svg-papercut.svg) | ![engraving](gallery/svg-engraving.svg) |
 |---|---|---|
 | `--look contour --style surface -o 1ubq.svg` | `--look papercut --style surface -o 1ubq.svg` | `--look engraving -o 1crn.svg` |
+
+| ![origami](gallery/svg-origami.svg) | ![wagara](gallery/mix-surface-wagara.png) | ![wagara in one colour](gallery/own-wagara-grey.png) |
+|---|---|---|
+| `--look origami --style surface -o 1ubq.svg` | `--look wagara --style surface` | `--look wagara --style surface --chain-color '*=#5f7d8c'` |
 
 A look is a preset, and these options adjust it:
 
@@ -1662,6 +1675,18 @@ many lines, and `--look soft --gloss 2` is shiny.
 - `engraving` follows the form where `hatch` lies flat on the picture. It
   takes `--hatch-color`, `--hatch-paper` and `--hatch-lines`, but no
   `--hatch-angle` or `--hatch-invert`.
+- `origami`: the faces are as wide as the bodies are, within bounds: a
+  surface has large ones and a ribbon small ones. In an SVG each face is a
+  shape and the folds are strokes in `ridge` and `valley`; `--contrast` is
+  how far the faces differ in light and `--outline 0` leaves out every line.
+- `wagara` has eight patterns, which the chains take in their order and then
+  again: seigaiha (waves), ichimatsu (checks), asanoha (hemp leaves), kanoko
+  (a fawn's spots), yagasuri (arrow feathers), shippo (circles that overlap),
+  uroko (scales) and kikko (tortoise shell). Chains that `--color entity`
+  or `model` gives one colour have one pattern. They bend over the form as
+  cloth does, and suit `--style surface` best. They are laid on the picture,
+  not on the molecule: in a movie they slide over a body that turns. `--hatch-lines` makes them
+  larger or smaller and `--hatch-color` gives them one colour. Ligands have none.
 - `hatch`, `engraving`, `line`, `blueprint`, `chalk`, `neon` and `cyber`
   bring their own background. `--background` replaces it and `--background none` leaves
   it out; the glow of `neon` and `cyber` is then translucent light, made

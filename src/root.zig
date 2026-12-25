@@ -2268,7 +2268,7 @@ fn drawOnce(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std
     errdefer target.deinit(gpa);
     // The hatch look tells chains of their own angles apart, and inverted
     // the balls and sticks of atoms from broad shapes, by the tags.
-    if (look == .hatch and (options.hatch_invert or options.draw.hatch_angles.len > 0)) try target.keepTags(gpa);
+    if (look == .hatch and (options.hatch_invert or options.draw.hatch_angles.len > 0) or look == .wagara) try target.keepTags(gpa);
     if (options.format == .svg and options.svg == .chains and !is_compound) try target.keepParts(gpa);
     _ = try drawSolid(gpa, loaded, &target, options, view, look, ss);
     return .{ .target = target, .chosen = chosen, .look = look, .cell = cell };
@@ -4626,6 +4626,8 @@ test "an SVG has every look in layers of its own" {
         .{ .papercut, &.{ "sheet-1", "sheet-2" }, &.{ "fill", "ink", "outline" } },
         .{ .stained, &.{ "shadow", "panes", "lead" }, &.{ "fill", "shade", "ink" } },
         .{ .engraving, &.{ "fill", "lines", "ink" }, &.{ "shadow", "shade", "fog" } },
+        .{ .origami, &.{ "shadow", "faces", "outline" }, &.{ "fill", "shade", "ink" } },
+        .{ .wagara, &.{ "shadow", "fill", "figures", "shade", "ink" }, &.{ "lines", "gloss" } },
         .{ .pixel, &.{"pixels"}, &.{ "fill", "ink" } },
     };
     for (cases) |case| {
