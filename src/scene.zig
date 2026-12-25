@@ -954,6 +954,25 @@ pub fn sticksOf(scratch: Allocator, s: *const structure.Structure, options: styl
 
 /// What the spotlight leaves of the colour of each residue. A selection of
 /// nothing lights everything.
+/// The bonds drawn as sticks beside the polymer, with the polymer atoms
+/// they show: those of the ligands with their links and the pocket, and the
+/// side chains `options.sticks` asks for, which are there whatever is made of
+/// the ligands. `null` where there is none to look for.
+pub fn besides(scratch: Allocator, s: *const structure.Structure, options: style.Options, chosen: style.Style, passes: Passes) Allocator.Error!?bonds.Found {
+    const traced = !chosen.atomic();
+    if (options.ligands != .none and options.ligands != .spheres)
+        return try bonds.findWith(scratch, s, options.links, traced, options.pocket, try sticksOf(scratch, s, options), try passes.hiddenAtoms(scratch, s));
+    if (!traced or options.sticks.len == 0) return null;
+    const all = try bonds.findWith(scratch, s, .none, true, 0, try sticksOf(scratch, s, options), try passes.hiddenAtoms(scratch, s));
+    var kept: usize = 0;
+    for (all.bonds) |bond| {
+        if (s.atoms[bond.a].hetero) continue;
+        all.bonds[kept] = bond;
+        kept += 1;
+    }
+    return .{ .bonds = all.bonds[0..kept], .shown = all.shown };
+}
+
 fn litBy(scratch: Allocator, s: *const structure.Structure, options: style.Options) Allocator.Error!style.Lit {
     const given = options.spotlight;
     if (given.selection.len == 0 or given.dim <= 0) return .{};
@@ -1233,10 +1252,9 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
     scheme.setMark(s, options.mark);
     scheme.painted = try painted(scratch, s, options);
 
-    if (chosen != .atoms and options.ligands != .none) {
+    if (chosen != .atoms) {
         const spheres = options.ligands == .spheres;
-        if (!spheres) {
-            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket, try sticksOf(scratch, s, options), try passes.hiddenAtoms(scratch, s));
+        if (try besides(scratch, s, options, chosen, passes)) |all| {
             const found = all.bonds;
             const anchors: Anchors = if (chosen.traced())
                 try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)
@@ -1271,7 +1289,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
                 }
             }
         }
-        for (s.atoms, 0..) |atom, i| {
+        if (options.ligands != .none) for (s.atoms, 0..) |atom, i| {
             if (!atom.hetero or passes.hides(s, i)) continue;
             const lone = bonds.isLone(s.atoms, i);
             // As sticks, a joint as wide as a single bond's stick.
@@ -1279,7 +1297,7 @@ pub fn build(gpa: Allocator, s: *const structure.Structure, view: orient.View, o
             const radius = options.heteroScale(atom) * if (spheres) style.vdwRadius(atom.element) * 0.92 else if (lone) (if (structure.isWater(atom)) @as(f32, 0.5) else 1.15) else ball;
             b.body = bodyOf(atom);
             try b.ball(view.apply(atom.pos), radius, scheme.ligand(atom));
-        }
+        };
     }
 
     const prims = try b.prims.toOwnedSlice(gpa);

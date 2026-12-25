@@ -2030,6 +2030,7 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
     above.draw.chain_styles = over;
     above.draw.layer = .over;
     above.draw.ligands = .none;
+    above.draw.sticks = "";
     above.transparent = true;
     above.background = null;
     const shade = std.math.clamp(options.glass_shade, 0, 1);
@@ -3225,6 +3226,41 @@ test "a picture with nothing in it is told" {
             defer out.deinit();
             const summary = try write(gpa, &loaded, &out.writer, options);
             try std.testing.expectEqual(hidden, summary.empty);
+        }
+    }
+}
+
+/// Two residues, the first with a side chain that reaches far to the side,
+/// and a zinc ion.
+const long_side_chain = tiny_head ++
+    \\
+    \\C CA LYS A 1 0.0 0.0 0.0
+    \\C CB LYS A 1 0.0 1.5 0.0
+    \\C CG LYS A 1 0.0 3.0 0.0
+    \\C CD LYS A 1 0.0 4.5 0.0
+    \\C CE LYS A 1 0.0 6.0 0.0
+    \\N NZ LYS A 1 0.0 7.5 0.0
+    \\C CA ALA A 2 3.8 0.0 0.0
+    \\C CA ALA A 3 7.6 0.0 0.0
+    \\ZN ZN ZN B . 3.8 1.0 0.0
+    \\
+;
+
+test "the side chains asked for are drawn whatever is made of the ligands" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, long_side_chain, .{});
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    for (std.enums.values(style.Ligands)) |ligands| {
+        for ([_]style.Style{ .cartoon, .surface }) |chosen| {
+            const draw: style.Options = .{ .ligands = ligands, .sticks = ":1" };
+            const passes: scene.Passes = try .init(arena, model, draw, chosen);
+            const found = try scene.besides(arena, model, draw, chosen, passes);
+            const count = if (found) |all| all.shown.len else 0;
+            try std.testing.expectEqual(@as(usize, if (chosen == .cartoon) 6 else 0), count);
         }
     }
 }

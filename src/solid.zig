@@ -801,10 +801,9 @@ pub fn draw(
     var scheme = style.Scheme.init(options, s, chosen);
     scheme.setMark(s, options.mark);
     scheme.painted = try scene.painted(scratch, s, options);
-    if ((chosen != .atoms or options.ligands == .sticks) and options.ligands != .none) {
+    if (chosen != .atoms or options.ligands == .sticks) {
         const spheres = options.ligands == .spheres;
-        if (!spheres) {
-            const all = try bonds.findWith(scratch, s, options.links, !chosen.atomic(), options.pocket, try scene.sticksOf(scratch, s, options), try passes.hiddenAtoms(scratch, s));
+        if (try scene.besides(scratch, s, options, chosen, passes)) |all| {
             const found = all.bonds;
             const anchors: scene.Anchors = if (chosen.traced())
                 try .find(scratch, s, view, scheme, chosen != .cartoon, try passes.skips(scratch, chosen), params, all.shown)
@@ -851,7 +850,7 @@ pub fn draw(
                 );
             }
         }
-        for (s.atoms, 0..) |atom, i| {
+        if (options.ligands != .none) for (s.atoms, 0..) |atom, i| {
             if (!atom.hetero or passes.hides(s, i) or out(only, i)) continue;
             const lone = bonds.isLone(s.atoms, i);
             // Ball and stick, or as sticks a joint as thick as a single
@@ -860,7 +859,7 @@ pub fn draw(
             const radius = options.heteroScale(atom) * if (spheres) style.vdwRadius(atom.element) else if (lone) loneRadius(atom) else ball;
             target.setAtom(atom, !spheres);
             target.sphere(view.apply(atom.pos), radius, scheme.ligand(atom), hetero_id_base + atom.group);
-        }
+        };
     }
     return .{ .style = chosen };
 }

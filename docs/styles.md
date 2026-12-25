@@ -229,7 +229,8 @@ later one over an earlier one.
   additives included, waters not). The sticks end on the ribbon: carbon in
   the colour of its residue, the rest by element. An amino acid is drawn
   from `CB` on (a glycine shows nothing), a nucleotide whole. It needs
-  `--ligands` other than `spheres` and `none`. Side chains a link shows (a
+  `--ligands` other than `spheres` and `none`, as links do; the side chains
+  that `--sticks` names are drawn with any `--ligands`. Side chains a link shows (a
   disulfide's cysteines, a glycosylated asparagine) are coloured the same
   way.
 
