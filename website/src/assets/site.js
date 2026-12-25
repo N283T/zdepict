@@ -90,6 +90,7 @@
       film.load();
       if (p.film) {
         film.poster = p.full;
+        film.loop = !!p.loop;
         film.src = p.film;
       }
       $("screen").hidden = !p.film;

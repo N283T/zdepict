@@ -645,6 +645,8 @@ class Site:
                 self.artwork_file(repo, name, "film", page) or piece["original"]
             )
             piece["seconds"] = info["seconds"]
+            if info.get("loop"):
+                piece["loop"] = True
         return piece
 
     def write_page(
