@@ -404,7 +404,7 @@ fn envelope(values: []f32, start: usize, stride: usize, line: []f32, roots: []us
 
 /// Smooth noise from -1 to 1 with features `wide` across; `seed` tells one
 /// layer from another.
-fn rough(x: f32, y: f32, wide: f32, seed: u32) f32 {
+pub fn rough(x: f32, y: f32, wide: f32, seed: u32) f32 {
     // Each layer lies at an angle of its own, so that no lattice shows.
     const turn = 0.7 + 1.9 * @as(f32, @floatFromInt(seed));
     const c = @cos(turn);
@@ -423,7 +423,7 @@ fn rough(x: f32, y: f32, wide: f32, seed: u32) f32 {
     return a * (1 - ty) + b * ty;
 }
 
-fn hashed(x: u32, y: u32, seed: u32) f32 {
+pub fn hashed(x: u32, y: u32, seed: u32) f32 {
     var v = x *% 0x85ebca6b ^ y *% 0xc2b2ae35 ^ seed *% 0x9e3779b9;
     v ^= v >> 15;
     v *%= 0x2c1b3c6d;
@@ -463,7 +463,7 @@ fn unitOf(a: Vec) Vec {
     return .{ a[0] / len, a[1] / len, a[2] / len };
 }
 
-fn linear(rgb: style.Rgb) Vec {
+pub fn linear(rgb: style.Rgb) Vec {
     var out: Vec = undefined;
     for (&out, rgb) |*o, v| {
         const c = @as(f32, @floatFromInt(v)) / 255;
@@ -473,7 +473,7 @@ fn linear(rgb: style.Rgb) Vec {
 }
 
 /// Linear light as a value of a picture, both 0 to 1.
-fn coded(v: f32) f32 {
+pub fn coded(v: f32) f32 {
     const c = std.math.clamp(v, 0, 1);
     return if (c <= 0.0031308) 12.92 * c else 1.055 * std.math.pow(f32, c, 1.0 / 2.4) - 0.055;
 }
@@ -485,7 +485,7 @@ fn toned(c: Vec) Vec {
     return out;
 }
 
-fn byte(v: f32) u8 {
+pub fn byte(v: f32) u8 {
     return @intFromFloat(std.math.clamp(@round(v * 255), 0, 255));
 }
 

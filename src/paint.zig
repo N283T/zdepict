@@ -198,7 +198,7 @@ pub fn tuning(look: style.Look) Tuning {
         .glaze => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
         .lantern => .{ .ao_small = 0.45, .ao_large = 0.40, .ao_limit = 0.50, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
         // Painted as `soft` is, in two drawings.
-        .velvet, .gingerbread => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
+        .velvet, .gingerbread, .knit => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
         // Its tones are painted as `soft` is, and its edges are characters.
         .ascii => .{ .ao_small = 0.40, .ao_large = 0.55, .ao_limit = 0.55, .ink_from = 0, .ink_full = 0, .id_ink = 0, .ink_strength = 0 },
     };
@@ -420,6 +420,8 @@ pub fn defaultBackground(look: style.Look) ?Rgb {
         .lantern => .{ 0x0b, 0x0e, 0x18 },
         // A cloth on the table.
         .gingerbread => .{ 0xf3, 0xee, 0xe4 },
+        // Undyed wool.
+        .knit => .{ 0xee, 0xe6, 0xd4 },
         else => null,
     };
 }
@@ -648,7 +650,7 @@ pub const Tones = struct {
             .chalk => .{ .base = 0.16, .add = .{ 0.26, 0.20 }, .at = .{ .{ 0.20, 0.34 }, .{ 0.62, 0.74 } } },
             .neon => .{ .base = 0.10, .add = .{ 0.07, 0.08 } },
             .cyber => .{ .base = 0.11, .add = .{ 0.06, 0.08 } },
-            .soft, .flat, .hatch, .silhouette, .cutout, .ascii, .line, .contour, .papercut, .stained, .engraving, .origami, .metal, .glaze, .lantern, .velvet, .gingerbread => null,
+            .soft, .flat, .hatch, .silhouette, .cutout, .ascii, .line, .contour, .papercut, .stained, .engraving, .origami, .metal, .glaze, .lantern, .velvet, .gingerbread, .knit => null,
         };
     }
 };
@@ -660,7 +662,7 @@ pub const comic_dot_lit: f32 = 0.60;
 /// others are lines or dots of ink, or have a light of their own.
 pub fn takesColor(options: Options) bool {
     return switch (options.look) {
-        .auto, .toon, .pixel, .soft, .sticker, .sketch, .wagara, .flat, .glaze, .velvet => true,
+        .auto, .toon, .pixel, .soft, .sticker, .sketch, .wagara, .flat, .glaze, .velvet, .knit => true,
         else => false,
     };
 }
@@ -1516,7 +1518,7 @@ pub fn finish(gpa: Allocator, target: *const Target, options: Options) Allocator
                             .line, .contour, .papercut, .stained, .origami => unreachable,
                             .flat => lit = flatLit(normal[2]),
                             // The ascii look reads its tones from `soft`.
-                            .soft, .ascii, .velvet, .gingerbread => {
+                            .soft, .ascii, .velvet, .gingerbread, .knit => {
                                 lit = softLit(lambert);
                                 highlight = softHighlight(highlight_cos);
                             },

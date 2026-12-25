@@ -34,6 +34,7 @@ zdepict -o 4hhb.png --look comic 4hhb.cif.gz
 | `lantern` | Lit from within: bright, without ink, with a halo on a dark background. |
 | `velvet` | A smooth surface in deep colours with its cartoon laid on it in relief; `--rime` frosts the edges. |
 | `gingerbread` | A biscuit in the shape of the structure, iced in the colours of its chains, with the cartoon piped on it in white. |
+| `knit` | Stocking stitch: a few flat colours, one to a stitch, on a knitted ground. |
 | `ascii` | Characters, as text art: a ramp of them for tone, `- _ / \| \` for edges, on dark paper. |
 
 | ![sticker](gallery/look-sticker.png) | ![silhouette](gallery/svg-silhouette.svg) | ![cutout](gallery/mix-cartoon-cutout.png) |
@@ -56,6 +57,10 @@ zdepict -o 4hhb.png --look comic 4hhb.cif.gz
 |---|---|---|
 | `--look velvet` | `--look velvet --rime --background '#0b1712'` | `--look gingerbread` |
 
+| ![knit](gallery/look-knit.png) | ![knit in one's own yarns](gallery/look-knit-yarns.png) |
+|---|---|
+| `--look knit --style surface` | `--look knit --style surface --pixel-columns 64 --background '#7a1420'` |
+
 A look is a preset, and these options adjust it:
 
 | Option | Adjusts |
@@ -72,7 +77,7 @@ A look is a preset, and these options adjust it:
 | `--rime` | A white frost along the edges of `velvet`. |
 | `--metal` | What `metal` is cast in. |
 | `--levels` | The levels of depth of `contour`, the sheets of `papercut`. |
-| `--pixel-columns`, `--pixel-aspect`, `--pixel-colors` | The squares of `pixel`: how many across, their shape, their colours. |
+| `--pixel-columns`, `--pixel-aspect`, `--pixel-colors` | The squares of `pixel` and the stitches of `knit`: how many across, their shape, their colours. |
 | `--fog` | How far what lies at the back fades into the background. |
 | `--occlusion`, `--no-shadow` | The same in every look. |
 
@@ -142,8 +147,8 @@ many lines, and `--look soft --gloss 2` is shiny.
   cloth does, and suit `--style surface` best. They are laid on the picture,
   not on the molecule: in a movie they slide over a body that turns. `--hatch-lines` makes them
   larger or smaller and `--hatch-color` gives them one colour. Ligands have none.
-- `metal`, `glaze`, `lantern`, `velvet` and `gingerbread` are
-  drawn in pixels: in a PNG, a movie, the
+- `metal`, `glaze`, `lantern`, `velvet`, `gingerbread` and
+  `knit` are drawn in pixels: in a PNG, a movie, the
   viewer and `--format spin`. An SVG and the pages of `spin-svg` and
   `spin-3d` have nothing to trace them by, and zdepict says so. The viewer
   moves them as small drafts. Use `--colors 0` for the smoothest tones.
@@ -165,6 +170,13 @@ many lines, and `--look soft --gloss 2` is shiny.
   in its own shape with an icing for each element. The background is a cream
   cloth, or what `--background` gives, with the shadow of the biscuit on it.
   `--light` turns the light; there is no second one.
+- `knit` has 96 stitches across and 16 colours at most, without lines or
+  highlights. `--pixel-columns`, `--pixel-aspect` (1 is the look's own shape,
+  1.25 times as wide as high) and `--pixel-colors` change them; from 60 to 200
+  stitches read as knitting, and need a picture of 7 pixels or more for each.
+  `--background` is the yarn of the ground, and `none` leaves the stitches of
+  the structure alone. A surface or a large cartoon suits it. In a movie the
+  stitches stay where they are and change colour. It has no `--see-through`.
 - `lantern` has `--glow` for the reach of its halo and `--fill` for how white
   it burns; with `--background none` the halo is translucent light.
 - `hatch`, `engraving`, `line`, `blueprint`, `chalk`, `neon` and `cyber`
@@ -246,8 +258,8 @@ the `back` reaches only edges, and as a second one draws a lit rim.
 - `--light` acts in every look that is shaded by light: not in `flat`,
   `silhouette`, `cutout`, `line` and `contour`, and in `papercut` on the
   shadows alone. The drop shadow falls away from it.
-- `toon`, `soft`, `glaze`, `velvet`, `sticker`, `sketch`, `flat`, `pixel` and `wagara`
-  take the colours. The other looks are lines, dots or panes, or bring a light of their
+- `toon`, `soft`, `glaze`, `velvet`, `sticker`, `sketch`, `flat`, `pixel`,
+  `knit` and `wagara` take the colours. The other looks are lines, dots or panes, or bring a light of their
   own: there a second light only lessens the shade.
 - The light multiplies the colours it falls on, so an orange light leaves
   little of a blue chain. Pale colours show it best.

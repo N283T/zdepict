@@ -370,6 +370,7 @@ LOOKS = (
     "lantern",
     "velvet",
     "gingerbread",
+    "knit",
     "pixel",
     "ascii",
 )

@@ -609,9 +609,9 @@ pub const usage =
     \\                          blueprint, chalk, neon, cyber, sticker,
     \\                          silhouette, cutout, line, contour, papercut,
     \\                          stained, engraving, origami, wagara, pixel,
-    \\                          metal, glaze, lantern, velvet, gingerbread or
-    \\                          ascii (default: auto; toon for cartoons, flat
-    \\                          otherwise).
+    \\                          metal, glaze, lantern, velvet, gingerbread,
+    \\                          knit or ascii (default: auto; toon for
+    \\                          cartoons, flat otherwise).
     \\                          sticker adds a white border around the whole
     \\                          shape; silhouette is flat shapes; cutout is cut
     \\                          paper, a clear gap where one part passes in
@@ -630,8 +630,9 @@ pub const usage =
     \\                          cartoon laid on it; gingerbread is a biscuit
     \\                          in the shape of the structure, iced in the
     \\                          colours of its chains, with the cartoon piped
-    \\                          on it in white: these are of pixels alone,
-    \\                          not in an SVG. ascii is characters: a
+    \\                          on it in white; knit is stocking stitch in a
+    \\                          few colours: these are of pixels alone, not
+    \\                          in an SVG. ascii is characters: a
     \\                          ramp of them for tone and - _ / | \ for
     \\                          edges, set in Noto Sans Mono in a PNG and as
     \\                          rows of text in an SVG, on dark paper.
@@ -751,20 +752,21 @@ pub const usage =
     \\      --pixel-columns <4-2000>
     \\                          Of the pixel look: so many squares across the
     \\                          picture (default: 110 along its shorter side, or
-    \\                          a little more)
+    \\                          a little more); of knit, stitches (default: 96)
     \\      --pixel-aspect <0.25-4>
     \\                          Of the pixel look: how many times as wide as
     \\                          high a square is, such as 1.3 for a knitted
-    \\                          stitch (default: 1)
+    \\                          stitch (default: 1; a stitch of knit is 1.25)
     \\      --pixel-colors <hex,...>
     \\                          Of the pixel look: only these colours, up to 64,
     \\                          each square in the nearest; the background keeps
-    \\                          its own (default: 28 of the picture's)
+    \\                          its own (default: 28 of the picture's); of knit,
+    \\                          the yarns (default: 16)
     \\      --levels <2-40>     Levels of depth of the contour look (default:
     \\                          16), or sheets of the papercut look (default:
     \\                          7)
-    \\      --glow <0-8>        Reach of the glow of the neon and cyber looks,
-    \\                          as a multiple of their own; 0 is none
+    \\      --glow <0-8>        Reach of the glow of the neon, cyber and lantern
+    \\                          looks, as a multiple of their own; 0 is none
     \\                          (default: 1)
     \\      --no-shadow         No drop shadow
     \\      --occlusion <0-3>   Contact shadows: darkens what lies behind its
@@ -1244,7 +1246,7 @@ fn pixelsRefusal(args: *const Args, format: @TypeOf(args.options.format)) ?[]con
         const paged = if (args.movie) |kind| kind == .@"spin-svg" or kind == .@"spin-3d" else false;
         if (paged or args.movie == null and format == .svg) return "--snow is laid on pixels: a PNG, a movie or the viewer, not an SVG or the pages of spin-svg and spin-3d";
     }
-    if (args.options.draw.look.folds() and args.options.see_through != null and !args.html) return "this look lays the cartoon on the surface itself: leave out --see-through";
+    if (args.options.draw.look.isWhole() and args.options.see_through != null and !args.html) return "this look has no glass, and gingerbread and velvet show the cartoon as they are: leave out --see-through";
     if (!args.options.draw.look.onlyPixels()) return null;
     const shapes = "this look is of pixels alone: a PNG, a movie or the viewer, not an SVG (but for --svg plain, which has no looks)";
     if (args.movie) |kind| return if (kind == .@"spin-svg" or kind == .@"spin-3d") "this look is of pixels alone: for a page, use --format spin" else null;
@@ -2961,7 +2963,7 @@ test "a lamp is lit at night, and only where pixels are drawn" {
     try std.testing.expectEqual(zdepict.style.ColorBy.chain, iced.options.draw.color);
     try std.testing.expectEqual(zdepict.style.Ligands.none, iced.options.draw.ligands);
     var glassy: Args = .{ .help = usage };
-    _ = try cli.parse(&glassy, arena.allocator(), &.{ "--look", "velvet", "--see-through", "0.4" });
+    _ = try cli.parse(&glassy, arena.allocator(), &.{ "--look", "knit", "--see-through", "0.4" });
     try std.testing.expect(pixelsRefusal(&glassy, .png) != null);
     var cast: Args = .{ .help = usage };
     _ = try cli.parse(&cast, arena.allocator(), &.{ "--look", "metal", "--metal", "copper" });

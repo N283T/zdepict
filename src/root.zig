@@ -31,6 +31,7 @@ pub const coat = @import("coat.zig");
 pub const snow = @import("snow.zig");
 pub const velvet = @import("velvet.zig");
 pub const biscuit = @import("biscuit.zig");
+pub const knit = @import("knit.zig");
 pub const gro = @import("gro.zig");
 pub const pdb = @import("pdb.zig");
 pub const png = @import("png.zig");
@@ -1626,8 +1627,10 @@ pub const Image = struct {
 /// The squares a picture in `look` is made of: large ones in the `pixel`
 /// look, else its pixels.
 fn gridOfLook(options: Options, look: style.Look) pixel_look.Grid {
-    if (look != .pixel) return .plain(options.width, options.height);
-    return .init(options.width, options.height, options.pixel_columns, std.math.clamp(options.pixel_aspect, pixel_look.aspect_range[0], pixel_look.aspect_range[1]));
+    if (look != .pixel and look != .knit) return .plain(options.width, options.height);
+    const aspect = std.math.clamp(options.pixel_aspect, pixel_look.aspect_range[0], pixel_look.aspect_range[1]);
+    if (look == .knit) return knit.gridOf(options.width, options.height, options.pixel_columns, aspect);
+    return .init(options.width, options.height, options.pixel_columns, aspect);
 }
 
 /// How a chemical component is drawn: as spheres, as sticks alone, or as
@@ -1745,7 +1748,7 @@ pub fn marginOf(options: Options) f32 {
 /// one that does not depend on the picture's width and the share of the
 /// width that does.
 fn roomOf(options: Options, look: style.Look, cell: f32) [2]f32 {
-    const shadow = options.shadow and look != .pixel and look != .ascii;
+    const shadow = options.shadow and look != .pixel and look != .knit and look != .ascii;
     // A kept frame leaves the same room in every look, with a shadow or
     // without, and its lines to the margin: pictures in it lie one over
     // another.
@@ -1800,7 +1803,7 @@ pub fn trimmedOf(loaded: *const Loaded, given: Options) ?Trimmed {
         .compound => compoundStyle(options.draw.style),
     };
     const look = resolveLook(options.draw.look, chosen, is_compound);
-    if (look == .pixel) return null;
+    if (look == .pixel or look == .knit) return null;
     const placed = place(loaded, options, view, chosen, look, 1);
     // Cut to what is drawn, however small: the least a component is fitted to
     // is for its scale, which is found.
@@ -2285,8 +2288,7 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
 /// Draws `loaded` as pixels.
 pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) std.mem.Allocator.Error!Image {
     // Characters have no glass to see through.
-    // A look that lays the fold on the surface shows what is inside already.
-    if (options.see_through == null or options.draw.look == .ascii or options.draw.look.folds()) return rasterizeOnce(gpa, loaded, options);
+    if (options.see_through == null or options.draw.look == .ascii or options.draw.look.isWhole()) return rasterizeOnce(gpa, loaded, options);
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const layers = try glassOf(arena_state.allocator(), loaded, options) orelse return rasterizeOnce(gpa, loaded, options);
@@ -2685,6 +2687,7 @@ fn painted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth:
     var painting = paintingOf(options, look, depth);
     if (drawn.lamps) |*lamps| painting.lamps = lamps;
     painting.place = drawn.place;
+    if (look == .knit) return knitted(gpa, drawn, options, painting);
     const pixels = if (look == .velvet)
         try velvet.finish(gpa, target, if (drawn.fold) |*fold| fold else null, painting, options.rime)
     else if (look == .gingerbread)
@@ -2701,6 +2704,37 @@ fn painted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth:
     try fewColors(gpa, pixels, options);
     const big = try grid.enlarge(gpa, pixels);
     return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body, .surface_spacing = target.surface_spacing };
+}
+
+/// The `knit` look of what `drawOnce` drew: flat tones without lines, a few
+/// colours, one to a stitch.
+fn knitted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, asked: paint.Options) std.mem.Allocator.Error!Image {
+    const target = &drawn.target;
+    const grid = drawn.grid;
+    const ss = asked.supersample;
+    var painting = asked;
+    painting.look = .pixel;
+    painting.supersample = 1;
+    painting.outline = 0;
+    painting.gloss = 0;
+    painting.shadow = false;
+    painting.transparent = true;
+    painting.background = null;
+    painting.far = options.far orelse options.background orelse paint.defaultBackground(.knit);
+    const samples = try paint.finish(gpa, target, painting);
+    defer gpa.free(samples);
+    if (options.pixel_colors.len > 0) {
+        pixel_look.hold(samples, options.pixel_colors, null);
+    } else {
+        var reduced = try quantize.reduce(gpa, samples, knit.yarns);
+        defer reduced.deinit(gpa);
+        for (reduced.indices, 0..) |index, i| samples[i * 4 ..][0..4].* = reduced.palette[index];
+    }
+    const stitches = try knit.majority(gpa, samples, grid.columns, grid.rows, ss);
+    defer gpa.free(stitches);
+    const cloth = try knit.work(gpa, grid, stitches, paperOf(options, .knit));
+    const per_sample = grid.wide / @as(f32, @floatFromInt(ss));
+    return .{ .width = options.width, .height = options.height, .rgba = cloth, .style = drawn.chosen, .look = .knit, .scale = target.scale * per_sample, .origin = .{ target.origin_x * per_sample, target.origin_y * per_sample }, .body = bodyOf(target, ss, .{ grid.wide, grid.high }), .surface_spacing = target.surface_spacing };
 }
 
 /// Pixel art has no soft edges and few colours: hardens the alpha of

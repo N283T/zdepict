@@ -473,6 +473,7 @@ cmd.auto_arg[0]["zdepict"] = [
             "look=lantern",
             "look=velvet",
             "look=gingerbread",
+            "look=knit",
             "look=pixel",
             "look=cyber",
         ]

@@ -116,6 +116,8 @@ pub const Look = enum {
     velvet,
     /// A biscuit iced in the colours of the chains (`biscuit.zig`).
     gingerbread,
+    /// Few colours worked in stocking stitch (`knit.zig`).
+    knit,
     /// Characters, as text art: tone from a ramp of characters, edges
     /// drawn with `- _ / | \`, each in the colour of what it covers (see
     /// `ascii.zig`). A PNG sets them in Noto Sans Mono, an SVG as rows of
@@ -126,9 +128,15 @@ pub const Look = enum {
     /// or for the viewer's painter of the moving view.
     pub fn onlyPixels(self: Look) bool {
         return switch (self) {
-            .metal, .glaze, .lantern, .velvet, .gingerbread => true,
+            .metal, .glaze, .lantern, .velvet, .gingerbread, .knit => true,
             else => false,
         };
+    }
+
+    /// Whether the look is made of the picture as a whole, so that no glass
+    /// is laid over it: what `see_through` asks for is left out.
+    pub fn isWhole(self: Look) bool {
+        return self.folds() or self == .knit;
     }
 
     /// Whether the look draws the cartoon of a surface over it, from a
