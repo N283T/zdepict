@@ -772,13 +772,16 @@ pub const Paints = struct {
     }
 
     /// The colour of the figure of `wagara` on a body of this colour: the
-    /// cloth left undyed, or on a light one a deeper dye.
+    /// cloth left undyed, or on a light one a deeper dye, on pale grey a
+    /// faint one.
     pub fn figure(self: *const Paints, albedo: Rgb) [3]f32 {
         if (self.hatch_ink) |given| return given;
         var out = self.base(albedo);
         const bright = 0.30 * out[0] + 0.59 * out[1] + 0.11 * out[2];
+        const chroma = @max(out[0], out[1], out[2]) - @min(out[0], out[1], out[2]);
+        const deep = 0.80 - 0.28 * std.math.clamp(chroma / 48, 0, 1);
         const undyed: [3]f32 = .{ 0xfd, 0xf8, 0xee };
-        for (&out, undyed) |*k, light_| k.* = if (bright < 190) k.* + (light_ - k.*) * 0.80 else k.* * 0.52;
+        for (&out, undyed) |*k, light_| k.* = if (bright < 190) k.* + (light_ - k.*) * 0.80 else k.* * deep;
         return out;
     }
 

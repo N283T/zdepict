@@ -291,6 +291,17 @@ Drawing:
                           auth), :30-280 the author's residue numbers.
                           A selection that selects nothing is warned
                           of on standard error.
+      --spotlight <selection>
+                          Keep the colours of these residues and let the
+                          rest fade to pale grey, the less the nearer it
+                          is to them, such as ':HEM' or '/A'. Dark looks
+                          and backgrounds fade it to dark
+      --spotlight-reach <0-20>
+                          How far the light reaches past them, in
+                          Angstroms; 0 stops it at their edge
+                          (default: 8)
+      --spotlight-dim <0-1>
+                          How far the rest fades (default: 1)
       --ligand-carbon <hex>
                           Colour of the ligands' carbon atoms
                           (default: grey)
@@ -1292,6 +1303,15 @@ zdepict 4hhb.cif --chain-ids auth \
   --paint '/A:58,87=#e0a020' --paint '/A:HEM=#30a060'
 ```
 
+`--spotlight <selection>` keeps the colours of what it names and lets the
+rest fade to pale grey. The light falls off with distance: what touches the
+selection keeps a part of its colour, so that a chain is seen with its
+interfaces and a ligand with its site.
+
+| ![a chain](gallery/own-spotlight-chain.png) | ![a site](gallery/own-spotlight-site.png) |
+|---|---|
+| `--style surface --spotlight /A` | `--spotlight ':HEM & /A' --center-on ':HEM & /A' --zoom 2.2` |
+
 <details><summary>More on selections</summary>
 
 - Chains are the file's own `label_asym_id` unless `--chain-ids auth`.
@@ -1320,11 +1340,25 @@ zdepict 4hhb.cif --chain-ids auth \
 - A word and an address are joined with `&`: `protein & @CA`, not
   `protein@CA`, which is refused with a message that gives the one meant.
 - A selection that selects nothing is no error, but each of `--paint`,
-  `--style-where`, `--over`, `--sticks` and the `--where` options that
+  `--style-where`, `--over`, `--sticks`, `--spotlight` and the `--where` options that
   matches no atom gets a warning on standard error, such as `zdepict:
   4hhb: warning: --paint '/Q' selects nothing`. The picture is drawn and
   the exit status is unchanged.
 - `--sticks` draws side chains as `--pocket` does around ligands.
+
+</details>
+
+<details><summary>More on --spotlight</summary>
+
+- Residues are lit whole. Up to 3.5 A away a residue keeps 60 % of its
+  colour, and none at `--spotlight-reach` (8 A unless given);
+  `--spotlight-reach 0` lights the selection alone.
+- What fades keeps a trace of its hue and of its lightness, so that chains
+  are still told apart; `--spotlight-dim 0.5` fades it half as far.
+- It fades towards `--background`, or the look's own paper, so that on a
+  dark one it turns dark. It works in every style, look and format.
+- It is over `--paint` and every other colour. A selection that selects
+  nothing leaves every colour as it is.
 
 </details>
 
