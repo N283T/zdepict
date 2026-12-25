@@ -116,5 +116,5 @@ can be drawn again, or changed, from a shell.
 - Residues are named by number, so two residues of one chain that differ
   only by an insertion code take one colour.
 - The add-ons write a PNG. For SVG, run the logged command line with
-  `--format svg`: the view is kept in the looks `toon` and `flat`; in the
-  others and with `--svg plain` the turn is, the scale and the centre are not.
+  `--format svg`: the view is kept. With `--svg plain` and in the looks
+  `silhouette` and `cutout` the turn is, the scale and the centre are not.

@@ -58,9 +58,9 @@ pub const Format = enum { svg, png, text };
 
 /// How an SVG is drawn (`--svg`).
 pub const SvgKind = enum {
-    /// As a PNG is, its light, shadows and lines as shapes (`shaded.zig`):
-    /// the looks `toon` and `flat`, without `see_through`. The other looks
-    /// that have no shapes of their own yet are drawn as `plain`.
+    /// As a PNG is, its light, shadows and lines as shapes (`shaded.zig`).
+    /// The looks `silhouette`, `cutout` and `ascii` have a drawing of their
+    /// own, whichever is asked for.
     shaded,
     /// Flat shapes, painted far to near (`svg.zig`): a smaller file, whose
     /// ribbons and tubes are paths of their own, without a PNG's light.
@@ -259,7 +259,7 @@ pub const Options = struct {
     transparent: bool = false,
     // The rest applies to PNG and to a shaded SVG. Of the other SVGs the
     // silhouette look has `outline`, the cutout look `outline` and
-    // `detail`, and the sticker's border `shadow`.
+    // `detail`, and the border of a plain sticker `shadow`.
     /// Outline width in pixels; 0 draws no ink, `null` is the look's own
     /// (`paint.outlineOf`).
     outline: ?f32 = null,
@@ -2007,7 +2007,6 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     defer arena_state.deinit();
     const layers = try glassOf(arena_state.allocator(), loaded, options) orelse return rasterizeOnce(gpa, loaded, options);
     const opacity = layers.opacity;
-    const one = layers.one;
     const below = layers.below;
     const above = layers.above;
     const rim = std.math.clamp(options.glass_rim, 0, 1);
@@ -2091,23 +2090,10 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
         }
         base[3] = @intFromFloat(@round(std.math.clamp(a * 255, 0, 255)));
     }
-    // Both are one layer over the glass, drawn each in its own way and
-    // then laid together by depth, so that what is nearer covers what is
-    // farther whichever it is.
-    var lifted_drawn: ?Drawn = null;
-    defer if (lifted_drawn) |*drawn| drawn.deinit(gpa);
-    var lifted_options: Options = one;
-    for (layers.lifts) |lift| {
-        const last = lift orelse continue;
-        var drawn = try drawOnce(gpa, loaded, last);
-        lifted_options = last;
-        if (lifted_drawn) |*first| {
-            defer drawn.deinit(gpa);
-            first.target.layOver(&drawn.target);
-        } else lifted_drawn = drawn;
-    }
-    if (lifted_drawn) |*drawn| {
-        var ligands = try paintOnce(gpa, drawn, lifted_options, depth);
+    var over = try Panes.lifted(gpa, loaded, &layers);
+    defer if (over) |*lifts| lifts[0].deinit(gpa);
+    if (over) |*lifts| {
+        var ligands = try paintOnce(gpa, &lifts[0], lifts[1], depth);
         defer ligands.deinit(gpa);
         i = 0;
         while (i < image.rgba.len) : (i += 4) {
@@ -2349,21 +2335,36 @@ fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, dept
     const body = bodyOf(target, ss, cell);
     if (cell == 1) return .{ .width = width, .height = height, .rgba = pixels, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body };
 
-    // Pixel art has no soft edges and few colours: harden the alpha, cut
-    // the colours down, and repeat every pixel `cell` times each way.
     defer gpa.free(pixels);
+    try fewColors(gpa, pixels);
+    const big = try enlarged(gpa, pixels, width, height, cell, options.width, options.height, 1);
+    return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body };
+}
+
+/// Pixel art has no soft edges and few colours: hardens the alpha of
+/// `pixels` and cuts their colours down.
+fn fewColors(gpa: std.mem.Allocator, pixels: []u8) std.mem.Allocator.Error!void {
     for (0..pixels.len / 4) |i| pixels[i * 4 + 3] = if (pixels[i * 4 + 3] >= 128) 255 else 0;
     var reduced = try quantize.reduce(gpa, pixels, 28);
     defer reduced.deinit(gpa);
-    const big = try gpa.alloc(u8, @as(usize, options.width) * options.height * 4);
-    for (0..options.height) |y| {
-        const sy = @min(y / cell, height - 1);
-        for (0..options.width) |x| {
-            const sx = @min(x / cell, width - 1);
-            big[(y * options.width + x) * 4 ..][0..4].* = reduced.palette[reduced.indices[sy * width + sx]];
+    for (reduced.indices, 0..) |index, i| pixels[i * 4 ..][0..4].* = reduced.palette[index];
+}
+
+/// `pixels`, `width` by `height`, each repeated `cell` times each way to
+/// fill a picture of `out_width` by `out_height`, of which every `step`th
+/// pixel each way is kept. The last ones fill what is left at the edges.
+fn enlarged(gpa: std.mem.Allocator, pixels: []const u8, width: usize, height: usize, cell: usize, out_width: usize, out_height: usize, step: usize) std.mem.Allocator.Error![]u8 {
+    const across = std.math.divCeil(usize, out_width, step) catch unreachable;
+    const down = std.math.divCeil(usize, out_height, step) catch unreachable;
+    const big = try gpa.alloc(u8, across * down * 4);
+    for (0..down) |y| {
+        const sy = @min(y * step / cell, height - 1);
+        for (0..across) |x| {
+            const sx = @min(x * step / cell, width - 1);
+            big[(y * across + x) * 4 ..][0..4].* = pixels[(sy * width + sx) * 4 ..][0..4].*;
         }
     }
-    return .{ .width = options.width, .height = options.height, .rgba = big, .style = chosen, .look = look, .scale = drawn_scale, .origin = origin, .body = body };
+    return big;
 }
 
 /// The characters of the `ascii` look of what `target` holds, drawn with
@@ -2515,7 +2516,9 @@ fn sampledForTrace(options: Options) Options {
     var out = options;
     out.supersample = std.math.clamp(options.supersample, 2, 4);
     const pixels = @as(u64, options.width) * options.height;
-    while (out.supersample > 1 and pixels * out.supersample * out.supersample > traced_samples) out.supersample -= 1;
+    // Three pictures are held at once for glass.
+    const most: u64 = if (options.see_through != null) traced_samples / 2 else traced_samples;
+    while (out.supersample > 1 and pixels * out.supersample * out.supersample > most) out.supersample -= 1;
     return out;
 }
 
@@ -2524,12 +2527,123 @@ const traced_samples = 48 << 20;
 /// Whether an SVG of `options` is drawn as a PNG is (`shaded.zig`), and not
 /// of flat shapes.
 fn isShaded(loaded: *const Loaded, options: Options) bool {
-    if (options.svg == .plain or options.see_through != null) return false;
+    if (options.svg == .plain) return false;
     const chosen: style.Style = switch (loaded.subject) {
         .entry => |*model| solid.resolveStyle(model, options.draw.style),
         .compound => compoundStyle(options.draw.style),
     };
     return shaded.draws(resolveLook(options.draw.look, chosen, loaded.subject == .compound));
+}
+
+/// Writes what `drawOnce` drew with the same options as a shaded SVG.
+fn writeShaded(gpa: std.mem.Allocator, w: *std.Io.Writer, drawn: *const Drawn, options: Options) shaded.Error!void {
+    const painting = paintingOf(options, drawn.look, null);
+    if (drawn.look != .pixel) return shaded.write(gpa, w, &drawn.target, painting, options.dpi);
+    // The squares of the finished picture.
+    const cell = drawn.cell;
+    const pixels = try paint.finish(gpa, &drawn.target, painting);
+    defer gpa.free(pixels);
+    try fewColors(gpa, pixels);
+    const squares = try enlarged(gpa, pixels, @max(options.width / cell, 1), @max(options.height / cell, 1), cell, options.width, options.height, cell);
+    defer gpa.free(squares);
+    try writeSquares(gpa, w, squares, cell, options);
+}
+
+/// Writes `squares`, the large pixels of a finished picture of `options`,
+/// each `cell` pixels wide, as an SVG.
+fn writeSquares(gpa: std.mem.Allocator, w: *std.Io.Writer, squares: []const u8, cell: u32, options: Options) shaded.Error!void {
+    const ground: ?style.Rgb = if (options.transparent) null else options.background;
+    try svg.writeOpen(w, options.width, options.height, options.dpi);
+    if (ground) |rgb| try shaded.writeBackground(w, rgb);
+    try shaded.writePixels(gpa, w, squares, std.math.divCeil(u32, options.width, cell) catch unreachable, cell, ground);
+    try shaded.close(w);
+}
+
+/// What `Glass` asks for, drawn and not yet painted.
+const Panes = struct {
+    layers: *const Glass,
+    below: Drawn,
+    glass: Drawn,
+    /// Over the glass, laid together by depth; and the options it is
+    /// painted with.
+    over: ?struct { Drawn, Options },
+    /// The depths of all of it, over which they fade as one picture.
+    depth: ?[2]f32,
+
+    fn of(gpa: std.mem.Allocator, loaded: *const Loaded, layers: *const Glass) std.mem.Allocator.Error!Panes {
+        var below = try drawOnce(gpa, loaded, layers.below);
+        errdefer below.deinit(gpa);
+        var glass = try drawOnce(gpa, loaded, layers.above);
+        errdefer glass.deinit(gpa);
+        return .{
+            .layers = layers,
+            .below = below,
+            .glass = glass,
+            .over = try lifted(gpa, loaded, layers),
+            .depth = unionOf(below.depthRange(), glass.depthRange()),
+        };
+    }
+
+    /// What is drawn over the glass: both are one layer, drawn each in its
+    /// own way and then laid together by depth, so that what is nearer
+    /// covers what is farther whichever it is.
+    fn lifted(gpa: std.mem.Allocator, loaded: *const Loaded, layers: *const Glass) std.mem.Allocator.Error!?struct { Drawn, Options } {
+        var out: ?struct { Drawn, Options } = null;
+        errdefer if (out) |*first| first[0].deinit(gpa);
+        for (layers.lifts) |lift| {
+            const last = lift orelse continue;
+            var drawn = try drawOnce(gpa, loaded, last);
+            if (out) |*first| {
+                defer drawn.deinit(gpa);
+                first[0].target.layOver(&drawn.target);
+                first[1] = last;
+            } else out = .{ drawn, last };
+        }
+        return out;
+    }
+
+    fn deinit(self: *Panes, gpa: std.mem.Allocator) void {
+        self.below.deinit(gpa);
+        self.glass.deinit(gpa);
+        if (self.over) |*over| over[0].deinit(gpa);
+    }
+};
+
+/// Writes a picture with glass as a shaded SVG: its pictures over one
+/// another as in `rasterize`, the glass in a group of its opacity.
+fn writeGlass(gpa: std.mem.Allocator, w: *std.Io.Writer, loaded: *const Loaded, panes: *const Panes, options: Options) shaded.Error!void {
+    const cell = panes.glass.cell;
+    if (cell > 1) {
+        // The squares of the finished picture.
+        var image = try rasterize(gpa, loaded, options);
+        defer image.deinit(gpa);
+        const squares = try enlarged(gpa, image.rgba, image.width, image.height, 1, options.width, options.height, cell);
+        defer gpa.free(squares);
+        return writeSquares(gpa, w, squares, cell, options);
+    }
+    const layers = panes.layers;
+    const below = paintingOf(layers.below, panes.below.look, panes.depth);
+    const glass = paintingOf(layers.above, panes.glass.look, panes.depth);
+    const rim = std.math.clamp(options.glass_rim, 0, 1);
+    const face_on = glassFaceOn(layers.opacity, rim);
+    // The shadow of glass is as faint as the glass, at its edge. The border
+    // of a sticker, and its shadow, are whole.
+    const behind: shaded.Part = .{ .prefix = "glass-", .bodies = false, .ring = true, .shadow = if (layers.sticker) 1 else face_on + (1 - face_on) * rim };
+    try shaded.open(w, &panes.glass.target, glass, options.dpi);
+    if (layers.sticker) {
+        if (paperOf(options, .sticker)) |paper| try shaded.writeBackground(w, paper);
+        try shaded.writePart(gpa, w, &panes.glass.target, glass, behind);
+    }
+    try shaded.writePart(gpa, w, &panes.below.target, below, .{ .prefix = "under-" });
+    if (!layers.sticker) try shaded.writePart(gpa, w, &panes.glass.target, glass, behind);
+    try w.print("<g id=\"glass\" opacity=\"{d:.3}\">\n", .{face_on});
+    try shaded.writePart(gpa, w, &panes.glass.target, glass, .{ .prefix = "glass-", .behind = false });
+    try w.writeAll("</g>\n");
+    if (rim > 0) try shaded.writeRim(gpa, w, &panes.glass.target, glass, .{ .prefix = "glass-" }, .{ .face_on = face_on, .amount = rim, .color = options.glass_rim_color, .away = glassRim });
+    if (panes.over) |*over| {
+        try shaded.writePart(gpa, w, &over[0].target, paintingOf(over[1], over[0].look, panes.depth), .{ .prefix = "over-", .behind = false });
+    }
+    try shaded.close(w);
 }
 
 /// The scene of the vector painter (`scene.zig`) for `options`: what an
@@ -2590,18 +2704,39 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             const view = turned(loaded.view, turnOf(options));
             if (isShaded(loaded, options)) {
                 const sampled = sampledForTrace(options);
+                if (options.see_through != null) {
+                    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+                    defer arena_state.deinit();
+                    if (try glassOf(arena_state.allocator(), loaded, sampled)) |layers| {
+                        var panes: Panes = try .of(gpa, loaded, &layers);
+                        defer panes.deinit(gpa);
+                        const target = &panes.glass.target;
+                        const look = resolveLook(options.draw.look, panes.glass.chosen, false);
+                        if (!options.annotations.any()) {
+                            try writeGlass(gpa, w, loaded, &panes, sampled);
+                        } else {
+                            var over: overlay.Overlay = .init(gpa);
+                            defer over.deinit();
+                            const k = @as(f32, @floatFromInt(sampled.supersample)) / @as(f32, @floatFromInt(panes.glass.cell));
+                            summary.annotated = try annotate.build(gpa, pictureOf(loaded, options, panes.glass.chosen, target.scale / k, .{ target.origin_x / k, target.origin_y / k }, options.width, options.height, paperOf(options, look)), options.annotations, &over);
+                            try writeOver(gpa, w, &over, writeGlass, .{ loaded, &panes, sampled });
+                        }
+                        summary.style = panes.glass.chosen;
+                        summary.look = look;
+                        return summary;
+                    }
+                }
                 var drawn = try drawOnce(gpa, loaded, sampled);
                 defer drawn.deinit(gpa);
-                const target = &drawn.target;
-                const painting = paintingOf(sampled, drawn.look, null);
                 if (!options.annotations.any()) {
-                    try shaded.write(gpa, w, target, painting, options.dpi);
+                    try writeShaded(gpa, w, &drawn, sampled);
                 } else {
                     var over: overlay.Overlay = .init(gpa);
                     defer over.deinit();
-                    const k: f32 = @floatFromInt(painting.supersample);
-                    summary.annotated = try annotate.build(gpa, pictureOf(loaded, options, drawn.chosen, target.scale / k, .{ target.origin_x / k, target.origin_y / k }, options.width, options.height, options.background), options.annotations, &over);
-                    try writeOver(gpa, w, &over, shaded.write, .{ target, painting, options.dpi });
+                    const target = &drawn.target;
+                    const k = @as(f32, @floatFromInt(sampled.supersample)) / @as(f32, @floatFromInt(drawn.cell));
+                    summary.annotated = try annotate.build(gpa, pictureOf(loaded, options, drawn.chosen, target.scale / k, .{ target.origin_x / k, target.origin_y / k }, options.width, options.height, paperOf(options, drawn.look)), options.annotations, &over);
+                    try writeOver(gpa, w, &over, writeShaded, .{ &drawn, sampled });
                 }
                 summary.style = drawn.chosen;
                 summary.look = drawn.look;
@@ -4436,12 +4571,12 @@ test "render writes a deterministic SVG" {
     try std.testing.expectEqualStrings(first.written(), second.written());
 }
 
-test "a plain SVG has shapes of its own, and is what other looks and glass get" {
+test "a plain SVG has shapes of its own in every look, and no glass" {
     const gpa = std.testing.allocator;
     const cases = [_]Options{
         .{ .format = .svg, .svg = .plain, .width = 200, .height = 150 },
-        .{ .format = .svg, .width = 200, .height = 150, .draw = .{ .look = .soft } },
-        .{ .format = .svg, .width = 200, .height = 150, .see_through = 0.4 },
+        .{ .format = .svg, .svg = .plain, .width = 200, .height = 150, .draw = .{ .look = .soft } },
+        .{ .format = .svg, .svg = .plain, .width = 200, .height = 150, .see_through = 0.4 },
     };
     for (cases) |options| {
         var out: std.Io.Writer.Allocating = .init(gpa);
@@ -4449,6 +4584,120 @@ test "a plain SVG has shapes of its own, and is what other looks and glass get" 
         _ = try render(gpa, tiny, &out.writer, options);
         try std.testing.expect(std.mem.indexOf(u8, out.written(), "<circle") != null);
         try std.testing.expect(std.mem.indexOf(u8, out.written(), "<g id=\"fill\">") == null);
+    }
+}
+
+/// Whether `text` has a group of layers named `id`.
+fn hasLayer(text: []const u8, id: []const u8) !bool {
+    var buffer: [40]u8 = undefined;
+    return std.mem.indexOf(u8, text, try std.fmt.bufPrint(&buffer, "<g id=\"{s}\"", .{id})) != null;
+}
+
+test "an SVG has every look in layers of its own" {
+    const gpa = std.testing.allocator;
+    const cases = [_]struct { style.Look, []const []const u8, []const []const u8 }{
+        .{ .toon, &.{ "shadow", "fill", "shade", "gloss", "ink", "fog" }, &.{ "border", "dots", "lines", "glow", "grain" } },
+        .{ .soft, &.{ "shadow", "fill", "shade", "gloss", "fog" }, &.{"ink"} },
+        .{ .sticker, &.{ "shadow", "border", "fill", "ink" }, &.{"glow"} },
+        .{ .sketch, &.{ "shadow", "fill", "shade", "ink" }, &.{"gloss"} },
+        .{ .comic, &.{ "fill", "shade", "dots", "contact", "ink" }, &.{"lines"} },
+        .{ .hatch, &.{ "fill", "lines", "ink" }, &.{ "shadow", "shade", "fog" } },
+        .{ .blueprint, &.{ "paper", "fill", "ink" }, &.{ "shadow", "glow" } },
+        .{ .chalk, &.{ "fill", "ink", "grain" }, &.{"shadow"} },
+        .{ .neon, &.{ "fill", "glow", "ink" }, &.{ "shadow", "scan" } },
+        .{ .cyber, &.{ "paper", "fill", "scan", "gloss", "glow", "ink" }, &.{"shadow"} },
+        .{ .pixel, &.{"pixels"}, &.{ "fill", "ink" } },
+    };
+    for (cases) |case| {
+        const look, const has, const lacks = case;
+        var texts: [2]std.Io.Writer.Allocating = .{ .init(gpa), .init(gpa) };
+        defer for (&texts) |*text| text.deinit();
+        for (&texts) |*text| {
+            const summary = try render(gpa, tiny, &text.writer, .{ .format = .svg, .width = 200, .height = 150, .draw = .{ .look = look } });
+            try std.testing.expectEqual(look, summary.look);
+        }
+        const text = texts[0].written();
+        try std.testing.expectEqualStrings(text, texts[1].written());
+        for (has) |id| try std.testing.expect(try hasLayer(text, id));
+        for (lacks) |id| try std.testing.expect(!try hasLayer(text, id));
+        try std.testing.expectEqual(std.mem.count(u8, text, "<g"), std.mem.count(u8, text, "</g>"));
+        try std.testing.expect(std.mem.indexOf(u8, text, "nan") == null);
+        try std.testing.expect(std.mem.endsWith(u8, text, "</svg>\n"));
+    }
+}
+
+test "an SVG in pixels has the squares of the PNG" {
+    const gpa = std.testing.allocator;
+    // A width that is no whole number of large pixels.
+    const options: Options = .{ .width = 203, .height = 150, .shadow = false, .draw = .{ .look = .pixel } };
+    var loaded = try load(gpa, tiny, options);
+    defer loaded.deinit();
+    var image = try rasterize(gpa, &loaded, options);
+    defer image.deinit(gpa);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var vector = options;
+    vector.format = .svg;
+    _ = try write(gpa, &loaded, &out.writer, vector);
+
+    // Paint the rectangles of each path again.
+    const cell = pixelCell(options.width, options.height);
+    const again = try gpa.alloc(u8, image.rgba.len);
+    defer gpa.free(again);
+    @memset(again, 0);
+    var paths = std.mem.splitSequence(u8, out.written(), "<path fill=\"#");
+    _ = paths.next();
+    while (paths.next()) |path| {
+        const rgb = try std.fmt.parseInt(u24, path[0..6], 16);
+        const from = std.mem.indexOf(u8, path, " d=\"").? + 4;
+        var squares = std.mem.tokenizeAny(u8, path[from..std.mem.indexOfScalarPos(u8, path, from, '"').?], "Mhvz -");
+        while (squares.next()) |first| {
+            const x = try std.fmt.parseInt(usize, first, 10);
+            const y = try std.fmt.parseInt(usize, squares.next().?, 10);
+            const wide = try std.fmt.parseInt(usize, squares.next().?, 10);
+            const high = try std.fmt.parseInt(usize, squares.next().?, 10);
+            try std.testing.expectEqual(wide, try std.fmt.parseInt(usize, squares.next().?, 10));
+            for (y * cell..@min((y + high) * cell, image.height)) |py| for (x * cell..@min((x + wide) * cell, image.width)) |px| {
+                const pixel = again[(py * image.width + px) * 4 ..][0..4];
+                try std.testing.expectEqual(@as(u8, 0), pixel[3]);
+                pixel.* = .{ @intCast(rgb >> 16), @truncate(rgb >> 8), @truncate(rgb), 255 };
+            };
+        }
+    }
+    try std.testing.expectEqualSlices(u8, image.rgba, again);
+}
+
+test "glass in an SVG lies between what is under and over it" {
+    const gpa = std.testing.allocator;
+    const base: Options = .{ .format = .svg, .width = 200, .height = 150, .see_through = 0.4, .within = .cartoon, .over = ":ZN", .draw = .{ .style = .surface } };
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    _ = try render(gpa, tiny, &out.writer, base);
+    var last: usize = 0;
+    for ([_][]const u8{ "<g id=\"under-fill\">", "<g id=\"glass-shadow\">", "<g id=\"glass\" opacity=\"0.400\">", "<g id=\"glass-fill\">", "<g id=\"over-fill\">" }) |layer| {
+        const at = std.mem.indexOf(u8, out.written(), layer) orelse return error.TestUnexpectedResult;
+        try std.testing.expect(at >= last);
+        last = at;
+    }
+    try std.testing.expect(!try hasLayer(out.written(), "glass-rim"));
+
+    var rimmed: std.Io.Writer.Allocating = .init(gpa);
+    defer rimmed.deinit();
+    var options = base;
+    options.glass_rim = 1;
+    options.glass_rim_color = .{ 255, 255, 255 };
+    _ = try render(gpa, tiny, &rimmed.writer, options);
+    try std.testing.expect(try hasLayer(rimmed.written(), "glass-rim"));
+
+    // The one border of a sticker is behind it all; pixels are squares.
+    for ([_]struct { style.Look, []const u8 }{ .{ .sticker, "glass-border" }, .{ .pixel, "pixels" }, .{ .cyber, "glass-glow" } }) |case| {
+        var other: std.Io.Writer.Allocating = .init(gpa);
+        defer other.deinit();
+        options = base;
+        options.draw.look = case[0];
+        _ = try render(gpa, tiny, &other.writer, options);
+        try std.testing.expect(try hasLayer(other.written(), case[1]));
+        try std.testing.expectEqual(std.mem.count(u8, other.written(), "<g"), std.mem.count(u8, other.written(), "</g>"));
     }
 }
 
@@ -4553,7 +4802,7 @@ test "labels, a legend and a scale bar are written into an SVG and painted into 
     try std.testing.expect(changed > 300);
 }
 
-test "an SVG has the silhouette look and the sticker's border" {
+test "an SVG has the silhouette look and the border of a plain sticker" {
     const gpa = std.testing.allocator;
     var flat: std.Io.Writer.Allocating = .init(gpa);
     defer flat.deinit();
@@ -4569,7 +4818,7 @@ test "an SVG has the silhouette look and the sticker's border" {
     _ = try render(gpa, tiny, &plain.writer, .{ .format = .svg, .svg = .plain });
     var sticker: std.Io.Writer.Allocating = .init(gpa);
     defer sticker.deinit();
-    _ = try render(gpa, tiny, &sticker.writer, .{ .format = .svg, .draw = .{ .look = .sticker } });
+    _ = try render(gpa, tiny, &sticker.writer, .{ .format = .svg, .svg = .plain, .draw = .{ .look = .sticker } });
     // The border and its shadow go behind the same drawing.
     try std.testing.expectEqual(@as(usize, 0), std.mem.count(u8, plain.written(), "fill=\"#fff\""));
     try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, sticker.written(), "<path fill=\"#fff\""));

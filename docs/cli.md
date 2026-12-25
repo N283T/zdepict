@@ -96,8 +96,8 @@ Output:
       --svg <kind>        How an SVG is drawn: shaded, with the light,
                           shadows and lines of a PNG as shapes, or
                           plain, flat shapes in a smaller file
-                          (default: shaded for the looks toon and
-                          flat; the others and --see-through are plain)
+                          (default: shaded; the looks silhouette,
+                          cutout and ascii have a drawing of their own)
       --background <hex>  Background colour such as '#ffffff', or
                           'none' for a transparent one in every look
                           (default: transparent, or the look's own
@@ -521,7 +521,7 @@ Movies:
   viewer draws its moving view: shaded, in every look but pixel and
   ascii, surfaces and glass included.
 
-PNG, and what applies to toon and flat in an SVG that is shaded:
+PNG, and an SVG that is shaded:
       --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
                           blueprint, chalk, neon, cyber, sticker,
                           silhouette, cutout, pixel or ascii (default:
@@ -529,12 +529,10 @@ PNG, and what applies to toon and flat in an SVG that is shaded:
                           sticker adds a white border around the whole
                           shape; silhouette is flat shapes; cutout is cut
                           paper, a clear gap where one part passes in
-                          front of another. An SVG has these three
-                          besides toon and flat, and is plain in the
-                          rest. ascii is characters: a ramp of
-                          them for tone and - _ / | \ for edges, set
-                          in Noto Sans Mono in a PNG and as rows of
-                          text in an SVG, on dark paper.
+                          front of another. ascii is characters: a
+                          ramp of them for tone and - _ / | \ for
+                          edges, set in Noto Sans Mono in a PNG and as
+                          rows of text in an SVG, on dark paper.
       --ascii-columns <n> Columns of characters of the ascii look
                           (default: one for every 8 pixels of the
                           width; the rows follow from the height)
@@ -1615,11 +1613,11 @@ many lines, and `--look soft --gloss 2` is shiny.
   cleared away. `--color auto` is one colour a chain, and
   `--outline-color`, `--ink-tint`, `--contrast`, `--gloss`, `--fog` and
   `--occlusion` have nothing to act on.
-- An SVG has `toon` and `flat` as a PNG does (see
-  [PNG or SVG](#png-or-svg)), and `sticker`, `silhouette`, `cutout` and `ascii`
-  in ways of its own; in the other looks it is drawn plain. An SVG sticker puts the
-  white border, as one path, behind the plain drawing, with a darker copy
-  for a shadow (`--no-shadow` leaves it out). An SVG silhouette is one
+- An SVG has every look as a PNG does (see [PNG or SVG](#png-or-svg)), and
+  `silhouette`, `cutout` and `ascii` in ways of its own. With `--svg plain`
+  there are those three, `sticker`, whose white border is one path behind the
+  plain drawing, with a darker copy for a shadow (`--no-shadow` leaves it
+  out), and one drawing for all the rest. An SVG silhouette is one
   smooth path per body in the mean of its colours (a surface of
   haemoglobin is six paths, under 50 kB); `--outline` sets the line's
   width. An SVG cutout is the same without the line and the gaps.
@@ -2369,30 +2367,44 @@ zdepict 4hhb.cif.gz -o 4hhb.svg               # as the PNG, in shapes
 zdepict 4hhb.cif.gz --svg plain -o 4hhb.svg   # flat shapes, a smaller file
 ```
 
-An SVG in the looks `toon` and `flat`, which `auto` chooses from, is the
-picture a PNG is: its light, contact shadows, drop shadow, highlights, lines
-and depth fade are shapes, sharp at any size. `--svg plain` draws flat
-ribbons and tubes with an outline instead, without shading or shadows. The
-other looks and `--see-through` are drawn plain, but for `sticker`,
-`silhouette`, `cutout` and `ascii`, which have a drawing of their own. Text
-(`--format text`, or `-o` ending in `.txt`) is the characters of the `ascii`
-look.
+An SVG is the picture a PNG is, in every look and with `--see-through`: its
+light, contact shadows, drop shadow, highlights, lines and depth fade are
+shapes, sharp at any size, and so are the dots of `comic`, the lines of
+`hatch`, the glow of `neon` and the squares of `pixel`. `--svg plain` draws
+flat ribbons and tubes with an outline instead, without shading or shadows.
+`silhouette`, `cutout` and `ascii` have a drawing of their own, without glass.
+Text (`--format text`, or `-o` ending in `.txt`) is the characters of the
+`ascii` look.
 
 <details><summary>More on PNG and SVG</summary>
 
 - For `4hhb` at 640x480 the PNG is about 70 kB, the shaded SVG 870 kB and
   the plain one 640 kB; as a web server sends them (gzip) 70, 320 and
   130 kB.
+- How large a shaded SVG is depends on the look and on how much there is to
+  see: at 800x600 `1crn` is 30 kB in `pixel`, 150 to 300 kB in most looks,
+  400 kB in `neon` and `soft` and 700 kB in `cyber`; `4hhb` in `cyber` is 3
+  MB, and with a cartoon under glass 1.5 to 2.5 MB.
 - A shaded SVG is in layers, each a group: `shadow`, `fill`, `shade`,
-  `gloss`, `ink` and `fog`, from the back to the front. `fill` has one path
+  `gloss`, `ink` and `fog`, from the back to the front. A look adds its own:
+  `border` (`sticker`), `dots` (`comic`), `lines` (`hatch`), `paper` (the
+  grids of `blueprint` and `cyber`), `scan` (`cyber`), `glow` (`neon` and
+  `cyber`) and `grain` (`chalk`); `pixel` has `pixels` alone. `fill` has one path
   for each colour, flat and as it was given, and the light on it is black
   and white of some opacity in the layers above. So a chain is recoloured by
   changing the fill of one path, and a layer such as the shadow or the fog
   goes when its group is deleted. It uses no filters, gradients or masks,
-  which some programs do not draw.
+  which some programs do not draw; the grain of `chalk` is a pattern, and
+  without an outline, as in `soft`, a clip path trims the layers.
+- With `--see-through` there are such layers for what is under the glass
+  (`under-fill` and so on), for the glass (`glass-fill`), in a group `glass`
+  whose `opacity` is that of the glass, and for what is drawn over it
+  (`over-fill`).
+- `--colors` does not apply to an SVG, but for the 28 colours of `pixel`.
 - A shaded SVG takes the options a PNG does, `--zoom`, `--pan`,
   `--center-on` and `--camera` among them, but `--trim`. What a PNG fades is
-  in steps: 16 for the shadow, 6 to 7 for the contact shadows and the fog.
+  in steps: 16 for the shadow, 6 to 7 for the contact shadows and the fog,
+  20 for the light of `soft` and 12 for a glow.
   Of more than 128 colours, such as those of a B-factor scale on a surface,
   the nearest are drawn alike.
 - It is traced from `--supersample` samples to a pixel, so `--width` and

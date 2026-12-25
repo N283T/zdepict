@@ -105,8 +105,8 @@ pub const usage =
     \\      --svg <kind>        How an SVG is drawn: shaded, with the light,
     \\                          shadows and lines of a PNG as shapes, or
     \\                          plain, flat shapes in a smaller file
-    \\                          (default: shaded for the looks toon and
-    \\                          flat; the others and --see-through are plain)
+    \\                          (default: shaded; the looks silhouette,
+    \\                          cutout and ascii have a drawing of their own)
     \\      --background <hex>  Background colour such as '#ffffff', or
     \\                          'none' for a transparent one in every look
     \\                          (default: transparent, or the look's own
@@ -530,7 +530,7 @@ pub const usage =
     \\  viewer draws its moving view: shaded, in every look but pixel and
     \\  ascii, surfaces and glass included.
     \\
-    \\PNG, and what applies to toon and flat in an SVG that is shaded:
+    \\PNG, and an SVG that is shaded:
     \\      --look <name>       auto, toon, flat, soft, sketch, comic, hatch,
     \\                          blueprint, chalk, neon, cyber, sticker,
     \\                          silhouette, cutout, pixel or ascii (default:
@@ -538,12 +538,10 @@ pub const usage =
     \\                          sticker adds a white border around the whole
     \\                          shape; silhouette is flat shapes; cutout is cut
     \\                          paper, a clear gap where one part passes in
-    \\                          front of another. An SVG has these three
-    \\                          besides toon and flat, and is plain in the
-    \\                          rest. ascii is characters: a ramp of
-    \\                          them for tone and - _ / | \ for edges, set
-    \\                          in Noto Sans Mono in a PNG and as rows of
-    \\                          text in an SVG, on dark paper.
+    \\                          front of another. ascii is characters: a
+    \\                          ramp of them for tone and - _ / | \ for
+    \\                          edges, set in Noto Sans Mono in a PNG and as
+    \\                          rows of text in an SVG, on dark paper.
     \\      --ascii-columns <n> Columns of characters of the ascii look
     \\                          (default: one for every 8 pixels of the
     \\                          width; the rows follow from the height)

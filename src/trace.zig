@@ -472,6 +472,25 @@ pub fn writeCurves(w: *Writer, curves: []const Cubic, scale: f32, grain: i32) Wr
     try w.writeByte('z');
 }
 
+/// Writes a circle as two arcs, turning the way the loops of `loops` do
+/// around a shape, so that both can overlap in one path.
+pub fn writeCircle(w: *Writer, centre: Point, radius: f32) Writer.Error!void {
+    const r: i32 = @intFromFloat(@round(radius * 100));
+    const from = hundredths(.{ centre[0] - radius, centre[1] }, 1, 1);
+    try w.writeByte('M');
+    try writeHundredths(w, from[0], true);
+    try writeHundredths(w, from[1], false);
+    for ([2]i32{ 2 * r, -2 * r }) |across| {
+        try w.writeByte('a');
+        try writeHundredths(w, r, true);
+        try writeHundredths(w, r, false);
+        try w.writeAll(" 0 0 0");
+        try writeHundredths(w, across, false);
+        try w.writeAll(" 0");
+    }
+    try w.writeByte('z');
+}
+
 fn hundredths(p: Point, scale: f32, grain: i32) [2]i32 {
     const units = 100 * scale / @as(f32, @floatFromInt(grain));
     return .{ @as(i32, @intFromFloat(@round(p[0] * units))) * grain, @as(i32, @intFromFloat(@round(p[1] * units))) * grain };
@@ -588,4 +607,12 @@ test "curves are written short and close where they began" {
     const b: Cubic = .{ .p = .{ .{ 2, 3 }, .{ 2, 2 }, .{ 1.1, 2 }, .{ 1, 2 } } };
     try writeCurves(&w, &.{ a, b }, 1, 1);
     try std.testing.expectEqualStrings("M1 2c.5 0 1 .25 1 1 0-1-.9-1-1-1z", w.buffered());
+}
+
+test "a circle turns the way a loop around a shape does" {
+    // In one path with the traced shapes, so that they add up.
+    var buffer: [128]u8 = undefined;
+    var w: Writer = .fixed(&buffer);
+    try writeCircle(&w, .{ 3, 2 }, 1);
+    try std.testing.expectEqualStrings("M2 2a1 1 0 0 0 2 0a1 1 0 0 0-2 0z", w.buffered());
 }

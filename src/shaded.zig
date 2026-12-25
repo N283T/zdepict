@@ -1,20 +1,27 @@
 //! The shaded SVG: the picture a PNG has, as shapes.
 //!
 //! What `paint.zig` works out for each sample is drawn here as a few layers,
-//! each the outline of where something holds, over one another:
+//! each the outline of where something holds, over one another. A look has
+//! those of these that it is made of:
 //!
-//! 1. `shadow`: the drop shadow, in steps of translucent black.
-//! 2. `fill`: every colour, flat, one path each.
-//! 3. `shade`: the contact shadows and the tones of the light, in black.
-//! 4. `gloss`: the highlights, in white.
-//! 5. `ink`: the lines, one path for each colour of ink.
-//! 6. `fog`: the fading with depth, in steps of translucent white.
+//! 1. `paper`: the grid of `blueprint` and the display of `cyber`.
+//! 2. `shadow`: the drop shadow, in steps of translucent black; `border`:
+//!    that of `sticker`.
+//! 3. `fill`: every colour, flat, one path each.
+//! 4. `shade`: the tones of the light and the contact shadows, in black (or
+//!    in the colour of the paper, where a look lays its colours on it).
+//! 5. `dots`: the screen of `comic`. `scan`: the lines of a display.
+//! 6. `gloss`: the highlights, in white.
+//! 7. `lines`: the shade of `hatch`.
+//! 8. `ink`: the lines, one path for each colour of ink.
+//! 9. `fog`: the fading with depth, in steps of translucent white or paper.
+//! 10. `glow`: the light of the ink of `neon` and `cyber`, under the ink.
+//! 11. `grain`: that of `chalk`, a pattern of specks.
 //!
 //! The painter multiplies a colour by its shade and then mixes in the white
 //! of highlight and fog, which is what black and white of some opacity do
-//! over it. So no colour is mixed beforehand: a chain is one path of `fill`
-//! in its own colour, whatever light falls on it, and can be recoloured
-//! there.
+//! over it. So no light is mixed into a colour beforehand: a chain is one
+//! path of `fill`, whatever light falls on it, and can be recoloured there.
 //!
 //! Definitions:
 //! - Samples that lie under ink take after the nearest one that does not.
@@ -24,9 +31,10 @@
 //!   painted after it, so that nothing shows through where they meet.
 //! - A smooth quantity is drawn in equal steps: the outline of where it is
 //!   at least half a step, one and a half, and so on.
-//! - The looks `toon` and `flat` are made of these layers (`draws`). The
-//!   lines of ink fade out in a PNG where a step in depth is small; here
+//! - The lines of ink fade out in a PNG where a step in depth is small; here
 //!   they end where they are half as strong.
+//! - `pixel` is no such stack but its squares (`writePixels`). `silhouette`,
+//!   `cutout` and `ascii` are drawn elsewhere (`outline.zig`, `ascii.zig`).
 
 const std = @import("std");
 const raster = @import("raster.zig");
@@ -41,9 +49,12 @@ const Rgb = style.Rgb;
 const Target = raster.Target;
 pub const Error = Allocator.Error || Writer.Error;
 
-/// Whether `look` is made of the layers drawn here.
+/// Whether `look` is drawn here.
 pub fn draws(look: style.Look) bool {
-    return look == .toon or look == .flat;
+    return switch (look) {
+        .silhouette, .cutout, .ascii => false,
+        else => true,
+    };
 }
 
 /// How far a path runs on under those painted after it, in pixels.
@@ -66,135 +77,866 @@ const Care = struct {
     /// Steps of a smooth quantity, which no one sees one by one.
     const step: Care = .{ .tolerance = 0.9, .least = 4 * speck, .grain = 10 };
 };
-/// The most colours of `fill`, and of `ink`.
+/// The most colours of `fill`, of `ink`, of ink whose colour has light in
+/// it, and of a smooth quantity in colours.
 const most_fills = 128;
 const most_inks = 16;
+const most_lit_inks = 48;
+const most_shines = 24;
+
+/// Which of the layers to write, and how.
+pub const Part = struct {
+    /// Put before the ids of the layers, which are unique in a file.
+    prefix: []const u8 = "",
+    /// What lies behind the bodies: the background, the shadow and the
+    /// border of `sticker`; and the bodies themselves.
+    behind: bool = true,
+    bodies: bool = true,
+    /// How strong the shadow is, as a share of the look's own.
+    shadow: f32 = 1,
+    /// Leave out of the shadow and the border what lies under the bodies,
+    /// where these are glass.
+    ring: bool = false,
+};
 
 /// Writes what `target` holds as an SVG of `options.supersample` samples to
 /// a pixel. Of the options those apply that the look has in a PNG.
 pub fn write(gpa: Allocator, w: *Writer, target: *const Target, options: paint.Options, dpi: ?f32) Error!void {
-    var arena_state: std.heap.ArenaAllocator = .init(gpa);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    try open(w, target, options, dpi);
+    try writePart(gpa, w, target, options, .{});
+    try close(w);
+}
+
+pub fn open(w: *Writer, target: *const Target, options: paint.Options, dpi: ?f32) Writer.Error!void {
     const ss = options.supersample;
     try @import("svg.zig").writeOpen(w, @intCast(target.width / ss), @intCast(target.height / ss), dpi);
-    if (options.background) |bg| if (!options.transparent) {
-        try w.print("<rect width=\"100%\" height=\"100%\" fill=\"{f}\"/>\n", .{hex(bg)});
-    };
-    if (paint.depthSpan(target, options.depth)) |span| {
-        var painter: Painter = .{ .gpa = gpa, .w = w, .target = target, .options = options, .ss = @floatFromInt(ss) };
-        try painter.run(arena, span);
-    }
+}
+
+pub fn close(w: *Writer) Writer.Error!void {
     try w.writeAll("</svg>\n");
 }
 
+pub fn writeBackground(w: *Writer, rgb: Rgb) Writer.Error!void {
+    try w.print("<rect width=\"100%\" height=\"100%\" fill=\"{f}\"/>\n", .{hex(rgb)});
+}
+
+/// Writes the layers of one picture into an SVG that is open.
+pub fn writePart(gpa: Allocator, w: *Writer, target: *const Target, options: paint.Options, part: Part) Error!void {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    var painter: Painter = try .of(gpa, arena_state.allocator(), w, target, options, part);
+    if (part.behind) try painter.behind();
+    if (part.bodies and painter.span != null) try painter.bodies();
+}
+
+/// Glass that is more opaque where it turns away from the viewer.
+pub const Rim = struct {
+    /// How opaque the glass is already, face-on.
+    face_on: f32,
+    /// How far the rim goes, 0 to 1.
+    amount: f32,
+    /// What it turns to there; `null` for its own colour.
+    color: ?Rgb,
+    /// How far glass is turned away, for the component of its normal
+    /// towards the viewer.
+    away: *const fn (f32) f32,
+};
+
+/// Writes the part of glass that `rim` adds over a picture of it written
+/// with the opacity `rim.face_on`: the picture's own colours again, in steps.
+pub fn writeRim(gpa: Allocator, w: *Writer, target: *const Target, options: paint.Options, part: Part, rim: Rim) Error!void {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var painter: Painter = try .of(gpa, arena, w, target, options, part);
+    if (painter.span == null or rim.face_on >= 1) return;
+    const n = target.id.len;
+    const colors = try arena.alloc(Rgb, n);
+    const field = try arena.alloc(f32, n);
+    const present = try arena.alloc(bool, n);
+    for (colors, field, present, 0..) |*rgb, *value, *is, i| {
+        value.* = 0;
+        rgb.* = black;
+        is.* = painter.drawn(i);
+        if (!is.*) continue;
+        const away = rim.away(@abs(target.normal[i][2]));
+        value.* = rim.amount * away;
+        // A colour of the rim's own covers the ink on the glass.
+        const own = if (rim.color != null and painter.drawn(painter.seen[i])) painter.seen[i] else i;
+        var c = if (painter.ink[own] > 0.5) painter.inkAt(own) else painter.colorAt(own);
+        if (rim.color) |edge| {
+            const toward = rim.amount * away * away;
+            for (&c, edge) |*k, e| k.* += (@as(f32, @floatFromInt(e)) - k.*) * toward;
+        }
+        rgb.* = bytes(c);
+    }
+    try painter.coloredSteps("rim", colors, field, 6, most_shines);
+    // The ink around the glass, which is edge-on.
+    for (colors, field, present, painter.ink, 0..) |*rgb, *value, *is, amount, i| {
+        is.* = !is.* and amount > 0;
+        value.* = if (is.*) amount else 0;
+        rgb.* = if (is.*) bytes(painter.inkAt(i)) else black;
+    }
+    try w.print("<g id=\"{s}edge\" opacity=\"{d:.3}\">\n", .{ part.prefix, rim.amount });
+    try painter.colored(colors, present, field, most_inks, 0);
+    try painter.end();
+}
+
+/// Writes `rgba`, a picture `width` squares wide, each of `cell` pixels, into an SVG that is open: the squares of each colour as one
+/// path, those next to each other joined into rectangles. What has the
+/// colour `ground` is left out.
+pub fn writePixels(gpa: Allocator, w: *Writer, rgba: []const u8, width: usize, cell: u32, ground: ?Rgb) Error!void {
+    const height = rgba.len / 4 / width;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var paths: std.AutoArrayHashMapUnmanaged([4]u8, Writer.Allocating) = .empty;
+    const Run = struct { x: usize, y: usize, wide: usize, color: [4]u8 };
+    // The rectangles that end in the row above, by where they start.
+    var above = try arena.alloc(?Run, width);
+    var now = try arena.alloc(?Run, width);
+    @memset(above, null);
+    const put = struct {
+        fn f(a: Allocator, out: *std.AutoArrayHashMapUnmanaged([4]u8, Writer.Allocating), run: Run, end: usize) Error!void {
+            const entry = try out.getOrPut(a, run.color);
+            if (!entry.found_existing) entry.value_ptr.* = .init(a);
+            try entry.value_ptr.writer.print("M{d} {d}h{d}v{d}h-{d}z", .{ run.x, run.y, run.wide, end - run.y, run.wide });
+        }
+    }.f;
+    for (0..height) |y| {
+        @memset(now, null);
+        var x: usize = 0;
+        while (x < width) {
+            const color = rgba[(y * width + x) * 4 ..][0..4].*;
+            const start = x;
+            while (x < width and std.mem.eql(u8, &color, rgba[(y * width + x) * 4 ..][0..4])) x += 1;
+            if (color[3] == 0 or (ground != null and color[3] == 255 and std.mem.eql(u8, color[0..3], &ground.?))) continue;
+            var run: Run = .{ .x = start, .y = y, .wide = x - start, .color = color };
+            if (above[start]) |up| if (up.wide == run.wide and std.mem.eql(u8, &up.color, &color)) {
+                run.y = up.y;
+                above[start] = null;
+            };
+            now[start] = run;
+        }
+        for (above) |ended| if (ended) |run| try put(arena, &paths, run, y);
+        std.mem.swap([]?Run, &above, &now);
+    }
+    for (above) |ended| if (ended) |run| try put(arena, &paths, run, height);
+    try w.print("<g id=\"pixels\" shape-rendering=\"crispEdges\" transform=\"scale({d})\">\n", .{cell});
+    for (paths.keys(), paths.values()) |color, *path| {
+        try w.print("<path fill=\"{f}\"", .{hex(color[0..3].*)});
+        if (color[3] < 255) try w.print(" fill-opacity=\"{d:.3}\"", .{@as(f32, @floatFromInt(color[3])) / 255});
+        try w.print(" d=\"{s}\"/>\n", .{path.written()});
+    }
+    try w.writeAll("</g>\n");
+}
+
+const black: Rgb = .{ 0, 0, 0 };
+const white: Rgb = .{ 255, 255, 255 };
+
 const Painter = struct {
     gpa: Allocator,
+    /// What lives as long as the picture is worked on.
+    arena: Allocator,
     w: *Writer,
     target: *const Target,
     options: paint.Options,
+    part: Part,
+    look: style.Look,
+    tune: paint.Tuning,
+    paints: paint.Paints,
     /// Samples to a pixel.
     ss: f32,
+    /// The depths drawn; `null` for an empty picture.
+    span: ?[2]f32,
+    contact: paint.Contact = undefined,
+    ink: []f32 = &.{},
+    ink_source: []u32 = &.{},
+    /// For each sample the one it takes after (`uncovered`).
+    seen: []const u32 = &.{},
+    /// Whether no ink runs around the bodies, under which the edges of the
+    /// layers could meet: then every layer runs on past the bodies, and all
+    /// are cut to them at once.
+    bare: bool = false,
+    /// The light of the ink at each sample, where it glows.
+    shine: [3][]const f32 = .{ &.{}, &.{}, &.{} },
 
-    fn run(self: *Painter, arena: Allocator, span: [2]f32) Error!void {
+    fn of(gpa: Allocator, arena: Allocator, w: *Writer, target: *const Target, options: paint.Options, part: Part) Allocator.Error!Painter {
+        const look: style.Look = if (options.look == .auto) .toon else options.look;
+        var self: Painter = .{
+            .gpa = gpa,
+            .arena = arena,
+            .w = w,
+            .target = target,
+            .options = options,
+            .part = part,
+            .look = look,
+            .tune = paint.tuning(look),
+            .paints = .of(options),
+            .ss = @floatFromInt(options.supersample),
+            .span = paint.depthSpan(target, options.depth),
+        };
+        const span = self.span orelse return self;
+        if (!part.bodies) return self;
+        self.contact = try .of(arena, target, span[0]);
+        self.ink = try arena.alloc(f32, target.id.len);
+        self.ink_source = try arena.alloc(u32, target.id.len);
+        @memset(self.ink, 0);
+        @memset(self.ink_source, 0);
+        try paint.layInk(gpa, target, self.tune, options, self.ink, self.ink_source);
+        self.bare = for (self.ink) |amount| {
+            if (amount > 0.5) break false;
+        } else true;
+        if (self.bare) {
+            const none = try arena.alloc(f32, target.id.len);
+            for (none, 0..) |*value, i| value.* = if (self.drawn(i)) 0 else 1;
+            self.seen = try self.uncovered(arena, none, @intFromFloat(@ceil(5 * 2 * lap * self.ss)));
+        } else self.seen = try self.uncovered(arena, self.ink, std.math.maxInt(u32));
+        if (paint.glows(look) and options.glow > 0) try self.shineOf();
+        return self;
+    }
+
+    fn drawn(self: *const Painter, i: usize) bool {
+        return self.target.id[i] != raster.background;
+    }
+
+    fn spot(self: *const Painter, i: usize) [2]f32 {
+        return .{ @floatFromInt(i % self.target.width), @floatFromInt(i / self.target.width) };
+    }
+
+    fn begin(self: *Painter, name: []const u8) Writer.Error!void {
+        try self.w.print("<g id=\"{s}{s}\">\n", .{ self.part.prefix, name });
+    }
+
+    fn end(self: *Painter) Writer.Error!void {
+        try self.w.writeAll("</g>\n");
+    }
+
+    /// The background and what lies on it behind the bodies.
+    fn behind(self: *Painter) Error!void {
+        const target = self.target;
+        if (self.paints.background) |bg| {
+            try writeBackground(self.w, bg);
+            if (self.look == .blueprint) try self.draftingPaper();
+            if (self.look == .cyber) try self.display();
+        }
+        if (self.span == null) return;
+        const sticker = self.look == .sticker;
+        const shadowed = self.options.shadow and self.part.shadow > 0 and !paint.isDark(self.look) and self.look != .hatch;
+        if (!shadowed and !sticker) return;
+        const field = try self.arena.alloc(f32, target.id.len);
+        for (field, 0..) |*value, i| value.* = if (self.drawn(i)) 1 else 0;
+        const cover = try paint.blur(self.arena, field, target.width, target.height, paint.Shadow.radius(target.width));
+        if (shadowed) {
+            const cast: paint.Shadow = .of(cover, target.width, target.height);
+            for (field, 0..) |*value, i| {
+                const over = cast.at(i % target.width, i / target.width);
+                // A sticker's shadow is cast by its border.
+                if (self.part.ring and self.drawn(i)) {
+                    value.* = 0;
+                    continue;
+                }
+                value.* = self.part.shadow * if (sticker) paint.sticker_shadow * paint.smoothstep(0, paint.sticker_border_at, over) else paint.Shadow.strength * over;
+            }
+            try self.steps("shadow", black, field, if (sticker) 10 else 16, 0);
+        }
+        if (sticker) {
+            const outside = try paint.stickerOutside(self.arena, cover, target.width, target.height);
+            for (field, 0..) |*value, i| {
+                value.* = if (outside[i]) cover[i] / (2 * paint.sticker_border_at) else 1;
+                if (self.part.ring and self.drawn(i)) value.* = 0;
+            }
+            try self.begin("border");
+            try self.region(white, 1, field);
+            try self.end();
+        }
+    }
+
+    /// The drafting grid of `blueprint`: every fifth line is heavier.
+    fn draftingPaper(self: *Painter) Writer.Error!void {
+        const width, const height = self.size();
+        const cell = paint.gridOf(width);
+        try self.begin("paper");
+        for ([_]bool{ false, true }) |heavy| {
+            try self.w.print("<path fill=\"#fff\" fill-opacity=\"{s}\" d=\"", .{if (heavy) ".14" else ".06"});
+            for ([2]f32{ width, height }, [2]f32{ height, width }, 0..) |across, along, axis| {
+                var k: u32 = 0;
+                while (@as(f32, @floatFromInt(k)) * cell < across) : (k += 1) {
+                    if ((k % 5 == 0) != heavy) continue;
+                    const from = @as(f32, @floatFromInt(k)) * cell;
+                    if (axis == 0) try self.w.print("M{d} 0h1v{d}h-1z", .{ from, along }) else try self.w.print("M0 {d}h{d}v1h-{d}z", .{ from, along, along });
+                }
+            }
+            try self.w.writeAll("\"/>\n");
+        }
+        try self.end();
+    }
+
+    /// The display of `cyber`: its scan lines, grid, a small cross in the
+    /// middle of each cell, and the marks at the corners.
+    fn display(self: *Painter) Writer.Error!void {
+        const width, const height = self.size();
+        const w = self.w;
+        const cell = 2 * paint.gridOf(width);
+        const cyan = hex(bytes(paint.cyber_cyan));
+        try self.begin("paper");
+        try w.print("<path fill=\"#000\" fill-opacity=\"{d}\" d=\"", .{paint.scan_dim});
+        const period = paint.scanPeriod(height);
+        var y = scan_from * period;
+        while (y < height) : (y += period) try w.print("M0 {d:.2}h{d}v{d:.2}h-{d}z", .{ y, width, scan_high * period, width });
+        try w.print("\"/>\n<path fill=\"{f}\" fill-opacity=\".07\" d=\"", .{cyan});
+        var x: f32 = 0;
+        while (x < width) : (x += cell) try w.print("M{d} 0h1v{d}h-1z", .{ x, height });
+        y = 0;
+        while (y < height) : (y += cell) try w.print("M0 {d}h{d}v1h-{d}z", .{ y, width, width });
+        try w.print("\"/>\n<path fill=\"{f}\" fill-opacity=\".18\" d=\"", .{cyan});
+        y = 0.5 * cell;
+        while (y < height) : (y += cell) {
+            x = 0.5 * cell;
+            while (x < width) : (x += cell) try w.print("M{d} {d}h2v-2h1v2h2v1h-2v2h-1v-2h-2z", .{ x - 2.5, y - 0.5 });
+        }
+        const short = @min(width, height);
+        const inset = 0.035 * short;
+        const arm = 0.07 * short;
+        try w.print("\"/>\n<path fill=\"none\" stroke=\"{f}\" stroke-opacity=\".8\" stroke-width=\"1.5\" d=\"", .{cyan});
+        const near = inset + 0.75;
+        for ([2]f32{ near, width - near }, [2]f32{ 1, -1 }) |cx, sx| for ([2]f32{ near, height - near }, [2]f32{ 1, -1 }) |cy, sy| {
+            try w.print("M{d:.2} {d:.2}V{d:.2}H{d:.2}", .{ cx, cy + sy * (arm - 0.75), cy, cx + sx * (arm - 0.75) });
+        };
+        try w.writeAll("\"/>\n");
+        try self.end();
+    }
+
+    /// Where in its period a scan line starts and how high it is, as if its
+    /// soft edges (`paint.scanLine`) were sharp.
+    const scan_from = 0.63;
+    const scan_high = 0.33;
+
+    /// The size of the picture in pixels.
+    fn size(self: *const Painter) [2]f32 {
+        return .{ @as(f32, @floatFromInt(self.target.width)) / self.ss, @as(f32, @floatFromInt(self.target.height)) / self.ss };
+    }
+
+    /// How bright the three tones of the look leave a colour, or how much of
+    /// it they lay on the paper, from the shade to the light.
+    fn levels(self: *const Painter, tones: paint.Tones) [3]f32 {
+        var out: [3]f32 = .{ tones.base, tones.base + tones.add[0], tones.base + tones.add[0] + tones.add[1] };
+        for (&out) |*level| switch (self.look) {
+            .chalk => level.* = @min(level.* * self.options.fill, 1),
+            .blueprint => {},
+            .neon, .cyber => level.* = darkened(@min(level.* * self.options.fill, 1), self.options.contrast),
+            else => level.* = darkened(level.*, self.options.contrast),
+        };
+        return out;
+    }
+
+    /// Whether the look lays its colours on the paper.
+    fn laid(self: *const Painter) bool {
+        return self.look == .chalk or self.look == .blueprint;
+    }
+
+    /// A body's colour in the fullest tone.
+    fn fillOf(self: *const Painter, albedo: Rgb) [3]f32 {
+        var c = self.paints.base(albedo);
+        const tones = paint.Tones.of(self.look) orelse return c;
+        const top = self.levels(tones)[2];
+        for (&c, self.paints.paper) |*k, p| k.* = if (self.laid()) p + (k.* - p) * top else k.* * top;
+        return c;
+    }
+
+    fn fogAt(self: *const Painter, i: usize) f32 {
+        const span = self.span.?;
+        const depth = @max(span[1] - span[0], 1e-3);
+        return if (self.drawn(i)) std.math.clamp(self.options.fog * (1 - (self.target.depth[i] - span[0]) / depth), 0, 1) else 0;
+    }
+
+    fn occlusionAt(self: *const Painter, i: usize) f32 {
+        return @min(self.options.occlusion * self.contact.at(self.tune, i, self.target.depth[i]), 1);
+    }
+
+    /// The colour a sample of a body has, without its patterns and the ink.
+    fn colorAt(self: *const Painter, i: usize) [3]f32 {
+        const target = self.target;
+        const lambert = paint.dot(target.normal[i], paint.light);
+        const cosine = paint.dot(target.normal[i], paint.half_vector);
+        const contrast = self.options.contrast;
+        const base = self.paints.base(target.albedo[i]);
+        var c = base;
+        var highlight: f32 = 0;
+        var toward: [3]f32 = .{ 255, 255, 255 };
+        if (paint.Tones.of(self.look)) |tones| {
+            const level = self.levels(tones);
+            const lit = if (lambert < mean(tones.at[0])) level[0] else if (lambert < mean(tones.at[1])) level[1] else level[2];
+            for (&c, self.paints.paper) |*k, p| k.* = if (self.laid()) p + (k.* - p) * lit else k.* * lit;
+            highlight = tones.highlight(cosine);
+            if (self.look == .cyber) {
+                highlight = paint.cyber_rim_light * paint.cyberRim(target.normal[i][2]);
+                toward = paint.cyberRimColor(base);
+            }
+        } else if (self.look == .soft or self.look == .flat) {
+            const lit = darkened(if (self.look == .soft) paint.softLit(lambert) else paint.flatLit(target.normal[i][2]), contrast);
+            for (&c) |*k| k.* *= lit;
+            if (self.look == .soft) highlight = paint.softHighlight(cosine);
+        }
+        highlight = @min(highlight * self.options.gloss, 1);
+        const shaded = 1 - paint.contactShare(self.options) * self.occlusionAt(i);
+        const fog = paint.fogShare(self.options) * self.fogAt(i);
+        for (&c, toward, self.paints.far) |*k, t, far| {
+            k.* *= shaded;
+            k.* += (t - k.*) * highlight;
+            k.* += (far - k.*) * fog;
+        }
+        return c;
+    }
+
+    /// The colour of the ink at a sample that has any, faded with the depth.
+    fn inkAt(self: *const Painter, i: usize) [3]f32 {
+        var c = self.inkOf(i);
+        const fog = 0.8 * paint.fogShare(self.options) * self.fogAt(i);
+        for (&c, self.paints.far) |*k, far| k.* += (far - k.*) * fog;
+        return c;
+    }
+
+    fn inkOf(self: *const Painter, i: usize) [3]f32 {
+        const source = self.ink_source[i];
+        if (self.drawn(i) and paint.isGroove(self.target, self.options, i, source)) return self.paints.hatch_paper;
+        return self.paints.ink(self.target.albedo[source]);
+    }
+
+    /// The bodies: all that is drawn over the background.
+    fn bodies(self: *Painter) Error!void {
+        if (!self.bare) return self.layers();
+        const mask = try self.arena.alloc(f32, self.target.id.len);
+        for (mask, 0..) |*value, i| value.* = if (self.drawn(i)) 1 else 0;
+        const padded = try self.pad(self.arena, mask, 2);
+        var path: Writer.Allocating = .init(self.gpa);
+        defer path.deinit();
+        try self.outline(self.arena, &path.writer, padded.field, padded.width, padded.height, 0.5, .{ -ring, -ring }, .edge);
+        try self.w.print("<clipPath id=\"{s}bodies\"><path d=\"{s}\"/></clipPath>\n<g clip-path=\"url(#{s}bodies)\">\n", .{ self.part.prefix, path.written(), self.part.prefix });
+        try self.layers();
+        try self.end();
+    }
+
+    fn layers(self: *Painter) Error!void {
         const target = self.target;
         const options = self.options;
-        const tune = paint.tuning(options.look);
         const n = target.id.len;
-        const field = try arena.alloc(f32, n);
+        const field = try self.arena.alloc(f32, n);
+        const colors = try self.arena.alloc(Rgb, n);
+        const present = try self.arena.alloc(bool, n);
 
-        if (options.shadow) {
-            for (field, target.id) |*value, id| value.* = if (id != raster.background) 1 else 0;
-            const cover = try paint.blur(arena, field, target.width, target.height, paint.Shadow.radius(target.width));
-            const cast: paint.Shadow = .of(cover, target.width, target.height);
-            for (field, 0..) |*value, i| value.* = paint.Shadow.strength * cast.at(i % target.width, i / target.width);
-            try self.steps("shadow", "#000", field, 16, 0);
+        for (colors, present, self.seen, 0..) |*rgb, *is, i, k| {
+            is.* = self.drawn(i);
+            // Neighbours mostly have one colour.
+            rgb.* = if (!is.*) black else if (k > 0 and present[k - 1] and std.mem.eql(u8, &target.albedo[i], &target.albedo[self.seen[k - 1]])) colors[k - 1] else bytes(self.fillOf(target.albedo[i]));
         }
+        try self.begin("fill");
+        try self.colored(colors, present, null, most_fills, 2);
+        try self.end();
 
-        const ink = try arena.alloc(f32, n);
-        const ink_source = try arena.alloc(u32, n);
-        @memset(ink, 0);
-        @memset(ink_source, 0);
-        try paint.layInk(self.gpa, target, tune, options, ink, ink_source);
-        const seen = try self.uncovered(arena, ink);
+        if (self.look != .hatch) try self.shade(field);
+        if (self.look == .cyber) try self.scan();
+        try self.gloss(field, colors);
+        if (self.look == .hatch) try self.hatching(field, colors, present);
+        const glowing = paint.glows(self.look);
+        if (!glowing) try self.inkLayer(colors, present);
+        const fog = paint.fogShare(options);
+        if (fog > 0) {
+            for (field, self.seen, 0..) |*value, near, i| value.* = fog * self.fogAt(if (self.bare) near else i);
+            try self.steps("fog", bytes(self.paints.far), field, 6, 1);
+        }
+        if (glowing) {
+            try self.glow(field, colors);
+            try self.litInk(colors, present);
+        }
+        if (self.look == .chalk) try self.grain(field);
+    }
 
-        // Colours.
-        {
-            const colors = try arena.alloc(Rgb, n);
-            const present = try arena.alloc(bool, n);
-            for (colors, present, seen) |*rgb, *is, i| {
-                is.* = target.id[i] != raster.background;
-                rgb.* = if (is.*) bytes(paint.saturated(floats(target.albedo[i]), options.saturation)) else .{ 0, 0, 0 };
+    /// The tones of the light, the dots of `comic` and the contact shadows.
+    fn shade(self: *Painter, field: []f32) Error!void {
+        const target = self.target;
+        const options = self.options;
+        const pure = self.look == .comic and options.dots_pure;
+        const tones = if (pure) null else paint.Tones.of(self.look);
+        if (tones != null) {
+            const level = self.levels(tones.?);
+            try self.begin("shade");
+            const under = if (self.laid()) bytes(self.paints.paper) else black;
+            for ([2]usize{ 1, 0 }) |step| {
+                const opacity = if (level[step + 1] > 0) 1 - level[step] / level[step + 1] else 0;
+                if (opacity <= 0.002) continue;
+                const edge = tones.?.at[step];
+                for (field, self.seen) |*value, i| {
+                    value.* = if (self.drawn(i)) 1 - paint.smoothstep(edge[0], edge[1], paint.dot(target.normal[i], paint.light)) else 0;
+                }
+                try self.region(under, opacity, field);
             }
-            try self.w.writeAll("<g id=\"fill\">\n");
-            try self.colored(colors, present, null, most_fills);
-            try self.w.writeAll("</g>\n");
-        }
-
-        // Shade.
-        var contact = try paint.Contact.of(arena, target, span[0]);
-        defer contact.deinit(arena);
-        try self.w.writeAll("<g id=\"shade\">\n");
-        const contrast = options.contrast;
-        for (field, seen) |*value, i| {
-            if (target.id[i] == raster.background) {
+            if (self.look == .comic) {
+                try self.end();
+                try self.dots();
+                try self.begin("contact");
+            }
+        } else if (pure) return self.dots() else try self.begin("shade");
+        const share = paint.contactShare(options);
+        for (field, self.seen) |*value, i| {
+            if (!self.drawn(i)) {
                 value.* = 0;
                 continue;
             }
-            const occluded = @min(options.occlusion * contact.at(tune, i, target.depth[i]), 1);
-            // The light of `flat` hardly changes: it goes with these.
-            const lit = if (options.look == .flat) darkened(paint.flatLit(target.normal[i][2]), contrast) else 1;
-            value.* = 1 - lit * (1 - occluded);
+            // Smooth light goes with the contact shadows.
+            const lit = switch (self.look) {
+                .flat => darkened(paint.flatLit(target.normal[i][2]), options.contrast),
+                .soft => darkened(paint.softLit(paint.dot(target.normal[i], paint.light)), options.contrast),
+                else => 1,
+            };
+            value.* = 1 - lit * (1 - share * self.occlusionAt(i));
         }
-        try self.steps(null, "#000", field, 7, 2);
-        if (options.look != .flat) {
-            const tones = paint.toon_tones;
-            const middle = darkened(tones[0] + tones[1], contrast);
-            const shade = darkened(tones[0], contrast);
-            const opacity = [2]f32{ 1 - middle, if (middle > 0) 1 - shade / middle else 0 };
-            for (opacity, [2]usize{ 1, 0 }) |amount, step| {
-                const edge = paint.toon_steps[step];
-                for (field, seen) |*value, i| {
-                    value.* = if (target.id[i] == raster.background) 0 else 1 - paint.smoothstep(edge[0], edge[1], paint.dot(target.normal[i], paint.light));
+        try self.steps(null, black, field, if (self.look == .soft) 20 else 7, 2);
+        try self.end();
+    }
+
+    fn gloss(self: *Painter, field: []f32, colors: []Rgb) Error!void {
+        const target = self.target;
+        const strength = self.options.gloss;
+        if (strength <= 0) return;
+        switch (self.look) {
+            .soft => {
+                for (field, self.seen) |*value, i| {
+                    value.* = if (self.drawn(i)) @min(strength * paint.softHighlight(paint.dot(target.normal[i], paint.half_vector)), 1) else 0;
                 }
-                try self.region("#000", amount, field);
-            }
+                try self.steps("gloss", white, field, 8, 1);
+            },
+            // The rim of a hologram, in a light shade of each colour.
+            .cyber => {
+                for (field, colors, self.seen) |*value, *rgb, i| {
+                    value.* = 0;
+                    rgb.* = black;
+                    if (!self.drawn(i)) continue;
+                    value.* = @min(strength * paint.cyber_rim_light * paint.cyberRim(target.normal[i][2]), 1);
+                    rgb.* = bytes(paint.cyberRimColor(self.paints.base(target.albedo[i])));
+                }
+                try self.coloredSteps("gloss", colors, field, 7, most_shines);
+            },
+            else => {
+                const tones = paint.Tones.of(self.look) orelse return;
+                const opacity = @min(tones.gloss * strength, 1);
+                if (opacity <= 0 or (self.look == .comic and self.options.dots_pure)) return;
+                for (field, self.seen) |*value, i| {
+                    value.* = if (self.drawn(i)) paint.smoothstep(tones.gloss_at[0], tones.gloss_at[1], paint.dot(target.normal[i], paint.half_vector)) else 0;
+                }
+                try self.begin("gloss");
+                try self.region(white, opacity, field);
+                try self.end();
+            },
         }
-        try self.w.writeAll("</g>\n");
-        const gloss = @min(paint.toon_gloss * options.gloss, 1);
-        if (options.look != .flat and gloss > 0) {
-            for (field, seen) |*value, i| {
-                value.* = if (target.id[i] == raster.background) 0 else paint.smoothstep(paint.toon_gloss_step[0], paint.toon_gloss_step[1], paint.dot(target.normal[i], paint.half_vector));
-            }
-            try self.w.writeAll("<g id=\"gloss\">\n");
-            try self.region("#fff", gloss, field);
-            try self.w.writeAll("</g>\n");
-        }
+    }
 
-        // Ink.
-        if (options.outline > 0) {
-            const colors = try arena.alloc(Rgb, n);
-            const present = try arena.alloc(bool, n);
-            const plain = floats(options.ink orelse style.ink);
-            for (colors, present, ink, ink_source) |*rgb, *is, amount, source| {
-                is.* = amount > 0;
-                rgb.* = if (!is.*) .{ 0, 0, 0 } else if (options.ink) |given| given else bytes(paint.tintedInk(plain, floats(target.albedo[source]), options.ink_tint));
-            }
-            try self.w.writeAll("<g id=\"ink\">\n");
-            try self.colored(colors, present, ink, most_inks);
-            try self.w.writeAll("</g>\n");
-        }
+    /// The screen of `comic`. A dot that lies whole on what is drawn is a
+    /// circle; one that is cut off is traced. Without a colour of their own
+    /// dots darken what they lie on, as far in the shade as in the light.
+    fn dots(self: *Painter) Error!void {
+        const target = self.target;
+        const options = self.options;
+        var screen: paint.Screen = try .of(self.gpa, target, &self.contact, options);
+        defer screen.deinit(self.gpa);
+        const level = self.levels(paint.Tones.of(.comic).?);
+        const dot_level = darkened(paint.comic_dot_lit, options.contrast);
+        const own: ?[3]f32 = if (options.dot_color) |given| floats(given) else if (options.dots_pure) self.paints.plain_ink else null;
+        // Of the dots in the light, and of those in the shade.
+        var paths: [2]Writer.Allocating = .{ .init(self.gpa), .init(self.gpa) };
+        defer for (&paths) |*path| path.deinit();
+        var scratch: std.heap.ArenaAllocator = .init(self.gpa);
+        defer scratch.deinit();
 
-        const depth = @max(span[1] - span[0], 1e-3);
-        for (field, target.depth, target.id) |*value, z, id| {
-            value.* = if (id == raster.background) 0 else std.math.clamp(options.fog * (1 - (z - span[0]) / depth), 0, 1);
+        const width: f32 = @floatFromInt(target.width);
+        const height: f32 = @floatFromInt(target.height);
+        var low: [2]f32 = .{ std.math.inf(f32), std.math.inf(f32) };
+        var high: [2]f32 = .{ -std.math.inf(f32), -std.math.inf(f32) };
+        for ([4][2]f32{ .{ 0, 0 }, .{ width, 0 }, .{ 0, height }, .{ width, height } }) |corner| {
+            for (screen.onto(corner[0], corner[1]), &low, &high) |k, *lo, *hi| {
+                lo.* = @min(lo.*, k);
+                hi.* = @max(hi.*, k);
+            }
         }
-        try self.steps("fog", "#fff", field, 6, 1);
+        const cell = screen.cell;
+        var row = @floor(low[1] / cell) - 1;
+        while (row * cell < high[1] + cell) : (row += 1) {
+            var column = @floor(low[0] / cell) - 1;
+            while (column * cell < high[0] + cell) : (column += 1) {
+                const u = (column + 0.5) * cell;
+                const v = (row + 0.5) * cell;
+                const x = u * screen.cos + v * screen.sin;
+                const y = u * screen.sin - v * screen.cos;
+                if (x < -cell or y < -cell or x > width + cell or y > height + cell) continue;
+                const middle = screen.under(u, v);
+                if (middle) |here| {
+                    const r = screen.radius(u, v, here);
+                    if (r <= 0) continue;
+                    if (self.whole(x, y, r + 1)) {
+                        const shaded = paint.dot(target.normal[here], paint.light) < mean(paint.Tones.of(.comic).?.at[0]);
+                        const k = 1 / self.ss;
+                        // From the middles of samples to their corners.
+                        try trace.writeCircle(&paths[@intFromBool(shaded)].writer, .{ (x + 0.5) * k, (y + 0.5) * k }, r * k);
+                        continue;
+                    }
+                }
+                _ = scratch.reset(.retain_capacity);
+                try self.cutDot(scratch.allocator(), &screen, &paths, .{ u, v }, .{ x, y });
+            }
+        }
+        try self.begin("dots");
+        for (&paths, [2]f32{ level[2], level[0] }) |*path, under| {
+            if (path.written().len == 0) continue;
+            if (own) |given| {
+                try self.w.print("<path fill=\"{f}\" d=\"{s}\"/>\n", .{ hex(bytes(given)), path.written() });
+            } else {
+                const opacity = if (under > 0) 1 - dot_level / under else 0;
+                if (opacity <= 0.002) continue;
+                try self.w.print("<path fill=\"#000\" fill-opacity=\"{d:.3}\" d=\"{s}\"/>\n", .{ opacity, path.written() });
+            }
+        }
+        try self.end();
+    }
+
+    /// Whether a circle of `r` samples about a point is all on what is drawn
+    /// or past the picture's edge.
+    fn whole(self: *const Painter, x: f32, y: f32, r: f32) bool {
+        const around = 16;
+        for (0..around) |k| {
+            const angle = std.math.tau * @as(f32, @floatFromInt(k)) / around;
+            const px = @round(x + r * @cos(angle));
+            const py = @round(y + r * @sin(angle));
+            if (px < 0 or py < 0 or px >= @as(f32, @floatFromInt(self.target.width)) or py >= @as(f32, @floatFromInt(self.target.height))) continue;
+            if (!self.drawn(@as(usize, @intFromFloat(py)) * self.target.width + @as(usize, @intFromFloat(px)))) return false;
+        }
+        return true;
+    }
+
+    /// Traces the part on what is drawn of the dot about `centre` (`on` the
+    /// screen).
+    fn cutDot(self: *Painter, arena: Allocator, screen: *const paint.Screen, paths: *[2]Writer.Allocating, on: [2]f32, centre: [2]f32) Error!void {
+        const target = self.target;
+        const reach: i64 = @intFromFloat(@ceil(0.75 * screen.cell) + 3);
+        const side: usize = @intCast(2 * reach + 1);
+        const field = try arena.alloc(f32, side * side);
+        const from = [2]i64{ @as(i64, @intFromFloat(@round(centre[0]))) - reach, @as(i64, @intFromFloat(@round(centre[1]))) - reach };
+        var shaded: usize = 0;
+        var covered: usize = 0;
+        for (field, 0..) |*value, k| {
+            value.* = 0;
+            const x = from[0] + @as(i64, @intCast(k % side));
+            const y = from[1] + @as(i64, @intCast(k / side));
+            if (x < 0 or y < 0 or x >= target.width or y >= target.height) continue;
+            const i = @as(usize, @intCast(y)) * target.width + @as(usize, @intCast(x));
+            if (!self.drawn(i)) continue;
+            const r = screen.radius(on[0], on[1], i);
+            const away = std.math.hypot(@as(f32, @floatFromInt(x)) - centre[0], @as(f32, @floatFromInt(y)) - centre[1]);
+            if (r <= 0 or away > r + 0.5) continue;
+            value.* = std.math.clamp(r - away + 0.5, 0, 1);
+            covered += 1;
+            if (paint.dot(target.normal[i], paint.light) < mean(paint.Tones.of(.comic).?.at[0])) shaded += 1;
+        }
+        if (covered == 0) return;
+        try self.outline(arena, &paths[@intFromBool(2 * shaded > covered)].writer, field, side, side, 0.5, .{ @floatFromInt(from[0]), @floatFromInt(from[1]) }, .line);
+    }
+
+    /// The lines of `hatch`, in the colour each has on the body it is on.
+    fn hatching(self: *Painter, field: []f32, colors: []Rgb, present: []bool) Error!void {
+        const target = self.target;
+        var engraving: paint.Engraving = try .of(self.gpa, target, self.options);
+        defer engraving.deinit(self.gpa);
+        for (field, colors, present, self.seen, 0..) |*value, *rgb, *is, i, own| {
+            value.* = 0;
+            rgb.* = black;
+            is.* = false;
+            if (!self.drawn(i)) continue;
+            const dark = engraving.shade(paint.dot(target.normal[i], paint.light), self.options.occlusion * self.contact.at(self.tune, i, target.depth[i]), self.fogAt(i));
+            const x, const y = self.spot(own);
+            value.* = std.math.clamp(engraving.inside(i, x, y, dark) + 0.5, 0, 1);
+            if (value.* == 0) continue;
+            is.* = true;
+            // The ink is a little thin but in the deepest shade; in steps, for
+            // few colours.
+            const strength = 0.85 + 0.075 * @round((paint.hatchInk(dark) - 0.85) / 0.075);
+            var c = self.paints.base(target.albedo[i]);
+            for (&c, self.paints.line(target.albedo[i])) |*k, line| k.* += (line - k.*) * strength;
+            rgb.* = bytes(c);
+        }
+        try self.begin("lines");
+        try self.colored(colors, present, field, most_lit_inks, 0);
+        try self.end();
+    }
+
+    fn inkLayer(self: *Painter, colors: []Rgb, present: []bool) Error!void {
+        if (self.bare) return;
+        for (colors, present, self.ink, 0..) |*rgb, *is, amount, i| {
+            is.* = amount > 0;
+            rgb.* = if (is.*) bytes(self.inkOf(i)) else black;
+        }
+        try self.begin("ink");
+        try self.colored(colors, present, self.ink, most_inks, 1);
+        try self.end();
+    }
+
+    /// Works out the light of the ink: its own colour, blurred.
+    fn shineOf(self: *Painter) Allocator.Error!void {
+        const target = self.target;
+        const raw = try self.arena.alloc(f32, target.id.len);
+        const radius = paint.glowRadius(@floatFromInt(target.width), self.options.glow);
+        const gain = paint.glowGain(self.options.glow);
+        for (0..3) |k| {
+            for (raw, self.ink, self.ink_source) |*value, amount, source| {
+                value.* = if (amount > 0) gain * amount * self.paints.inkBefore(target.albedo[source])[k] else 0;
+            }
+            self.shine[k] = try paint.blur(self.arena, raw, target.width, target.height, radius);
+        }
+    }
+
+    /// The light of the ink over what is around it, which adds to a colour:
+    /// the light in its own hue, as opaque as it is bright.
+    fn glow(self: *Painter, field: []f32, colors: []Rgb) Error!void {
+        if (self.shine[0].len == 0) return;
+        for (field, colors, 0..) |*value, *rgb, i| {
+            const light: [3]f32 = .{ self.shine[0][i], self.shine[1][i], self.shine[2][i] };
+            value.* = std.math.clamp(@max(light[0], light[1], light[2]) / 255, 0, 1);
+            rgb.* = if (value.* > 0.004) bytes(.{ light[0] / value.*, light[1] / value.*, light[2] / value.* }) else black;
+        }
+        try self.coloredSteps("glow", colors, field, 12, most_shines);
+    }
+
+    /// The ink of `neon` and `cyber`: its colour with its own light added.
+    /// `cyber` pulls red and blue apart: there the blue of a line shows on
+    /// its left and the red on its right, under the line itself.
+    fn litInk(self: *Painter, colors: []Rgb, present: []bool) Error!void {
+        if (self.bare) return;
+        // The light is taken to be as strong everywhere on the ink as it is
+        // in the mean, so that a line has one colour.
+        var light: f32 = 0;
+        if (self.shine[0].len > 0) {
+            var sum: [2]f64 = .{ 0, 0 };
+            for (self.ink, self.shine[1], self.ink_source) |full, there, source| {
+                if (full <= 0.5) continue;
+                sum[0] += there;
+                sum[1] += self.paints.inkBefore(self.target.albedo[source])[1];
+            }
+            if (sum[1] > 0) light = @floatCast(sum[0] / sum[1]);
+        }
+        for (colors, present, self.ink, 0..) |*rgb, *is, full, i| {
+            is.* = full > 0;
+            rgb.* = black;
+            if (!is.*) continue;
+            // The fading in few steps.
+            const fog = 0.1 * @round(8 * paint.fogShare(self.options) * self.fogAt(i));
+            var c = self.inkOf(i);
+            for (&c, self.paints.far, self.paints.inkBefore(self.target.albedo[self.ink_source[i]])) |*k, far, own| k.* += (far - k.*) * fog + light * own;
+            rgb.* = bytes(c);
+        }
+        try self.begin("ink");
+        if (self.look == .cyber) try self.pulled(colors, present, light) else try self.colored(colors, present, self.ink, most_lit_inks, 1);
+        try self.end();
+    }
+
+    /// The ink of `cyber`: each line, the blue and the red it leaves beside
+    /// itself, and what they leave of it: no red along its left edge, and no
+    /// blue along its right.
+    fn pulled(self: *Painter, colors: []const Rgb, present: []const bool, light: f32) Error!void {
+        const w = self.target.width;
+        const palette, const labels = try ranked(self.arena, colors, present, most_inks);
+        try self.settle(self.arena, labels, w, self.target.height, palette.len, true);
+        const pixels = paint.fringeShift(w / self.options.supersample);
+        const shift = pixels * self.options.supersample;
+        // What is beside a line has some of its light.
+        const beside = try self.arena.alloc(Rgb, palette.len);
+        for (beside, palette) |*rgb, own| {
+            var c = floats(own);
+            for (&c, self.paints.paper) |*k, paper| k.* = paper + 0.4 * light * k.*;
+            rgb.* = bytes(c);
+        }
+        const part = try self.arena.alloc(Rgb, palette.len);
+        for ([2]i64{ @intCast(pixels), -@as(i64, @intCast(pixels)) }, [2]usize{ 0, 2 }) |to, channel| {
+            for (part, palette, beside) |*rgb, own, ground| {
+                rgb.* = ground;
+                rgb[channel] = own[channel];
+            }
+            try self.w.print("<g transform=\"translate({d} 0)\">\n", .{to});
+            try self.patches(self.arena, part, labels, self.ink, 1, .line);
+            try self.end();
+        }
+        try self.patches(self.arena, palette, labels, self.ink, 1, .line);
+        const edge = try self.arena.alloc(f32, labels.len);
+        for ([2]usize{ 0, 2 }) |channel| {
+            for (part, palette, beside) |*rgb, own, ground| {
+                rgb.* = own;
+                rgb[channel] = ground[channel];
+            }
+            for (edge, self.ink, 0..) |*value, full, i| {
+                const x = i % w;
+                const from = if (channel == 0) i - @min(x, shift) else i + @min(w - 1 - x, shift);
+                value.* = @min(full, 1 - self.ink[from]);
+            }
+            try self.patches(self.arena, part, labels, edge, 1, .line);
+        }
+    }
+
+    /// The scan lines of `cyber` over the bodies, each cut to them.
+    fn scan(self: *Painter) Error!void {
+        const target = self.target;
+        const height = self.size()[1];
+        const period = paint.scanPeriod(height);
+        try self.begin("scan");
+        try self.w.print("<path fill=\"#000\" fill-opacity=\"{d}\" d=\"", .{paint.scan_dim});
+        var y = scan_from * period;
+        while (y < height) : (y += period) {
+            const row = @min(@as(usize, @intFromFloat((y + 0.5 * scan_high * period) * self.ss)), target.height - 1);
+            var x: usize = 0;
+            while (x < target.width) {
+                if (!self.drawn(row * target.width + x)) {
+                    x += 1;
+                    continue;
+                }
+                const start = x;
+                while (x < target.width and self.drawn(row * target.width + x)) x += 1;
+                const wide = @as(f32, @floatFromInt(x - start)) / self.ss;
+                try self.w.print("M{d:.1} {d:.2}h{d:.1}v{d:.2}h-{d:.1}z", .{ @as(f32, @floatFromInt(start)) / self.ss, y, wide, scan_high * period, wide });
+            }
+        }
+        try self.w.writeAll("\"/>\n");
+        try self.end();
+    }
+
+    /// The grain of `chalk` over the bodies and their ink: the paper showing
+    /// through in specks half a pixel wide, a tile of them repeated.
+    fn grain(self: *Painter, field: []f32) Error!void {
+        const side = 64;
+        const w = self.w;
+        try self.begin("grain");
+        try w.print("<defs><pattern id=\"{s}specks\" width=\"{d}\" height=\"{d}\" patternUnits=\"userSpaceOnUse\" patternTransform=\"scale(.5)\">\n", .{ self.part.prefix, side, side });
+        const strengths = [_]f32{ 0.17, 0.33, 0.50 };
+        for (strengths, 1..) |strength, level| {
+            try w.print("<path fill=\"{f}\" fill-opacity=\"{d}\" d=\"", .{ hex(bytes(self.paints.paper)), strength });
+            for (0..side) |y| {
+                var x: usize = 0;
+                while (x < side) {
+                    const start = x;
+                    while (x < side and @as(usize, @intFromFloat(@round(3 * paint.grain(x + 7919, y)))) == level) x += 1;
+                    if (x > start) try w.print("M{d} {d}h{d}v1h-{d}z", .{ start, y, x - start, x - start }) else x += 1;
+                }
+            }
+            try w.writeAll("\"/>\n");
+        }
+        try w.writeAll("</pattern></defs>\n");
+        for (field, self.ink, 0..) |*value, amount, i| value.* = if (self.drawn(i)) 1 else amount;
+        const padded = try self.pad(self.arena, field, 1);
+        var path: Writer.Allocating = .init(self.gpa);
+        defer path.deinit();
+        try self.outline(self.arena, &path.writer, padded.field, padded.width, padded.height, 0.5, .{ -ring, -ring }, .tone);
+        try w.print("<path fill=\"url(#{s}specks)\" d=\"{s}\"/>\n", .{ self.part.prefix, path.written() });
+        try self.end();
     }
 
     /// For every sample the one it takes after: itself, or if it lies under
     /// ink the nearest that does not (by a chamfer distance, in two sweeps).
-    fn uncovered(self: *Painter, arena: Allocator, ink: []const f32) Allocator.Error![]const u32 {
+    fn uncovered(self: *Painter, arena: Allocator, ink: []const f32, reach: u32) Allocator.Error![]const u32 {
         const w = self.target.width;
         const h = self.target.height;
         const from = try arena.alloc(u32, ink.len);
@@ -226,16 +968,19 @@ const Painter = struct {
                 }
             }
         }
+        for (from, far, 0..) |*f, away, i| {
+            if (away > reach) f.* = @intCast(i);
+        }
         return from;
     }
 
     /// Writes `field` as `count` steps of `color`, whose opacities add up
     /// over one another to the field's own, after `passes` of a light blur;
     /// in a group of its own if it has a name.
-    fn steps(self: *Painter, name: ?[]const u8, color: []const u8, field: []f32, count: usize, passes: usize) Error!void {
+    fn steps(self: *Painter, name: ?[]const u8, color: Rgb, field: []const f32, count: usize, passes: usize) Error!void {
         var top: f32 = 0;
         for (field) |value| top = @max(top, value);
-        if (name) |id| try self.w.print("<g id=\"{s}\">\n", .{id});
+        if (name) |id| try self.begin(id);
         // Steps finer than a level of grey would not be seen.
         if (top > 0.004) {
             var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
@@ -251,11 +996,11 @@ const Painter = struct {
                 try self.contour(color, opacity, padded, at, .step);
             }
         }
-        if (name != null) try self.w.writeAll("</g>\n");
+        if (name != null) try self.end();
     }
 
     /// Writes where `field` is over a half, in `color` of `opacity`.
-    fn region(self: *Painter, color: []const u8, opacity: f32, field: []f32) Error!void {
+    fn region(self: *Painter, color: Rgb, opacity: f32, field: []const f32) Error!void {
         if (opacity <= 0.002) return;
         var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
         defer arena_state.deinit();
@@ -285,14 +1030,16 @@ const Painter = struct {
     }
 
     /// Writes one path around where `padded` is at least `level`.
-    fn contour(self: *Painter, color: []const u8, opacity: f32, padded: Padded, level: f32, care: Care) Error!void {
+    fn contour(self: *Painter, color: Rgb, opacity: f32, padded: Padded, level: f32, care: Care) Error!void {
         var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
         defer arena_state.deinit();
         var path: Writer.Allocating = .init(self.gpa);
         defer path.deinit();
         try self.outline(arena_state.allocator(), &path.writer, padded.field, padded.width, padded.height, level, .{ -ring, -ring }, care);
         if (path.written().len == 0) return;
-        try self.w.print("<path fill=\"{s}\" fill-opacity=\"{d:.3}\" d=\"{s}\"/>\n", .{ color, opacity, path.written() });
+        try self.w.print("<path fill=\"{f}\"", .{hex(color)});
+        if (opacity < 0.9995) try self.w.print(" fill-opacity=\"{d:.3}\"", .{opacity});
+        try self.w.print(" d=\"{s}\"/>\n", .{path.written()});
     }
 
     /// Appends the outline of where `field` is at least `level` to a path,
@@ -307,32 +1054,76 @@ const Painter = struct {
 
     /// Writes the samples that are `present` in their `colors`, one path to
     /// a colour and `most` of them at most, the ones that cover most first.
-    /// Where `amount` is given, a shape ends where that is a half.
-    fn colored(self: *Painter, colors: []const Rgb, present: []const bool, amount: ?[]const f32, most: usize) Error!void {
+    /// Where `amount` is given, a shape ends where that is a half. Edges are
+    /// lightly blurred `passes` times.
+    fn colored(self: *Painter, colors: []const Rgb, present: []const bool, amount: ?[]const f32, most: usize, passes: usize) Error!void {
         var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
+        const palette, const labels = try ranked(arena, colors, present, most);
+        try self.settle(arena, labels, self.target.width, self.target.height, palette.len, amount != null);
+        try self.patches(arena, palette, labels, amount, passes, if (amount == null) .edge else .line);
+    }
+
+    /// Writes `field`, a quantity in the `colors` each sample has, as `count`
+    /// steps, whose opacities add up over one another to the field's own.
+    fn coloredSteps(self: *Painter, name: []const u8, colors: []const Rgb, field: []const f32, count: usize, most: usize) Error!void {
+        var arena_state: std.heap.ArenaAllocator = .init(self.gpa);
+        defer arena_state.deinit();
+        const arena = arena_state.allocator();
+        try self.begin(name);
+        var top: f32 = 0;
+        for (field) |value| top = @max(top, value);
+        if (top > 0.004) {
+            const share = 1 / @as(f32, @floatFromInt(count));
+            const present = try arena.alloc(bool, field.len);
+            for (present, field) |*is, value| is.* = value > 0.2 * top * share;
+            const palette, const labels = try ranked(arena, colors, present, most);
+            try self.settle(arena, labels, self.target.width, self.target.height, palette.len, true);
+            const kept = try arena.alloc(u16, labels.len);
+            const amount = try arena.alloc(f32, labels.len);
+            var before: f32 = 0;
+            for (0..count) |k| {
+                const from = top * (@as(f32, @floatFromInt(k)) + 0.5) * share;
+                const total = top * @as(f32, @floatFromInt(k + 1)) * share;
+                const opacity = if (before < 1) 1 - (1 - total) / (1 - before) else 0;
+                before = total;
+                for (kept, amount, labels, field) |*label, *value, given, quantity| {
+                    value.* = @min(0.5 * quantity / from, 1);
+                    label.* = if (value.* > 0.2) given else 0;
+                }
+                // Within a group the colours overlap and are not seen to.
+                try self.w.print("<g opacity=\"{d:.3}\">\n", .{opacity});
+                var scratch: std.heap.ArenaAllocator = .init(self.gpa);
+                defer scratch.deinit();
+                try self.patches(scratch.allocator(), palette, kept, amount, 1, .step);
+                try self.end();
+            }
+        }
+        try self.end();
+    }
+
+    /// Writes the samples of each of `labels` as a path in its colour of
+    /// `palette`.
+    fn patches(self: *Painter, arena: Allocator, palette: []const Rgb, labels: []const u16, amount: ?[]const f32, passes: usize, care: Care) Error!void {
         const w = self.target.width;
         const h = self.target.height;
-        const palette, const labels = try ranked(arena, colors, present, most);
-        try self.settle(arena, labels, w, h, palette.len, amount != null);
-
         // Each connected patch of a colour is traced within its own box.
         const patch = try arena.alloc(u32, labels.len);
         @memset(patch, 0);
-        var patches: std.ArrayList(Patch) = .empty;
+        var found: std.ArrayList(Patch) = .empty;
         var stack: std.ArrayList(u32) = .empty;
         for (labels, 0..) |label, start| {
             if (label == 0 or patch[start] != 0) continue;
-            const number: u32 = @intCast(patches.items.len + 1);
-            try patches.append(arena, try flood(arena, &stack, labels, patch, w, h, start, number));
+            const number: u32 = @intCast(found.items.len + 1);
+            try found.append(arena, try flood(arena, &stack, labels, patch, w, h, start, number));
         }
         const paths = try arena.alloc(Writer.Allocating, palette.len);
         for (paths) |*path| path.* = .init(arena);
         var scratch_state: std.heap.ArenaAllocator = .init(self.gpa);
         defer scratch_state.deinit();
         const under: usize = @intFromFloat(@ceil(lap * self.ss));
-        for (patches.items, 1..) |one, number| {
+        for (found.items, 1..) |one, number| {
             _ = scratch_state.reset(.retain_capacity);
             const scratch = scratch_state.allocator();
             const margin = under + ring;
@@ -353,9 +1144,9 @@ const Painter = struct {
             }
             try lapOver(scratch, inside, at, labels, one.label, bw, bh, under);
             for (field, inside, at) |*value, is, i| value.* = if (!is) 0 else if (amount) |given| given[i] else 1;
-            trace.soften(field, try scratch.alloc(f32, field.len), bw, bh, if (amount == null) 2 else 1);
+            if (passes > 0) trace.soften(field, try scratch.alloc(f32, field.len), bw, bh, passes);
             const shift: trace.Point = .{ @as(f32, @floatFromInt(one.min[0])) - @as(f32, @floatFromInt(margin)), @as(f32, @floatFromInt(one.min[1])) - @as(f32, @floatFromInt(margin)) };
-            try self.outline(scratch, &paths[one.label - 1].writer, field, bw, bh, 0.5, shift, if (amount == null) .edge else .line);
+            try self.outline(scratch, &paths[one.label - 1].writer, field, bw, bh, 0.5, shift, care);
         }
         for (palette, paths) |rgb, *path| {
             if (path.written().len == 0) continue;
@@ -536,6 +1327,10 @@ fn ranked(arena: Allocator, colors: []const Rgb, present: []const bool, most: us
     const labels = try arena.alloc(u16, colors.len);
     for (labels, colors, present) |*label, rgb, is| label.* = if (is) rank[place[index.getIndex(rgb).?]] else 0;
     return .{ palette, labels };
+}
+
+fn mean(pair: [2]f32) f32 {
+    return 0.5 * (pair[0] + pair[1]);
 }
 
 /// `lit` as far from full light as `contrast` says.

@@ -32,10 +32,11 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
    pixel, and `src/paint.zig` derives shading, ink, shadows and fog from
    those buffers. `src/quantize.zig` reduces the result to a palette and
    `src/png.zig` writes it.
-6. For SVG in the looks `toon` and `flat`, `src/shaded.zig` traces those
-   same buffers: the colours, the tones, the ink and steps of the shadows
-   and fog each become paths (`src/trace.zig` finds the outlines and fits
-   curves to them). For `--svg plain`, `src/scene.zig` makes flat primitives
+6. For SVG, `src/shaded.zig` traces those same buffers: the colours, the
+   tones, the ink, the patterns of a look and steps of the shadows and fog
+   each become paths (`src/trace.zig` finds the outlines and fits curves to
+   them). What a look is made of (`Tones`, `Paints`, `Screen`, `Engraving`)
+   is in `src/paint.zig`, for both painters. For `--svg plain`, `src/scene.zig` makes flat primitives
    and `src/svg.zig` paints them far to near, merging primitives that
    continue each other.
 7. The viewer is `src/wasm.zig` (the renderer's WebAssembly exports) and

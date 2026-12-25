@@ -60,6 +60,13 @@ grep -q '<g id="fill">' "$out/a.svg" && grep -q '<g id="ink">' "$out/a.svg" || {
 cmp "$out/a.svg" "$out/again.svg" || { echo "a shaded SVG is not deterministic" >&2; exit 1; }
 "$bin" "$in" --svg plain -o "$out/plain.svg"
 grep -q '<g id="edges"' "$out/plain.svg" && ! grep -q '<g id="fill">' "$out/plain.svg" || { echo "--svg plain is not plain" >&2; exit 1; }
+# Every look, and glass, in shapes of its own.
+for case in comic:dots hatch:lines neon:glow cyber:scan chalk:grain sticker:border blueprint:paper pixel:pixels; do
+    "$bin" "$in" --look "${case%:*}" --width 200 --height 150 -o "$out/look.svg"
+    grep -q "<g id=\"${case#*:}\"" "$out/look.svg" || { echo "an SVG in ${case%:*} has no ${case#*:}" >&2; exit 1; }
+done
+"$bin" "$in" --style surface --see-through 0.4 --within cartoon --width 200 --height 150 -o "$out/glass.svg"
+grep -q '<g id="under-fill">' "$out/glass.svg" && grep -q '<g id="glass" opacity="0.400">' "$out/glass.svg" || { echo "an SVG has no glass" >&2; exit 1; }
 grep -qi '<html' "$out/a.html" || { echo "a.html has no <html" >&2; exit 1; }
 "$bin" "$in" --list | grep -q 'chain' || { echo "--list names no chain" >&2; exit 1; }
 # A spin for a web page: a folder, never one file.
