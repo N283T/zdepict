@@ -350,6 +350,8 @@ pub const Summary = struct {
     /// of the picture.
     surface_spacing: f32 = 0,
     surface_cell: f32 = 0,
+    /// Of a PNG or an SVG: not one shape is in the picture.
+    empty: bool = false,
     /// Of a PNG: the longest distance between the centres of two atoms
     /// drawn, in Angstroms, in three dimensions.
     longest: f32 = 0,
@@ -2820,6 +2822,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                             summary.annotated = try annotate.build(gpa, pictureOf(loaded, options, panes.glass.chosen, target.scale / k, .{ target.origin_x / k, target.origin_y / k }, options.width, options.height, paperOf(options, look)), options.annotations, &over);
                             try writeOver(gpa, w, &over, writeGlass, .{ loaded, &panes, sampled });
                         }
+                        summary.empty = panes.over == null and bodyOf(target, 1, 1) == null and bodyOf(&panes.below.target, 1, 1) == null;
                         summary.surface_spacing = target.surface_spacing;
                         summary.surface_cell = target.surface_spacing * target.scale * @as(f32, @floatFromInt(panes.glass.cell)) / @as(f32, @floatFromInt(sampled.supersample));
                         summary.style = panes.glass.chosen;
@@ -2839,6 +2842,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                     summary.annotated = try annotate.build(gpa, pictureOf(loaded, options, drawn.chosen, target.scale / k, .{ target.origin_x / k, target.origin_y / k }, options.width, options.height, paperOf(options, drawn.look)), options.annotations, &over);
                     try writeOver(gpa, w, &over, writeShaded, .{ &drawn, sampled });
                 }
+                summary.empty = bodyOf(&drawn.target, 1, 1) == null;
                 summary.surface_spacing = drawn.target.surface_spacing;
                 summary.surface_cell = drawn.target.surface_spacing * drawn.target.scale * @as(f32, @floatFromInt(drawn.cell)) / @as(f32, @floatFromInt(sampled.supersample));
                 summary.style = drawn.chosen;
@@ -2941,6 +2945,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                 }.draw, .{ &drawn, svg_options });
             }
             summary.style = drawn.style;
+            summary.empty = drawn.prims.len == 0;
         },
         .png => {
             if (trimmedOf(loaded, options)) |trimmed| {
@@ -2952,6 +2957,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             summary.drawn = .{ box.max[0] - box.min[0], box.max[1] - box.min[1] };
             summary.drawn_at = .{ image.origin[0] + box.min[0] * image.scale, image.origin[1] - box.max[1] * image.scale };
             summary.body = image.body;
+            summary.empty = image.body == null and options.over.len == 0;
             summary.surface_spacing = image.surface_spacing;
             summary.surface_cell = image.surface_spacing * image.scale;
             const longest = try longestEnds(gpa, loaded, options);
@@ -3202,6 +3208,25 @@ test "a zoomed picture has the same scale trimmed as not" {
     var trimmed = try rasterize(gpa, &loaded, sized(&loaded, trimmed_options));
     defer trimmed.deinit(gpa);
     try std.testing.expectApproxEqRel(whole.scale, trimmed.scale, 1e-4);
+}
+
+test "a picture with nothing in it is told" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny_head ++ "\nC CA ALA A 1 0.0 0.0 0.0\nC CB ALA A 1 0.0 1.5 0.0\nC CA ALA A 2 3.8 0.0 0.0\n", .{});
+    defer loaded.deinit();
+    for ([_]Options{ .{ .format = .png }, .{ .format = .svg }, .{ .format = .svg, .svg = .plain } }) |given| {
+        for ([_]bool{ false, true }) |hidden| {
+            var options = given;
+            options.width = 80;
+            options.height = 60;
+            options.draw.sticks = ":1";
+            if (hidden) options.draw.chain_styles = &.{.{ .asym = "*", .style = null }};
+            var out: std.Io.Writer.Allocating = .init(gpa);
+            defer out.deinit();
+            const summary = try write(gpa, &loaded, &out.writer, options);
+            try std.testing.expectEqual(hidden, summary.empty);
+        }
+    }
 }
 
 test "the margin of a small picture is a share of it" {

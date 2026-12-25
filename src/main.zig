@@ -882,6 +882,7 @@ const Batch = struct {
                 const shown = file_name[0 .. file_name.len - @tagName(self.options.format).len - 1];
                 warnCut(self.io, shown, shot.summary);
                 warnSurface(self.io, shown, shot.summary.surface_spacing, shot.summary.surface_cell);
+                warnNothing(self.io, shown, shot.summary.empty, self.options);
                 if (i == 0) warnCoords(self.io, job.name, shot.summary);
                 if (i == 0) warnLegend(self.io, job.name, shot.summary);
                 if (self.verbose) report(self.io, shown, shot.summary, shot.out.written().len);
@@ -896,6 +897,7 @@ const Batch = struct {
         try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = out.written() });
         warnCut(self.io, job.name, summary);
         warnSurface(self.io, job.name, summary.surface_spacing, summary.surface_cell);
+        warnNothing(self.io, job.name, summary.empty, self.options);
         warnCoords(self.io, job.name, summary);
         warnLegend(self.io, job.name, summary);
         if (self.verbose) report(self.io, job.name, summary, out.written().len);
@@ -1461,6 +1463,16 @@ fn report(io: std.Io, name: []const u8, summary: zdepict.Summary, bytes: usize) 
         bytes,
     });
     reportSize(io, name, summary);
+}
+
+/// A picture without one shape in it, and what to give for the side chains
+/// of `--sticks`, which are drawn on a ribbon or not at all.
+fn warnNothing(io: std.Io, name: []const u8, empty: bool, options: zdepict.Options) void {
+    if (!empty) return;
+    if (options.draw.sticks.len > 0)
+        fail(io, "{s}: warning: nothing is drawn in the picture; --sticks draws side chains on chains that are shown, --style-where '{s}=sticks' residues of a hidden one too", .{ name, options.draw.sticks })
+    else
+        fail(io, "{s}: warning: nothing is drawn in the picture", .{name});
 }
 
 /// The pixels between the points of a coarse surface's grid from which its
@@ -2263,6 +2275,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
     }
     warnCut(io, stem(path), summary);
     warnSurface(io, stem(path), summary.surface_spacing, summary.surface_cell);
+    warnNothing(io, stem(path), summary.empty, args.options);
     warnCoords(io, stem(path), summary);
     warnLegend(io, stem(path), summary);
     if (args.verbose and args.views == null) report(io, stem(path), summary, out.written().len);
