@@ -240,10 +240,12 @@ pub fn heteroHiddenBy(s: *const structure.Structure, options: style.Options, def
     const own = s.chainId(ordinal, options.chain_ids);
     const copy = s.copyOf(ordinal);
     var named: ?style.ChainStyle = null;
-    var closest: u2 = 0;
+    var closest: style.Match = .none;
     for (options.chain_styles) |one| {
         const how = style.chainMatch(one.asym, own, copy);
-        if (how > closest) {
+        // A pattern is of polymer chains, as `*` is.
+        if (how == .pattern or how == .pattern_copy) continue;
+        if (how.over(closest)) {
             named = one;
             closest = how;
         }

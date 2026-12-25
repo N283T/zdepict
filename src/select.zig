@@ -19,9 +19,11 @@
 //!   `:HEM` or `:ALA,GLY`: residues by component id. A word made of digits
 //!   is a number.
 //! - `@CA` or `@N,CA,C`: atoms by name.
-//! - In a name, of a residue or of an atom, `*` stands for any letters
-//!   and `?` for any one: `@O*` is every atom whose name starts with O,
-//!   `:?A?` every residue of a three-letter name with A in the middle.
+//! - In a name, of a chain, a residue or an atom, `*` stands for any
+//!   letters and `?` for any one: `@O*` is every atom whose name starts with
+//!   O, `:?A?` every residue of a three-letter name with A in the middle,
+//!   `/S*` every chain whose id starts with S. Chain ids alone tell upper
+//!   case from lower.
 //! - `element O` or `element FE,ZN` (also `elem`): atoms by element.
 //! - The four may follow each other, each narrowing the one before:
 //!   `/A:10-20@CA`, `#2/A`.
@@ -162,8 +164,8 @@ pub fn suggest(buffer: []u8, text: []const u8) ?[]const u8 {
     return null;
 }
 
-/// Whether a name in a selection holds a wildcard, `*` or `?`.
-fn isPattern(name: []const u8) bool {
+/// Whether a name holds a wildcard, `*` or `?`.
+pub fn isPattern(name: []const u8) bool {
     return std.mem.indexOfAny(u8, name, "*?") != null;
 }
 
@@ -180,6 +182,14 @@ pub fn matches(pattern: []const u8, text: []const u8) bool {
     if (text.len == 0) return false;
     if (pattern[0] != '?' and std.ascii.toUpper(pattern[0]) != std.ascii.toUpper(text[0])) return false;
     return matches(pattern[1..], text[1..]);
+}
+
+/// As `matches`, for chain ids: `A` and `a` are two chains.
+pub fn fits(pattern: []const u8, id: []const u8) bool {
+    if (pattern.len == 0) return id.len == 0;
+    if (pattern[0] == '*') return fits(pattern[1..], id) or (id.len > 0 and fits(pattern, id[1..]));
+    if (id.len == 0 or (pattern[0] != '?' and pattern[0] != id[0])) return false;
+    return fits(pattern[1..], id[1..]);
 }
 
 /// Whether `text`, a selection, names atoms rather than residues alone:
@@ -449,15 +459,26 @@ const Parser = struct {
             while (true) {
                 const id = self.item();
                 if (id.len == 0) return error.BadSelection;
+                const names = struct {
+                    fn f(name: []const u8, chain: []const u8) bool {
+                        return std.mem.eql(u8, name, chain) or (isPattern(name) and fits(name, chain));
+                    }
+                }.f;
+                var last: ?u32 = null;
+                var named_last = false;
                 for (s.atoms, keep) |atom, *k| {
-                    if (std.mem.eql(u8, s.chainId(atom.chain, self.ids), id)) k.* = true;
+                    if (last != atom.chain) {
+                        last = atom.chain;
+                        named_last = names(id, s.chainId(atom.chain, self.ids));
+                    }
+                    if (named_last) k.* = true;
                 }
                 // By the file's own ids a ligand has a chain of its own:
                 // it comes with the polymer chain it was deposited with,
                 // the one whose author id it shares.
                 if (self.ids == .label) {
                     for (s.chains) |chain| {
-                        if (chain.auth.len == 0 or !std.mem.eql(u8, chain.asym, id)) continue;
+                        if (chain.auth.len == 0 or !names(id, chain.asym)) continue;
                         for (s.atoms, keep) |atom, *k| {
                             if (atom.hetero and std.mem.eql(u8, s.chainId(atom.chain, .auth), chain.auth)) k.* = true;
                         }
@@ -677,6 +698,20 @@ test "names take wildcards, and atoms are selected by element" {
     try std.testing.expect(!namesAtoms(std.testing.allocator, "/A:10-20 | ligand"));
     try std.testing.expect(matches("*", ""));
     try std.testing.expect(!matches("O?", "O"));
+}
+
+test "chain ids take wildcards, letter case told apart" {
+    var s = try structure.read(std.testing.allocator, demo, .{});
+    defer s.deinit();
+    try expectSelected(&s, "/*", .label, "1111111111");
+    try expectSelected(&s, "/?", .auth, "1111111111");
+    try expectSelected(&s, "/H*", .auth, "1111100110");
+    try expectSelected(&s, "/h*", .auth, "0000000000");
+    // With the ligand deposited with it, as by the id itself.
+    try expectSelected(&s, "/A*", .label, "1111100110");
+    try expectSelected(&s, "/A*:LIG", .label, "0000000110");
+    try expectSelected(&s, "/??", .label, "0000000000");
+    try std.testing.expect(fits("S*A", "S12A") and fits("*", "") and !fits("S*A", "S12B"));
 }
 
 test "atoms are selected by their B-factor, which is pLDDT in a predicted model" {

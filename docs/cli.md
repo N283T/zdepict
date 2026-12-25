@@ -195,7 +195,10 @@ Drawing:
                           'A+B=#d04a4a'), and the id '*' is every
                           chain not named. Of an assembly, 'A#2' is
                           the second copy of A alone (--list names
-                          them), in --chain-style and --solid too.
+                          them), and 'S*' every chain whose id starts
+                          with S: an id is over such a pattern, and of
+                          two that fit the later counts. All this goes
+                          for --chain-style and --solid too.
       --ring-colors <hex,...>
                           Colour the chains, of every copy, by their
                           order round the axis of --along or
@@ -295,9 +298,10 @@ Drawing:
                           helix, strand or coil; 'element O'; 'within <A>
                           of <selection>'; and ~ (not), & (and), | (or)
                           with parentheses, as in 'protein & @CA'.
-                          Names take wildcards, * and ?, as '@O*'. /A
-                          is the label chain id (unless --chain-ids
-                          auth), :30-280 the author's residue numbers.
+                          Names take wildcards, * and ?, as '@O*' or
+                          '/S*'. /A is the label chain id (unless
+                          --chain-ids auth), :30-280 the author's
+                          residue numbers.
                           A selection that selects nothing is warned
                           of on standard error.
       --spotlight <selection>
