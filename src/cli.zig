@@ -424,16 +424,9 @@ fn cameraCount(name: []const u8, value: []const u8) ?usize {
 /// not a matter of what they mean together.
 fn cameraFault(name: []const u8, value: []const u8) ?[]const u8 {
     if (!std.mem.eql(u8, name, "--camera")) return null;
-    var numbers: [13]f32 = undefined;
-    var parts = std.mem.splitScalar(u8, value, ',');
-    for (&numbers) |*n| n.* = std.fmt.parseFloat(f32, std.mem.trim(u8, parts.next() orelse return null, " ")) catch return null;
-    return switch (zdepict.Camera.check(numbers)) {
-        .camera => "the last number, the pixels per Angstrom, is at most 1000",
-        .fault => |fault| switch (fault) {
-            .number => "each has to be finite, and the last, the pixels per Angstrom, above 0",
-            .flat => "the first nine are no rotation: its three rows have to stand square to one another, and one has no length or lies in the plane of the others",
-            .mirror => "the first nine are a mirror image and no rotation: the rows are left-handed, and the third has to be the first cross the second. Turn the signs of the third row round (--mirror flips a finished picture)",
-        },
+    return switch (cameras.read(value, false)) {
+        .bad => |wrong| wrong,
+        else => null,
     };
 }
 

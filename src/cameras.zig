@@ -18,8 +18,9 @@ pub const Reading = union(enum) {
     shot: Shot,
     /// This many are given.
     count: usize,
-    /// They are no numbers, no rotation, or out of range.
-    bad,
+    /// They are no numbers (`null`), or no rotation or out of range: what is
+    /// wrong, for a message.
+    bad: ?[]const u8,
 };
 
 /// Reads `text`, 13 numbers parted by commas or blanks, or with `sized` 15:
@@ -48,12 +49,19 @@ pub fn read(text: []const u8, sized: bool) Reading {
         }
     }
     if (count != 13 and !(sized and count == 15)) return .{ .count = count };
-    if (bad) return .bad;
-    const camera = zdepict.Camera.fromNumbers(numbers[0..13].*) orelse return .bad;
-    if (camera.scale > 1000) return .bad;
+    if (bad) return .{ .bad = null };
+    const camera = switch (zdepict.Camera.check(numbers[0..13].*)) {
+        .camera => |camera| camera,
+        .fault => |fault| return .{ .bad = switch (fault) {
+            .number => "each has to be finite, and the 13th, the pixels per Angstrom, above 0",
+            .flat => "the first nine are no rotation: its three rows have to stand square to one another, and one has no length or lies in the plane of the others",
+            .mirror => "the first nine are a mirror image and no rotation: the rows are left-handed, and the third has to be the first cross the second. Turn the signs of the third row round (--mirror flips a finished picture)",
+        } },
+    };
+    if (camera.scale > 1000) return .{ .bad = "the 13th number, the pixels per Angstrom, is at most 1000" };
     var out: Shot = .{ .camera = camera };
     if (count == 15) {
-        for (numbers[13..15]) |side| if (!(side >= 1 and side <= 8192 and side == @floor(side))) return .bad;
+        for (numbers[13..15]) |side| if (!(side >= 1 and side <= 8192 and side == @floor(side))) return .{ .bad = "the width and the height are whole numbers from 1 to 8192" };
         out.size = .{ @intFromFloat(numbers[13]), @intFromFloat(numbers[14]) };
     }
     return .{ .shot = out };
@@ -108,5 +116,7 @@ test "a list of cameras is read line by line, and a bad line is named" {
     for ([_][]const u8{ "1,0,0,0,1,0,0,0,-1,1,1,1,8", "1,0,0,0,1,0,,0,1,1,1,1,8", "1,0,0,0,1,0,0,0,1,1,1,1,8,640.5,480" }) |line| {
         try std.testing.expect(read(line, true) == .bad);
     }
+    // What is wrong is said, blanks or commas between them.
+    try std.testing.expect(std.mem.indexOf(u8, read("1 0 0 0 1 0 0 0 -1 1 1 1 8", true).bad.?, "mirror image") != null);
     try std.testing.expectEqual(@as(usize, 15), read("1,0,0,0,1,0,0,0,1,1,1,1,8,640,480", false).count);
 }

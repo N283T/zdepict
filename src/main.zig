@@ -2176,7 +2176,7 @@ fn film(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others) !
         taken = try cameras.parse(gpa, text, &fault) orelse {
             switch (fault.why) {
                 .count => |count| fail(io, "{s}: line {d}: a camera is 13 numbers (a rotation row by row, the point in the middle, pixels per Angstrom), or 15 with the width and height, and {d} {s} given", .{ path, fault.line, count, if (count == 1) "is" else "are" }),
-                .bad => fail(io, "{s}: line {d}: this is no camera: its first nine numbers have to be a rotation, the scale from 0 to 1000 and the size whole pixels", .{ path, fault.line }),
+                .bad => |wrong| fail(io, "{s}: line {d}: this is no camera: {s}", .{ path, fault.line, wrong orelse "not all of it are numbers" }),
                 .shot => fail(io, "{s}: more than {d} cameras", .{ path, cameras.most }),
             }
             return Exit.failure;
@@ -2771,8 +2771,8 @@ test "a --camera of too few or too many numbers is told how many it takes" {
         .{ "1,0,0,0,1,0,0,0,x,0,0,0,1", "invalid value for --camera: 1,0,0,0,1,0,0,0,x,0,0,0,1" },
         .{ "1,0,0,0,1,0,0,0,-1,0,0,0,1", "invalid value for --camera: 1,0,0,0,1,0,0,0,-1,0,0,0,1; the first nine are a mirror image and no rotation: the rows are left-handed, and the third has to be the first cross the second. Turn the signs of the third row round (--mirror flips a finished picture)" },
         .{ "1,0,0,2,0,0,0,0,1,0,0,0,1", "invalid value for --camera: 1,0,0,2,0,0,0,0,1,0,0,0,1; the first nine are no rotation: its three rows have to stand square to one another, and one has no length or lies in the plane of the others" },
-        .{ "1,0,0,0,1,0,0,0,1,0,0,0,0", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,0; each has to be finite, and the last, the pixels per Angstrom, above 0" },
-        .{ "1,0,0,0,1,0,0,0,1,0,0,0,2000", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,2000; the last number, the pixels per Angstrom, is at most 1000" },
+        .{ "1,0,0,0,1,0,0,0,1,0,0,0,0", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,0; each has to be finite, and the 13th, the pixels per Angstrom, above 0" },
+        .{ "1,0,0,0,1,0,0,0,1,0,0,0,2000", "invalid value for --camera: 1,0,0,0,1,0,0,0,1,0,0,0,2000; the 13th number, the pixels per Angstrom, is at most 1000" },
     }) |case| {
         var args: Args = .{};
         try std.testing.expectEqualStrings(case[1], (try cli.parse(&args, arena.allocator(), &.{ "--camera", case[0] })).usage);
