@@ -43,6 +43,15 @@ interfaces and a ligand with its site.
 |---|---|
 | `--style surface --spotlight /A` | `--spotlight ':HEM & /A' --center-on ':HEM & /A' --zoom 2.2` |
 
+`helix`, `strand` and `coil` colour a cartoon by its secondary structure in
+colours of your own, and wildcards name a family of chains at once: the
+chains of the human ribosome's large subunit are L and something, those of
+the small one S and something.
+
+| ![helices, strands and coil](gallery/own-paint-ss.png) | ![two families of chains](gallery/own-chain-families.png) |
+|---|---|
+| `--paint 'helix=#e0705a' --paint 'strand=#3b6fb6' --paint 'coil=#d9d2c3'` | `--chain-ids auth --chain-color 'L*=#3b6fb6,L5=#a9c4e4,S*=#e08a3c,S2=#f3cf9f'` |
+
 <details><summary>More on selections</summary>
 
 - Chains are the file's own `label_asym_id` unless `--chain-ids auth`.
