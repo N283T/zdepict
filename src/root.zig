@@ -5170,6 +5170,68 @@ test "paint naming some atoms of a residue colours those atoms alone" {
     }
 }
 
+test "a spotlight keeps the colour of what it names, less of what is near and none of what is far" {
+    const gpa = std.testing.allocator;
+    const chain =
+        \\data_T
+        \\loop_
+        \\_atom_site.group_PDB
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\ATOM C CA ALA A 1 0.0 0.0 0.0
+        \\ATOM C CB ALA A 1 0.0 1.5 0.0
+        \\ATOM C CA ALA A 2 3.8 0.0 0.0
+        \\ATOM C CA ALA A 3 7.6 0.0 0.0
+        \\ATOM C CA ALA A 4 11.4 0.0 0.0
+        \\HETATM C C1 LIG B . 0.0 3.0 0.0
+        \\HETATM C C2 LIG B . 0.0 30.0 0.0
+        \\
+    ;
+    var loaded = try load(gpa, chain, .{});
+    defer loaded.deinit();
+    const model = &loaded.subject.entry;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const of = struct {
+        fn of(a: std.mem.Allocator, m: *const structure.Structure, draw: style.Options) !style.Scheme {
+            var scheme = style.Scheme.init(draw, m, .cartoon);
+            scheme.painted = try scene.painted(a, m, draw);
+            return scheme;
+        }
+        fn chroma(rgb: style.Rgb) u8 {
+            return @max(rgb[0], rgb[1], rgb[2]) - @min(rgb[0], rgb[1], rgb[2]);
+        }
+    };
+    const c = model.chains[0];
+    const plain = try of.of(arena, model, .{ .color = .chain });
+    const own = plain.residue(c, 0, 0);
+    const lit = try of.of(arena, model, .{ .color = .chain, .spotlight = .{ .selection = ":1" } });
+    // A cartoon takes a colour a residue once some have faded.
+    try std.testing.expect(!plain.perResidue() and lit.perResidue());
+    try std.testing.expectEqual(own, lit.residue(c, 0, 0));
+    try std.testing.expect(of.chroma(own) > of.chroma(lit.residue(c, 0, 1)));
+    try std.testing.expect(of.chroma(lit.residue(c, 0, 1)) > of.chroma(lit.residue(c, 0, 2)));
+    try std.testing.expect(of.chroma(lit.residue(c, 0, 2)) > of.chroma(lit.residue(c, 0, 3)));
+    // One atom near is enough for the whole of a ligand.
+    try std.testing.expectEqual(lit.ligand(model.atoms[5]), lit.ligand(model.atoms[6]));
+    // By itself, and by nothing.
+    const edge = try of.of(arena, model, .{ .color = .chain, .spotlight = .{ .selection = ":1", .reach = 0 } });
+    try std.testing.expectEqual(own, edge.residue(c, 0, 0));
+    try std.testing.expectEqual(lit.residue(c, 0, 3), edge.residue(c, 0, 1));
+    const none = try of.of(arena, model, .{ .color = .chain, .spotlight = .{ .selection = ":99" } });
+    try std.testing.expectEqual(own, none.residue(c, 0, 3));
+    // On a dark ground what is out of the light turns dark.
+    const dark = try of.of(arena, model, .{ .color = .chain, .look = .neon, .spotlight = .{ .selection = ":1" } });
+    try std.testing.expect(dark.residue(c, 0, 3)[1] < 90 and lit.residue(c, 0, 3)[1] > 150);
+}
+
 test "paint that names atoms colours them whatever their element, and paint of residues their carbon alone" {
     const gpa = std.testing.allocator;
     const chain =

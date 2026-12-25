@@ -116,7 +116,7 @@ at the top of the panel.
 |---|---|
 | Style | Structure (the styles, as pictures), See-through, Ligands, Waters. |
 | Look | The looks, as pictures; Comic dots or Hatching for those looks; Outline; Shading. |
-| Colour | Colour by and the palettes, each with its colours; Background; Chains; Rings and copies. |
+| Colour | Colour by and the palettes, each with its colours; Background; Chains; Spotlight; Rings and copies. |
 | View | Orientation, Symmetry, and what is read From the file. |
 
 A panel shows the controls that do something to the picture on show: the
@@ -162,7 +162,8 @@ does so for every setting and leaves the view.
 - **Colour**: the palette is greyed where the colouring does not use it.
   Background takes any colour as `custom`, and a page written with
   `--background` opens on it. Ring colours and Copy colours are
-  `--ring-colors` and `--copy-colors`.
+  `--ring-colors` and `--copy-colors`. Light on, Reach and Dim of
+  Spotlight are `--spotlight`, `--spotlight-reach` and `--spotlight-dim`.
 - **Chains**: a colour and a style (or `hidden`) for each chain, and a
   colour for all. Ids switches the list, and the chain a click names,
   between the file's ids and the authors' (choices made by id are
@@ -196,6 +197,7 @@ control's name and a value set it (`look sticker`, `pocket 5`, `gloss
 |---|---|
 | `paint <selection> <colour>` (any CSS colour), `paint off` | `--paint` |
 | `sticks <selection>`, `sticks off` | `--sticks` |
+| `spotlight <selection>`, `spotlight off`, `spotlightreach 4`, `spotlightdim 0.5` | `--spotlight`, `--spotlight-reach`, `--spotlight-dim` |
 | `stylewhere b>=70 surface`, `stylewhere off` (a later one is over an earlier one) | `--style-where` |
 | `ligandcolor HEM <colour>`, `ligandcolor HEM off`, `ligandcolor off` | `--ligand-color` |
 | `ligandsize`, `watersize 0.5` (`off`), `tubesize 0.4`, `oversize 2`, `dots 2`, `smoothness 2` | `--ligand-scale`, `--water-scale`, `--backbone-scale`, `--over-scale`, `--dots`, `--surface-smooth` |

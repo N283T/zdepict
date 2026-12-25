@@ -1312,7 +1312,7 @@ fn writeFolds(w: *std.Io.Writer, fold: u32, found: zdepict.orient.Folds, assembl
 
 /// Says on standard error, one line each, which of the selections the
 /// options give select nothing in `loaded`: those of `--paint`,
-/// `--style-where`, `--hide`, `--show`, `--over` and `--sticks`, and
+/// `--style-where`, `--hide`, `--show`, `--over`, `--sticks` and `--spotlight`, and
 /// `wheres`, those of the
 /// `--where` options. The exit status is not changed by it.
 fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *const zdepict.Loaded, options: zdepict.Options, wheres: []const struct { []const u8, ?[]const u8 }) void {

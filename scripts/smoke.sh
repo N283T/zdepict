@@ -63,6 +63,10 @@ grep -q '<g id="edges"' "$out/plain.svg" && ! grep -q '<g id="fill">' "$out/plai
 # The same, taken apart by chain and ligand.
 "$bin" "$in" --svg chains -o "$out/chains.svg"
 grep -q '<g id="chain-A">' "$out/chains.svg" && grep -q '<g id="chain-A-ink">' "$out/chains.svg" || { echo "--svg chains has no chain" >&2; exit 1; }
+# A spotlight changes the picture, and is refused out of its range.
+"$bin" "$in" --spotlight :10-20 -o "$out/lit.svg"
+! cmp -s "$out/a.svg" "$out/lit.svg" || { echo "--spotlight changed nothing" >&2; exit 1; }
+if "$bin" "$in" --spotlight :10 --spotlight-reach 21 -o "$out/lit.svg" 2> /dev/null; then echo "--spotlight-reach took 21" >&2; exit 1; fi
 # Every look, and glass, in shapes of its own.
 for case in comic:dots hatch:lines neon:glow cyber:scan chalk:grain sticker:border blueprint:paper pixel:pixels line:outline contour:contour papercut:sheet-1 stained:panes engraving:lines origami:faces wagara:figures; do
     "$bin" "$in" --look "${case%:*}" --width 200 --height 150 -o "$out/look.svg"
