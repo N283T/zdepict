@@ -729,6 +729,15 @@ pub const usage =
     \\                          reader in Angstrom from the middle of the
     \\                          structure, of the atom or the mean of the
     \\                          atoms the line places
+    \\      --depth             Also write how near each pixel is, beside the
+    \\                          PNG x.png as x.depth.png: 16-bit greys, 65535
+    \\                          the nearest and 1 the farthest thing drawn, 0
+    \\                          nothing. What these two are in Angstrom, by
+    \\                          the measure of --where-depth, goes to standard
+    \\                          error and into the file (Near, Far)
+    \\      --normals           Also write which way each pixel faces, as
+    \\                          x.normals.png: right, up and toward the reader
+    \\                          from -1 to 1 as red, green and blue
     \\      --list              Write the entry's title, chains, ligands and
     \\                          assemblies, with the ids the options take,
     \\                          and no picture
@@ -875,6 +884,8 @@ const Batch = struct {
     options: zdepict.Options,
     out_dir: std.Io.Dir,
     verbose: bool,
+    /// Whether the depth and the normals are written too.
+    relief: [2]bool = .{ false, false },
     html: bool = false,
     /// What is drawn together with each input.
     others: Others = .{},
@@ -929,7 +940,7 @@ const Batch = struct {
         if (self.views.len > 0) {
             var arena_state: std.heap.ArenaAllocator = .init(gpa);
             defer arena_state.deinit();
-            const shots = try Shot.drawAll(gpa, arena_state.allocator(), &loaded, self.options, self.views, false, self.view_workers);
+            const shots = try Shot.drawAll(gpa, arena_state.allocator(), &loaded, self.options, self.views, false, self.relief[0] or self.relief[1], self.view_workers);
             defer for (shots) |*shot| shot.deinit(gpa);
             warnEmpty(self.io, gpa, job.name, &loaded, self.options, &.{});
             for (shots, self.views, 0..) |*shot, view, i| {
@@ -937,6 +948,7 @@ const Batch = struct {
                 const file_name = try std.fmt.bufPrint(&name_buffer, "{s}-{s}.{s}", .{ job.name, view.name, @tagName(self.options.format) });
                 try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = shot.out.written() });
                 const shown = file_name[0 .. file_name.len - @tagName(self.options.format).len - 1];
+                if (shot.relief) |*relief| try writeRelief(self.io, gpa, self.out_dir, file_name, relief, self.relief);
                 warnCut(self.io, shown, shot.summary);
                 warnSurface(self.io, shown, shot.summary.surface_spacing, shot.summary.surface_cell);
                 warnNothing(self.io, shown, shot.summary.empty, self.options);
@@ -946,12 +958,15 @@ const Batch = struct {
             }
             return;
         }
-        var summary = try zdepict.write(gpa, &loaded, &out.writer, self.options);
+        var relief: ?zdepict.Relief = null;
+        defer if (relief) |*one_| one_.deinit(gpa);
+        var summary = try zdepict.writeKeeping(gpa, &loaded, &out.writer, self.options, if (self.relief[0] or self.relief[1]) &relief else null);
         summary.component = null;
         warnEmpty(self.io, gpa, job.name, &loaded, self.options, &.{});
 
         const file_name = try std.fmt.bufPrint(&name_buffer, "{s}.{s}", .{ job.name, @tagName(self.options.format) });
         try self.out_dir.writeFile(self.io, .{ .sub_path = file_name, .data = out.written() });
+        if (relief) |*kept| try writeRelief(self.io, gpa, self.out_dir, file_name, kept, self.relief);
         warnCut(self.io, job.name, summary);
         warnSurface(self.io, job.name, summary.surface_spacing, summary.surface_cell);
         warnNothing(self.io, job.name, summary.empty, self.options);
@@ -968,6 +983,9 @@ const Shot = struct {
     out: std.Io.Writer.Allocating,
     /// The picture, where they are put on one sheet.
     image: ?zdepict.Image = null,
+    /// Its depth and normals, where they are kept.
+    keeping: bool = false,
+    relief: ?zdepict.Relief = null,
     summary: zdepict.Summary = undefined,
     failure: ?anyerror = null,
 
@@ -995,17 +1013,17 @@ const Shot = struct {
             const options = try zdepict.centered(gpa, loaded, self.options);
             self.image = try zdepict.rasterizeAnnotated(gpa, loaded, zdepict.sized(loaded, options), null);
         } else {
-            self.summary = try zdepict.write(gpa, loaded, &self.out.writer, self.options);
+            self.summary = try zdepict.writeKeeping(gpa, loaded, &self.out.writer, self.options, if (self.keeping) &self.relief else null);
             self.summary.component = null;
         }
     }
 
     /// Draws `list` with up to `workers` threads. The shots are in `arena`,
     /// what they hold is `gpa`'s: `deinit` each.
-    fn drawAll(gpa: std.mem.Allocator, arena: std.mem.Allocator, loaded: *const zdepict.Loaded, options: zdepict.Options, list: []const views.View, pictures: bool, workers: usize) ![]Shot {
+    fn drawAll(gpa: std.mem.Allocator, arena: std.mem.Allocator, loaded: *const zdepict.Loaded, options: zdepict.Options, list: []const views.View, pictures: bool, keeping: bool, workers: usize) ![]Shot {
         const each = try views.optionsOf(arena, loaded, options, list);
         const shots = try arena.alloc(Shot, list.len);
-        for (shots, each) |*shot, one| shot.* = .{ .options = one, .out = .init(gpa) };
+        for (shots, each) |*shot, one| shot.* = .{ .options = one, .keeping = keeping, .out = .init(gpa) };
         var round: Round = .{ .gpa = gpa, .loaded = loaded, .shots = shots, .pictures = pictures };
         const threads = try arena.alloc(std.Thread, @max(1, @min(workers, list.len)) - 1);
         var started: usize = 0;
@@ -1020,13 +1038,14 @@ const Shot = struct {
 
     fn deinit(self: *Shot, gpa: std.mem.Allocator) void {
         self.out.deinit();
+        if (self.relief) |*relief| relief.deinit(gpa);
         if (self.image) |*image| image.deinit(gpa);
     }
 };
 
 /// The picture of `loaded`, or with `--views` the sheet of all of them.
-fn drawPicture(io: std.Io, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *const Args, w: *std.Io.Writer) !zdepict.Summary {
-    const text = args.views orelse return zdepict.write(gpa, loaded, w, args.options);
+fn drawPicture(io: std.Io, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded, args: *const Args, w: *std.Io.Writer, relief: *?zdepict.Relief) !zdepict.Summary {
+    const text = args.views orelse return zdepict.writeKeeping(gpa, loaded, w, args.options, if (args.depth or args.normals) relief else null);
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1034,7 +1053,7 @@ fn drawPicture(io: std.Io, gpa: std.mem.Allocator, loaded: *const zdepict.Loaded
     const letters = lettersOf(args, .{ args.options.width, args.options.height });
     var options = args.options;
     if (letters) |given| options.margin = @max(zdepict.marginOf(options), given.clearance());
-    const shots = try Shot.drawAll(gpa, arena, loaded, options, list, true, args.jobs orelse (std.Thread.getCpuCount() catch 1));
+    const shots = try Shot.drawAll(gpa, arena, loaded, options, list, true, false, args.jobs orelse (std.Thread.getCpuCount() catch 1));
     defer for (shots) |*shot| shot.deinit(gpa);
     const tiles = try arena.alloc(zdepict.Image, shots.len);
     const papers = try arena.alloc(?zdepict.style.Rgb, shots.len);
@@ -1091,6 +1110,40 @@ fn figureRefused(args: *const Args) ?[]const u8 {
     if (args.same_scale) return "--same-scale is of a figure: the views of --views are at one scale already";
     if (args.views == null and (args.letters != null or args.gap != null or args.letter_size != null)) return "--letters, --letter-size and --gap are of a figure, or of the sheet of --views";
     return null;
+}
+
+/// What `--depth` and `--normals` cannot be given with, or `null`.
+/// `args.options.format` is settled.
+fn reliefRefusal(args: *const Args) ?[]const u8 {
+    if (!args.depth and !args.normals) return null;
+    if (args.show or args.html or args.movie != null or args.trajectory != null or (args.models and !args.html) or args.list or args.options.format != .png)
+        return "--depth and --normals go with a PNG: not with an SVG, a viewer, a movie, text, show or --list";
+    if (args.views != null and args.out_dir == null) return "--depth and --normals go with single pictures: give --views an --out-dir";
+    if (args.output == null and args.out_dir == null) return "--depth and --normals are written beside the picture: give --output or --out-dir";
+    return null;
+}
+
+/// Writes the depth and the normals that `args` asks for beside a picture:
+/// `x.depth.png` and `x.normals.png` for the `x` of `path`, in `dir`; and
+/// says what the greys stand for.
+fn writeRelief(io: std.Io, gpa: std.mem.Allocator, dir: std.Io.Dir, path: []const u8, relief: *const zdepict.Relief, wanted: [2]bool) !void {
+    const base = if (std.ascii.endsWithIgnoreCase(path, ".png")) path[0 .. path.len - 4] else path;
+    for (wanted, [_][]const u8{ "depth", "normals" }, 0..) |on, what, i| {
+        if (!on) continue;
+        const name = try std.fmt.allocPrint(gpa, "{s}.{s}.png", .{ base, what });
+        defer gpa.free(name);
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        if (i == 0) try relief.writeDepth(gpa, &out.writer) else try relief.writeNormals(gpa, &out.writer);
+        dir.writeFile(io, .{ .sub_path = name, .data = out.written() }) catch |err| {
+            fail(io, "cannot write {s}: {s}", .{ name, @errorName(err) });
+            return error.Reported;
+        };
+        if (i > 0) continue;
+        if (relief.span()) |span| {
+            fail(io, "{s}: 65535 is {d:.3} A toward the reader from the middle and 1 is {d:.3} A, evenly between; 0 is nothing", .{ name, span[1], span[0] });
+        } else fail(io, "{s}: nothing is drawn", .{name});
+    }
 }
 
 /// Why a `--turn` or `--move` has no structure to place, or `null`.
@@ -1245,6 +1298,8 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
             "a panel is one picture: not a viewer, --views, a movie, --trajectory, --models or --list"
         else if (one.where != null or one.where_centroid != null or one.where_copies != null or one.where_b != null)
             "the --where options place atoms in one picture, not in a figure"
+        else if (one.depth or one.normals)
+            "--depth and --normals go with one picture, not with a figure"
         else
             try stepsRefusal(arena, one);
         if (refused) |text| {
@@ -1876,6 +1931,10 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
             return Exit.usage_error;
         }
     }
+    if (args.show or args.movie != null or args.trajectory != null or (args.models and !args.html)) if (reliefRefusal(args)) |text| {
+        fail(io, "{s}", .{text});
+        return Exit.usage_error;
+    };
     const others = try Others.read(io, arena, args) orelse return Exit.failure;
     if (args.show) return showInTerminal(io, gpa, args, others, environ);
     if (args.movie != null or args.trajectory != null or (args.models and !args.html)) return film(io, gpa, args, others);
@@ -1903,6 +1962,11 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
     };
     if (args.options.format == .text and args.options.annotations.any()) {
         fail(io, "--label, --legend and --scale-bar are drawn on pictures, PNG or SVG: not on text", .{});
+        return Exit.usage_error;
+    }
+
+    if (reliefRefusal(args)) |text| {
+        fail(io, "{s}", .{text});
         return Exit.usage_error;
     }
 
@@ -1963,6 +2027,7 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
         .options = args.options,
         .out_dir = out_dir,
         .verbose = args.verbose,
+        .relief = .{ args.depth, args.normals },
         .html = args.html,
         .others = others,
         .views = if (args.views) |text| (try views.parse(arena, text)).? else &.{},
@@ -2408,6 +2473,8 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
     var places: std.Io.Writer.Allocating = .init(gpa);
     defer places.deinit();
     var summary: zdepict.Summary = undefined;
+    var relief: ?zdepict.Relief = null;
+    defer if (relief) |*kept| kept.deinit(gpa);
     if (args.list) {
         const source = input_source.text(gpa, io, path) catch |err| {
             cannotRead(io, path, err);
@@ -2429,7 +2496,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
             return Exit.failure;
         };
         defer loaded.deinit();
-        summary = try drawPicture(io, gpa, &loaded, args, &out.writer);
+        summary = try drawPicture(io, gpa, &loaded, args, &out.writer, &relief);
         try writePlaces(gpa, &loaded, args, &places.writer);
         warnEmpty(io, gpa, stem(path), &loaded, args.options, &wheresOf(args));
     } else {
@@ -2441,7 +2508,7 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
         var loaded = try others.load(io, gpa, path, source, args.options) orelse return Exit.failure;
         defer loaded.deinit();
         others.report(io, stem(path), &loaded, args.options.draw.chain_ids, args.verbose);
-        summary = try drawPicture(io, gpa, &loaded, args, &out.writer);
+        summary = try drawPicture(io, gpa, &loaded, args, &out.writer, &relief);
         summary.component = null;
         try writePlaces(gpa, &loaded, args, &places.writer);
         warnEmpty(io, gpa, stem(path), &loaded, args.options, &wheresOf(args));
@@ -2451,6 +2518,10 @@ fn single(io: std.Io, gpa: std.mem.Allocator, args: *const Args, others: Others)
         std.Io.Dir.cwd().writeFile(io, .{ .sub_path = output, .data = out.written() }) catch |err| {
             fail(io, "cannot write {s}: {s}", .{ output, @errorName(err) });
             return Exit.failure;
+        };
+        if (relief) |*kept| writeRelief(io, gpa, .cwd(), output, kept, .{ args.depth, args.normals }) catch |err| {
+            if (err == error.Reported) return Exit.failure;
+            return err;
         };
     } else {
         try console.out(io, out.written());

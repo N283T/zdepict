@@ -728,6 +728,15 @@ PNG, and an SVG that is shaded:
                           reader in Angstrom from the middle of the
                           structure, of the atom or the mean of the
                           atoms the line places
+      --depth             Also write how near each pixel is, beside the
+                          PNG x.png as x.depth.png: 16-bit greys, 65535
+                          the nearest and 1 the farthest thing drawn, 0
+                          nothing. What these two are in Angstrom, by
+                          the measure of --where-depth, goes to standard
+                          error and into the file (Near, Far)
+      --normals           Also write which way each pixel faces, as
+                          x.normals.png: right, up and toward the reader
+                          from -1 to 1 as red, green and blue
       --list              Write the entry's title, chains, ligands and
                           assemblies, with the ids the options take,
                           and no picture

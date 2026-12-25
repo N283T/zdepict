@@ -328,6 +328,46 @@ $ zdepict 4DY.cif --where-centroid all -o 4dy.png
 
 </details>
 
+## Depth and normals
+
+```bash
+zdepict -o 4hhb.png 4hhb.cif.gz --style surface --depth --normals
+```
+
+This also writes `4hhb.depth.png` and `4hhb.normals.png`, the same size as
+the picture and lying on it pixel for pixel, for compositing, relighting,
+fog or depth of field in another program.
+
+| File | Holds |
+|---|---|
+| `4hhb.depth.png` | 16-bit greys: 65535 the nearest thing drawn, 1 the farthest, evenly between; 0 nothing |
+| `4hhb.normals.png` | which way each pixel faces: right, up and toward the reader, from -1 to 1, as red, green and blue from 0 to 255; clear where there is nothing |
+
+What the greys stand for goes to standard error, and into the file as the
+texts `Near` and `Far`:
+
+```text
+zdepict: 4hhb.depth.png: 65535 is 29.279 A toward the reader from the middle and 1 is -14.736 A, evenly between; 0 is nothing
+```
+
+A grey `g` is at `Far + (g - 1) / 65534 * (Near - Far)`.
+
+<details><summary>More on depth and normals</summary>
+
+- Depth is in Angstroms toward the reader from the middle of the structure,
+  or from the point given to `--camera`: the measure of `--where-depth`.
+  Pictures made with one `--camera` can so be laid together by depth, each
+  read with its own `Near` and `Far`.
+- Where a pixel holds an edge, its depth is that of the nearer side; its
+  normal is the mean over the pixel.
+- Under a see-through surface it is the nearest thing that counts, so the
+  glass itself. Outlines, shadows, a sticker's border, labels, the legend
+  and the scale bar have no depth.
+- They go with a PNG, one input or many (`--out-dir`), and with `--views`
+  and `--out-dir`. An SVG, a movie, a figure and the viewer have none.
+
+</details>
+
 ## Labels
 
 ```bash

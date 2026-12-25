@@ -197,6 +197,10 @@ pub const Args = struct {
     /// What `options.turns` and `options.moves` point into.
     turns: [max_steps]zdepict.models.Step = undefined,
     moves: [max_steps]zdepict.models.Step = undefined,
+    /// Whether the depth and the normals are written beside the picture
+    /// (`--depth`, `--normals`).
+    depth: bool = false,
+    normals: bool = false,
     /// The list of `--views`, as given (`views.parse`).
     views: ?[]const u8 = null,
     columns: ?usize = null,
@@ -1259,6 +1263,10 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
             args.options.ligands_over = true;
         } else if (eql(u8, arg, "--where-depth")) {
             args.options.where_depth = true;
+        } else if (eql(u8, arg, "--depth")) {
+            args.depth = true;
+        } else if (eql(u8, arg, "--normals")) {
+            args.normals = true;
         } else if (eql(u8, arg, "--steady")) {
             args.options.steady = true;
         } else if (eql(u8, arg, "--keep-frame")) {
@@ -1401,6 +1409,8 @@ pub const about_files = [_][]const u8{
     "--where-copies",
     "--where-b",
     "--where-depth",
+    "--depth",
+    "--normals",
     "-h",
     "--help",
     "-V",

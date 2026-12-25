@@ -502,7 +502,7 @@ link for what is on show.
   fragment of an open page applies it at once.
 - Options about files and output (`-o`, `--output`, `--out-dir`,
   `--inputs`, `--format`, `-t`, `--trajectory`, `--with`, `--component`, `-j`,
-  `--list`, the `--where` options, `-h`, `-V`, `-v`) and input paths are
+  `--list`, `--depth`, `--normals`, the `--where` options, `-h`, `-V`, `-v`) and input paths are
   left out and named under the command line: `Link: left out, as a link
   opens no file and writes none: -o --where-b foo.cif`. The rest of the
   link applies.

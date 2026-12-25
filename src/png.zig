@@ -42,11 +42,29 @@ pub fn write(gpa: Allocator, w: *Writer, width: u32, height: u32, rgba: []const 
 /// `write`, recording that the picture is `dpi` pixels to the inch, where
 /// given, for it to be printed at its size.
 pub fn writeAt(gpa: Allocator, w: *Writer, width: u32, height: u32, rgba: []const u8, dpi: ?f32) Error!void {
-    const data = try pack(gpa, width, height, rgba);
+    const data = try pack(gpa, width, height, rgba, 4);
     defer gpa.free(data);
     try w.writeAll(signature);
     try chunk(w, "IHDR", &header(width, height, 6));
     try density(w, dpi);
+    try chunk(w, "IDAT", data);
+    try chunk(w, "IEND", "");
+}
+
+/// Writes `grey`, 16 bits to a pixel, the high byte first, with `said`: keys
+/// and what is recorded under them.
+pub fn writeGrey16(gpa: Allocator, w: *Writer, width: u32, height: u32, grey: []const u8, said: []const [2][]const u8) Error!void {
+    const data = try pack(gpa, width, height, grey, 2);
+    defer gpa.free(data);
+    try w.writeAll(signature);
+    var head = header(width, height, 0);
+    head[8] = 16;
+    try chunk(w, "IHDR", &head);
+    for (said) |one| {
+        const text = try std.mem.concat(gpa, u8, &.{ one[0], "\x00", one[1] });
+        defer gpa.free(text);
+        try chunk(w, "tEXt", text);
+    }
     try chunk(w, "IDAT", data);
     try chunk(w, "IEND", "");
 }
@@ -89,7 +107,7 @@ pub const Animation = struct {
     }
 
     pub fn add(self: *Animation, rgba: []const u8) Error!void {
-        const data = try pack(self.gpa, self.width, self.height, rgba);
+        const data = try pack(self.gpa, self.width, self.height, rgba, 4);
         errdefer self.gpa.free(data);
         try self.frames.append(self.gpa, data);
     }
@@ -146,12 +164,12 @@ pub const Animation = struct {
 
 /// The compressed image data of one RGBA frame, for `Animation.addPacked`.
 pub fn packFrame(gpa: Allocator, width: u32, height: u32, rgba: []const u8) Error![]u8 {
-    return pack(gpa, width, height, rgba);
+    return pack(gpa, width, height, rgba, 4);
 }
 
-/// Filters and compresses `rgba` into a zlib stream.
-fn pack(gpa: Allocator, width: u32, height: u32, rgba: []const u8) Error![]u8 {
-    const bpp = 4;
+/// Filters and compresses `rgba`, of `bpp` bytes to a pixel, into a zlib
+/// stream.
+fn pack(gpa: Allocator, width: u32, height: u32, rgba: []const u8, bpp: usize) Error![]u8 {
     const stride = @as(usize, width) * bpp;
     std.debug.assert(rgba.len == stride * height);
 

@@ -12,6 +12,7 @@ const std = @import("std");
 pub const bcif = @import("bcif.zig");
 pub const bonds = @import("bonds.zig");
 pub const fit = @import("fit.zig");
+pub const Relief = @import("relief.zig").Relief;
 pub const gif = @import("gif.zig");
 pub const cif = @import("cif.zig");
 pub const dictionary = @import("dictionary.zig");
@@ -91,6 +92,9 @@ pub const Options = struct {
     draw: style.Options = .{},
     /// Where helices and strands come from (`--ss`).
     ss: SsSource = .auto,
+    /// Whether a picture made keeps how near and which way what it shows is
+    /// (`Image.relief`).
+    keep_relief: bool = false,
     /// Of several structures (`loadSeveral`): lay each over the first
     /// (`alignment.onto`). Else they are drawn where their files have them.
     superpose: bool = false,
@@ -1526,9 +1530,13 @@ pub const Image = struct {
     lettering: ?[2]style.Rgb = null,
     /// Pixels to the inch, recorded in the PNG (`Options.dpi`).
     dpi: ?f32 = null,
+    /// How near what is drawn is and which way it faces, with
+    /// `Options.keep_relief`.
+    relief: ?Relief = null,
 
     pub fn deinit(self: *Image, gpa: std.mem.Allocator) void {
         gpa.free(self.rgba);
+        if (self.relief) |*relief| relief.deinit(gpa);
     }
 };
 
@@ -2241,6 +2249,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     defer glass.deinit(gpa);
     std.debug.assert(glass.rgba.len == image.rgba.len);
     image.body = bodyUnion(image.body, glass.body);
+    if (image.relief) |*relief| relief.nearer(&glass.relief.?);
     image.surface_spacing = @max(image.surface_spacing, glass.surface_spacing);
     // The rim lowers the opacity face-on, so that the middle clears.
     const face_on = glassFaceOn(opacity, rim);
@@ -2286,6 +2295,7 @@ pub fn rasterize(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options
     if (over) |*lifts| {
         var ligands = try paintOnce(gpa, &lifts[0], lifts[1], depth);
         defer ligands.deinit(gpa);
+        if (image.relief) |*relief| relief.nearer(&ligands.relief.?);
         i = 0;
         while (i < image.rgba.len) : (i += 4) {
             const top = ligands.rgba[i..][0..4];
@@ -2492,6 +2502,13 @@ fn paintingOf(options: Options, look: style.Look, depth: ?[2]f32) paint.Options 
 /// Paints what `drawOnce` drew with the same options. `depth` is the range
 /// the depth fade spans, where it is not that of what was drawn.
 fn paintOnce(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth: ?[2]f32) std.mem.Allocator.Error!Image {
+    var image = try painted(gpa, drawn, options, depth);
+    errdefer image.deinit(gpa);
+    if (options.keep_relief) image.relief = try .of(gpa, &drawn.target, std.math.clamp(options.supersample, 1, 4), drawn.grid);
+    return image;
+}
+
+fn painted(gpa: std.mem.Allocator, drawn: *const Drawn, options: Options, depth: ?[2]f32) std.mem.Allocator.Error!Image {
     const look = drawn.look;
     const chosen = drawn.chosen;
     const grid = drawn.grid;
@@ -2851,6 +2868,12 @@ pub fn sceneOf(gpa: std.mem.Allocator, loaded: *const Loaded, options: Options) 
 
 /// Writes `loaded` as an image in `options.format`.
 pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, given: Options) (std.mem.Allocator.Error || std.Io.Writer.Error)!Summary {
+    return writeKeeping(gpa, loaded, w, given, null);
+}
+
+/// `write`, putting into `relief` the caller's own of a PNG
+/// (`Image.relief`); it is left as it was for another format.
+pub fn writeKeeping(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, given: Options, relief: ?*?Relief) (std.mem.Allocator.Error || std.Io.Writer.Error)!Summary {
     const options = try centered(gpa, loaded, given);
     var summary = loaded.summary();
     if (options.format == .text or (options.format == .svg and options.draw.look == .ascii)) {
@@ -3038,7 +3061,9 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             if (trimmedOf(loaded, options)) |trimmed| {
                 if (trimmed.width > options.width or trimmed.height > options.height) summary.cut = .{ trimmed.width, trimmed.height };
             }
-            var image = try rasterizeAnnotated(gpa, loaded, sized(loaded, options), &summary.annotated);
+            var fitted = sized(loaded, options);
+            fitted.keep_relief = relief != null;
+            var image = try rasterizeAnnotated(gpa, loaded, fitted, &summary.annotated);
             defer image.deinit(gpa);
             const box = drawnExtent(loaded, options);
             summary.drawn = .{ box.max[0] - box.min[0], box.max[1] - box.min[1] };
@@ -3079,6 +3104,10 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
             summary.height = image.height;
             image.dpi = options.dpi;
             try writePng(gpa, w, &image, options.colors);
+            if (relief) |to| {
+                to.* = image.relief;
+                image.relief = null;
+            }
             summary.style = image.style;
             summary.look = image.look;
         },
@@ -4707,6 +4736,43 @@ test "the chains of a ring take the ring's colours in turn, under a chain's own"
     try std.testing.expectEqual(blue, by_copy.chain(model.chains[1], 1));
     const both = style.Scheme.init(.{ .copy_colors = &ring, .chain_colors = &own }, model, .cartoon);
     try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, both.chain(model.chains[1], 1));
+}
+
+test "the depth of a picture is that of its atoms, where the picture has them" {
+    const gpa = std.testing.allocator;
+    var loaded = try load(gpa, tiny, .{});
+    defer loaded.deinit();
+    for ([_]Options{
+        .{ .width = 300, .height = 200, .draw = .{ .style = .atoms }, .trim = true },
+        .{ .width = 300, .height = 200, .draw = .{ .style = .surface }, .see_through = 0.4 },
+    }) |options| {
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        var kept: ?Relief = null;
+        const summary = try writeKeeping(gpa, &loaded, &out.writer, options, &kept);
+        defer kept.?.deinit(gpa);
+        try std.testing.expectEqual([2]u32{ summary.width, summary.height }, [2]u32{ kept.?.width, kept.?.height });
+        // Without it the picture is the same.
+        var plain: std.Io.Writer.Allocating = .init(gpa);
+        defer plain.deinit();
+        _ = try write(gpa, &loaded, &plain.writer, options);
+        try std.testing.expectEqualSlices(u8, plain.written(), out.written());
+        // The nearest atom is in front, by about its radius.
+        const view = turned(loaded.view, turnOf(options));
+        var nearest: vec.Vec3 = .{ 0, 0, -std.math.inf(f32) };
+        for (loaded.subject.entry.atoms) |atom| {
+            const p = view.apply(atom.pos);
+            if (p[2] > nearest[2]) nearest = p;
+        }
+        const image = try rasterize(gpa, &loaded, sized(&loaded, options));
+        defer gpa.free(image.rgba);
+        const x: usize = @intFromFloat(image.origin[0] + nearest[0] * image.scale);
+        const y: usize = @intFromFloat(image.origin[1] - nearest[1] * image.scale);
+        const depth = kept.?.depth[y * kept.?.width + x];
+        try std.testing.expect(depth > nearest[2] + 0.5 and depth < nearest[2] + 3);
+        try std.testing.expect(kept.?.normal[y * kept.?.width + x][2] > 0.7);
+        try std.testing.expectEqual(Relief.nothing, kept.?.depth[0]);
+    }
 }
 
 test "one of several structures is turned about its own middle, then moved" {

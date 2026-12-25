@@ -59,7 +59,8 @@ zdepict.render("4hhb.cif", paint=["/A=#d04a4a", "/B=#4a7fd0"])
 `format` chooses what is made: `png` (the default), `svg`, `html` (the
 viewer), `gif`, `apng` or `text` (the ascii look, in characters, which a
 notebook shows as text). MP4 and WebM are written by the command line
-only. `zdepict.viewer(structure, ...)` is `render` with `format="html"`;
+only. `--depth` and `--normals` write files beside the picture, so they go
+through `zdepict.run`. `zdepict.viewer(structure, ...)` is `render` with `format="html"`;
 without a structure it is an empty viewer to drop files on.
 
 ## What a structure may be
