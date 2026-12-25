@@ -32,8 +32,9 @@ trajectory I/O and [zchem](https://github.com/N283T/zchem) to give SMILES a shap
 
 The [gallery](docs/gallery.md) shows every style, look and colouring, option
 by option, [docs/art.md](docs/art.md) a few posters made from zdepict
-pictures, and [docs/artwork.md](docs/artwork.md) about 315 more pieces:
-slide covers, stickers, blueprints, molecular glues, small molecules.
+pictures, and the [artwork page](https://n283t.github.io/zdepict/docs/artwork/)
+about 370 more pieces: films, slide covers, stickers, blueprints, molecular
+glues, small molecules.
 
 ## Install
 
@@ -139,8 +140,9 @@ from other projects, and their licences, are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); a viewer page carries the
 same notices in a comment at its top, so a page can be passed on as it is.
 
-The [artwork](docs/artwork.md) is licensed separately, under
-[CC BY 4.0](docs/artwork/LICENSE.md).
+The [artwork](https://github.com/N283T/zdepict-artwork) and the pictures of
+[docs/art.md](docs/art.md) are licensed separately, under
+[CC BY 4.0](https://github.com/N283T/zdepict-artwork/blob/main/LICENSE.md).
 
 ## Citing
 

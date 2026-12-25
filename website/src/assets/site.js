@@ -81,9 +81,19 @@
     const at = new Map(pieces.map((p, i) => [p.id, i]));
     const $ = (name) => panel.querySelector(`[data-piece-${name}]`);
     let shown = -1;
+    const film = $("film");
     const show = (i) => {
       shown = (i + pieces.length) % pieces.length;
       const p = pieces[shown];
+      film.pause();
+      film.removeAttribute("src");
+      film.load();
+      if (p.film) {
+        film.poster = p.full;
+        film.src = p.film;
+      }
+      $("screen").hidden = !p.film;
+      $("full").hidden = !!p.film;
       const img = $("img");
       // The small picture at once, the full one when it has loaded.
       img.src = p.thumb;
@@ -100,8 +110,13 @@
       $("options").textContent = p.options;
       panel.querySelector('[data-piece-row="structures"]').hidden = !p.structures;
       panel.querySelector('[data-piece-row="options"]').hidden = !p.options;
-      $("size").textContent = `${p.width} × ${p.height} px`;
-      $("png").href = p.png;
+      $("size").textContent = `${p.width} × ${p.height} px${p.film ? `, ${Math.round(p.seconds)} s` : ""}`;
+      const original = $("original");
+      original.href = p.original;
+      const type = p.original.split(".").pop().toUpperCase();
+      original.textContent = type === "JPG" ? "Original JPG" : type;
+      $("jpg").hidden = !!p.film || type === "JPG";
+      $("webp").hidden = !!p.film;
       const webp = $("webp");
       webp.href = p.full;
       webp.setAttribute("download", `${p.id}.webp`);
@@ -111,7 +126,7 @@
       note.textContent = "";
       if (p.zip) {
         src.href = p.zip;
-        note.append("Source: the HTML page, its pictures and the commands that drew them, in ");
+        note.append("Source: the working files, with the pages, pictures and commands, in ");
         note.append(Object.assign(document.createElement("code"), { textContent: p.zipname }));
         if (p.html) {
           note.append(" at ");
@@ -122,7 +137,7 @@
       if (!panel.open) panel.showModal();
       history.replaceState(null, "", `#${p.id}`);
     };
-    document.querySelector(".wall__grid")?.addEventListener("click", (e) => {
+    document.querySelector(".wall")?.addEventListener("click", (e) => {
       const tile = e.target.closest("[data-piece]");
       if (!tile || e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
@@ -168,10 +183,13 @@
       if (e.target === panel) panel.close();
     });
     panel.addEventListener("keydown", (e) => {
+      // In a film the arrows move through the film.
+      if (e.target === film) return;
       if (e.key === "ArrowLeft") show(shown - 1);
       if (e.key === "ArrowRight") show(shown + 1);
     });
     panel.addEventListener("close", () => {
+      film.pause();
       history.replaceState(null, "", location.pathname + location.search);
     });
     const first = at.get(decodeURIComponent(location.hash.slice(1)));
