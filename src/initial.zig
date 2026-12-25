@@ -89,6 +89,8 @@ pub const Initial = struct {
     ligand_scale: f32 = 1,
     /// Multiplies the radius of the backbone style's tube.
     backbone_scale: f32 = 1,
+    /// Multiplies the thickness of nucleic acid in a cartoon.
+    nucleic_scale: f32 = 1,
     /// Multiplies the size of the comic look's dots.
     dots: f32 = 1,
     /// 0xRRGGBB: the colour of the comic look's dots.

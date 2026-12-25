@@ -254,6 +254,9 @@ const PieceDrawer = struct {
     radius: f32 = coil_radius,
     /// Multiplies the radius of the tubes of protein and nucleic acid.
     scale: f32 = 1,
+    /// Multiplies the radius of the tubes of nucleic acid and the thickness
+    /// of its bases, on top of `scale`.
+    nucleic_scale: f32 = 1,
     nucleic: style.Nucleic = .rods,
     bases: ?*const scene.Bases = null,
     helix: style.Helix = .ribbon,
@@ -265,6 +268,7 @@ const PieceDrawer = struct {
     fn base(self: PieceDrawer, p: scene.Piece, residue: structure.Residue, i: usize, from: Vec3, id: u32) void {
         const t = self.target;
         const rgb = p.color[i];
+        const thick = self.nucleic_scale;
         const found: ?scene.Base = if (self.nucleic != .rods and self.bases != null) self.bases.?.get(p.chain, p.first + i) else null;
         var six: [6]Vec3 = undefined;
         const atoms = found orelse scene.Base{};
@@ -279,12 +283,12 @@ const PieceDrawer = struct {
                 .rings => {
                     var sugar: [5]Vec3 = undefined;
                     if (scene.Base.whole(&atoms.sugar, &sugar)) {
-                        rod(t, from, sugar[3], 0.2, rgb, id);
-                        prism(t, &sugar, 0.36, rgb, id);
-                        rod(t, sugar[0], joint, 0.2, rgb, id);
-                    } else rod(t, from, joint, 0.2, rgb, id);
-                    prism(t, &six, 0.36, rgb, id);
-                    if (purine) prism(t, &five, 0.36, rgb, id);
+                        rod(t, from, sugar[3], 0.2 * thick, rgb, id);
+                        prism(t, &sugar, 0.36 * thick, rgb, id);
+                        rod(t, sugar[0], joint, 0.2 * thick, rgb, id);
+                    } else rod(t, from, joint, 0.2 * thick, rgb, id);
+                    prism(t, &six, 0.36 * thick, rgb, id);
+                    if (purine) prism(t, &five, 0.36 * thick, rgb, id);
                     return;
                 },
                 .slabs => {
@@ -317,16 +321,16 @@ const PieceDrawer = struct {
                         vec.add(center, vec.add(vec.scale(along, lo[0]), vec.scale(across, hi[1]))),
                     };
                     if (sugar_end) |c1| {
-                        rod(t, from, c1, 0.3, rgb, id);
-                        rod(t, c1, joint, 0.3, rgb, id);
-                    } else rod(t, from, joint, 0.3, rgb, id);
-                    prism(t, &corners, 0.5, rgb, id);
+                        rod(t, from, c1, 0.3 * thick, rgb, id);
+                        rod(t, c1, joint, 0.3 * thick, rgb, id);
+                    } else rod(t, from, joint, 0.3 * thick, rgb, id);
+                    prism(t, &corners, 0.5 * thick, rgb, id);
                     return;
                 },
             }
         }
         const tip = residue.base_tip orelse return;
-        rod(t, from, self.view.apply(tip), base_radius, rgb, id);
+        rod(t, from, self.view.apply(tip), base_radius * thick, rgb, id);
     }
 
     pub fn piece(self: PieceDrawer, p: scene.Piece, residues: []const structure.Residue) Allocator.Error!void {
@@ -337,12 +341,12 @@ const PieceDrawer = struct {
         t.setChain(self.chains[p.chain].ordinal, false);
 
         if (p.trace.len == 1) {
-            t.sphere(p.trace[0], self.scale * @as(f32, if (p.kind == .nucleic) 1.2 else 0.9), p.color[0], id);
+            t.sphere(p.trace[0], self.scale * if (p.kind == .nucleic) 1.2 * self.nucleic_scale else 0.9, p.color[0], id);
             return;
         }
         const cylinders = self.helix == .cylinder;
         const runs: []const scene.HelixRun = if (cylinders) try scene.straighten(self.scratch, p) else &.{};
-        const tube: f32 = self.scale * if (p.kind == .nucleic) nucleic_radius else self.radius;
+        const tube: f32 = self.scale * if (p.kind == .nucleic) nucleic_radius * self.nucleic_scale else self.radius;
         var thickest = tube;
         if (self.putty) |range| if (p.kind != .nucleic) {
             for (residues) |residue| thickest = @max(thickest, scene.puttyRadius(style.bLevel(range, residue.b_factor)));
@@ -707,6 +711,7 @@ pub fn draw(
                     .next_id = &next_id,
                     .radius = if (chosen == .backbone) backbone_radius else coil_radius,
                     .scale = if (chosen == .backbone) options.backbone_scale else 1,
+                    .nucleic_scale = if (chosen == .backbone) 1 else options.nucleic_scale,
                     .nucleic = options.nucleic,
                     .bases = if (bases) |*found| found else null,
                     .helix = if (chosen == .cartoon) options.helix else .ribbon,

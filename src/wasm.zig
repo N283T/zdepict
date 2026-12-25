@@ -141,6 +141,7 @@ const Slot = enum(usize) {
     glass_rim,
     dots,
     backbone_scale,
+    nucleic_scale,
     surface_smooth,
     /// Read when a file is loaded; 0 keeps every water.
     waters_within,
@@ -1120,6 +1121,7 @@ fn options(width: u32, height: u32) zdepict.Options {
             .ligand_scale = if (float(.ligand_scale, 0) > 0) std.math.clamp(float(.ligand_scale, 0), 0.2, 5) else 1,
             .hide = hide.items,
             .backbone_scale = if (float(.backbone_scale, 0) > 0) std.math.clamp(float(.backbone_scale, 0), 0.2, 5) else 1,
+            .nucleic_scale = if (float(.nucleic_scale, 0) > 0) std.math.clamp(float(.nucleic_scale, 0), 0.2, 5) else 1,
             .surface_smooth = if (float(.surface_smooth, 0) > 0) std.math.clamp(float(.surface_smooth, 0), 0.5, 6) else 1,
             .water_scale = if (float(.water_scale, 0) > 0) std.math.clamp(float(.water_scale, 0), 0.2, 5) else null,
             .ring_colors = ring_colors.items,

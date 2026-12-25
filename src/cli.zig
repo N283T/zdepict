@@ -256,7 +256,7 @@ pub const valued = [_][]const u8{
     "--with",          "--label",           "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",
     "--camera",        "--ascii-columns",   "--terminal",        "--size",           "--dpi",              "--panel",          "--gap",
     "--letters",       "--letter-size",     "--letter-place",    "--letter-style",   "--show",             "--svg",            "--levels",
-    "--spotlight",     "--spotlight-reach", "--spotlight-dim",
+    "--spotlight",     "--spotlight-reach", "--spotlight-dim",   "--nucleic-scale",
 };
 
 /// The options whose value is one colour.
@@ -711,6 +711,10 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         const v = std.fmt.parseFloat(f32, value) catch return false;
         if (!(v >= 0.2 and v <= 5)) return false;
         o.draw.backbone_scale = v;
+    } else if (eql(u8, name, "--nucleic-scale")) {
+        const v = std.fmt.parseFloat(f32, value) catch return false;
+        if (!(v >= 0.2 and v <= 5)) return false;
+        o.draw.nucleic_scale = v;
     } else if (eql(u8, name, "--ligands")) {
         o.draw.ligands = std.meta.stringToEnum(style.Ligands, value) orelse return false;
     } else if (eql(u8, name, "--hide") or eql(u8, name, "--show")) {
@@ -964,6 +968,7 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .waters = options.waters,
         .surface_smooth = options.draw.surface_smooth,
         .backbone_scale = options.draw.backbone_scale,
+        .nucleic_scale = options.draw.nucleic_scale,
         .dots = options.dots,
         .dots_color = if (options.dots_color) |rgb| zdepict.style.pack(rgb) else null,
         .hatch_color = if (options.hatch_color) |rgb| zdepict.style.pack(rgb) else null,

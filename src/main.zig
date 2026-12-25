@@ -181,6 +181,10 @@ pub const usage =
     \\      --nucleic <name>    rods, slabs or rings: how the bases of a
     \\                          nucleic acid are drawn (default: rods; rings
     \\                          fills the sugar and the rings of each base)
+    \\      --nucleic-scale <0.2-5>
+    \\                          Multiply the thickness of the nucleic acid of a
+    \\                          cartoon, backbone tubes and bases alike: 1.6
+    \\                          keeps DNA bold in a small picture (default: 1)
     \\      --color <name>      auto, chain, entity, ss, rainbow, plddt,
     \\                          element, bfactor, hydrophobicity, residue
     \\                          or model

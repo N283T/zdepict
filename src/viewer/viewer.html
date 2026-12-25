@@ -584,6 +584,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div id="styleGrid" class="pictures" role="group" aria-label="Style"></div>
     <label class="field" title="How a cartoon draws helices"><span>Helix</span><select id="helix"></select></label>
     <label class="field" title="How the bases of a nucleic acid are drawn"><span>Bases</span><select id="nucleic"></select></label>
+    <label class="field slide" title="Thickness of a cartoon's nucleic acid, tubes and bases, times this; bold in a small picture at the right"><span>Nucleic size</span><input id="nucleicScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="Radius of the tube of the backbone style, times this; fine filaments at the left"><span>Tube size</span><input id="backboneScale" type="range" min="0.2" max="5" step="0.05" value="1"><output></output></label>
     <label class="field slide" title="How smooth the surface is: fewer, rounder lobes to the right, close to the atoms at the left"><span>Smoothness</span><input id="surfaceSmooth" type="range" min="0.5" max="6" step="0.05" value="1"><output></output></label>
   </div></details>
@@ -1516,7 +1517,7 @@ function ligandScale() { return Number(document.getElementById("ligandScale").va
 function readouts() {
   idleSliders();
   arrange();
-  for (const id of ["ligandScale", "glassShade", "overScale", "glassRim", "backboneScale", "dots", "surfaceSmooth", "spotlightReach", "spotlightDim"]) {
+  for (const id of ["ligandScale", "glassShade", "overScale", "glassRim", "backboneScale", "nucleicScale", "dots", "surfaceSmooth", "spotlightReach", "spotlightDim"]) {
     const range = document.getElementById(id);
     range.parentElement.querySelector("output").textContent = Number(range.value).toFixed(2).replace(/0$/, "");
   }
@@ -1590,6 +1591,7 @@ function describe(quality) {
       spotlight_dim: Number(document.getElementById("spotlightDim").value),
       dots: Number(document.getElementById("dots").value),
       backbone_scale: Number(document.getElementById("backboneScale").value),
+      nucleic_scale: Number(document.getElementById("nucleicScale").value),
       surface_smooth: Number(document.getElementById("surfaceSmooth").value),
       water_scale: waterScale(),
       hatch_angle: Number(document.getElementById("hatchAngle").value),
@@ -1724,7 +1726,7 @@ const WITH_THROUGH = ["within", "over", "glassOn", "glass", "glassShade", "glass
 function wantedNow() {
   const used = stylesShown(), look = lookShown(), on = id => document.getElementById(id).checked, compound = !!(info && info.component);
   const wanted = {
-    helix: used.has("cartoon"), nucleic: used.has("cartoon") && !!(info && info.nucleic), backboneScale: used.has("backbone"), surfaceSmooth: used.has("surface"),
+    helix: used.has("cartoon"), nucleic: used.has("cartoon") && !!(info && info.nucleic), nucleicScale: (used.has("cartoon") || used.has("putty")) && !!(info && info.nucleic), backboneScale: used.has("backbone"), surfaceSmooth: used.has("surface"),
     through: used.has("surface"), uprightEnd: on("upright") || !!document.getElementById("uprightAxis").value,
     componentCoords: compound, ss: !compound, altloc: !compound, assembly: !compound, fill: look === "chalk" || look === "neon" || look === "cyber",
   };
@@ -2391,6 +2393,7 @@ function commandLine() {
   if (Math.abs(m.floats.ligand_scale - 1) > 1e-6) add("--ligand-scale", short(m.floats.ligand_scale));
   if (m.floats.water_scale > 0) add("--water-scale", short(m.floats.water_scale));
   if (Math.abs(m.floats.backbone_scale - 1) > 1e-6) add("--backbone-scale", short(m.floats.backbone_scale));
+  if (Math.abs(m.floats.nucleic_scale - 1) > 1e-6) add("--nucleic-scale", short(m.floats.nucleic_scale));
   if (Math.abs(m.floats.dots - 1) > 1e-6) add("--dots", short(m.floats.dots));
   if (document.getElementById("dotsColorOn").checked) add("--dots-color", document.getElementById("dotsColor").value);
   if (document.getElementById("hatchColorOn").checked) add("--hatch-color", document.getElementById("hatchColor").value);
@@ -2597,6 +2600,7 @@ glassrimcolor <colour> · glassrimcolor off: the glass at its edge
 overcolor <colour> · overcolor off · oversize <0.2-5>
 background <colour>: background black · background auto
 tubesize <0.2-5> the backbone's tube · dots <0.2-5> comic's dots
+nucleicsize <0.2-5> the thickness of a cartoon's nucleic acid
 smoothness <0.5-6> the surface · upright on/off · waters on/off
 waterswithin <Å> · waterswithin off · along <n> · along off
 dotscolor <colour> · hatchcolor <colour> (off): comic's dots, hatch's lines
@@ -3006,13 +3010,13 @@ const ALSO = {
   through: "seethrough transparency transparent opacity translucent", color: "colorby coloring", back: "backgroundcolor backdrop", waters: "solvent h2o", spin: "rotate turntable", palette: "colorblind", assembly: "biologicalunit symmetry oligomer", contrast: "lighting",
   shade: "contactshadow ambientocclusion", fog: "depthfade depthcue", outline: "outlinewidth linewidth thickness", snap: "screenshot", mode: "darkmode lightmode",
   pdbId: "fetch pdbid smiles molecule", pdbAdd: "model overlay", superpose: "align superpose superimpose matchmaker overlay", help: "help shortcuts keys", centerOn: "center", ss: "secondarystructure", chain_ids: "chainids", hideSel: "hide show remove", overScale: "overscale",
-  backboneScale: "backbonescale", mirror: "flip handedness", saveGo: "savepicture savepng image export download", filmGo: "savemovie savegif savemp4 video animation export download", info: "info",
+  backboneScale: "backbonescale", nucleicScale: "nucleicscale dna rna", mirror: "flip handedness", saveGo: "savepicture savepng image export download", filmGo: "savemovie savegif savemp4 video animation export download", info: "info",
 };
 // Why a control may have nothing to act on.
 function needs(id) {
   if (WITH_THROUGH.includes(id) && !(hasThrough() && stylesShown().has("surface"))) return "a see-through surface (style surface, through 0.4)";
   return {
-    helix: "the cartoon style", nucleic: "a cartoon of a nucleic acid", backboneScale: "the backbone style", surfaceSmooth: "the surface style", through: "the surface style",
+    helix: "the cartoon style", nucleic: "a cartoon of a nucleic acid", nucleicScale: "a cartoon of a nucleic acid", backboneScale: "the backbone style", surfaceSmooth: "the surface style", through: "the surface style",
     glassRimColorOn: "Glass rim above 0", glassRimColor: "Glass rim above 0", overColorOn: "a selection in Over", overColor: "a selection in Over", overScale: "a selection in Over",
     waterScale: "Waters switched on", watersWithin: "Waters switched on", watersWhere: "Waters switched on", watersBuried: "Waters switched on",
     dots: "the comic look", dotsColorOn: "the comic look", dotsColor: "the comic look", dotsPure: "the comic look",
@@ -3400,6 +3404,8 @@ async function run(line) {
     oversize: ["overScale", 0.2, 5, "over size", true],
     overscale: ["overScale", 0.2, 5, "over size", true],
     tubesize: ["backboneScale", 0.2, 5, "tube size", false],
+    nucleicsize: ["nucleicScale", 0.2, 5, "nucleic size", false],
+    nucleicscale: ["nucleicScale", 0.2, 5, "nucleic size", false],
     backbonescale: ["backboneScale", 0.2, 5, "tube size", false],
     dots: ["dots", 0.2, 5, "dots", false],
     spotlightreach: ["spotlightReach", 0, 20, "spotlight reach", false],
@@ -4714,7 +4720,7 @@ function meshBase() {
   return [loadSerial, pickSerial, ...controls.map(name => document.getElementById(name).selectedIndex),
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
     JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), hideText(), JSON.stringify([...ligandColors]),
-    document.getElementById("backboneScale").value, document.getElementById("surfaceSmooth").value,
+    document.getElementById("backboneScale").value, document.getElementById("nucleicScale").value, document.getElementById("surfaceSmooth").value,
     waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles), mirrored(), centerOn(),
     // What fades, fades to the background.
     ...(spotlight() ? [spotlight(), document.getElementById("spotlightReach").value, document.getElementById("spotlightDim").value, backHex()] : []),
@@ -5282,6 +5288,7 @@ function wire() {
     throughShow();
     document.getElementById("ligandScale").value = startWith.ligand_scale > 0 ? startWith.ligand_scale : 1;
     document.getElementById("backboneScale").value = startWith.backbone_scale > 0 ? startWith.backbone_scale : 1;
+    document.getElementById("nucleicScale").value = startWith.nucleic_scale > 0 ? startWith.nucleic_scale : 1;
     document.getElementById("dots").value = startWith.dots > 0 ? startWith.dots : 1;
     document.getElementById("dotsColorOn").checked = startWith.dots_color != null;
     document.getElementById("dotsColor").value = "#" + (startWith.dots_color != null ? hex6(startWith.dots_color) : "d0306f");
@@ -5428,6 +5435,7 @@ function wire() {
   document.getElementById("shadow").addEventListener("change", refresh);
   document.getElementById("ligandScale").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("backboneScale").addEventListener("input", () => { readouts(); interact(); });
+  document.getElementById("nucleicScale").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("dots").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("surfaceSmooth").addEventListener("input", () => { readouts(); interact(); });
   document.getElementById("upright").addEventListener("change", load);

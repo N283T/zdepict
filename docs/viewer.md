@@ -131,7 +131,7 @@ does so for every setting and leaves the view.
   nothing to act on, so one set by a typed command can be found. The
   browser remembers which parts are folded.
 - **Structure**: the style, and with a cartoon its helices and (of a
-  nucleic acid) bases; Tube size `--backbone-scale` with a backbone,
+  nucleic acid) bases and Nucleic size `--nucleic-scale`; Tube size `--backbone-scale` with a backbone,
   Smoothness `--surface-smooth` with a surface.
 - **See-through**, for what is drawn as a surface: the Surface slider
   (`--see-through`) is off at the right. Once it is lower, Within,
@@ -200,7 +200,7 @@ control's name and a value set it (`look sticker`, `pocket 5`, `gloss
 | `spotlight <selection>`, `spotlight off`, `spotlightreach 4`, `spotlightdim 0.5` | `--spotlight`, `--spotlight-reach`, `--spotlight-dim` |
 | `stylewhere b>=70 surface`, `stylewhere off` (a later one is over an earlier one) | `--style-where` |
 | `ligandcolor HEM <colour>`, `ligandcolor HEM off`, `ligandcolor off` | `--ligand-color` |
-| `ligandsize`, `watersize 0.5` (`off`), `tubesize 0.4`, `oversize 2`, `dots 2`, `smoothness 2` | `--ligand-scale`, `--water-scale`, `--backbone-scale`, `--over-scale`, `--dots`, `--surface-smooth` |
+| `ligandsize`, `watersize 0.5` (`off`), `tubesize 0.4`, `nucleicsize 1.6`, `oversize 2`, `dots 2`, `smoothness 2` | `--ligand-scale`, `--water-scale`, `--backbone-scale`, `--nucleic-scale`, `--over-scale`, `--dots`, `--surface-smooth` |
 | `hide <selection>`, `show <selection>`, `show` (all back) | `--hide` |
 | `over <selection>`, `solid <chains>` | `--over`, `--solid` |
 | `glass white` (`off`), `glassshade 0`, `glassrim 1`, `glassink white` (`off`), `glassrimcolor white` (`off`), `overcolor #ff20c0` (`off`) | `--glass`, `--glass-shade`, `--glass-rim`, `--glass-ink`, `--glass-rim-color`, `--over-color` |

@@ -3702,6 +3702,43 @@ test "the backbone's tube is scaled, and the cartoon's is not" {
     try std.testing.expectEqual(covered[1][0], covered[1][1]);
 }
 
+test "the nucleic acid of a cartoon is scaled, and its protein and backbone are not" {
+    const gpa = std.testing.allocator;
+    const strand = tiny_head ++
+        \\P P DT A 1 0.0 0.0 0.0
+        \\C "C1'" DT A 1 1.0 3.0 0.0
+        \\N N3 DT A 1 1.0 8.0 0.0
+        \\P P DT A 2 6.0 0.0 0.0
+        \\C "C1'" DT A 2 7.0 3.0 0.0
+        \\N N3 DT A 2 7.0 8.0 0.0
+        \\P P DT A 3 12.0 0.0 0.0
+        \\C "C1'" DT A 3 13.0 3.0 0.0
+        \\N N3 DT A 3 13.0 8.0 0.0
+        \\
+    ;
+    const box: solid.Box = .{ .min = .{ -8, -8 }, .max = .{ 8, 8 } };
+    for ([_]struct { []const u8, style.Style, bool }{ .{ strand, .cartoon, true }, .{ strand, .backbone, false }, .{ tiny, .cartoon, false } }) |case| {
+        const text, const chosen, const scaled = case;
+        var loaded = try load(gpa, text, .{});
+        defer loaded.deinit();
+        var covered: [2]usize = undefined;
+        var plain: [2]std.Io.Writer.Allocating = @splat(.init(gpa));
+        defer for (&plain) |*one| one.deinit();
+        for ([_]f32{ 1, 2 }, &covered, &plain) |scale, *count, *svg_text| {
+            const draw: style.Options = .{ .style = chosen, .ligands = .none, .nucleic_scale = scale };
+            var image = try rasterize(gpa, &loaded, .{ .width = 160, .height = 160, .box = box, .shadow = false, .outline = 0, .draw = draw });
+            defer image.deinit(gpa);
+            count.* = opaqueCount(&image);
+            _ = try write(gpa, &loaded, &svg_text.writer, .{ .format = .svg, .svg = .plain, .box = box, .draw = draw });
+        }
+        if (scaled) {
+            // Tubes and rods twice as thick; where they meet they share.
+            try std.testing.expect(covered[1] > covered[0] * 3 / 2);
+        } else try std.testing.expectEqual(covered[0], covered[1]);
+        try std.testing.expectEqual(!scaled, std.mem.eql(u8, plain[0].written(), plain[1].written()));
+    }
+}
+
 fn opaqueCount(image: *const Image) usize {
     var count: usize = 0;
     for (0..image.rgba.len / 4) |i| {

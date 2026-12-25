@@ -546,6 +546,9 @@ pub const Options = struct {
     /// Multiplies the radius of the tube of the `backbone` style, of
     /// protein and nucleic acid alike.
     backbone_scale: f32 = 1,
+    /// Multiplies the radius of the backbone tubes, and the thickness of
+    /// the bases, of nucleic acid in a cartoon (and in `putty`).
+    nucleic_scale: f32 = 1,
     /// How smooth the `surface` style is, 0.5 to 6: see `surface.build`.
     surface_smooth: f32 = 1,
     /// Every atom drawn by itself (sticks, balls, ligands) in this one
