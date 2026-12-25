@@ -143,6 +143,28 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
     return out;
 }
 
+/// How one of several structures is moved or turned: `model` is its number,
+/// from 1, and `by` Angstroms or degrees along or about the x, y and z axes
+/// of the coordinates.
+pub const Step = struct {
+    model: u32,
+    by: [3]f32,
+};
+
+/// The middle of what `s` holds, its waters aside: whether they are read
+/// must not change where a turn leaves it.
+pub fn middle(s: *const Structure) [3]f32 {
+    var sum: [3]f64 = .{ 0, 0, 0 };
+    var count: f64 = 0;
+    for (s.atoms) |atom| {
+        if (structure.isWater(atom)) continue;
+        for (0..3) |k| sum[k] += atom.pos[k];
+        count += 1;
+    }
+    if (count == 0) return .{ 0, 0, 0 };
+    return .{ @floatCast(sum[0] / count), @floatCast(sum[1] / count), @floatCast(sum[2] / count) };
+}
+
 /// Moves everything in `s`.
 pub fn move(s: *Structure, motion: anytype) void {
     for (s.chains) |chain| {

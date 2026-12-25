@@ -995,6 +995,8 @@ const handle = async event => {
     read[slot.altloc] = [...(m.altloc || "")].slice(0, 4).reduce((packed, c, at) => packed | ((c.charCodeAt(0) & 0x7f) << (8 * at)), 0) >>> 0;
     new Float32Array(wasm.memory.buffer, wasm.zs_slots(), wasm.zs_slot_count())[slot.waters_within] = m.watersWithin || 0;
     read[slot.superpose] = m.superpose ? 1 : 0;
+    wasm.zs_steps_clear();
+    for (const [turning, list] of [[1, m.turns || []], [0, m.moves || []]]) for (const one of list) wasm.zs_step(turning, one.model, ...one.by);
     wasm.zs_with_clear();
     for (const [index, bytes] of (m.more || []).entries()) {
       const one = pass(bytes), added = one[0] ? wasm.zs_with_add(one[0], one[1]) : 0;
@@ -2376,6 +2378,7 @@ function commandLine() {
   const assembly = document.getElementById("assembly").value.trim();
   if (assembly) add("--assembly", assembly);
   if (more.length && document.getElementById("superpose").checked) add("--align");
+  if (more.length) for (const [option, list] of [["--turn", turns], ["--move", moves]]) for (const one of list) add(option, `#${one.model}=${one.by.map(short).join()}`);
   if (document.getElementById("upright").checked) add("--upright");
   if (mirrored()) add("--mirror");
   if (document.getElementById("waters").checked) {
@@ -2596,6 +2599,7 @@ const HELP = `fetch <id>                   an entry of the PDB: fetch 4hhb, fetc
                              or a molecule as SMILES: fetch smiles:CCO (smiles2d:CCO, flat)
 add <id> · remove <n>        another structure together with it: add 1hho · out again
 align · align off            each laid over the first, by its most similar chain
+turn #2 0,0,90 · move #2 40,0,0 · move #2 off   one of them turned, moved
 hide #<n> · show #<n>        one of them; #2/A selects chain A of the second,
                              chaincolor *#2 red · chainstyle A#2 surface
 list                         what the file holds: chains, ligands, assemblies
@@ -2761,6 +2765,20 @@ function modelOf(text, verb, form) {
   if (!text || !Number.isInteger(number) || number < 1 || number > models.length) { say(`${verb} takes the number of a structure, 1 to ${models.length}: ${form}`, true); return null; }
   return number;
 }
+// move and turn: one of the structures put elsewhere, or back.
+async function placeModel(rest, verb, turning) {
+  const words = rest.split(/[\s=,]+/).filter(Boolean), form = `${verb} #2 ${turning ? "0,0,90" : "40,0,0"}`;
+  const number = modelOf(words[0] || "", verb, form);
+  if (number == null) return;
+  const back = (words[1] || "").toLowerCase() === "off", by = words.slice(1).map(Number);
+  if (!back && (by.length !== 3 || !by.every(v => Math.abs(v) <= 1e6))) return say(`${verb} takes ${turning ? "degrees about" : "Angstroms along"} x, y and z, or off: ${form}`, true);
+  const list = (turning ? turns : moves).filter(one => !back || one.model !== number);
+  if (!back) list.push({ model: number, by });
+  if (turning) turns = list; else moves = list;
+  load();
+  await idle();
+  say(back ? `#${number} is no longer ${turning ? "turned" : "moved"}.` : `#${number} ${turning ? "turned about its middle by" : "moved by"} ${by.join(", ")}${turning ? " degrees" : " Å"}`);
+}
 const VIEW_COMMANDS = {
   async add(rest, verb) {
     if (!rest) return say(`${verb} takes an ID: ${verb} 1hho draws that entry together with what is open`, true);
@@ -2775,6 +2793,7 @@ const VIEW_COMMANDS = {
     if (box.checked !== on) { box.checked = on; load(); await idle(); }
     say(on ? models.slice(1).map((one, index) => `#${index + 2} on #1, ${fitText(one)}`).join("\n") : "Each structure where its file has it.");
   },
+  async move(rest, verb) { return placeModel(rest, verb, false); },
   remove(rest, verb) {
     const number = modelOf(rest, verb, `${verb} 2`);
     if (number == null) return;
@@ -2818,6 +2837,7 @@ const VIEW_COMMANDS = {
   },
   reset() { turn = identity.slice(); zoom = 1; pan = [0, 0]; sayView("The view as it opened"); },
   turn(rest, verb) {
+    if (/^#/.test(rest)) return placeModel(rest, verb, true);
     const by = numbersOf(rest, 3);
     if (!by) return say(`${verb} takes three angles in degrees: turn 0,90,0`, true);
     rotate(...by.map(angle => angle * Math.PI / 180));
@@ -3255,6 +3275,7 @@ const TYPED = [
   ["frame", "<n>", "Goes to a frame of a trajectory: frame 10", "movie time step"],
   ["add", "<id>", "Draws another structure together with what is open: add 1hho", "several models compare overlay"],
   ["align", "", "Lays the structures drawn together over the first: align", "superpose superimpose matchmaker mm fit overlay rmsd"],
+  ["move", "#<n> <x>,<y>,<z>", "Moves one of the structures drawn together by Angstroms, turn #2 turns it: move #2 40,0,0", "place shift translate scene position"],
   ["remove", "<n>", "Takes one of the structures drawn together out: remove 2", "close model delete"],
   ["hide", "#<n>", "Hides one of the structures drawn together: hide #2, show #2", "model toggle"],
   ["link", "", "Copies a link to this view", "share url address"],
@@ -4039,7 +4060,7 @@ function load() {
   loading = true;
   setStatus(`reading ${fileName}…`);
   worker.postMessage({
-    kind: "load", bytes: fileBytes, more: more.map(one => one.bytes), superpose: document.getElementById("superpose").checked, frames: frameBytes,
+    kind: "load", bytes: fileBytes, more: more.map(one => one.bytes), superpose: document.getElementById("superpose").checked, turns: more.length ? turns : [], moves: more.length ? moves : [], frames: frameBytes,
     chainIds: document.getElementById("chain_ids").selectedIndex,
     // A trajectory moves the deposited atoms, not an assembly's copies.
     assembly: frameBytes ? "" : document.getElementById("assembly").value.trim(), component,
@@ -4248,6 +4269,9 @@ let sourceId = "", sourceUrl = "", fromPage = false;
 // The structures drawn together with that one: the bytes, the name and the
 // ID of each. The first is #1 to a selection, these #2 and on.
 let more = [], models = [];
+// How each of them is turned about its middle, by degrees, and then moved,
+// by Angstroms: `{ model, by: [x, y, z] }`, the first structure being 1.
+let turns = [], moves = [];
 // Adding one is tried: where it cannot be read it is taken out again.
 let trial = 0;
 // The colouring was set by what was fetched, not by hand.
@@ -4274,6 +4298,8 @@ function take(one, how = {}) {
     fromPage = false;
     component = "";
     more = [];
+    turns = [];
+    moves = [];
     trial = 0;
     colouredByFetch = false;
     // Another file has other chains.
@@ -4311,6 +4337,9 @@ function removeModel(number) {
     fileBytes = next.bytes; fileName = next.name; sourceId = next.id || ""; sourceUrl = next.url || "";
     fromPage = !!next.fromPage;
   } else more.splice(number - 2, 1);
+  const kept = list => list.filter(one => one.model !== number).map(one => ({ ...one, model: one.model > number ? one.model - 1 : one.model }));
+  turns = kept(turns);
+  moves = kept(moves);
   renameChains(id => {
     const at = id.indexOf("#");
     if (at < 0) return id;
@@ -5478,6 +5507,9 @@ function wire() {
       if (box.checked !== wanted) read = true;
       box.checked = wanted;
     }
+    for (const [now, given] of [[turns, startWith.turns || []], [moves, startWith.moves || []]]) if (JSON.stringify(now) !== JSON.stringify(given)) read = true;
+    turns = (startWith.turns || []).map(one => ({ ...one }));
+    moves = (startWith.moves || []).map(one => ({ ...one }));
     for (const [id, given] of [["watersWithin", startWith.waters_within], ["along", startWith.along], ["altloc", startWith.altloc],
       ["watersWhere", startWith.waters_where || ""], ["uprightAxis", startWith.upright_axis], ["uprightEnd", startWith.upright_end || ""], ["ss", startWith.ss || "auto"], ["componentCoords", startWith.component_coords || "ideal"]]) {
       const field = document.getElementById(id), wanted = typeof given === "string" ? given : given > 0 ? String(given) : "";

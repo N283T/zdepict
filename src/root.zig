@@ -94,6 +94,11 @@ pub const Options = struct {
     /// Of several structures (`loadSeveral`): lay each over the first
     /// (`alignment.onto`). Else they are drawn where their files have them.
     superpose: bool = false,
+    /// Of several structures: each turned about its own middle, by degrees
+    /// about the axes of the coordinates (x, then y, then z), in the order
+    /// given, and then moved, by Angstroms along them; after `superpose`.
+    turns: []const models.Step = &.{},
+    moves: []const models.Step = &.{},
     /// Biological assembly to draw, or `null` for the deposited coordinates.
     assembly: ?[]const u8 = null,
     /// The alternate location drawn of a residue that has several, where
@@ -1145,6 +1150,16 @@ pub fn loadSeveral(gpa: std.mem.Allocator, sources: []const []const u8, options:
         }
     }
     at.* = 0;
+    for (read_ones.items, 1..) |*model, number| {
+        for (options.turns) |one| {
+            if (one.model != number) continue;
+            const about = models.middle(model);
+            models.move(model, fit.Motion{ .rotation = turnFromDegrees(one.by), .from = about, .to = about });
+        }
+        for (options.moves) |one| {
+            if (one.model == number) models.move(model, fit.Motion{ .to = one.by });
+        }
+    }
     // Their helices and strands are settled, each by its own file.
     var as_is = options;
     as_is.ss = .file;
@@ -4692,6 +4707,34 @@ test "the chains of a ring take the ring's colours in turn, under a chain's own"
     try std.testing.expectEqual(blue, by_copy.chain(model.chains[1], 1));
     const both = style.Scheme.init(.{ .copy_colors = &ring, .chain_colors = &own }, model, .cartoon);
     try std.testing.expectEqual(style.Rgb{ 0, 0, 0 }, both.chain(model.chains[1], 1));
+}
+
+test "one of several structures is turned about its own middle, then moved" {
+    const gpa = std.testing.allocator;
+    var at: usize = 0;
+    var plain = try loadSeveral(gpa, &.{ tiny, tiny }, .{}, &at);
+    defer plain.deinit();
+    const turns = [_]models.Step{.{ .model = 2, .by = .{ 0, 0, 90 } }};
+    const moves = [_]models.Step{ .{ .model = 2, .by = .{ 10, 0, 0 } }, .{ .model = 2, .by = .{ 0, 5, 0 } } };
+    var placed = try loadSeveral(gpa, &.{ tiny, tiny }, .{ .turns = &turns, .moves = &moves }, &at);
+    defer placed.deinit();
+    const was = plain.subject.entry.atoms;
+    const now = placed.subject.entry.atoms;
+    const half = was.len / 2;
+    var mean: [2][3]f32 = @splat(@splat(0));
+    for (was[half..], now[half..]) |a, b| {
+        for (0..3) |k| {
+            mean[0][k] += a.pos[k] / @as(f32, @floatFromInt(half));
+            mean[1][k] += b.pos[k] / @as(f32, @floatFromInt(half));
+        }
+    }
+    for (was[0..half], now[0..half]) |a, b| try std.testing.expectEqual(a.pos, b.pos);
+    for (was[half..], now[half..]) |a, b| {
+        // A quarter turn about z takes (x, y) to (-y, x).
+        try std.testing.expectApproxEqAbs(mean[0][0] + 10 - (a.pos[1] - mean[0][1]), b.pos[0], 1e-3);
+        try std.testing.expectApproxEqAbs(mean[0][1] + 5 + (a.pos[0] - mean[0][0]), b.pos[1], 1e-3);
+        try std.testing.expectApproxEqAbs(a.pos[2], b.pos[2], 1e-3);
+    }
 }
 
 test "the pixel look has as many squares as asked for, in the colours given" {

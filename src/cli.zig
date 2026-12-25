@@ -194,6 +194,9 @@ pub const Args = struct {
     /// What is drawn together with the input (`--with`).
     with: [zdepict.models.max_models - 1][]const u8 = undefined,
     with_count: usize = 0,
+    /// What `options.turns` and `options.moves` point into.
+    turns: [max_steps]zdepict.models.Step = undefined,
+    moves: [max_steps]zdepict.models.Step = undefined,
     /// The list of `--views`, as given (`views.parse`).
     views: ?[]const u8 = null,
     columns: ?usize = null,
@@ -263,7 +266,7 @@ pub const valued = [_][]const u8{
     "--scale-bar-at",   "--camera",        "--ascii-columns",   "--terminal",       "--size",          "--dpi",              "--panel",
     "--gap",            "--letters",       "--letter-size",     "--letter-place",   "--letter-style",  "--show",             "--svg",
     "--levels",         "--spotlight",     "--spotlight-reach", "--spotlight-dim",  "--nucleic-scale", "--ramp",             "--ramp-range",
-    "--pixel-columns",  "--pixel-aspect",  "--pixel-colors",    "--strand-colors",
+    "--pixel-columns",  "--pixel-aspect",  "--pixel-colors",    "--move",           "--turn",          "--strand-colors",
 };
 
 /// The options whose value is one colour.
@@ -282,6 +285,8 @@ fn takes(name: []const u8) ?[]const u8 {
     const eql = std.mem.eql;
     if (eql(u8, name, "--ramp")) return "2 to 32 colours, such as '#ffe98a,#d8280c'";
     if (eql(u8, name, "--strand-colors")) return "colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'";
+    if (eql(u8, name, "--move")) return "the number of a structure and Angstroms along x, y and z, such as '#2=40,0,0'";
+    if (eql(u8, name, "--turn")) return "the number of a structure and degrees about x, y and z, such as '#2=0,0,90'";
     if (eql(u8, name, "--pixel-columns")) return "a whole number from 4 to 2000";
     if (eql(u8, name, "--pixel-aspect")) return "a number from 0.25 to 4: how many times as wide as high a square is";
     if (eql(u8, name, "--pixel-colors")) return "up to 64 colours, parted by commas";
@@ -787,6 +792,14 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
         o.upright_axis = n;
     } else if (eql(u8, name, "--component")) {
         if (eql(u8, value, "all")) args.all_components = true else o.component = value;
+    } else if (eql(u8, name, "--move") or eql(u8, name, "--turn")) {
+        const step = parseStep(value) orelse return false;
+        const turning = eql(u8, name, "--turn");
+        const kept = if (turning) &args.turns else &args.moves;
+        const list = if (turning) &o.turns else &o.moves;
+        if (list.len == kept.len) return false;
+        kept[list.len] = step;
+        list.* = kept[0 .. list.len + 1];
     } else if (eql(u8, name, "--rotate")) {
         var degrees: [3]f32 = .{ 0, 0, 0 };
         var parts = std.mem.splitScalar(u8, value, ',');
@@ -1012,6 +1025,8 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .color = @tagName(options.draw.color),
         .palette = @tagName(options.draw.palette),
         .superpose = options.superpose,
+        .turns = options.turns,
+        .moves = options.moves,
         .ligands = @tagName(options.draw.ligands),
         .links = @tagName(options.draw.links),
         .helix = @tagName(options.draw.helix),
@@ -1125,6 +1140,26 @@ pub fn settle(args: *Args) bool {
     args.chain_style_count += 1;
     args.options.draw.chain_styles = args.chain_styles[0..args.chain_style_count];
     return true;
+}
+
+/// The most `--move` and `--turn` options there can be, of each.
+const max_steps = 256;
+
+/// `#2=40,0,0`: the number of a structure and three numbers for it.
+fn parseStep(value: []const u8) ?zdepict.models.Step {
+    const equals = std.mem.indexOfScalar(u8, value, '=') orelse return null;
+    const of = std.mem.trim(u8, value[0..equals], " ");
+    if (of.len < 2 or of[0] != '#') return null;
+    const model = std.fmt.parseInt(u32, of[1..], 10) catch return null;
+    if (model < 1 or model > zdepict.models.max_models) return null;
+    var by: [3]f32 = undefined;
+    var parts = std.mem.splitScalar(u8, value[equals + 1 ..], ',');
+    for (&by) |*one| {
+        one.* = std.fmt.parseFloat(f32, std.mem.trim(u8, parts.next() orelse return null, " ")) catch return null;
+        if (!(@abs(one.*) <= 1e6)) return null;
+    }
+    if (parts.next() != null) return null;
+    return .{ .model = model, .by = by };
 }
 
 /// An angle in degrees, -360 to 360.

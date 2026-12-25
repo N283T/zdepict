@@ -1288,6 +1288,24 @@ export fn zs_slot_count() usize {
     return slot_count;
 }
 
+/// How the structures drawn together are turned and moved
+/// (`Options.turns`, `Options.moves`), for the next `zs_load`.
+var turns: std.ArrayList(zdepict.models.Step) = .empty;
+var moves: std.ArrayList(zdepict.models.Step) = .empty;
+
+export fn zs_steps_clear() void {
+    turns.clearRetainingCapacity();
+    moves.clearRetainingCapacity();
+}
+
+/// Adds a turn (`turning` not 0) or a move of structure `model`, from 1.
+/// Returns 1, or 0 when there is no memory for it.
+export fn zs_step(turning: u32, model: u32, x: f32, y: f32, z: f32) u32 {
+    for ([_]f32{ x, y, z }) |v| if (!(@abs(v) <= 1e6)) return 1;
+    (if (turning != 0) &turns else &moves).append(gpa, .{ .model = model, .by = .{ x, y, z } }) catch return 0;
+    return 1;
+}
+
 /// Forgets the files of `zs_with_add`.
 export fn zs_with_clear() void {
     for (others.items) |text| gpa.free(text);
@@ -1358,6 +1376,8 @@ export fn zs_load(
         .component = if (component_len > 0) component_ptr[0..component_len] else null,
         .hydrogens = int(.hydrogens) != 0,
         .superpose = int(.superpose) != 0,
+        .turns = turns.items,
+        .moves = moves.items,
         .upright = int(.upright) != 0,
         .waters = int(.waters) != 0,
         .waters_within = if (int(.waters) != 0 and within > 0) @min(within, 100) else null,

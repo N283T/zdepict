@@ -138,6 +138,14 @@ pub const usage =
     \\                          structure are most alike. -v says how well
     \\                          they fit. For one that is to be measured,
     \\                          align the files beforehand
+    \\      --turn <#n>=<x,y,z> Turn the n-th of the structures drawn together
+    \\                          (#1 the input, #2 the first --with) by these
+    \\                          degrees about the x, y and z axes of the
+    \\                          coordinates, in that order, about its own
+    \\                          middle, such as '#2=0,0,90'. May be repeated
+    \\      --move <#n>=<x,y,z> Move it by these Angstroms along the axes of
+    \\                          the coordinates, such as '#2=40,0,0', after
+    \\                          every --turn and --align. May be repeated
     \\      --component <id>    Draw this chemical component of a dictionary
     \\                          file, or 'all' for every one (default: the
     \\                          first)
@@ -1085,6 +1093,17 @@ fn figureRefused(args: *const Args) ?[]const u8 {
     return null;
 }
 
+/// Why a `--turn` or `--move` has no structure to place, or `null`.
+fn stepsRefusal(arena: std.mem.Allocator, args: *const Args) !?[]const u8 {
+    for ([_][]const zdepict.models.Step{ args.options.turns, args.options.moves }, [_][]const u8{ "--turn", "--move" }) |steps, option| {
+        for (steps) |one| {
+            if (args.with_count == 0) return try std.fmt.allocPrint(arena, "{s} places one of several structures: give the others by --with", .{option});
+            if (one.model > args.with_count + 1) return try std.fmt.allocPrint(arena, "{s} names #{d}, and there are {d} structures", .{ option, one.model, args.with_count + 1 });
+        }
+    }
+    return null;
+}
+
 /// What `--views` cannot be given with, or `null`.
 fn viewsRefused(args: *const Args) ?[]const u8 {
     if (args.views == null) return if (args.columns != null) "--columns lays out the sheet of --views" else null;
@@ -1227,7 +1246,7 @@ fn drawFigure(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args
         else if (one.where != null or one.where_centroid != null or one.where_copies != null or one.where_b != null)
             "the --where options place atoms in one picture, not in a figure"
         else
-            null;
+            try stepsRefusal(arena, one);
         if (refused) |text| {
             fail(io, "panel {s}: {s}", .{ name, text });
             return Exit.usage_error;
@@ -1816,6 +1835,10 @@ pub fn run(io: std.Io, gpa: std.mem.Allocator, arena: std.mem.Allocator, args: *
     }
     if (args.options.superpose and args.with_count == 0) {
         fail(io, "--align lays the structures of --with over the input: give at least one", .{});
+        return Exit.usage_error;
+    }
+    if (try stepsRefusal(arena, args)) |text| {
+        fail(io, "{s}", .{text});
         return Exit.usage_error;
     }
     if (args.with_count > 0) {
@@ -2567,6 +2590,8 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--ramp", "#fff,red", "invalid value for --ramp: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--strand-colors", "0:#fff", "invalid value for --strand-colors: 0:#fff; it takes colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'" },
         .{ "--strand-colors", "5:#fff,red", "invalid value for --strand-colors: 5:#fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
+        .{ "--move", "2=1,2,3", "invalid value for --move: 2=1,2,3; it takes the number of a structure and Angstroms along x, y and z, such as '#2=40,0,0'" },
+        .{ "--turn", "#2=90", "invalid value for --turn: #2=90; it takes the number of a structure and degrees about x, y and z, such as '#2=0,0,90'" },
         .{ "--pixel-columns", "3", "invalid value for --pixel-columns: 3; it takes a whole number from 4 to 2000" },
         .{ "--pixel-colors", "#fff,red", "invalid value for --pixel-colors: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--over-style", "surface", "invalid value for --over-style: surface" },

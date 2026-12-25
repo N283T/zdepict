@@ -433,6 +433,8 @@ On the typed line:
 fetch 4hhb
 add 1hho
 align
+turn #2 0,0,90
+move #2 40,0,0
 hide #2
 show #2
 chaincolor *#2 #c8c8c8
@@ -447,6 +449,8 @@ remove 2
   them.
 - The laying over is that of [`--align`](cli.md#several-structures). Without
   it each structure is where its file has it.
+- `turn` and `move` are [`--turn` and `--move`](cli.md#several-structures);
+  each adds to what was asked before, and `move #2 off` takes them back.
 - The settings of reading (assembly, waters, secondary structure) apply to
   all of them.
 - Small molecules and trajectories are drawn alone. What cannot be added is

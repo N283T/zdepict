@@ -137,6 +137,14 @@ What to draw:
                           structure are most alike. -v says how well
                           they fit. For one that is to be measured,
                           align the files beforehand
+      --turn <#n>=<x,y,z> Turn the n-th of the structures drawn together
+                          (#1 the input, #2 the first --with) by these
+                          degrees about the x, y and z axes of the
+                          coordinates, in that order, about its own
+                          middle, such as '#2=0,0,90'. May be repeated
+      --move <#n>=<x,y,z> Move it by these Angstroms along the axes of
+                          the coordinates, such as '#2=40,0,0', after
+                          every --turn and --align. May be repeated
       --component <id>    Draw this chemical component of a dictionary
                           file, or 'all' for every one (default: the
                           first)
@@ -887,6 +895,16 @@ The input is `#1`, the first `--with` `#2`, and so on:
 | `--chain-color '*#2=#c8c8c8'` | every chain of the second in grey |
 | `--chain-style 'A#2=surface,*#1=hidden'` | its chain A as a surface, and the first not drawn |
 | `--color chain` | a colour for each chain instead of each structure |
+| `--move '#2=40,0,0'` | the second moved by 40 A along x |
+| `--turn '#2=0,0,90'` | the second turned by 90 degrees about z |
+
+A file may be given more than once, so a scene can be put together from
+its parts:
+
+```bash
+zdepict --style surface 4hhb.cif.gz --with 4hhb.cif.gz --with 1ubq.cif.gz \
+  --move '#2=70,0,0' --turn '#2=0,90,0' --move '#3=35,50,0' -o scene.png
+```
 
 <details><summary>More on several structures</summary>
 
@@ -903,6 +921,15 @@ The input is `#1`, the first `--with` `#2`, and so on:
   little in common are superposed all the same, with few of the pairs left,
   so look at these numbers. One with no chain of the same kind stays where
   it is, with a warning.
+- `--turn` and `--move` are along and about the axes of the coordinates in
+  the files, not of the picture. A structure is turned about its own
+  middle (the mean of its atoms, waters aside), so it stays where it is;
+  all its turns are made in the order given, then its moves add up. They
+  come after `--align`. Structures are placed as they are: neither scaled
+  nor bent, and nothing keeps two from running into each other. The parts
+  shade and hide one another as one structure does.
+- The automatic view is chosen anew for the scene. To move a part without
+  the view following, fix it with `--camera`.
 - It is for a picture. To superpose on a chosen domain, by structure alone,
   or to measure from, align the files in a program for that and leave
   `--align` out.

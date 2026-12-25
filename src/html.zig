@@ -143,6 +143,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         .pixel_columns = 48,
         .pixel_aspect = 2,
         .pixel_colors = .{ .list = &.{ .{ 0, 0, 4 }, .{ 0, 4, 0 } } },
+        .turns = &.{.{ .model = 2, .by = .{ 0, 0, 90 } }},
         .hatch_angles = &.{.{ .asym = "B", .angle = 120 }},
     });
     const page = out.written();
@@ -198,6 +199,7 @@ test "a page opens with the ligand and glass settings it was written with" {
         "\"mirror\":true",
         "\"hatch_angle\":30",
         "\"levels\":9",
+        "\"turns\":[{\"model\":2,\"by\":[0,0,90]}]",
         "\"hatch_angles\":[{\"id\":\"B\",\"angle\":120}]",
     }) |wanted| {
         try std.testing.expect(std.mem.indexOf(u8, page, wanted) != null);
