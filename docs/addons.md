@@ -84,7 +84,7 @@ can be drawn again, or changed, from a shell.
 ## What carries over
 
 - **The view.** The add-on gives zdepict the camera with
-  [`--camera`](cli.md#view): the same turn, the same point at the middle
+  [`--camera`](view.md#view): the same turn, the same point at the middle
   of the picture and the same scale. Both programs draw in perspective and
   zdepict does not, so the two pictures match exactly at the depth of the
   centre of rotation; what lies nearer the viewer is drawn a little larger

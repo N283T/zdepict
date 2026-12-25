@@ -103,7 +103,7 @@ zdepict 4hhb.cif.gz --format spin-3d --out-dir hero
 ```
 
 [Examples](https://n283t.github.io/zdepict/examples/) shows pages that do,
-and [docs/cli.md](docs/cli.md#on-a-web-page) has the other formats.
+and [docs/formats.md](docs/formats.md#on-a-web-page) has the other formats.
 
 An AI assistant can use the viewer with you, in the same page:
 
@@ -118,8 +118,11 @@ adds it to Claude Code; [docs/mcp.md](docs/mcp.md) has the rest.
 The website, <https://n283t.github.io/zdepict/>, has these pages and the
 viewer.
 
-- [Command line](docs/cli.md): every option, the styles, selections,
-  colours and looks, many files at once, and movies.
+- [Command line](docs/cli.md): input files, many files at once, the terminal,
+  and the full `--help`.
+- [Styles](docs/styles.md), [selections and colours](docs/selections.md),
+  [looks](docs/looks.md), [view and labels](docs/view.md),
+  [formats and movies](docs/formats.md): the options for the picture.
 - [Viewer](docs/viewer.md): the menu, the panels, the commands and
   Settings.
 - [With an AI assistant](docs/mcp.md): the viewer shared with one, over the
