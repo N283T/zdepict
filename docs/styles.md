@@ -113,7 +113,8 @@ $ zdepict 1crn.cif.gz --ss compute --where-b /A -o 1crn.png | cut -f8 | tr -d '\
 
 `--chain-style A=surface,C=hidden` draws chains in a style of
 their own, or leaves them out; the rest keep `--style`. `A=ligands-only`
-hides a chain but not its ligands, and `*` is every chain not named.
+hides a chain but not its ligands, and `*` is every chain not named. `S*`
+is every chain whose id starts with S.
 
 <details><summary>More on --chain-style</summary>
 
@@ -126,8 +127,8 @@ hides a chain but not its ligands, and `*` is every chain not named.
   hides it unless the chain is `ligands-only`, and a drawn chain draws it
   in the style of `--ligands`, whatever the chain's style. So
   `'*=hidden,A=cartoon'` keeps chain A's ligands. Naming a ligand's own
-  `label_asym_id` (`C=hidden`) speaks for it alone, and `*` reaches only
-  ligands deposited with no chain.
+  `label_asym_id` (`C=hidden`) speaks for it alone; `*` and patterns such
+  as `S*` reach only ligands deposited with no chain.
 - `--ligands` chooses how ligands are drawn, not which: `--ligands sticks`
   does not bring back those of a hidden chain. With an assembly,
   `--chain-style '*=hidden,A#2=surface'` draws the ligands of the second
@@ -385,7 +386,8 @@ zdepict 5bps.cif.gz --assembly 1 --along 10 \
 
 - The example stripes a ring of ten.
 - `A#2` works in `--chain-color`, `--chain-style` and `--solid`; `A#2` is
-  over `A`, which is over `*`.
+  over `A`, which is over a pattern (`S*#2`, then `S*`), then `*#2`, then
+  `*`.
 - Copies are counted from 1 in the order the assembly's operators make
   them (the seventh field of `--where`). `--list --assembly 1` names each:
 

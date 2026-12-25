@@ -2,6 +2,7 @@
 //! that follow from them.
 
 const std = @import("std");
+const select = @import("select.zig");
 const structure = @import("structure.zig");
 
 pub const Rgb = [3]u8;
@@ -563,11 +564,11 @@ pub const Options = struct {
     /// `copy`, counted from 1, chosen as `chainEntry` chooses; 0 for none.
     pub fn hatchClass(self: Options, id: []const u8, copy: u32) u8 {
         var best: u8 = 0;
-        var closest: u2 = 0;
+        var closest: Match = .none;
         var star: u8 = 0;
         for (self.hatch_angles[0..@min(self.hatch_angles.len, max_hatch_angles)], 1..) |one, k| {
             const how = chainMatch(one.asym, id, copy);
-            if (how > closest) {
+            if (how.over(closest)) {
                 best = @intCast(k);
                 closest = how;
             }
@@ -596,13 +597,13 @@ pub const Options = struct {
 
     /// What was asked for the chains with this id in copy `copy`: the
     /// entry for that copy alone (`A#2`), else for every copy (`A`), else
-    /// the one for `*`.
+    /// for a family it is of (`S*`), else the one for `*`.
     pub fn chainEntry(self: Options, id: []const u8, copy: u32) ?ChainStyle {
         var best: ?ChainStyle = null;
-        var closest: u2 = 0;
+        var closest: Match = .none;
         for (self.chain_styles) |one| {
             const how = chainMatch(one.asym, id, copy);
-            if (how > closest) {
+            if (how.over(closest)) {
                 best = one;
                 closest = how;
             }
@@ -618,7 +619,7 @@ pub const Options = struct {
     /// `copy`, as `layer` draws it.
     pub fn layered(self: Options, own: ?Style, id: []const u8, copy: u32) ?Style {
         const glass = own != null and own.? == .surface and for (self.layer_solid) |one| {
-            if (chainMatch(one, id, copy) > 0) break false;
+            if (chainMatch(one, id, copy) != .none) break false;
         } else true;
         return switch (self.layer) {
             .whole => own,
@@ -643,21 +644,48 @@ pub const Options = struct {
     }
 };
 
+/// How closely a chain is named (`chainMatch`), the closest last.
+pub const Match = enum {
+    none,
+    /// `*#2`: every chain of its copy.
+    copy,
+    /// `S*`: one of a family of chains.
+    pattern,
+    /// `S*#2`: that, in its copy alone.
+    pattern_copy,
+    /// `A`: the chain, in every copy.
+    name,
+    /// `A#2`: the chain in its copy alone.
+    name_copy,
+
+    /// Whether an entry that names the chain this closely takes the place of
+    /// one before it that names it as `other` says: the closer one, and of
+    /// two patterns the later, as they may both fit.
+    pub fn over(self: Match, other: Match) bool {
+        if (self == other) return self == .pattern or self == .pattern_copy;
+        return @backingInt(self) > @backingInt(other);
+    }
+};
+
 /// How closely `name`, a chain as an option names it, names the chain
 /// with id `id` in copy `copy` of an assembly: `A#2` names the second copy
-/// of chain A alone (3), `A` every copy of it (2), any other name none
-/// (0). A chain id holds no `#`, so the two cannot be confused. `*#2` names
-/// every chain of the second copy, less closely than any of those that
-/// name the chain. Copies are also what several structures drawn together
-/// are to each other (`Structure.copyOf`).
-pub fn chainMatch(name: []const u8, id: []const u8, copy: u32) u2 {
+/// of chain A alone, `A` every copy of it. `S*` and `S?` name every chain
+/// whose id fits (`select.fits`), less closely than the id itself. A chain
+/// id holds no `#`, so the two cannot be confused. `*#2` names every chain
+/// of the second copy, less closely still; a lone `*` is `none`, as it
+/// stands for the chains that nothing else names. Copies are also what
+/// several structures drawn together are to each other
+/// (`Structure.copyOf`).
+pub fn chainMatch(name: []const u8, id: []const u8, copy: u32) Match {
     if (std.mem.indexOfScalar(u8, name, '#')) |at| {
-        const all = std.mem.eql(u8, name[0..at], "*");
-        if (!all and !std.mem.eql(u8, name[0..at], id)) return 0;
-        const asked = std.fmt.parseInt(u32, name[at + 1 ..], 10) catch return 0;
-        return if (asked != copy) 0 else if (all) 1 else 3;
+        const chain = name[0..at];
+        const how: Match = if (std.mem.eql(u8, chain, id)) .name_copy else if (std.mem.eql(u8, chain, "*")) .copy else if (select.isPattern(chain) and select.fits(chain, id)) .pattern_copy else return .none;
+        const asked = std.fmt.parseInt(u32, name[at + 1 ..], 10) catch return .none;
+        return if (asked == copy) how else .none;
     }
-    return if (std.mem.eql(u8, name, id)) 2 else 0;
+    if (std.mem.eql(u8, name, id)) return .name;
+    if (std.mem.eql(u8, name, "*")) return .none;
+    return if (select.isPattern(name) and select.fits(name, id)) .pattern else .none;
 }
 
 test "a water is scaled by its own scale where one is given, else as a ligand" {
@@ -673,13 +701,39 @@ test "a water is scaled by its own scale where one is given, else as a ligand" {
     try std.testing.expectEqual(@as(f32, 0.5), own.heteroScale(water));
 }
 
+test "a chain is named by a pattern, less closely than by its id" {
+    try std.testing.expectEqual(Match.pattern, chainMatch("S*", "S1", 1));
+    try std.testing.expectEqual(Match.pattern, chainMatch("S?A", "S1A", 1));
+    try std.testing.expectEqual(Match.pattern_copy, chainMatch("S*#2", "S1", 2));
+    try std.testing.expectEqual(Match.none, chainMatch("S*#2", "S1", 1));
+    // Letter case tells chains apart.
+    try std.testing.expectEqual(Match.none, chainMatch("s*", "S1", 1));
+    try std.testing.expectEqual(Match.none, chainMatch("*", "S1", 1));
+
+    const styles = [_]ChainStyle{
+        .{ .asym = "S1A", .style = .putty },
+        .{ .asym = "S*", .style = .surface },
+        .{ .asym = "*", .style = null },
+        .{ .asym = "S*A", .style = .backbone },
+        .{ .asym = "*#2", .style = .sticks },
+    };
+    const options: Options = .{ .chain_styles = &styles };
+    // The id, then the later of the patterns that fit, then the copy, then
+    // the rest.
+    try std.testing.expectEqual(@as(?Style, .putty), options.chainStyle("S1A", 1, .cartoon));
+    try std.testing.expectEqual(@as(?Style, .backbone), options.chainStyle("S2A", 1, .cartoon));
+    try std.testing.expectEqual(@as(?Style, .surface), options.chainStyle("S2B", 2, .cartoon));
+    try std.testing.expectEqual(@as(?Style, .sticks), options.chainStyle("T", 2, .cartoon));
+    try std.testing.expectEqual(@as(?Style, null), options.chainStyle("T", 1, .cartoon));
+}
+
 test "a chain is named for every copy or for one" {
-    try std.testing.expectEqual(@as(u2, 2), chainMatch("A", "A", 3));
-    try std.testing.expectEqual(@as(u2, 3), chainMatch("A#3", "A", 3));
-    try std.testing.expectEqual(@as(u2, 0), chainMatch("A#2", "A", 3));
-    try std.testing.expectEqual(@as(u2, 0), chainMatch("B#3", "A", 3));
-    try std.testing.expectEqual(@as(u2, 1), chainMatch("*#3", "A", 3));
-    try std.testing.expectEqual(@as(u2, 0), chainMatch("*#2", "A", 3));
+    try std.testing.expectEqual(Match.name, chainMatch("A", "A", 3));
+    try std.testing.expectEqual(Match.name_copy, chainMatch("A#3", "A", 3));
+    try std.testing.expectEqual(Match.none, chainMatch("A#2", "A", 3));
+    try std.testing.expectEqual(Match.none, chainMatch("B#3", "A", 3));
+    try std.testing.expectEqual(Match.copy, chainMatch("*#3", "A", 3));
+    try std.testing.expectEqual(Match.none, chainMatch("*#2", "A", 3));
     const styles = [_]ChainStyle{ .{ .asym = "*", .style = null }, .{ .asym = "A", .style = .cartoon }, .{ .asym = "A#2", .style = .surface } };
     const options: Options = .{ .chain_styles = &styles };
     try std.testing.expectEqual(@as(?Style, .cartoon), options.chainStyle("A", 1, .atoms));
@@ -1164,10 +1218,10 @@ pub const Scheme = struct {
         const copy = if (self.model) |model| model.copyOf(c.ordinal) else 1;
         var rest: ?Rgb = null;
         var best: ?Rgb = null;
-        var closest: u2 = 0;
+        var closest: Match = .none;
         for (self.chain_colors) |one| {
             const how = chainMatch(one.asym, c.id(self.chain_ids), copy);
-            if (how > closest) {
+            if (how.over(closest)) {
                 best = one.rgb;
                 closest = how;
             }

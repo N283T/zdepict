@@ -11,18 +11,27 @@
 //! - `:10`, `:10-20`, `:10,15,20-30`: residues by number, the one people know
 //!   them by (`auth_seq_id`, or `label_seq_id` where there is no other),
 //!   whichever ids name the chains.
+//!   `:52A`, `:100-100C`: with insertion codes, in either case. `:52` is
+//!   every residue 52, 52A among them; in a range a number without a code
+//!   comes before those with one, and as its end takes them all in. `:52A`
+//!   is the component of that id where the structure has it, and `:52A-52A`
+//!   the residue whatever it has.
 //!   `:HEM` or `:ALA,GLY`: residues by component id. A word made of digits
 //!   is a number.
 //! - `@CA` or `@N,CA,C`: atoms by name.
-//! - In a name, of a residue or of an atom, `*` stands for any letters
-//!   and `?` for any one: `@O*` is every atom whose name starts with O,
-//!   `:?A?` every residue of a three-letter name with A in the middle.
+//! - In a name, of a chain, a residue or an atom, `*` stands for any
+//!   letters and `?` for any one: `@O*` is every atom whose name starts with
+//!   O, `:?A?` every residue of a three-letter name with A in the middle,
+//!   `/S*` every chain whose id starts with S. Chain ids alone tell upper
+//!   case from lower.
 //! - `element O` or `element FE,ZN` (also `elem`): atoms by element.
 //! - The four may follow each other, each narrowing the one before:
 //!   `/A:10-20@CA`, `#2/A`.
 //! - Words: `all`, `protein`, `nucleic`, `polymer` (both), `ligand` (a
 //!   hetero group of several atoms), `ion` (one of a single atom), `hetero`
 //!   (both).
+//! - `helix`, `strand`, `coil`: protein residues by their secondary
+//!   structure, as a cartoon draws it (`--ss`); a coil is one in neither.
 //! - `within 4 of <selection>`: every residue with an atom 4 A or nearer to
 //!   an atom of the selection, that selection's own residues included.
 //! - `b>=70`, `b<50` (also `>`, `<=`, `=`): atoms by their B-factor
@@ -35,6 +44,7 @@
 //! assembly a chain id names every copy of the chain.
 
 const std = @import("std");
+const scene = @import("scene.zig");
 const structure = @import("structure.zig");
 const vec = @import("vec.zig");
 
@@ -154,8 +164,8 @@ pub fn suggest(buffer: []u8, text: []const u8) ?[]const u8 {
     return null;
 }
 
-/// Whether a name in a selection holds a wildcard, `*` or `?`.
-fn isPattern(name: []const u8) bool {
+/// Whether a name holds a wildcard, `*` or `?`.
+pub fn isPattern(name: []const u8) bool {
     return std.mem.indexOfAny(u8, name, "*?") != null;
 }
 
@@ -172,6 +182,14 @@ pub fn matches(pattern: []const u8, text: []const u8) bool {
     if (text.len == 0) return false;
     if (pattern[0] != '?' and std.ascii.toUpper(pattern[0]) != std.ascii.toUpper(text[0])) return false;
     return matches(pattern[1..], text[1..]);
+}
+
+/// As `matches`, for chain ids: `A` and `a` are two chains.
+pub fn fits(pattern: []const u8, id: []const u8) bool {
+    if (pattern.len == 0) return id.len == 0;
+    if (pattern[0] == '*') return fits(pattern[1..], id) or (id.len > 0 and fits(pattern, id[1..]));
+    if (id.len == 0 or (pattern[0] != '?' and pattern[0] != id[0])) return false;
+    return fits(pattern[1..], id[1..]);
 }
 
 /// Whether `text`, a selection, names atoms rather than residues alone:
@@ -199,7 +217,18 @@ fn wholeGroups(atoms: []const Atom, mask: []bool) void {
     }
 }
 
-const Word = enum { all, protein, nucleic, polymer, ligand, ion, hetero };
+const Word = enum { all, protein, nucleic, polymer, ligand, ion, hetero, helix, strand, coil };
+
+/// Where a residue is among those of its chain: its number and its
+/// insertion code, a space where it has none.
+const Place = struct {
+    number: i32,
+    code: u8 = ' ',
+
+    fn before(self: Place, other: Place) bool {
+        return self.number < other.number or (self.number == other.number and self.code < other.code);
+    }
+};
 
 const Parser = struct {
     arena: Allocator,
@@ -290,7 +319,12 @@ const Parser = struct {
         const next = self.peek() orelse return error.BadSelection;
         if (next == '#' or next == '/' or next == ':' or next == '@') return self.address();
         inline for (comptime std.enums.values(Word)) |word| {
-            if (self.take(@tagName(word))) return self.named(word);
+            if (self.take(@tagName(word))) return switch (word) {
+                .helix => self.bySs(.helix),
+                .strand => self.bySs(.strand),
+                .coil => self.bySs(.coil),
+                else => self.named(word),
+            };
         }
         return error.BadSelection;
     }
@@ -321,8 +355,22 @@ const Parser = struct {
                 .ligand => hetero and end - start > 1,
                 .ion => hetero and end - start == 1,
                 .hetero => hetero,
+                .helix, .strand, .coil => unreachable,
             };
             if (chosen) @memset(out[start..end], true);
+        }
+        return out;
+    }
+
+    /// The protein residues in this secondary structure.
+    fn bySs(self: *Parser, ss: structure.SecondaryStructure) Allocator.Error![]bool {
+        const s = self.s;
+        const out = try self.mask(false);
+        var cursor: scene.ResidueCursor = .{};
+        for (s.atoms, out) |atom, *chosen| {
+            const chain = cursor.chainOf(s, atom) orelse continue;
+            const residue = s.chains[chain].residues[cursor.residueOf(s, atom) orelse continue];
+            chosen.* = residue.kind == .protein and residue.ss == ss;
         }
         return out;
     }
@@ -411,15 +459,26 @@ const Parser = struct {
             while (true) {
                 const id = self.item();
                 if (id.len == 0) return error.BadSelection;
+                const names = struct {
+                    fn f(name: []const u8, chain: []const u8) bool {
+                        return std.mem.eql(u8, name, chain) or (isPattern(name) and fits(name, chain));
+                    }
+                }.f;
+                var last: ?u32 = null;
+                var named_last = false;
                 for (s.atoms, keep) |atom, *k| {
-                    if (std.mem.eql(u8, s.chainId(atom.chain, self.ids), id)) k.* = true;
+                    if (last != atom.chain) {
+                        last = atom.chain;
+                        named_last = names(id, s.chainId(atom.chain, self.ids));
+                    }
+                    if (named_last) k.* = true;
                 }
                 // By the file's own ids a ligand has a chain of its own:
                 // it comes with the polymer chain it was deposited with,
                 // the one whose author id it shares.
                 if (self.ids == .label) {
                     for (s.chains) |chain| {
-                        if (chain.auth.len == 0 or !std.mem.eql(u8, chain.asym, id)) continue;
+                        if (chain.auth.len == 0 or !names(id, chain.asym)) continue;
                         for (s.atoms, keep) |atom, *k| {
                             if (atom.hetero and std.mem.eql(u8, s.chainId(atom.chain, .auth), chain.auth)) k.* = true;
                         }
@@ -436,14 +495,21 @@ const Parser = struct {
                 // A number may be negative, which a plain item would not
                 // tell from a range.
                 const start = self.at;
-                if (self.number()) |low| {
+                const from = self.place();
+                const ranged = from != null and self.at < self.text.len and self.text[self.at] == '-';
+                if (from != null and (ranged or from.?.code == ' ' or !self.hasComponent(self.text[start..self.at]))) {
+                    var low = from.?;
                     var high = low;
-                    if (self.at < self.text.len and self.text[self.at] == '-') {
+                    if (ranged) {
                         self.at += 1;
-                        high = self.number() orelse return error.BadSelection;
+                        high = self.place() orelse return error.BadSelection;
+                        if (high.before(low)) std.mem.swap(Place, &low, &high);
                     }
+                    // Without a code the end is the last of its number.
+                    if (high.code == ' ') high.code = std.math.maxInt(u8);
                     for (s.atoms, keep) |atom, *k| {
-                        if (atom.number >= @min(low, high) and atom.number <= @max(low, high)) k.* = true;
+                        const here: Place = .{ .number = atom.number, .code = std.ascii.toUpper(atom.insertion) };
+                        if (!here.before(low) and !high.before(here)) k.* = true;
                     }
                 } else {
                     self.at = start;
@@ -497,6 +563,32 @@ const Parser = struct {
         if (self.at < self.text.len and self.text[self.at] == ',') {
             self.at += 1;
             return true;
+        }
+        return false;
+    }
+
+    /// A residue's number, with an insertion code or without, and nothing but
+    /// a list's punctuation after it.
+    fn place(self: *Parser) ?Place {
+        if (self.number()) |value| return .{ .number = value };
+        const start = self.at;
+        var end = start;
+        if (end < self.text.len and self.text[end] == '-') end += 1;
+        const digits = end;
+        while (end < self.text.len and std.ascii.isDigit(self.text[end])) end += 1;
+        if (end == digits or end == self.text.len or !std.ascii.isAlphabetic(self.text[end])) return null;
+        const value = std.fmt.parseInt(i32, self.text[start..end], 10) catch return null;
+        const code = std.ascii.toUpper(self.text[end]);
+        end += 1;
+        if (end < self.text.len and !std.ascii.isWhitespace(self.text[end]) and std.mem.indexOfScalar(u8, ",-#/:@()|&~", self.text[end]) == null) return null;
+        self.at = end;
+        return .{ .number = value, .code = code };
+    }
+
+    /// Whether the structure has a component of this id, in either case.
+    fn hasComponent(self: *Parser, id: []const u8) bool {
+        for (self.s.components) |component| {
+            if (std.ascii.eqlIgnoreCase(component.id, id)) return true;
         }
         return false;
     }
@@ -608,6 +700,20 @@ test "names take wildcards, and atoms are selected by element" {
     try std.testing.expect(!matches("O?", "O"));
 }
 
+test "chain ids take wildcards, letter case told apart" {
+    var s = try structure.read(std.testing.allocator, demo, .{});
+    defer s.deinit();
+    try expectSelected(&s, "/*", .label, "1111111111");
+    try expectSelected(&s, "/?", .auth, "1111111111");
+    try expectSelected(&s, "/H*", .auth, "1111100110");
+    try expectSelected(&s, "/h*", .auth, "0000000000");
+    // With the ligand deposited with it, as by the id itself.
+    try expectSelected(&s, "/A*", .label, "1111100110");
+    try expectSelected(&s, "/A*:LIG", .label, "0000000110");
+    try expectSelected(&s, "/??", .label, "0000000000");
+    try std.testing.expect(fits("S*A", "S12A") and fits("*", "") and !fits("S*A", "S12B"));
+}
+
 test "atoms are selected by their B-factor, which is pLDDT in a predicted model" {
     var s = try structure.read(std.testing.allocator, demo, .{});
     defer s.deinit();
@@ -621,6 +727,52 @@ test "atoms are selected by their B-factor, which is pLDDT in a predicted model"
     try std.testing.expect(!valid(std.testing.allocator, "b"));
     try std.testing.expect(!valid(std.testing.allocator, "b>"));
     try std.testing.expect(!valid(std.testing.allocator, "b!70"));
+}
+
+test "residues are selected by their secondary structure" {
+    var s = try structure.read(std.testing.allocator, demo, .{});
+    defer s.deinit();
+    s.chains[0].residues[0].ss = .helix;
+    s.chains[0].residues[1].ss = .strand;
+    try expectSelected(&s, "helix", .label, "1110000000");
+    try expectSelected(&s, "strand", .label, "0001000000");
+    // Neither of the two; a nucleotide and a ligand are none of them.
+    try expectSelected(&s, "coil", .label, "0000100000");
+    try expectSelected(&s, "/A & (helix | strand)", .label, "1111000000");
+    try expectSelected(&s, "Helix & @CA", .label, "0100000000");
+    try std.testing.expect(!valid(std.testing.allocator, "helices"));
+    try std.testing.expect(!namesAtoms(std.testing.allocator, "helix"));
+    var buffer: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("helix & @CA", suggest(&buffer, "helix@CA").?);
+}
+
+test "a residue is named with its insertion code" {
+    const head = "data_T\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n" ++
+        "_atom_site.label_seq_id\n_atom_site.auth_seq_id\n_atom_site.pdbx_PDB_ins_code\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n";
+    const chain = "C CA SER A 1 99 ? 0.0 0.0 0.0\nC CA GLY A 2 100 ? 3.8 0.0 0.0\nC CA ALA A 3 100 A 7.6 0.0 0.0\n" ++
+        "C CA ALA A 4 100 B 11.4 0.0 0.0\nC CA TYR A 5 101 ? 15.2 0.0 0.0\n";
+    {
+        var s = try structure.read(std.testing.allocator, head ++ chain ++ "C C1 LIG B . 5 ? 0.0 9.0 0.0\n", .{});
+        defer s.deinit();
+        try expectSelected(&s, ":100", .label, "011100");
+        try expectSelected(&s, ":100A", .label, "001000");
+        try expectSelected(&s, ":100b@CA", .label, "000100");
+        try expectSelected(&s, "/A:100A,101", .label, "001010");
+        try expectSelected(&s, ":100 & ~:100A-100Z", .label, "010000");
+        try expectSelected(&s, ":100-100A", .label, "011000");
+        try expectSelected(&s, ":100A-101", .label, "001110");
+        try expectSelected(&s, ":99-100", .label, "111100");
+        try expectSelected(&s, ":101-100B", .label, "000110");
+        try expectSelected(&s, ":100C", .label, "000000");
+    }
+    // A component of that id is meant where there is one; a range is always
+    // of numbers.
+    var s = try structure.read(std.testing.allocator, head ++ chain ++ "C C1 100A B . 5 ? 0.0 9.0 0.0\n", .{});
+    defer s.deinit();
+    try expectSelected(&s, ":100A", .label, "000001");
+    try expectSelected(&s, ":100A-100A", .label, "001000");
+    for ([_][]const u8{ ":52A-", ":52A-B" }) |text| try std.testing.expect(!valid(std.testing.allocator, text));
+    for ([_][]const u8{ ":-5A--2", ":52A", ":2MG", ":5MC,6A" }) |text| try std.testing.expect(valid(std.testing.allocator, text));
 }
 
 test "a word run into an address is not a selection, and the one meant is suggested" {

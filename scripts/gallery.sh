@@ -251,6 +251,8 @@ shot own-wagara-grey.png 4hhb --style surface --look wagara --chain-color '*=#5f
 shot own-spotlight-chain.png 4hhb --style surface --spotlight /A
 shot own-spotlight-site.png 4hhb --spotlight ':HEM & /A' --center-on ':HEM & /A' --zoom 2.2
 shot own-background.png 1ehz --background '#1b2a41'
+shot own-paint-ss.png 1tim --paint helix=#e0705a --paint strand=#3b6fb6 --paint coil=#d9d2c3
+shot own-chain-families.png 4ug0 --chain-ids auth --chain-color 'L*=#3b6fb6,L5=#a9c4e4,S*=#e08a3c,S2=#f3cf9f' --ligands none
 
 section "Helices and bases" "How a cartoon draws helices, and a nucleic acid its bases."
 shot cartoon-ribbon.png 1mbn

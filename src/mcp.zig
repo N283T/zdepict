@@ -404,7 +404,7 @@ const tools = .{
         \\  label /A:87 (names it in the picture), label /A:87 = proximal His, label :HEM @2,-1 (its middle that many letter heights away), unlabel, legend top-right, scalebar auto, labelsize 24, edit on (2D: the view holds still for the user to drag the labels)
         \\  where fog, where look hatch, where chain A, where snapshot (opens the panel with that control and highlights it for the user; where alone lists every control, where off ends it)
         \\  help (every command, and how selections are written), help transparent (the controls and commands for something, by any words)
-        \\Selections: /chain, :number, :from-to, :NAME, @atom, joined as /A:10-20@CA; protein, nucleic, ligand, ion; within 4 of <selection>; ~ & | and parentheses.
+        \\Selections: /chain, :number, :from-to, :NAME, @atom, joined as /A:10-20@CA; protein, nucleic, ligand, ion; helix, strand, coil; within 4 of <selection>; ~ & | and parentheses.
         ,
         .inputSchema = .{
             .type = "object",

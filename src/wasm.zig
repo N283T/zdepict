@@ -1517,8 +1517,9 @@ export fn zs_pick(x: f32, y: f32, width: u32, height: u32, fresh: u32, hover: u3
     if (hover == 0) mark = found.atom;
     var pick_name: [48]u8 = undefined;
     var pick_chain: [48]u8 = undefined;
-    const text = std.fmt.bufPrint(&pick_buffer, "{{\"component\":\"{s}\",\"number\":{d},\"chain\":\"{s}\",\"model\":{d},\"hetero\":{},\"at\":[{d:.1},{d:.1}],\"reach\":{d:.1}}}", .{
-        jsonText(&pick_name, found.component), found.number, jsonText(&pick_chain, found.chain), modelOf(&subject.subject.entry, subject.subject.entry.atoms[found.atom].chain), found.hetero, found.at[0], found.at[1], found.reach,
+    var pick_code: [48]u8 = undefined;
+    const text = std.fmt.bufPrint(&pick_buffer, "{{\"component\":\"{s}\",\"number\":{d},\"insertion\":\"{s}\",\"chain\":\"{s}\",\"model\":{d},\"hetero\":{},\"at\":[{d:.1},{d:.1}],\"reach\":{d:.1}}}", .{
+        jsonText(&pick_name, found.component), found.number, jsonText(&pick_code, std.mem.trim(u8, &.{found.insertion}, " ")), jsonText(&pick_chain, found.chain), modelOf(&subject.subject.entry, subject.subject.entry.atoms[found.atom].chain), found.hetero, found.at[0], found.at[1], found.reach,
     }) catch return 0;
     pick_len = text.len;
     return pick_len;

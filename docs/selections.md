@@ -11,13 +11,15 @@ A selection is written much as in ChimeraX:
 | `#2`, `#1,3` | of [several structures](cli.md#several-structures), those with these numbers; of an assembly, the copies |
 | `/A`, `/A,B` | chains, by the ids `--chain-ids` chooses |
 | `:10`, `:10-20`, `:10,15,20-30` | residues by the authors' number |
+| `:52A`, `:100-100C` | the same with insertion codes; `:52` is 52, 52A and the rest |
 | `:HEM`, `:ALA,GLY` | residues by component id |
 | `@CA`, `@N,CA,C` | atoms by name |
-| `@O*`, `:?A?` | names with wildcards: `*` any letters, `?` one |
+| `@O*`, `:?A?`, `/S*` | names with wildcards: `*` any letters, `?` one |
 | `element O`, `elem FE,ZN` | atoms by element |
 | `#2/A:10-20@CA` | any of these together, in this order, each narrowing the one before |
 | `all`, `protein`, `nucleic`, `polymer` | |
 | `ligand`, `ion`, `hetero` | a hetero group of several atoms, of one atom, either |
+| `helix`, `strand`, `coil` | protein residues by secondary structure, a coil being neither |
 | `within 4 of <selection>` | every residue with an atom 4 A or nearer to it |
 | `b>=70`, `b<50` | atoms by B-factor (pLDDT in an AlphaFold model) |
 | `~x`, `x & y`, `x \| y`, `( )` | not, and, or (also as words), binding in that order |
@@ -41,6 +43,15 @@ interfaces and a ligand with its site.
 |---|---|
 | `--style surface --spotlight /A` | `--spotlight ':HEM & /A' --center-on ':HEM & /A' --zoom 2.2` |
 
+`helix`, `strand` and `coil` colour a cartoon by its secondary structure in
+colours of your own, and wildcards name a family of chains at once: the
+chains of the human ribosome's large subunit are L and something, those of
+the small one S and something.
+
+| ![helices, strands and coil](gallery/own-paint-ss.png) | ![two families of chains](gallery/own-chain-families.png) |
+|---|---|
+| `--paint 'helix=#e0705a' --paint 'strand=#3b6fb6' --paint 'coil=#d9d2c3'` | `--chain-ids auth --chain-color 'L*=#3b6fb6,L5=#a9c4e4,S*=#e08a3c,S2=#f3cf9f'` |
+
 <details><summary>More on selections</summary>
 
 - Chains are the file's own `label_asym_id` unless `--chain-ids auth`.
@@ -48,17 +59,30 @@ interfaces and a ligand with its site.
   `label_seq_id` where there is no other, whichever ids name the chains.
   So `/A:30-280` is, by default, the chain whose `label_asym_id` is A,
   residues 30 to 280 as the authors number them.
+- An antibody's or a tRNA's residues of one number are told apart by their
+  insertion codes, in either case: `:100A`. `:100` is all of them, `:100 &
+  ~:100A-100Z` the one without a code. In a range the residue without a code
+  comes first, then A, B and so on, and an end without a code takes in
+  all of its number: `:100A-101`.
+- Some component ids look the same, such as 52A. `:52A` is that component
+  where the entry has it, else the residue; `:52A-52A` is always the
+  residue.
 - In mmCIF a ligand has a `label_asym_id` of its own. A polymer chain
   brings the ligands and waters deposited with it, those that share its
   `auth_asym_id`, so `/A:HEM` is chain A's haem by either ids, and `/A &
   protein` is the chain alone. A ligand's own `label_asym_id` (`/E`) names
   it alone.
-- Wildcards work in atom and residue names alike, and `*` matches none
-  too. Names match whole and ignore letter case: `@O*` is `O`, `OG`,
+- Wildcards work in atom, residue and chain names alike, and `*` matches none
+  too. Names match whole and ignore letter case, but for chain ids,
+  where `A` and `a` are two chains: `@O*` is `O`, `OG`,
   `OD1`, `O1A`; `:H?M` any three-letter name from H to M. `element O` (or
   `elem O`) names atoms by element, which a ligand with oxygens named
   `O1`, `O2A` and `OXT` needs: `:HEM & element FE` is the iron of each
   haem.
+- `helix`, `strand` and `coil` go by the secondary structure the cartoon
+  draws, which `--ss` chooses, whatever the style. They name protein
+  residues whole, so `--paint 'helix=#ff7a66' --paint 'strand=#4a7cd0'`
+  colours a cartoon and `--style-where 'helix=surface'` wraps its helices.
 - `within` includes the residues of the selection itself.
 - `b` compares each atom's `B_iso_or_equiv`, also as `b>`, `b<=`, `b=`. In
   a predicted model it is the pLDDT, 0 to 100, so `b<50` is very low
@@ -167,6 +191,11 @@ a usage error (exit status 2).
   hydrophobic (orange).
 - The colour error's message names the value, such as `#1bc50000`.
 - `--chain-color` is over any colouring; `*` is every chain not named.
+- Chain ids take wildcards there too: `'S*=#f0a21a,S*B=#ffd45e'` colours
+  the chains S1A, S1B, S2A and so on in two colours. A chain's own id is
+  over a pattern that fits it, a pattern over `*`, and of two patterns that
+  fit the later counts. Letter case matters. `--chain-style`, `--solid`
+  and `--hatch-angle` read chain ids the same way.
 - `--ligand-color` colours all of a ligand's atoms, over `--ligand-carbon`
   and the element colours (letter case does not matter); `--paint` is over
   it. It applies to every style and to SVG.

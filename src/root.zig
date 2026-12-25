@@ -807,7 +807,7 @@ pub const ChainReach = enum {
     any,
 };
 
-/// Whether `name`, a chain as an option names it (`A`, `A#2`, `*#2`),
+/// Whether `name`, a chain as an option names it (`A`, `A#2`, `*#2`, `S*`),
 /// names none of `loaded`. A lone `*` names whatever there is; a chemical
 /// component has no chain.
 pub fn namesNoChain(loaded: *const Loaded, name: []const u8, ids: structure.ChainIds, reach: ChainReach) bool {
@@ -817,14 +817,14 @@ pub fn namesNoChain(loaded: *const Loaded, name: []const u8, ids: structure.Chai
     };
     if (std.mem.eql(u8, name, "*")) return false;
     for (model.chains) |chain| {
-        if (style.chainMatch(name, chain.id(ids), model.copyOf(chain.ordinal)) > 0) return false;
+        if (style.chainMatch(name, chain.id(ids), model.copyOf(chain.ordinal)) != .none) return false;
     }
     if (reach == .polymer) return true;
     var last: ?u32 = null;
     for (model.atoms) |atom| {
         if (last == atom.chain) continue;
         last = atom.chain;
-        if (style.chainMatch(name, model.chainId(atom.chain, ids), model.copyOf(atom.chain)) > 0) return false;
+        if (style.chainMatch(name, model.chainId(atom.chain, ids), model.copyOf(atom.chain)) != .none) return false;
     }
     return true;
 }
@@ -997,13 +997,15 @@ pub const AltlocWhere = struct {
 
 /// The alternate locations `wheres` give the residues of `model`, as
 /// `structure.Options.altloc_by_residue` takes them.
-fn alternatesByResidue(gpa: std.mem.Allocator, model: *const structure.Structure, wheres: []const AltlocWhere, ids: structure.ChainIds) std.mem.Allocator.Error!structure.AltlocByResidue {
+fn alternatesByResidue(gpa: std.mem.Allocator, model: *structure.Structure, wheres: []const AltlocWhere, options: Options) std.mem.Allocator.Error!structure.AltlocByResidue {
     var by: structure.AltlocByResidue = .empty;
     errdefer by.deinit(gpa);
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
+    // A selection may name helices.
+    _ = try settleSs(gpa, model, options.ss);
     for (wheres) |one| {
-        const chosen = try select.lenient(arena.allocator(), model, one.selection, ids);
+        const chosen = try select.lenient(arena.allocator(), model, one.selection, options.draw.chain_ids);
         for (model.atoms, chosen) |atom, picked| {
             if (!picked) continue;
             try by.put(gpa, structure.alternateKey(model.asymName(atom.chain), atom.number, atom.insertion, atom.comp_key), one.letter);
@@ -1061,7 +1063,7 @@ pub fn load(gpa: std.mem.Allocator, source: []const u8, options: Options) LoadEr
     var by_residue: structure.AltlocByResidue = .empty;
     defer by_residue.deinit(gpa);
     if (options.altloc_where.len > 0) {
-        by_residue = try alternatesByResidue(gpa, &frame.?, options.altloc_where, options.draw.chain_ids);
+        by_residue = try alternatesByResidue(gpa, &frame.?, options.altloc_where, options);
         reading.altloc_by_residue = &by_residue;
     }
     var loaded = try adopt(gpa, try readEntry(gpa, source, reading, options), options, null);
@@ -1111,7 +1113,7 @@ pub fn loadSeveral(gpa: std.mem.Allocator, sources: []const []const u8, options:
             first.altloc = null;
             var plain = try readEntry(gpa, source, first, options);
             defer plain.deinit();
-            by_residue = try alternatesByResidue(gpa, &plain, options.altloc_where, options.draw.chain_ids);
+            by_residue = try alternatesByResidue(gpa, &plain, options.altloc_where, options);
             reading.altloc_by_residue = &by_residue;
         }
         read_ones.appendAssumeCapacity(try readEntry(gpa, source, reading, options));
@@ -1276,6 +1278,8 @@ fn readEntry(gpa: std.mem.Allocator, source: []const u8, reading: structure.Opti
     if (options.waters_where.len > 0) {
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
+        // A selection may name helices.
+        _ = try settleSs(gpa, &model, options.ss);
         try model.keepWaters(gpa, try select.lenientAtoms(arena.allocator(), &model, options.waters_where, options.draw.chain_ids));
     }
     if (options.waters_buried) try model.keepWatersBuried(gpa, structure.Structure.buried_points);
@@ -1785,6 +1789,8 @@ pub const Picked = struct {
     component: []const u8,
     /// `auth_seq_id`, or `label_seq_id` where there is none.
     number: i32,
+    /// The insertion code that goes with it (`structure.Atom.insertion`).
+    insertion: u8 = ' ',
     /// The chain's id, of the kind `options.draw.chain_ids` asks for.
     chain: []const u8,
     /// Where in the picture the residue or group is, in pixels, and the
@@ -1894,6 +1900,7 @@ pub fn pickOn(loaded: *const Loaded, options: Options, geometry: *const mesh.Mes
         .hetero = atom.hetero,
         .component = model.componentId(atom.comp_key),
         .number = atom.number,
+        .insertion = atom.insertion,
         .chain = model.chainId(atom.chain, options.draw.chain_ids),
         .at = .{ (placed.origin_x + center[0] * placed.scale) * cell, (placed.origin_y - center[1] * placed.scale) * cell },
         .reach = @max((spread + 2.2) * placed.scale * cell, 10),
@@ -2031,7 +2038,7 @@ fn glassOf(arena: std.mem.Allocator, loaded: *const Loaded, options: Options) st
         const copy = model.copyOf(chain.ordinal);
         const own = options.draw.chainStyle(plain, copy, chosen);
         const kept_solid = for (options.solid) |one| {
-            if (style.chainMatch(one, plain, copy) > 0) break true;
+            if (style.chainMatch(one, plain, copy) != .none) break true;
         } else false;
         // In an assembly each copy of a chain is named apart.
         const id = if (copied) try std.fmt.allocPrint(arena, "{s}#{d}", .{ plain, copy }) else plain;
