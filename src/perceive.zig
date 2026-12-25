@@ -84,6 +84,72 @@ pub fn reach(a: [2]u8, b: [2]u8) f32 {
     return (radius(a) orelse return 2.75) + (radius(b) orelse return 2.75) + 0.4;
 }
 
+/// The pairs of `atoms` close enough to be bonded (`reach`), the lower index
+/// first, in the order of both. `atoms` have a `pos` and an `element`.
+pub fn closePairs(arena: Allocator, atoms: anytype) Allocator.Error![][2]u32 {
+    var out: std.ArrayList([2]u32) = .empty;
+    if (atoms.len <= 512) {
+        for (atoms, 0..) |a, i| {
+            for (atoms[i + 1 ..], i + 1..) |b, j| {
+                if (vec.distance(a.pos, b.pos) < reach(a.element, b.element)) try out.append(arena, .{ @intCast(i), @intCast(j) });
+            }
+        }
+        return out.items;
+    }
+    // Every pair of a large group would take too long: look in the cells
+    // around each atom's, of a grid as wide as the farthest two may be.
+    var size: f32 = 1;
+    for (atoms) |atom| size = @max(size, reach(atom.element, atom.element));
+    const cellOf = struct {
+        fn of(p: Vec3, by: f32) [3]i32 {
+            return .{ vec.cell(p[0] / by), vec.cell(p[1] / by), vec.cell(p[2] / by) };
+        }
+    }.of;
+    var cells: std.AutoHashMapUnmanaged([3]i32, std.ArrayList(u32)) = .empty;
+    for (atoms, 0..) |atom, i| {
+        const entry = try cells.getOrPutValue(arena, cellOf(atom.pos, size), .empty);
+        try entry.value_ptr.append(arena, @intCast(i));
+    }
+    for (atoms, 0..) |a, i| {
+        const from = out.items.len;
+        const home = cellOf(a.pos, size);
+        for (0..27) |k| {
+            const step = [3]i32{ @as(i32, @intCast(k % 3)) - 1, @as(i32, @intCast(k / 3 % 3)) - 1, @as(i32, @intCast(k / 9)) - 1 };
+            const near = cells.get(.{ home[0] +| step[0], home[1] +| step[1], home[2] +| step[2] }) orelse continue;
+            for (near.items) |j| {
+                if (j > i and vec.distance(a.pos, atoms[j].pos) < reach(a.element, atoms[j].element)) try out.append(arena, .{ @intCast(i), j });
+            }
+        }
+        std.mem.sort([2]u32, out.items[from..], {}, struct {
+            fn before(_: void, x: [2]u32, y: [2]u32) bool {
+                return x[1] < y[1];
+            }
+        }.before);
+    }
+    return out.items;
+}
+
+test "the close pairs of a large group are those of all its pairs" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var random: std.Random.DefaultPrng = .init(7);
+    const atoms = try arena.alloc(Atom, 900);
+    for (atoms, 0..) |*atom, i| atom.* = .{
+        .pos = .{ random.random().float(f32) * 20 - 10, random.random().float(f32) * 20 - 10, random.random().float(f32) * 20 - 10 },
+        .element = if (i % 97 == 0) "ZN".* else if (i % 5 == 0) "I ".* else "C ".*,
+    };
+    const found = try closePairs(arena, atoms);
+    var at: usize = 0;
+    for (atoms, 0..) |a, i| for (atoms[i + 1 ..], i + 1..) |b, j| {
+        if (vec.distance(a.pos, b.pos) >= reach(a.element, b.element)) continue;
+        try std.testing.expectEqual([2]u32{ @intCast(i), @intCast(j) }, found[at]);
+        at += 1;
+    };
+    try std.testing.expectEqual(at, found.len);
+    try std.testing.expect(at > 900);
+}
+
 /// What speaks for or against a double bond, in units of log odds, and the
 /// lengths halfway between a single and a double bond, in Angstroms. The
 /// values are those that gave most of 3,667 ligands of the PDB the bonds the

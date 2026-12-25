@@ -37,9 +37,6 @@ const Vec3 = vec.Vec3;
 
 /// How long a bond of the dictionary may be, in `perceive.reach` of its atoms.
 const farthest = 2;
-/// Groups beyond this many atoms are not ligands worth the quadratic search
-/// (and do not occur as single residues).
-const most_atoms = 512;
 
 pub const Kind = enum {
     /// Inside one residue.
@@ -240,11 +237,14 @@ fn addResidue(
 ) std.mem.Allocator.Error!void {
     const atoms = s.atoms;
     const recorded = s.componentBonds(atoms[start].comp_key);
-    if (recorded.len == 0 and end - start > most_atoms) return;
     const shape = if (recorded.len > 0) 0 else dictionary.shape(atoms[start..end]);
     const known = if (recorded.len > 0) recorded else s.listedBonds(shape);
     // The atoms the dictionary's bonds speak of.
-    var named_there: std.StaticBitSet(most_atoms) = .empty;
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const named_there = try arena.alloc(bool, end - start);
+    @memset(named_there, false);
     if (known.len > 0) {
         by_name.clearRetainingCapacity();
         for (start..end) |i| try by_name.put(gpa, atoms[i].name_key, @intCast(i));
@@ -252,22 +252,36 @@ fn addResidue(
             const a = by_name.get(bond.a) orelse continue;
             const b = by_name.get(bond.b) orelse continue;
             if (recorded.len == 0) {
-                named_there.set(a - start);
-                named_there.set(b - start);
+                named_there[a - start] = true;
+                named_there[b - start] = true;
                 if (vec.distance(atoms[a].pos, atoms[b].pos) > farthest * perceive.reach(atoms[a].element, atoms[b].element)) continue;
             }
             try out.append(gpa, .{ .a = a, .b = b, .order = bond.order });
         }
         if (recorded.len > 0) return;
     }
-    for (start..end) |i| {
-        for (i + 1..end) |j| {
-            if (named_there.isSet(i - start) and named_there.isSet(j - start)) continue;
-            if (vec.distance(atoms[i].pos, atoms[j].pos) < perceive.reach(atoms[i].element, atoms[j].element)) {
-                try out.append(gpa, .{ .a = @intCast(i), .b = @intCast(j), .order = s.toldOrder(shape, atoms[i], atoms[j]) });
-            }
-        }
+    for (try perceive.closePairs(arena, atoms[start..end])) |pair| {
+        if (named_there[pair[0]] and named_there[pair[1]]) continue;
+        const i = start + pair[0];
+        const j = start + pair[1];
+        try out.append(gpa, .{ .a = @intCast(i), .b = @intCast(j), .order = s.toldOrder(shape, atoms[i], atoms[j]) });
     }
+}
+
+test "a group of many atoms is bonded as a small one is" {
+    const gpa = std.testing.allocator;
+    // A zigzag of 1,400 carbons in one residue, each with its own name.
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    try text.writer.writeAll("data_T\nloop_\n_atom_site.group_PDB\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n" ++
+        "_atom_site.label_asym_id\n_atom_site.label_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n");
+    for (0..1400) |i| try text.writer.print("HETATM C C{d} BIG A . {d:.3} {d:.3} 0.0\n", .{ i, 1.27 * @as(f32, @floatFromInt(i)), 0.85 * @as(f32, @floatFromInt(i % 2)) });
+    var s = try structure.read(gpa, text.written(), .{});
+    defer s.deinit();
+    var found = try find(gpa, &s, .all);
+    defer found.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 1399), found.bonds.len);
+    for (found.bonds, 0..) |bond, i| try std.testing.expectEqual([2]u32{ @intCast(i), @intCast(i + 1) }, [2]u32{ bond.a, bond.b });
 }
 
 fn pairKey(a: u32, b: u32) u64 {

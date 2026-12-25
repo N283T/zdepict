@@ -44,8 +44,10 @@ const table: []const u8 = if (builtin.cpu.arch.isWasm()) "" else @embedFile("dic
 /// More rows, for a build that has no table. Set before anything is read.
 pub var extra: []const u8 = "";
 
-/// The most atoms of a residue whose bonds are looked for.
-const most_atoms = 512;
+/// The most atoms of a residue of repeated names whose bonds are told: they
+/// are told by name, which in a large group of such would double many bonds
+/// for one.
+const most_unnamed = 512;
 
 fn rowIn(text: []const u8, id: []const u8) ?[]const u8 {
     var lines = std.mem.splitScalar(u8, text, '\n');
@@ -162,16 +164,22 @@ fn take(arena: Allocator, row: []const u8, atoms: []const structure.Atom, key: u
 fn tell(arena: Allocator, atoms: []const structure.Atom, key: u32, out: *std.ArrayList(structure.ComponentBond)) Allocator.Error!void {
     const points = try arena.alloc(perceive.Atom, atoms.len);
     for (atoms, points) |atom, *point| point.* = .{ .pos = atom.pos, .element = atom.element };
-    var bonds: std.ArrayList(perceive.Bond) = .empty;
-    for (atoms, 0..) |a, i| {
-        for (atoms[i + 1 ..], i + 1..) |b, j| {
-            if (vec.distance(a.pos, b.pos) < perceive.reach(a.element, b.element)) try bonds.append(arena, .{ .a = @intCast(i), .b = @intCast(j) });
-        }
-    }
-    try perceive.orders(arena, points, bonds.items, .{});
-    for (bonds.items) |bond| {
+    const pairs = try perceive.closePairs(arena, points);
+    const bonds = try arena.alloc(perceive.Bond, pairs.len);
+    for (pairs, bonds) |pair, *bond| bond.* = .{ .a = pair[0], .b = pair[1] };
+    try perceive.orders(arena, points, bonds, .{});
+    for (bonds) |bond| {
         if (bond.order > 1) try out.append(arena, .{ .comp = key, .a = atoms[bond.a].name_key, .b = atoms[bond.b].name_key, .order = bond.order });
     }
+}
+
+/// Whether two of `atoms` have one name.
+fn repeats(arena: Allocator, atoms: []const structure.Atom) Allocator.Error!bool {
+    var names: std.AutoHashMapUnmanaged(u32, void) = .empty;
+    for (atoms) |atom| {
+        if ((try names.getOrPut(arena, atom.name_key)).found_existing) return true;
+    }
+    return false;
 }
 
 /// Finds `listed_bonds` and `told_bonds` of `s`, for the residues whose
@@ -197,7 +205,7 @@ pub fn settle(gpa: Allocator, s: *structure.Structure) Allocator.Error!void {
         while (end < s.atoms.len and s.atoms[end].group == s.atoms[start].group) end += 1;
         defer start = end;
         const atoms = s.atoms[start..end];
-        if (atoms.len < 2 or atoms.len > most_atoms) continue;
+        if (atoms.len < 2) continue;
         const row = rows.getPtr(atoms[0].comp_key) orelse continue;
         const key = shape(atoms);
         if ((try seen.getOrPut(scratch, key)).found_existing) continue;
@@ -210,6 +218,7 @@ pub fn settle(gpa: Allocator, s: *structure.Structure) Allocator.Error!void {
         if (row.*) |text| {
             if (try take(scratch, text, atoms, key, &listed)) continue;
         }
+        if (atoms.len > most_unnamed and try repeats(scratch, atoms)) continue;
         try tell(scratch, atoms, key, &told);
     }
     std.mem.sort(structure.ComponentBond, listed.items, {}, structure.ComponentBond.before);
