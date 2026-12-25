@@ -244,6 +244,50 @@
   column-gap: 14px;
 }
 
+/* Films are few and wide: side by side, not in columns. */
+.wall__grid--films {
+  columns: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.wall__grid--films li {
+  flex: 1 1 260px;
+  max-width: 440px;
+}
+
+.wall__contents {
+  margin: 0 0 12px;
+}
+
+.wall__contents .chips {
+  margin: 0;
+  gap: 6px;
+}
+
+.wall__contents .chips a {
+  gap: 7px;
+  padding: 5px 10px;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+
+.wall__contents .chips span {
+  color: var(--ink-3);
+}
+
+.wall__part {
+  padding-top: 32px;
+}
+
+.wall__part h2 {
+  margin: 0 0 16px;
+  font: 600 1.375rem/1.2 var(--display);
+  scroll-margin-top: 88px;
+}
+
 .wall__grid li {
   break-inside: avoid;
   margin: 0 0 14px;
@@ -262,6 +306,29 @@
   display: block;
   width: 100%;
   height: auto;
+}
+
+.tile {
+  position: relative;
+}
+
+.tile__play {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px 4px 8px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font: 600 var(--t-xs)/1.3 var(--sans);
+}
+
+.tile__play::before {
+  content: "";
+  border-left: 8px solid currentColor;
+  border-block: 5px solid transparent;
 }
 
 .tile__name {
@@ -322,7 +389,13 @@
   background: var(--bg-2);
 }
 
-.piece__pic img {
+.piece__pic[hidden],
+.piece__acts [hidden] {
+  display: none;
+}
+
+.piece__pic img,
+.piece__pic video {
   max-width: 100%;
   max-height: calc(100dvh - 76px);
   width: auto;
@@ -433,6 +506,20 @@
     column-gap: 10px;
   }
 
+  .wall__grid--films {
+    columns: auto;
+  }
+
+  /* The sections in one line that scrolls sideways. */
+  .wall__contents .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .wall__contents .chips a {
+    white-space: nowrap;
+  }
+
   .piece {
     overflow-y: auto;
   }
@@ -442,7 +529,8 @@
     max-height: none;
   }
 
-  .piece__pic img {
+  .piece__pic img,
+  .piece__pic video {
     max-height: 60dvh;
   }
 
