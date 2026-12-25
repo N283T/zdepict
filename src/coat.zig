@@ -22,19 +22,24 @@ const Vec = [3]f32;
 /// How large a step in depth parts two bodies, in Angstroms.
 const jump: f32 = 3;
 
-/// The smooth normals of `target`, over about `reach` Angstroms. The caller
-/// owns them; those of the background are not of use.
-pub fn smooth(gpa: Allocator, target: *const raster.Target, reach: f32) Allocator.Error![]Vec {
+/// The smooth normals of `target`, over about `reach` Angstroms, in `passes`
+/// passes. Each pass leaves a step between two columns of samples of which
+/// one runs on into another body and the other does not; those after it even
+/// that out, each over half the length of the one before. The caller owns
+/// the normals; those of the background are not of use.
+pub fn smooth(gpa: Allocator, target: *const raster.Target, reach: f32, passes: u32) Allocator.Error![]Vec {
     const out = try gpa.dupe(Vec, target.normal);
     errdefer gpa.free(out);
     const sigma = @max(reach * target.scale, 0.5);
-    const passes = 3;
     for (0..passes) |pass| {
         // Each pass a half of the one before; together of the variance asked for.
-        const part = sigma * @sqrt(3.0) * std.math.pow(f32, 2, @floatFromInt(passes - 1 - pass)) / @sqrt(std.math.pow(f32, 4, passes) - 1);
+        const part = sigma * @sqrt(3.0) * std.math.pow(f32, 2, @floatFromInt(passes - 1 - pass)) / @sqrt(std.math.pow(f32, 4, @floatFromInt(passes)) - 1);
         const keep = @exp(-@sqrt(2.0) / part);
-        for (0..target.height) |y| run(target, out, y * target.width, 1, target.width, keep);
-        for (0..target.width) |x| run(target, out, x, target.width, target.height, keep);
+        for (0..target.height) |y| run(target, out, y * target.width, keep);
+        // Down and up all columns at once, a row at a time.
+        for (1..target.height) |y| fromRow(target, out, (y - 1) * target.width, y * target.width, keep);
+        var y = target.height - 1;
+        while (y > 0) : (y -= 1) fromRow(target, out, y * target.width, (y - 1) * target.width, keep);
     }
     for (out) |*n| {
         const len = @sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
@@ -43,18 +48,26 @@ pub fn smooth(gpa: Allocator, target: *const raster.Target, reach: f32) Allocato
     return out;
 }
 
-/// Forth and back along `count` samples from `start`, `step` apart.
-fn run(target: *const raster.Target, out: []Vec, start: usize, step: usize, count: usize, keep: f32) void {
+/// Forth and back along the row that starts at `start`.
+fn run(target: *const raster.Target, out: []Vec, start: usize, keep: f32) void {
     var i = start;
-    for (1..count) |_| {
-        const next = i + step;
+    for (1..target.width) |_| {
+        const next = i + 1;
         if (joined(target, i, next)) mix(&out[next], out[i], keep);
         i = next;
     }
-    for (1..count) |_| {
-        const next = i - step;
+    for (1..target.width) |_| {
+        const next = i - 1;
         if (joined(target, i, next)) mix(&out[next], out[i], keep);
         i = next;
+    }
+}
+
+/// From each sample of the row that starts at `from` to the one of the same
+/// column in the row that starts at `to`.
+fn fromRow(target: *const raster.Target, out: []Vec, from: usize, to: usize, keep: f32) void {
+    for (from..from + target.width, to..) |i, next| {
+        if (joined(target, i, next)) mix(&out[next], out[i], keep);
     }
 }
 
@@ -130,6 +143,29 @@ test "a metal grows lighter with its tone" {
     }
 }
 
+test "enough passes leave no step between columns that end apart" {
+    const gpa = std.testing.allocator;
+    var target = try raster.Target.init(gpa, 200, 80);
+    defer target.deinit(gpa);
+    target.scale = 10;
+    // A body that faces the reader, and below its right half one that leans.
+    for (0..80) |y| for (0..200) |x| {
+        if (y >= 40 and x < 100) continue;
+        target.id[y * 200 + x] = 1;
+        target.depth[y * 200 + x] = 0;
+        target.normal[y * 200 + x] = if (y < 40) .{ 0, 0, 1 } else .{ 0.8, 0, 0.6 };
+    };
+    var steps: [2]f32 = undefined;
+    for ([_]u32{ 3, 7 }, &steps) |passes, *step| {
+        const evened = try smooth(gpa, &target, 3.5, passes);
+        defer gpa.free(evened);
+        // How far the slope there is from that beside it.
+        const row = evened[30 * 200 ..][0..200];
+        step.* = @abs((row[100][0] - row[99][0]) - 0.5 * (row[99][0] - row[98][0] + row[101][0] - row[100][0]));
+    }
+    try std.testing.expect(steps[0] > 0.02 and steps[1] < 0.2 * steps[0]);
+}
+
 test "the smooth normal evens out bumps and stops at a step" {
     const gpa = std.testing.allocator;
     var target = try raster.Target.init(gpa, 40, 4);
@@ -141,7 +177,7 @@ test "the smooth normal evens out bumps and stops at a step" {
         const lean: f32 = if (x < 20) (if (x % 2 == 0) 0.6 else -0.6) else 0;
         target.normal[i] = .{ lean, 0, @sqrt(1 - lean * lean) };
     }
-    const evened = try smooth(gpa, &target, 6);
+    const evened = try smooth(gpa, &target, 6, 3);
     defer gpa.free(evened);
     try std.testing.expect(@abs(evened[50][0]) < 0.1);
     // Past the step nothing leaned, and nothing leaks.
