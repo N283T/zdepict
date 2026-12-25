@@ -457,8 +457,10 @@ remove 2
   [`--bend`](cli.md#a-helix-along-a-curve), for a duplex, a helix or a
   filament, one alone too: a drawing, not a determined structure. `bend #2
   ring` bends the second, and `bend off` makes it straight again.
-- The settings of reading (assembly, waters, secondary structure) apply to
-  all of them.
+- The settings of reading (waters, secondary structure) apply to all of
+  them, and so does `assembly 1`. `assembly #2 1` is
+  [`--assembly '#2=1'`](cli.md#several-structures), of the second alone, and
+  `assembly #2 off` takes that back.
 - Small molecules and trajectories are drawn alone. What cannot be added is
   left out again, and the corner says why.
 - Command writes the others as `--with`, and a link has all the IDs:

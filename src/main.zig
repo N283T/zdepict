@@ -127,7 +127,9 @@ pub const usage =
     \\
     \\What to draw:
     \\      --assembly <id>     Draw this biological assembly instead of the
-    \\                          deposited coordinates
+    \\                          deposited coordinates. '#2=<id>' is that of
+    \\                          the first --with alone, and '#1=<id>' of the
+    \\                          input; may be repeated
     \\      --with <file>       Draw this structure together with the input;
     \\                          may be repeated. Each is coloured apart
     \\                          (--color model) and drawn where its file
@@ -1262,8 +1264,14 @@ fn lampRefusal(args: *const Args, format: @TypeOf(args.options.format)) ?[]const
     return null;
 }
 
-/// Why a `--bend`, `--turn` or `--move` has no structure to place, or `null`.
+/// Why an `--assembly`, `--bend`, `--turn` or `--move` has no structure to be
+/// of, or `null`.
 fn stepsRefusal(arena: std.mem.Allocator, args: *const Args) !?[]const u8 {
+    var assemblies: zdepict.models.Assemblies = .{ .text = args.options.assembly orelse "" };
+    while (assemblies.next()) |one| {
+        const model = one.model orelse continue;
+        if (model > args.with_count + 1) return try std.fmt.allocPrint(arena, "--assembly names #{d}, and there {s} {d} structure{s}", .{ model, if (args.with_count == 0) "is" else "are", args.with_count + 1, if (args.with_count == 0) "" else "s" });
+    }
     if (args.options.bends.len > 0 and (args.trajectory != null or args.models)) return "--bend cannot be combined with --trajectory or --models";
     for (args.options.bends) |one| {
         if (one.model > args.with_count + 1) return try std.fmt.allocPrint(arena, "--bend names #{d}, and there {s} {d} structure{s}", .{ one.model, if (args.with_count == 0) "is" else "are", args.with_count + 1, if (args.with_count == 0) "" else "s" });
@@ -2874,6 +2882,7 @@ test "a number out of range is refused with the range, as the help gives it" {
         .{ "--strand-colors", "0:#fff", "invalid value for --strand-colors: 0:#fff; it takes colours, or how many strands there are (1 to 360), a colon and colours, such as '5:#d3142a,#ffffff'" },
         .{ "--strand-colors", "5:#fff,red", "invalid value for --strand-colors: 5:#fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
         .{ "--move", "2=1,2,3", "invalid value for --move: 2=1,2,3; it takes the number of a structure and Angstroms along x, y and z, such as '#2=40,0,0'" },
+        .{ "--assembly", "#2", "invalid value for --assembly: #2; it takes an assembly's id, or with the number of a structure before it that of one alone, such as '#2=1'" },
         .{ "--bend", "round", "invalid value for --bend: round; it takes ring, an angle of up to 360 degrees, or two or more points such as '0,0 50,20 100,0'; with '#2=' before it, for the second structure" },
         .{ "--turn", "#2=90", "invalid value for --turn: #2=90; it takes the number of a structure and degrees about x, y and z, such as '#2=0,0,90'" },
         .{ "--pixel-columns", "3", "invalid value for --pixel-columns: 3; it takes a whole number from 4 to 2000" },

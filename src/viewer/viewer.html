@@ -714,7 +714,7 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <label class="field" title="Put the centre of a selection's atoms at the middle of the picture, such as :HEM; empty for the usual middle. Zoom and pan go on from there (--center-on)"><span>Centre on</span><input id="centerOn" type="text" spellcheck="false" placeholder="off"></label>
   </div></details>
   <details open data-part="axes"><summary><svg class="icon"><use href="#i-copies"/></svg>Symmetry</summary><div class="body">
-    <label class="field" title="Biological assembly id; empty for the deposited coordinates"><span>Assembly</span><input id="assembly" type="text" placeholder="as deposited"></label>
+    <label class="field" title="Biological assembly id; empty for the deposited coordinates. Of several structures, #2=1 is that of the second alone, and 1,#3=2 one for all but the third"><span>Assembly</span><input id="assembly" type="text" placeholder="as deposited"></label>
     <label class="field" title="Look down a symmetry axis of this order, such as 5 for a five-fold ring or 3 for a trimer; empty for the usual view"><span>Along axis</span><input id="along" type="number" min="2" max="360" step="1" placeholder="off"></label>
     <label class="field" title="Stand a symmetry axis of this order up the picture, found as for Along axis, such as 8 for an octameric ring seen side on; empty for none (--upright-axis)"><span>Upright axis</span><input id="uprightAxis" type="number" min="2" max="360" step="1" placeholder="off"></label>
   </div></details>
@@ -2753,7 +2753,8 @@ spotlight <selection> · spotlight off: its colours kept, the rest faded
 spotlightreach <0 to 20> · spotlightdim <0 to 1>
 chaincolor <chain> <colour>  chaincolor A orange · chaincolor A off · chaincolor off
 chainstyle <chain> <style>   chainstyle B surface, or hidden · chainstyle B off
-assembly <id> · assembly off · chain_ids label/auth
+assembly <id> · assembly #2 <id>, of one structure · assembly off
+chain_ids label/auth
 defaults                     every setting as the page opened
 style, look, color, palette, helix, nucleic, ligands, links, pocket
   and a value set that control: look sticker · pocket 5
@@ -3042,12 +3043,30 @@ const VIEW_COMMANDS = {
     interact();
     say(`frame: ${value} of ${frameCount}`);
   },
-  assembly(rest, verb) {
+  async assembly(rest, verb) {
     if (!rest) return say(`${verb} takes an assembly's id, or off: assembly 1`, true);
-    const off = rest.toLowerCase() === "off";
-    document.getElementById("assembly").value = off ? "" : rest;
+    if (loading) await idle();
+    const field = document.getElementById("assembly"), [, given, id] = /^(?:#(\d+)[\s=]+)?(.*)$/.exec(rest), off = id.toLowerCase() === "off";
+    const before = field.value, held = hasModel;
+    let told = off ? "The coordinates as deposited." : `assembly: ${rest}`;
+    if (rest[0] === "#") {
+      const form = `${verb} #2 1`, number = modelOf(rest.split(/[\s=]+/)[0], verb, form);
+      if (number == null) return;
+      if (!given || !id) return say(`${verb} takes an assembly's id, or off: ${form}`, true);
+      const others = assemblyParts(before).filter(one => one.model !== number);
+      field.value = assemblyText(off ? others : [...others, { model: number, id }]);
+      told = off ? `#${number} has no assembly of its own.` : `assembly of #${number}: ${id}`;
+    } else field.value = off ? "" : rest;
     load();
-    say(off ? "The coordinates as deposited." : `assembly: ${rest}`);
+    await idle();
+    if (held && !hasModel) {
+      // What was open stays open.
+      field.value = before;
+      load();
+      await idle();
+      return say(`There is no assembly ${id} to draw: list names those of a file. The picture stays as it was.`, true);
+    }
+    say(told);
   },
   async chaincolor(rest, verb) {
     const words = rest.split(/\s+/).filter(Boolean);
@@ -4519,6 +4538,18 @@ function renameChains(to) {
   }
   hatchAngles = hatchAngles.map(([id, angle]) => [to(id), angle]).filter(([id]) => id != null);
 }
+// The assemblies of the field, one for all (`model` 0) and those of one
+// structure, as the renderer reads them (models.zig): a comma parts two only
+// before a #.
+function assemblyParts(text) {
+  return text.split(/,(?=\s*#)/).map(one => one.trim()).filter(Boolean).map(one => {
+    const own = /^#\s*(\d+)\s*=\s*(.+)$/.exec(one);
+    return own ? { model: Number(own[1]), id: own[2] } : { model: 0, id: one };
+  });
+}
+function assemblyText(parts) {
+  return parts.sort((a, b) => a.model - b.model).map(one => one.model ? `#${one.model}=${one.id}` : one.id).join();
+}
 // Takes the `number`-th structure, from 1, out of the picture.
 function removeModel(number) {
   if (number === 1) {
@@ -4530,6 +4561,8 @@ function removeModel(number) {
   turns = kept(turns);
   moves = kept(moves);
   bends = kept(bends);
+  const field = document.getElementById("assembly");
+  field.value = assemblyText(kept(assemblyParts(field.value)));
   renameChains(id => {
     const at = id.indexOf("#");
     if (at < 0) return id;

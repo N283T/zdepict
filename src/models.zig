@@ -146,6 +146,71 @@ pub fn merge(gpa: Allocator, list: []const Structure) Allocator.Error!Structure 
     return out;
 }
 
+/// Which assembly each of several structures is drawn as, written as
+/// `--assembly` has it: an id for all of them, `#2=1` for the second alone,
+/// or both, such as `1,#3=2`. A comma parts two of these only before a `#`:
+/// the ids of PDB files may hold one (`1, 2`).
+pub const Assemblies = struct {
+    text: []const u8,
+
+    pub const One = struct {
+        /// The structure's number, from 1, or `null` for all of them.
+        model: ?u32,
+        id: []const u8,
+    };
+
+    /// The next of them, or `null` at the end.
+    pub fn next(self: *Assemblies) ?One {
+        if (self.text.len == 0) return null;
+        var end: usize = 0;
+        while (end < self.text.len) : (end += 1) {
+            if (self.text[end] == ',' and std.mem.startsWith(u8, std.mem.trimStart(u8, self.text[end + 1 ..], " "), "#")) break;
+        }
+        const part = std.mem.trim(u8, self.text[0..end], " ");
+        self.text = self.text[@min(end + 1, self.text.len)..];
+        // What is no `#n=id` is an id, and then one that no file has.
+        const whole: One = .{ .model = null, .id = part };
+        if (part.len == 0 or part[0] != '#') return whole;
+        const equals = std.mem.indexOfScalar(u8, part, '=') orelse return whole;
+        const model = std.fmt.parseInt(u32, std.mem.trim(u8, part[1..equals], " "), 10) catch return whole;
+        const id = std.mem.trim(u8, part[equals + 1 ..], " ");
+        if (model < 1 or model > max_models or id.len == 0) return whole;
+        return .{ .model = model, .id = id };
+    }
+};
+
+/// The assembly that structure `number`, from 1, is drawn as: its own, or
+/// that of all of them; `null` for the deposited coordinates.
+pub fn assemblyOf(text: ?[]const u8, number: u32) ?[]const u8 {
+    var all: ?[]const u8 = null;
+    var own: ?[]const u8 = null;
+    var parts: Assemblies = .{ .text = text orelse return null };
+    while (parts.next()) |one| {
+        const model = one.model orelse {
+            all = one.id;
+            continue;
+        };
+        if (model == number) own = one.id;
+    }
+    return own orelse all;
+}
+
+test "an assembly is of all the structures or of one" {
+    const text = "1, #3=2,#2=complete_x";
+    try std.testing.expectEqualStrings("1", assemblyOf(text, 1).?);
+    try std.testing.expectEqualStrings("complete_x", assemblyOf(text, 2).?);
+    try std.testing.expectEqualStrings("2", assemblyOf(text, 3).?);
+    try std.testing.expectEqual(@as(?[]const u8, null), assemblyOf("#2=1", 1));
+    try std.testing.expectEqual(@as(?[]const u8, null), assemblyOf("", 1));
+    try std.testing.expectEqual(@as(?[]const u8, null), assemblyOf(null, 1));
+    // The id of a PDB file that lists several molecules in one record.
+    try std.testing.expectEqualStrings("1, 2", assemblyOf("1, 2", 1).?);
+    try std.testing.expectEqualStrings("1, 2", assemblyOf("#2=1, 2,#1=3", 2).?);
+    // The later of two for one structure, as of any option.
+    try std.testing.expectEqualStrings("4", assemblyOf("#2=1,#2=4", 2).?);
+    try std.testing.expectEqualStrings("#0=1", assemblyOf("#0=1", 1).?);
+}
+
 /// How one of several structures is moved or turned: `model` is its number,
 /// from 1, and `by` Angstroms or degrees along or about the x, y and z axes
 /// of the coordinates.
