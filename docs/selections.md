@@ -169,7 +169,10 @@ a usage error (exit status 2).
   it. It applies to every style and to SVG.
 - `--element-color` applies wherever atoms are coloured by element:
   ligands, sticks and balls, and small molecules. `*` is every element
-  not listed, so `'*=#ff5fa2'` draws a small molecule in one colour.
+  not listed, so `'*=#ff5fa2'` draws a small molecule in one colour. The
+  carbon of a protein or nucleic acid takes its chain's colour, and leaves
+  it only for a `C=` of its own, not for `*`: under `--color element`, the
+  default of sticks and balls, and on chains without a `--chain-color`.
 - On a small molecule `--ligand-carbon` sets the carbon colour, and
   `--style sticks` draws the bonds without balls.
 

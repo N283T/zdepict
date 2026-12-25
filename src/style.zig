@@ -1097,6 +1097,15 @@ pub const Scheme = struct {
         return false;
     }
 
+    /// Whether `element_colors` name carbon itself: `*`, the elements not
+    /// named, leaves a polymer's carbon the colour of its chain.
+    fn namesCarbon(self: Scheme) bool {
+        for (self.element_colors) |entry| {
+            if (std.mem.eql(u8, &entry.element, "C ")) return true;
+        }
+        return false;
+    }
+
     /// The colour of an atom's element: the built-in one, or the one
     /// `element_colors` gives it, unless the atom's residue is painted,
     /// which is over `element_colors` where they name its element.
@@ -1259,6 +1268,9 @@ pub const Scheme = struct {
         const carbon = std.mem.eql(u8, &a.element, "C ");
         if (by_element and !carbon) return self.elementOf(a);
         const c = s.chains[chain_index.?];
+        // Carbon asked for by name has that colour where atoms are coloured
+        // by element, but on a chain that was given a colour of its own.
+        if (carbon and self.by == .element and self.namesCarbon() and self.given(c) == null) return self.elementOf(a);
         const base = self.painted.atom(a) orelse
             if (residue_index) |r| self.residueAtOwn(a, c, chain_index.?, r) else self.chain(c, chain_index.?);
         if (by_element) return base;
@@ -1315,6 +1327,43 @@ test "a chain colour for * is every chain's that has none of its own" {
     const b: structure.Chain = .{ .asym = "B", .entity = 0, .ordinal = 1, .residues = &.{} };
     try std.testing.expectEqual(grey, scheme.chain(a, 0));
     try std.testing.expectEqual(red, scheme.chain(b, 1));
+}
+
+test "carbon asked for by name takes its colour on a chain coloured by element" {
+    const gpa = std.testing.allocator;
+    var model = try structure.read(gpa,
+        \\data_T
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA ALA A 1 0.0 0.0 0.0
+        \\
+    , .{});
+    defer model.deinit();
+    const pink: Rgb = .{ 0xff, 0x5f, 0xa2 };
+    const red: Rgb = .{ 0xff, 0, 0 };
+    const carbon = model.atoms[0];
+    const named = [_]ElementColor{ElementColor.parse("C", pink).?};
+    const rest = [_]ElementColor{ElementColor.parse("*", pink).?};
+    const chains = [_]ChainColor{.{ .asym = "A", .rgb = red }};
+    const colorOf = struct {
+        fn f(s: *const structure.Structure, a: structure.Atom, options: Options, drawn: Style) Rgb {
+            return Scheme.init(options, s, drawn).atom(a, s, 0, 0);
+        }
+    }.f;
+    try std.testing.expectEqual(pink, colorOf(&model, carbon, .{ .element_colors = &named }, .sticks));
+    try std.testing.expectEqual(pink, colorOf(&model, carbon, .{ .element_colors = &named, .color = .element }, .atoms));
+    // `*` leaves it, and a colour of the chain's own or another colouring
+    // is over it.
+    try std.testing.expect(!std.mem.eql(u8, &pink, &colorOf(&model, carbon, .{ .element_colors = &rest }, .sticks)));
+    try std.testing.expectEqual(red, colorOf(&model, carbon, .{ .element_colors = &named, .chain_colors = &chains }, .sticks));
+    try std.testing.expect(!std.mem.eql(u8, &pink, &colorOf(&model, carbon, .{ .element_colors = &named, .color = .ss }, .sticks)));
 }
 
 test "a ligand coloured by its component id is one colour, whatever its elements" {
