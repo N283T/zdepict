@@ -150,6 +150,8 @@ pub const Args = struct {
     chain_color_count: usize = 0,
     /// What `options.draw.ring_colors` points into.
     ring_colors: [64]zdepict.style.Rgb = undefined,
+    /// What `options.draw.ramp` points into.
+    ramp: [32]zdepict.style.Rgb = undefined,
     /// What `options.draw.copy_colors` points into.
     copy_colors: [64]zdepict.style.Rgb = undefined,
     /// What `options.draw.hatch_angles` points into.
@@ -256,7 +258,7 @@ pub const valued = [_][]const u8{
     "--with",          "--label",           "--label-size",      "--label-color",    "--legend",           "--scale-bar",      "--scale-bar-at",
     "--camera",        "--ascii-columns",   "--terminal",        "--size",           "--dpi",              "--panel",          "--gap",
     "--letters",       "--letter-size",     "--letter-place",    "--letter-style",   "--show",             "--svg",            "--levels",
-    "--spotlight",     "--spotlight-reach", "--spotlight-dim",   "--nucleic-scale",
+    "--spotlight",     "--spotlight-reach", "--spotlight-dim",   "--nucleic-scale",  "--ramp",             "--ramp-range",
 };
 
 /// The options whose value is one colour.
@@ -267,7 +269,16 @@ pub const one_color = [_][]const u8{
 };
 
 /// The options whose value is a list of `id=colour` pairs, or of colours.
-pub const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors" };
+pub const color_lists = [_][]const u8{ "--chain-color", "--ligand-color", "--element-color", "--paint", "--ring-colors", "--copy-colors", "--ramp" };
+
+/// What option `name` takes, for the message that refuses its value;
+/// `null` where the name and the help say enough.
+fn takes(name: []const u8) ?[]const u8 {
+    const eql = std.mem.eql;
+    if (eql(u8, name, "--ramp")) return "2 to 32 colours, such as '#ffe98a,#d8280c'";
+    if (eql(u8, name, "--ramp-range")) return "a low and a higher number, such as 10,60";
+    return null;
+}
 
 /// The first colour in the value of option `name` that is not one, for
 /// the message that refuses it; `null` where every colour is one or the
@@ -289,7 +300,7 @@ pub fn badColor(name: []const u8, value: []const u8) ?[]const u8 {
         }
         var parts = std.mem.splitScalar(u8, value, ',');
         while (parts.next()) |part| {
-            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors") or eql(u8, name, "--copy-colors")) part else continue;
+            const given = if (std.mem.indexOfScalar(u8, part, '=')) |at| part[at + 1 ..] else if (std.mem.startsWith(u8, part, "#") or eql(u8, name, "--ring-colors") or eql(u8, name, "--copy-colors") or eql(u8, name, "--ramp")) part else continue;
             if (zdepict.style.parseColor(given) == null) return given;
         }
         return null;
@@ -871,6 +882,22 @@ pub fn apply(args: *Args, name: []const u8, value: []const u8) bool {
             count += 1;
         }
         o.draw.ring_colors = args.ring_colors[0..count];
+    } else if (eql(u8, name, "--ramp")) {
+        var count: usize = 0;
+        var parts = std.mem.splitScalar(u8, value, ',');
+        while (parts.next()) |part| {
+            if (count == args.ramp.len) return false;
+            args.ramp[count] = style.parseColor(std.mem.trim(u8, part, " ")) orelse return false;
+            count += 1;
+        }
+        if (count < 2) return false;
+        o.draw.ramp = args.ramp[0..count];
+    } else if (eql(u8, name, "--ramp-range")) {
+        const at = std.mem.indexOfScalar(u8, value, ',') orelse return false;
+        const low = std.fmt.parseFloat(f32, std.mem.trim(u8, value[0..at], " ")) catch return false;
+        const high = std.fmt.parseFloat(f32, std.mem.trim(u8, value[at + 1 ..], " ")) catch return false;
+        if (!(low < high and @abs(low) <= 1e6 and @abs(high) <= 1e6)) return false;
+        o.draw.ramp_range = .{ low, high };
     } else if (eql(u8, name, "--copy-colors")) {
         var count: usize = 0;
         var parts = std.mem.splitScalar(u8, value, ',');
@@ -995,6 +1022,8 @@ pub fn initialOf(options: *const zdepict.Options, name: []const u8) Initial {
         .upright_end = if (options.axis_end) |thick| (if (thick) "thick" else "thin") else if (options.upright and options.stand.thick_up) "thick" else "",
         .ring_colors = .{ .list = options.draw.ring_colors },
         .copy_colors = .{ .list = options.draw.copy_colors },
+        .ramp = .{ .list = options.draw.ramp },
+        .ramp_range = options.draw.ramp_range,
         .background = if (options.background) |rgb| zdepict.style.pack(rgb) else null,
         .dots_pure = options.dots_pure,
         .hatch_invert = options.hatch_invert,
@@ -1188,6 +1217,8 @@ pub fn parse(args: *Args, arena: std.mem.Allocator, list: []const []const u8) st
                     try std.fmt.allocPrint(arena, "invalid value for --camera: it takes 13 numbers (a rotation row by row, the point in the middle, pixels per Angstrom), and {d} {s} given", .{ given, if (given == 1) "is" else "are" })
                 else if (cameraFault(name, value)) |wrong|
                     try std.fmt.allocPrint(arena, "invalid value for --camera: {s}; {s}", .{ shown, wrong })
+                else if (takes(name)) |what|
+                    try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; it takes {s}", .{ name, shown, what })
                 else if (rangeIn(args.help, name)) |ends|
                     try std.fmt.allocPrint(arena, "invalid value for {s}: {s}; it takes a number from {s} to {s}", .{ name, shown, ends[0], ends[1] })
                 else

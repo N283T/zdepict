@@ -372,6 +372,9 @@ pub const Summary = struct {
     /// With `--color bfactor`: the B-factors drawn blue and red, the ends
     /// of the scale (`style.bRange`).
     b_scale: [2]f32 = .{ 0, 0 },
+    /// The colours of those ends, where the scale has colours of its own
+    /// (`style.Options.ramp`).
+    b_ends: ?[2]style.Rgb = null,
     /// What the annotations could not do as asked.
     annotated: annotate.Notes = .{},
 };
@@ -3034,6 +3037,7 @@ pub fn write(gpa: std.mem.Allocator, loaded: *const Loaded, w: *std.Io.Writer, g
                 if (scheme.by == .bfactor or scheme.by == .plddt) {
                     summary.b_by = scheme.by;
                     summary.b_scale = .{ scheme.b_low, scheme.b_high };
+                    if (scheme.by == .bfactor and scheme.ramp.len >= 2) summary.b_ends = .{ scheme.onRamp(0), scheme.onRamp(1) };
                     summary.b_seen = .{ std.math.inf(f32), -std.math.inf(f32) };
                     for (model.chains) |chain| {
                         for (chain.residues) |r| summary.b_seen = .{ @min(summary.b_seen[0], r.b_factor), @max(summary.b_seen[1], r.b_factor) };

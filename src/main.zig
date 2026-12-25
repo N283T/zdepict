@@ -192,6 +192,17 @@ pub const usage =
     \\                          rainbow for one, element for sticks and
     \\                          balls, bfactor for putty, model with
     \\                          --with)
+    \\      --ramp <hex,...>    Colours of your own for the scale of --color
+    \\                          bfactor and rainbow, two or more, from its low
+    \\                          end to its high one, evenly spaced, such as
+    \\                          '#ffe98a,#ff8a12,#d8280c'
+    \\      --ramp-range <low>,<high>
+    \\                          What the ends of that scale stand for, with or
+    \\                          without --ramp: values of the B-factor column
+    \\                          for bfactor (default: the entry's mean, two
+    \\                          standard deviations either side), residue
+    \\                          numbers for rainbow (default: the ends of each
+    \\                          chain). What lies beyond has the end's colour
     \\      --palette <name>    default, pastel, vivid, earth or colorblind
     \\      --chain-color <id>=<hex>
     \\                          Give a chain a colour of its own, such as
@@ -1381,6 +1392,27 @@ fn warnEmpty(io: std.Io, gpa: std.mem.Allocator, name: []const u8, loaded: *cons
     absent.warn(io, name, "--solid", "no polymer chain");
     for (draw.ligand_colors) |one| absent.check(one.id, zdepict.namesNoLigand(loaded, one.id));
     absent.warn(io, name, "--ligand-color", "no ligand");
+    warnRamp(io, name, loaded, draw);
+}
+
+/// Says that a colour scale was asked for where nothing is coloured by one.
+fn warnRamp(io: std.Io, name: []const u8, loaded: *const zdepict.Loaded, draw: zdepict.style.Options) void {
+    if (draw.ramp.len == 0 and draw.ramp_range == null) return;
+    switch (loaded.subject) {
+        .entry => |*model| {
+            const own = zdepict.solid.resolveStyle(model, draw.style);
+            if (zdepict.style.Scheme.init(draw, model, own).ramped()) return;
+            // The putty of a chain or of some residues is coloured so too.
+            for (draw.chain_styles) |one| if (one.style) |chosen| {
+                if (zdepict.style.Scheme.init(draw, model, chosen).ramped()) return;
+            };
+            for (draw.style_where) |one| if (one.style) |chosen| {
+                if (zdepict.style.Scheme.init(draw, model, chosen).ramped()) return;
+            };
+        },
+        .compound => {},
+    }
+    fail(io, "{s}: warning: {s} colours nothing: it is for --color bfactor and rainbow", .{ name, if (draw.ramp.len > 0) "--ramp" else "--ramp-range" });
 }
 
 /// Says where residues of a polymer are drawn as ligands because the file
@@ -1599,7 +1631,9 @@ fn reportSize(io: std.Io, name: []const u8, summary: zdepict.Summary) void {
     }
     if (summary.b_by) |by| switch (by) {
         .plddt => fail(io, "{s}: pLDDT coloured in bands at 50, 70 and 90; the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_seen[0], summary.b_seen[1] }),
-        else => fail(io, "{s}: B-factors coloured from {d:.2} (blue) to {d:.2} (red); the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_scale[0], summary.b_scale[1], summary.b_seen[0], summary.b_seen[1] }),
+        else => if (summary.b_ends) |colors| fail(io, "{s}: B-factors coloured from {d:.2} (#{x:0>6}) to {d:.2} (#{x:0>6}); the residues' values run from {d:.2} to {d:.2}", .{
+            name, summary.b_scale[0], zdepict.style.pack(colors[0]), summary.b_scale[1], zdepict.style.pack(colors[1]), summary.b_seen[0], summary.b_seen[1],
+        }) else fail(io, "{s}: B-factors coloured from {d:.2} (blue) to {d:.2} (red); the residues' values run from {d:.2} to {d:.2}", .{ name, summary.b_scale[0], summary.b_scale[1], summary.b_seen[0], summary.b_seen[1] }),
     };
 }
 
@@ -2476,6 +2510,9 @@ test "a number out of range is refused with the range, as the help gives it" {
     for ([_][3][]const u8{
         .{ "--outline", "8.1", "invalid value for --outline: 8.1; it takes a number from 0 to 8" },
         .{ "--dots", "9", "invalid value for --dots: 9; it takes a number from 0.2 to 5" },
+        .{ "--ramp", "#fff", "invalid value for --ramp: #fff; it takes 2 to 32 colours, such as '#ffe98a,#d8280c'" },
+        .{ "--ramp", "#fff,red", "invalid value for --ramp: #fff,red; 'red' is not a colour: give one as #rgb or #rrggbb, such as #d04a4a" },
+        .{ "--ramp-range", "9,3", "invalid value for --ramp-range: 9,3; it takes a low and a higher number, such as 10,60" },
         .{ "--see-through", "2", "invalid value for --see-through: 2; it takes a number from 0 to 1" },
     }) |case| {
         var args: Args = .{ .help = usage };

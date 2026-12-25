@@ -133,6 +133,10 @@ pub const Initial = struct {
     ring_colors: Colors = .{},
     /// The colours of the copies of an assembly in turn.
     copy_colors: Colors = .{},
+    /// The colours of the scale of `bfactor` and `rainbow`, and what its
+    /// ends stand for.
+    ramp: Colors = .{},
+    ramp_range: ?[2]f32 = null,
     /// The comic look in two tones.
     dots_pure: bool = false,
     /// A mirror image (`--mirror`).

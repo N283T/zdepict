@@ -662,6 +662,8 @@ Copyright (c) Zig contributors, under the MIT License as above.
     <div class="part" id="paletteBox"><span class="name">Palette</span>
       <select id="palette" class="chosen" aria-label="Palette"></select>
       <div id="paletteGrid" class="strips" role="group" aria-label="Palette"></div></div>
+    <label class="field" title="Colours of your own for the scale of bfactor and rainbow, two or more, from its low end to its high one, such as #ffe98a,#ff8a12,#d8280c (--ramp)"><span>Ramp</span><input id="ramp" type="text" spellcheck="false" placeholder="#ffe98a,#d8280c"></label>
+    <label class="field" title="What the ends of that scale stand for: values of the B-factor column for bfactor, residue numbers for rainbow; empty for the file's own (--ramp-range)"><span>Ramp ends</span><input id="rampRange" type="text" spellcheck="false" placeholder="low,high"></label>
     <div class="row"><input id="ligandCarbon" type="color" value="#9a9a9a" aria-label="Ligand carbon colour"><span>Ligand carbon</span></div>
   </div></details>
   <details open data-part="back"><summary><svg class="icon"><use href="#i-picture"/></svg>Background</summary><div class="body">
@@ -897,7 +899,7 @@ function setSlots(m) {
   for (let i = 0; i < 9; i++) f[slot.turn + i] = m.turn[i];
   // The chains' own colours, when they are not the ones last handed over.
   const tints = JSON.stringify([m.tints || [], m.shows || [], m.paints || [], m.sticks || "",
-    m.ligandColors || [], m.hide || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [],
+    m.ligandColors || [], m.hide || "", m.over || "", m.solid || "", m.ringColors || [], m.copyColors || [], m.ramp || [],
     m.styleWhere || [], m.hatchAngles || [], m.centerOn || "", m.labels || [], m.spotlight || ""]);
   if (tints === tinted) return;
   tinted = tints;
@@ -909,6 +911,8 @@ function setSlots(m) {
   wasm.zs_ligand_colors_clear();
   wasm.zs_ring_colors_clear();
   for (const rgb of m.ringColors || []) wasm.zs_ring_color(rgb);
+  wasm.zs_ramp_clear();
+  for (const rgb of m.ramp || []) wasm.zs_ramp_color(rgb);
   wasm.zs_copy_colors_clear();
   for (const rgb of m.copyColors || []) wasm.zs_copy_color(rgb);
   wasm.zs_hatch_angles_clear();
@@ -1569,7 +1573,7 @@ function describe(quality) {
   const m = {
     kind: "draw", id: nextId++, draft: quality === "draft", frame: frameCount > 0 ? frame : -1, motion,
     width: Math.max(16, Math.round(full[0] * shrink)), height: Math.max(16, Math.round(full[1] * shrink)),
-    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, spotlight: spotlight(), ringColors: ringColors(), copyColors: copyColors(),
+    ints, turn: turn.slice(), tints: [...tints], paints: paints.slice(), sticks, spotlight: spotlight(), ringColors: ringColors(), copyColors: copyColors(), ramp: ramp(),
     ligandColors: [...ligandColors], hide: hideText(),
     over: hasThrough() ? document.getElementById("overSel").value.trim() : "", solid: hasThrough() ? idList("solid") : "",
     shows: [...shows].map(([id, name]) => [id, name === "hidden" ? -1 : name === "ligands-only" ? -2 : names.style.indexOf(name)]),
@@ -1591,6 +1595,7 @@ function describe(quality) {
       spotlight_dim: Number(document.getElementById("spotlightDim").value),
       dots: Number(document.getElementById("dots").value),
       backbone_scale: Number(document.getElementById("backboneScale").value),
+      ramp_low: rampRange() ? rampRange()[0] : 0, ramp_high: rampRange() ? rampRange()[1] : 0,
       nucleic_scale: Number(document.getElementById("nucleicScale").value),
       surface_smooth: Number(document.getElementById("surfaceSmooth").value),
       water_scale: waterScale(),
@@ -1730,6 +1735,8 @@ function wantedNow() {
     through: used.has("surface"), uprightEnd: on("upright") || !!document.getElementById("uprightAxis").value,
     componentCoords: compound, ss: !compound, altloc: !compound, assembly: !compound, fill: look === "chalk" || look === "neon" || look === "cyber",
   };
+  const color = document.getElementById("color").value;
+  wanted.ramp = wanted.rampRange = color === "bfactor" || color === "rainbow" || color === "auto" && (used.has("putty") || !!(info && info.chains === 1));
   for (const id of WITH_THROUGH) wanted[id] = hasThrough() && used.has("surface");
   for (const id of ["glassRimColorOn", "glassRimColor"]) wanted[id] = wanted[id] && slider("glassRim") > 0;
   for (const id of ["overColorOn", "overColor", "overScale"]) wanted[id] = wanted[id] && !!document.getElementById("overSel").value.trim();
@@ -2411,6 +2418,8 @@ function commandLine() {
   if (backHex()) add("--background", "#" + backHex());
   if (ligandCarbon) add("--ligand-carbon", "#" + ligandCarbon);
   if (m.ringColors.length) add("--ring-colors", m.ringColors.map(rgb => "#" + hex6(rgb)).join(","));
+  if (m.ramp.length) add("--ramp", m.ramp.map(rgb => "#" + hex6(rgb)).join(","));
+  if (rampRange()) add("--ramp-range", rampRange().join(","));
   if (m.copyColors.length) add("--copy-colors", m.copyColors.map(rgb => "#" + hex6(rgb)).join(","));
   for (const [id, colour] of tints) add("--chain-color", id + "=#" + hex6(colour));
   for (const [id, name] of shows) add("--chain-style", id + "=" + name);
@@ -2609,6 +2618,8 @@ levels <2-40> · levels off: levels of contour, sheets of papercut
 outlinecolor <colour> · outlinecolor off: one ink for every outline
 watersize <0.2-5> · watersize off · altloc <id> · altloc off
 ringcolors <colour>,<colour>… · ringcolors off: a ring's chains in turn
+ramp <colour>,<colour>… · ramp off: the scale of bfactor and rainbow
+ramprange <low>,<high> · ramprange off: what its ends stand for
 copycolors <colour>,<colour>… · copycolors off: an assembly's copies in turn
 dotspure on/off · hatchinvert on/off · hatchangle <-90 to 90>
 mirror on/off: the picture left for right, of the wrong handedness
@@ -3475,6 +3486,31 @@ async function run(line) {
     load();
     return say(altloc() ? `altloc: ${altloc()}` : "The first alternate location is drawn.");
   }
+  if (control === "ramp") {
+    const field = document.getElementById("ramp");
+    if (rest.toLowerCase() === "off") {
+      field.value = "";
+    } else {
+      const parts = rest.split(/[\s,]+/).filter(Boolean);
+      const bad = parts.find(one => colourOf(one) == null);
+      if (bad !== undefined) return say(`Not a colour: ${bad}`, true);
+      if (parts.length < 2) return say("ramp takes two or more colours parted by commas, or off.", true);
+      field.value = parts.map(one => "#" + hex6(colourOf(one))).join(",");
+    }
+    refresh();
+    return say(field.value ? `ramp: ${field.value}` : "The scale has its own colours.");
+  }
+  if (control === "ramprange") {
+    const field = document.getElementById("rampRange");
+    if (rest.toLowerCase() === "off") field.value = "";
+    else {
+      const ends = rampEnds(rest);
+      if (!ends) return say("ramprange takes a low and a higher number, or off: ramprange 10,60", true);
+      field.value = ends.join(",");
+    }
+    refresh();
+    return say(field.value ? `ramp range: ${field.value}` : "The scale has the file's own ends.");
+  }
   if (control === "ringcolors" || control === "ringcolours") {
     const field = document.getElementById("ringColors");
     if (rest === "") return say(`${verb} takes colours parted by commas, or off.`, true);
@@ -3959,6 +3995,17 @@ function waterScale() {
 function ringColors() {
   return document.getElementById("ringColors").value.split(/[\s,]+/).filter(Boolean).map(colourOf).filter(rgb => rgb != null);
 }
+// The colours of the scale as numbers, where there are two or more, and what
+// its ends stand for, or null for the file's own.
+function ramp() {
+  const own = document.getElementById("ramp").value.split(/[\s,]+/).filter(Boolean).map(colourOf).filter(rgb => rgb != null);
+  return own.length > 1 ? own.slice(0, 32) : [];
+}
+function rampEnds(text) {
+  const ends = text.split(/[\s,]+/).filter(Boolean).map(Number);
+  return ends.length === 2 && ends.every(Number.isFinite) && ends[0] < ends[1] ? ends : null;
+}
+function rampRange() { return rampEnds(document.getElementById("rampRange").value); }
 // The colours of an assembly's copies as numbers, those that are colours.
 function copyColors() {
   return document.getElementById("copyColors").value.split(/[\s,]+/).filter(Boolean).map(colourOf).filter(rgb => rgb != null);
@@ -4721,7 +4768,7 @@ function meshBase() {
     document.getElementById("pocket").value, ligandCarbon, JSON.stringify([...tints]), JSON.stringify([...shows]),
     JSON.stringify(paints), JSON.stringify(styleWheres), sticks, ligandScale(), hideText(), JSON.stringify([...ligandColors]),
     document.getElementById("backboneScale").value, document.getElementById("nucleicScale").value, document.getElementById("surfaceSmooth").value,
-    waterScale(), ringColors().join("/"), copyColors().join("/"), JSON.stringify(hatchAngles), mirrored(), centerOn(),
+    waterScale(), ringColors().join("/"), copyColors().join("/"), ramp().join("/"), JSON.stringify(rampRange()), JSON.stringify(hatchAngles), mirrored(), centerOn(),
     // What fades, fades to the background.
     ...(spotlight() ? [spotlight(), document.getElementById("spotlightReach").value, document.getElementById("spotlightDim").value, backHex()] : []),
     // What the layers of glass are made of; how see-through it is and how
@@ -5300,6 +5347,8 @@ function wire() {
     document.getElementById("outlineColor").value = "#" + (startWith.outline_color != null ? hex6(startWith.outline_color) : "222228");
     document.getElementById("waterScale").value = startWith.water_scale > 0 ? String(startWith.water_scale) : "";
     document.getElementById("ringColors").value = (startWith.ring_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
+    document.getElementById("ramp").value = (startWith.ramp || []).map(rgb => "#" + hex6(rgb)).join(",");
+    document.getElementById("rampRange").value = startWith.ramp_range ? startWith.ramp_range.join(",") : "";
     document.getElementById("copyColors").value = (startWith.copy_colors || []).map(rgb => "#" + hex6(rgb)).join(",");
     document.getElementById("dotsPure").checked = !!startWith.dots_pure;
     document.getElementById("mirror").checked = !!startWith.mirror;
@@ -5463,6 +5512,7 @@ function wire() {
   document.getElementById("altloc").addEventListener("change", load);
   document.getElementById("waterScale").addEventListener("change", refresh);
   document.getElementById("ringColors").addEventListener("change", refresh);
+  for (const id of ["ramp", "rampRange"]) document.getElementById(id).addEventListener("change", refresh);
   document.getElementById("copyColors").addEventListener("change", refresh);
   document.getElementById("dotsPure").addEventListener("change", interact);
   document.getElementById("mirror").addEventListener("change", interact);

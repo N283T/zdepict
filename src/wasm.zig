@@ -142,6 +142,9 @@ const Slot = enum(usize) {
     dots,
     backbone_scale,
     nucleic_scale,
+    /// The ends of the colour scale, where the second is over the first.
+    ramp_low,
+    ramp_high,
     surface_smooth,
     /// Read when a file is loaded; 0 keeps every water.
     waters_within,
@@ -568,6 +571,21 @@ export fn zs_ring_colors_clear() void {
 /// there is no memory for it.
 export fn zs_ring_color(rgb: u32) u32 {
     ring_colors.append(gpa, rgbOf(rgb)) catch return 0;
+    return 1;
+}
+
+/// The colours of the scale of `bfactor` and `rainbow`
+/// (`style.Options.ramp`).
+var ramp: std.ArrayList(zdepict.style.Rgb) = .empty;
+
+export fn zs_ramp_clear() void {
+    ramp.clearRetainingCapacity();
+}
+
+/// Adds a colour, 0xRRGGBB, to the high end of the scale. Returns 1, or 0
+/// when there is no memory for it.
+export fn zs_ramp_color(rgb: u32) u32 {
+    ramp.append(gpa, rgbOf(rgb)) catch return 0;
     return 1;
 }
 
@@ -1126,6 +1144,8 @@ fn options(width: u32, height: u32) zdepict.Options {
             .water_scale = if (float(.water_scale, 0) > 0) std.math.clamp(float(.water_scale, 0), 0.2, 5) else null,
             .ring_colors = ring_colors.items,
             .copy_colors = copy_colors.items,
+            .ramp = if (ramp.items.len >= 2) ramp.items else &.{},
+            .ramp_range = if (float(.ramp_high, 0) > float(.ramp_low, 0)) .{ float(.ramp_low, 0), float(.ramp_high, 0) } else null,
         },
         .turn = turn,
         .mirror = int(.mirror) != 0,

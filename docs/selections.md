@@ -173,6 +173,8 @@ Options and selections name a chain by its
 | Option | Effect |
 |---|---|
 | `--palette colorblind` | Okabe and Ito's set. |
+| `--ramp '#ffe98a,#ff8a12,#d8280c'` | Colours of your own for the scale of `bfactor` and `rainbow`. |
+| `--ramp-range 10,60` | What the ends of that scale stand for. |
 | `--chain-color '*=#c8c8c8,A=#d04a4a'` | Chain A in red among grey ones. |
 | `--ligand-carbon '#hex'` | The ligands' carbon atoms. |
 | `--ligand-color 'HEM=#ff3030'` | Every ligand with this component id in one colour. |
@@ -189,6 +191,15 @@ a usage error (exit status 2).
 - `bfactor` colours by residue, over two standard deviations either side
   of the entry's mean. `hydrophobicity` runs from hydrophilic (blue) to
   hydrophobic (orange).
+- `--ramp` takes 2 to 32 colours, evenly spaced from the low end of the
+  scale to the high one, and `--ramp-range` the values at its ends: for
+  `bfactor` in the B-factor column, which may hold anything, such as
+  conservation or RMSF; for `rainbow` the residue's number, as a selection
+  names it, so that chains of which different parts were seen have the same
+  colours in the same places. What lies beyond an end has its colour. Give
+  two pictures the same range to compare them. In `putty` the colours
+  follow both, and the thickness still the entry's own values. The legend
+  shows the scale with its ends.
 - The colour error's message names the value, such as `#1bc50000`.
 - `--chain-color` is over any colouring; `*` is every chain not named.
 - Chain ids take wildcards there too: `'S*=#f0a21a,S*B=#ffd45e'` colours

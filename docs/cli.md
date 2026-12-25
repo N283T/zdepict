@@ -191,6 +191,17 @@ Drawing:
                           rainbow for one, element for sticks and
                           balls, bfactor for putty, model with
                           --with)
+      --ramp <hex,...>    Colours of your own for the scale of --color
+                          bfactor and rainbow, two or more, from its low
+                          end to its high one, evenly spaced, such as
+                          '#ffe98a,#ff8a12,#d8280c'
+      --ramp-range <low>,<high>
+                          What the ends of that scale stand for, with or
+                          without --ramp: values of the B-factor column
+                          for bfactor (default: the entry's mean, two
+                          standard deviations either side), residue
+                          numbers for rainbow (default: the ends of each
+                          chain). What lies beyond has the end's colour
       --palette <name>    default, pastel, vivid, earth or colorblind
       --chain-color <id>=<hex>
                           Give a chain a colour of its own, such as

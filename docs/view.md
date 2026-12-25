@@ -238,7 +238,7 @@ Positions are in the coordinates of `--where` (the top left corner is
 | `1ema: that frame lies 40 pixels from the left and 20 from the top` | Where that box is (negative past the edge). |
 | `1ema: its shapes cover 660 x 482 pixels, 63 from the left and 61 from the top (outline and shadow aside)` | The box of the shapes in pixels. |
 | `1ema: they stand on the point 393.0,543 (the middle of their bottom edge, from the top left corner)` | The base point, to stand the picture on a ground line or hang a label under. |
-| `1qsu: B-factors coloured from 4.00 (blue) to 19.44 (red); the residues' values run from 4.00 to 25.96` | With `--color bfactor` or `putty`: the ends of the scale and the range, for a legend; with `--color plddt`, the bands and the range. |
+| `1qsu: B-factors coloured from 4.00 (blue) to 19.44 (red); the residues' values run from 4.00 to 25.96` | With `--color bfactor` or `putty`: the ends of the scale and the range, for a legend (with `--ramp`, the colours at its ends as `#rrggbb`); with `--color plddt`, the bands and the range. |
 
 </details>
 
