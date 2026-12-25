@@ -204,6 +204,16 @@ shot look-engraving.png 4hhb --look engraving
 shot look-origami.png 4hhb --look origami
 shot look-wagara.png 4hhb --look wagara
 shot look-pixel.png 4hhb --look pixel
+shot look-metal.png 4hhb --look metal --style surface
+shot look-metal-silver.png 1kx5 --look metal --metal silver --style surface
+shot look-glaze.png 4hhb --look glaze --style surface
+shot look-lantern.png 4hhb --look lantern --style surface
+shot look-velvet.png 4hhb --look velvet
+shot look-velvet-rime.png 4hhb --look velvet --rime --background '#0b1712'
+shot look-gingerbread.png 4hhb --look gingerbread
+shot look-gingerbread-red.png 1ubq --look gingerbread --chain-color '*=#c8102e'
+shot look-knit.png 4hhb --look knit --style surface
+shot look-knit-red.png 1kx5 --look knit --style surface --pixel-columns 64 --background '#7a1420'
 shot look-ascii.png 4hhb --look ascii
 
 section "Looks on other styles" "A look goes with any style."
@@ -362,7 +372,7 @@ molecule small-smiles-flat.png 'smiles2d:CC(=O)Oc1ccccc1C(=O)O' --look blueprint
 molecule small-smiles-hydrogens.png 'smiles:CN1C=NC2=C1C(=O)N(C)C(=O)N2C' --hydrogens --look soft
 molecule small-smiles-atoms.png 'smiles:CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O' --style atoms --look hatch
 
-section "Line and light" "The sliders of the viewer, as options. Each look starts from values of its own. \`--light\` moves the light, \`--second-light\` adds one, \`--lighting\` has the colours of dusk, a candle and night, and \`--lamp\` makes chosen atoms shine."
+section "Line and light" "The sliders of the viewer, as options. Each look starts from values of its own. \`--light\` moves the light, \`--second-light\` adds one, \`--lighting\` has the colours of dusk, a candle and night, and \`--lamp\` makes chosen atoms shine. \`--snow\` lets a colour settle on what faces up."
 shot line-outline-0.png 1ubq --outline 0
 shot line-outline-4.png 1ubq --outline 4
 shot line-ink-tint-0.png 1ubq --ink-tint 0
@@ -386,6 +396,9 @@ shot light-second.png 4hhb --look soft --light-color '#ffd9a0' --second-light bo
 shot light-dusk.png 1ubq --style surface --look soft --chain-color '*=#f4f4f8' --lighting dusk
 shot light-candle.png 4hhb --style surface --look soft --lighting candle
 shot light-night.png 4hhb --look toon --lighting night
+shot light-snow.png 4hhb --style surface --look soft --snow '#f1f7fd' --background '#5b7a9c'
+shot light-moss.png 1ubq --style surface --snow '#7a9a3a'
+shot light-patina.png 4hhb --style surface --look metal --metal bronze --snow '#4aa08a'
 shot light-lamps.png 4hhb --look soft --lamp ':HEM=#ff9a3c'
 shot light-lamps-two.png 4hhb --style surface --look soft --see-through 0.4 --lamp '/A:HEM=#ff4030' --lamp '/B:HEM=#40a0ff'
 shot light-lamp-ions.png 1ehz --style surface --look soft --lamp ':MG=#50ffb0'

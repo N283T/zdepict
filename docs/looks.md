@@ -57,7 +57,7 @@ zdepict -o 4hhb.png --look comic 4hhb.cif.gz
 |---|---|---|
 | `--look velvet` | `--look velvet --rime --background '#0b1712'` | `--look gingerbread` |
 
-| ![knit](gallery/look-knit.png) | ![knit in one's own yarns](gallery/look-knit-yarns.png) |
+| ![knit](gallery/look-knit.png) | ![knit on red](gallery/look-knit-red.png) |
 |---|---|
 | `--look knit --style surface` | `--look knit --style surface --pixel-columns 64 --background '#7a1420'` |
 
@@ -247,6 +247,10 @@ zdepict -o snow.png --look soft --style surface --snow '#f1f7fd' --background '#
 zdepict -o moss.png --style surface --snow '#7a9a3a' 1ubq.cif.gz
 zdepict -o patina.png --look metal --metal bronze --style surface --snow '#4aa08a' 4hhb.cif.gz
 ```
+
+| ![snow](gallery/light-snow.png) | ![moss](gallery/light-moss.png) | ![patina](gallery/light-patina.png) |
+|---|---|---|
+| snow | moss | patina |
 
 A direction is `left` or `right`, `top` or `bottom` and `front` or `back`,
 joined with `-`, or three numbers `x,y,z`: right, up and toward the reader. It
