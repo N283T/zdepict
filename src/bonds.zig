@@ -123,9 +123,9 @@ pub fn findWith(
             if (link.kind == .metal and links == .covalent) continue;
             if (link.a >= atoms.len or link.b >= atoms.len) continue;
             if (hidden.len > 0 and (hidden[link.a] or hidden[link.b])) continue;
-            // A link along the chain (a modified residue's peptide bond) is
-            // already what the cartoon shows.
-            if (isBackboneLink(atoms[link.a], atoms[link.b])) continue;
+            // A link along the chain (a modified residue's peptide bond, or
+            // the one that closes a ring) is already what the cartoon shows.
+            if (isBackboneLink(s, link)) continue;
             if ((try seen.getOrPut(gpa, pairKey(link.a, link.b))).found_existing) continue;
             try out.append(gpa, .{
                 .a = link.a,
@@ -184,8 +184,8 @@ pub fn polymer(gpa: std.mem.Allocator, s: *const structure.Structure) std.mem.Al
             o3 = null;
             farther = 0;
             for (s.chains) |chain| {
-                if (!chain.bent or chain.ordinal != atoms[start].chain) continue;
-                farther = 1;
+                if (!(chain.bent or chain.closed) or chain.ordinal != atoms[start].chain) continue;
+                if (chain.bent) farther = 1;
                 if (!chain.closed) break;
                 // The last residue comes before the first.
                 const last = chain.residues[chain.residues.len - 1].seq;
@@ -292,10 +292,21 @@ fn named(atom: structure.Atom, comptime name: []const u8) bool {
     return atom.name_key == comptime structure.nameKey(name);
 }
 
-fn isBackboneLink(a: structure.Atom, b: structure.Atom) bool {
-    if (a.hetero or b.hetero) return false;
-    return (named(a, "C") and named(b, "N")) or (named(a, "N") and named(b, "C")) or
-        (named(a, "O3'") and named(b, "P")) or (named(a, "P") and named(b, "O3'"));
+/// Whether `link` is a bond of its chain's own backbone, which `polymer` has
+/// and a cartoon follows: to a residue farther on, or, where the chain is
+/// closed, from its last residue to its first. Another peptide bond, such as
+/// one between two chains, is a link like any other.
+fn isBackboneLink(s: *const structure.Structure, link: structure.Link) bool {
+    const first = structure.alongChain(s.atoms[link.a], s.atoms[link.b]) orelse return false;
+    const from = s.atoms[if (first == .a) link.a else link.b];
+    const to = s.atoms[if (first == .a) link.b else link.a];
+    if (from.chain != to.chain) return false;
+    if (from.group < to.group) return true;
+    for (s.chains) |chain| {
+        if (chain.ordinal != from.chain) continue;
+        return chain.closed and from.seq == chain.residues[chain.residues.len - 1].seq and to.seq == chain.residues[0].seq;
+    }
+    return false;
 }
 
 /// Bonds the side chains of the polymer residues within `within` of a
@@ -558,6 +569,59 @@ test "the polymer's bonds run inside residues and along the chain" {
     var along = false;
     for (found) |bond| along = along or (bond.a == 2 and bond.b == 3);
     try std.testing.expect(along);
+}
+
+test "the bond that closes a chain is the polymer's, one between chains a link" {
+    const gpa = std.testing.allocator;
+    const k = structure.nameKey;
+    var atoms: [12]structure.Atom = undefined;
+    // Four residues round a square, each `N` 1.3 A from the `C` before it.
+    for ([_][3]Vec3{
+        .{ .{ 0, 0, 0 }, .{ 1.2, 0.7, 0 }, .{ 2.4, 0, 0 } },
+        .{ .{ 3.7, 0, 0 }, .{ 3, 1.2, 0 }, .{ 3.7, 2.4, 0 } },
+        .{ .{ 3.7, 3.7, 0 }, .{ 2.5, 3, 0 }, .{ 1.3, 3.7, 0 } },
+        .{ .{ 0, 3.7, 0 }, .{ 0.7, 2.5, 0 }, .{ 0, 1.3, 0 } },
+    }, 0..) |residue, r| {
+        for (residue, [_][]const u8{ "N", "CA", "C" }, 0..) |p, name, i| {
+            const seq: u32 = @intCast(r + 1);
+            atoms[3 * r + i] = .{ .pos = p, .element = if (i == 0) "N ".* else "C ".*, .chain = 0, .entity = 0, .hetero = false, .group = seq, .seq = @intCast(seq), .name_key = k(name) };
+        }
+    }
+    var residues: [4]structure.Residue = undefined;
+    for (&residues, 0..) |*residue, r| residue.* = .{ .seq = @intCast(r + 1), .kind = .protein, .trace = atoms[3 * r + 1].pos, .guide = null };
+    var chains = [_]structure.Chain{.{ .asym = "A", .entity = 0, .ordinal = 0, .residues = &residues, .closed = true }};
+    var links = [_]structure.Link{.{ .a = 0, .b = 11, .kind = .covalent }};
+    var s: structure.Structure = .{ .arena = std.heap.ArenaAllocator.init(gpa) };
+    defer s.deinit();
+    s.atoms = &atoms;
+    s.links = &links;
+    s.chains = &chains;
+    const has = struct {
+        fn f(list: []const Bond, a: u32, b: u32) bool {
+            for (list) |bond| if (bond.a == a and bond.b == b) return true;
+            return false;
+        }
+    }.f;
+    {
+        const found = try polymer(gpa, &s);
+        defer gpa.free(found);
+        try std.testing.expectEqual(@as(usize, 12), found.len);
+        try std.testing.expect(has(found, 11, 0));
+        var beside = try find(gpa, &s, .all);
+        defer beside.deinit(gpa);
+        try std.testing.expectEqual(@as(usize, 0), beside.bonds.len);
+    }
+    // The same bond from one chain to another.
+    for (atoms[6..]) |*atom| atom.chain = 1;
+    chains[0].closed = false;
+    chains[0].residues = residues[0..2];
+    const found = try polymer(gpa, &s);
+    defer gpa.free(found);
+    try std.testing.expect(!has(found, 11, 0));
+    var beside = try find(gpa, &s, .all);
+    defer beside.deinit(gpa);
+    try std.testing.expect(has(beside.bonds, 0, 11));
+    try std.testing.expectEqual(Kind.link, beside.bonds[0].kind);
 }
 
 test "a double bond is two sticks spread toward the neighbour" {

@@ -88,7 +88,10 @@ On an Apple M2 Max (12 cores), ReleaseFast, 800x600 PNG:
   dropped on the page are bonded from the coordinates.
 - Bonds between residues (glycan linkages, covalent ligands, disulfides,
   metal coordination) come from `struct_conn`, with the side chain of a
-  polymer residue they end on; `--links` chooses which. In PDB format they
+  polymer residue they end on; `--links` chooses which. The peptide bond
+  that closes a cyclic peptide is a part of the chain and not one of these:
+  it is drawn whatever `--links` says, and a cartoon or tube of the whole
+  chain goes round without an end. In PDB format they
   come from `LINK` and `SSBOND`, where a `LINK` counts as coordination when
   one of its atoms is a metal. `struct_conn` is not read when it comes
   after `atom_site`.

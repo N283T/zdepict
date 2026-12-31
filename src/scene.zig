@@ -729,8 +729,12 @@ pub fn forEachPiece(
         for (try spans(scratch, chain, chain_index, skip)) |span| {
             const start = span.first;
             const n = chain.residues.len;
-            const closed = chain.closed and n > 2 and !span.lead and !span.tail and start == 0 and span.last + 1 == n and joined(chain.residues[n - 1], chain.residues[0]);
-            const residues = if (closed) try std.mem.concat(scratch, structure.Residue, &.{ chain.residues, chain.residues[0..1] }) else chain.residues[start .. span.last + 1];
+            const at_seam = chain.closed and n > 2 and !span.tail and span.last + 1 == n and joined(chain.residues[n - 1], chain.residues[0]);
+            const closed = at_seam and !span.lead and start == 0;
+            // Where a part of a closed chain is left out, its last piece is
+            // carried on to the first residue, if that is drawn.
+            const onward = at_seam and start > 0 and (!skip.residue(chain_index, 0) or skip.other(chain_index, 0) != null);
+            const residues = if (closed or onward) try std.mem.concat(scratch, structure.Residue, &.{ chain.residues[start..], chain.residues[0..1] }) else chain.residues[start .. span.last + 1];
             const piece: Piece = .{
                 .trace = try scratch.alloc(Vec3, residues.len),
                 .guide = try scratch.alloc(?Vec3, residues.len),
@@ -740,7 +744,7 @@ pub fn forEachPiece(
                 .chain = chain_index,
                 .first = start,
                 .lead = span.lead,
-                .tail = span.tail,
+                .tail = span.tail or onward,
                 .open_start = span.open_start,
                 .bent = chain.bent,
                 .closed = closed,
@@ -1556,6 +1560,48 @@ test "a chain is cut into runs of one style that meet their neighbours without a
         .{ .first = 4, .last = 5, .lead = true },
         .{ .first = 6, .last = 6 },
     }, try spans(arena, chain, 0, .{ .styles = &by_chain, .chosen = .cartoon }));
+}
+
+test "a closed chain is one piece, and what is left of it meets where it closes" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var residues: [6]structure.Residue = undefined;
+    for (&residues, 0..) |*residue, i| {
+        const turn = std.math.tau * @as(f32, @floatFromInt(i)) / 6;
+        residue.* = .{ .seq = @intCast(i + 1), .kind = .protein, .trace = .{ 3.8 * @cos(turn), 3.8 * @sin(turn), 0 }, .guide = null };
+    }
+    var chains = [_]structure.Chain{.{ .asym = "A", .entity = 0, .ordinal = 0, .residues = &residues, .closed = true }};
+    var s: structure.Structure = .{ .arena = std.heap.ArenaAllocator.init(std.testing.allocator) };
+    defer s.deinit();
+    s.chains = &chains;
+    const Found = struct { first: usize, len: usize, tail: bool, closed: bool };
+    const Collector = struct {
+        arena: Allocator,
+        out: *std.ArrayList(Found),
+
+        pub fn piece(self: @This(), p: Piece, of: []const structure.Residue) !void {
+            try std.testing.expectEqual(p.trace.len, of.len);
+            try self.out.append(self.arena, .{ .first = p.first, .len = p.trace.len, .tail = p.tail, .closed = p.closed });
+        }
+    };
+    const c: ?style.Style = .cartoon;
+    const b: ?style.Style = .backbone;
+    const cases = [_]struct { styles: [6]?style.Style, found: []const Found }{
+        .{ .styles = .{ c, c, c, c, c, c }, .found = &.{.{ .first = 0, .len = 7, .tail = false, .closed = true }} },
+        // One left out in the middle: the last piece ends on the first.
+        .{ .styles = .{ c, c, null, c, c, c }, .found = &.{ .{ .first = 0, .len = 2, .tail = false, .closed = false }, .{ .first = 3, .len = 4, .tail = true, .closed = false } } },
+        // The first left out, or drawn in another style.
+        .{ .styles = .{ null, c, c, c, c, c }, .found = &.{.{ .first = 1, .len = 5, .tail = false, .closed = false }} },
+        .{ .styles = .{ b, c, c, c, c, c }, .found = &.{.{ .first = 1, .len = 6, .tail = true, .closed = false }} },
+    };
+    for (cases) |case| {
+        var out: std.ArrayList(Found) = .empty;
+        const by_chain = [_][]const ?style.Style{&case.styles};
+        const options: style.Options = .{};
+        try forEachPiece(arena, &s, .{ .center = .{ 0, 0, 0 }, .rotation = vec.identity }, .init(options, &s, .cartoon), false, .{ .styles = &by_chain, .chosen = .cartoon }, Collector{ .arena = arena, .out = &out });
+        try std.testing.expectEqualSlices(Found, case.found, out.items);
+    }
 }
 
 test "a scene turned is the scene of the turned view" {

@@ -105,11 +105,11 @@ fn splinePoint(a: Vec3, b: Vec3, ma: Vec3, mb: Vec3, t: f32) Vec3 {
 const around = 8;
 
 /// `items`, whose last is its first, with those that come before and after
-/// them on the way round.
+/// them on the way round: more than once round, where there are few.
 fn goneRound(comptime T: type, arena: Allocator, items: []const T) Allocator.Error![]T {
     const n = items.len - 1;
     const out = try arena.alloc(T, items.len + 2 * around);
-    for (out, 0..) |*one, i| one.* = items[(i + n - around) % n];
+    for (out, 0..) |*one, i| one.* = items[(i + around * n - around) % n];
     return out;
 }
 
@@ -119,7 +119,7 @@ fn goneRound(comptime T: type, arena: Allocator, items: []const T) Allocator.Err
 pub fn curve(arena: Allocator, points: []const Vec3, ss: []Ss, params: Params) Allocator.Error![]Vec3 {
     const n = points.len;
     std.debug.assert(n >= 2);
-    if (params.closed and n > around + 1) {
+    if (params.closed and n > 2) {
         const longer = try goneRound(Ss, arena, ss);
         const out = try curve(arena, try goneRound(Vec3, arena, points), longer, params.of(false));
         @memcpy(ss, longer[around..][0..n]);
@@ -162,7 +162,7 @@ pub fn trace(
     const n = points.len;
     std.debug.assert(n >= 2);
     const sub: usize = params.subdivisions;
-    if (params.closed and n > around + 1) {
+    if (params.closed and n > 2) {
         const longer = try goneRound(Ss, arena, ss);
         const whole = try trace(arena, try goneRound(Vec3, arena, points), try goneRound(?Vec3, arena, guides), longer, params.of(false));
         @memcpy(ss, longer[around..][0..n]);
@@ -325,5 +325,31 @@ test "a helix is traced round, not as a polygon" {
     const sub: usize = params.subdivisions;
     for (path.pos[2 * sub .. path.pos.len - 2 * sub]) |p| {
         try std.testing.expectApproxEqAbs(@as(f32, 2.3), @sqrt(p[0] * p[0] + p[1] * p[1]), 0.12);
+    }
+}
+
+test "a closed piece has no corner where it meets itself, however short" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    for ([_]usize{ 5, 14 }) |n| {
+        const points = try arena_state.allocator().alloc(Vec3, n + 1);
+        const guides = try arena_state.allocator().alloc(?Vec3, n + 1);
+        const ss = try arena_state.allocator().alloc(Ss, n + 1);
+        @memset(guides, null);
+        @memset(ss, .coil);
+        const radius = 1.9 / @sin(std.math.pi / @as(f32, @floatFromInt(n)));
+        for (points, 0..) |*point, i| {
+            const turn = std.math.tau * @as(f32, @floatFromInt(i % n)) / @as(f32, @floatFromInt(n));
+            point.* = .{ radius * @cos(turn), radius * @sin(turn), 0 };
+        }
+        const params: Params = .{ .closed = true };
+        const path = try trace(arena_state.allocator(), points, guides, ss, params);
+        const last = path.pos.len - 1;
+        try std.testing.expectApproxEqAbs(@as(f32, 0), vec.distance(path.pos[0], path.pos[last]), 1e-4);
+        // The turn over the seam is that over any other residue.
+        const seam = vec.dot(vec.normalizeOr(vec.sub(path.pos[last], path.pos[last - 1]), .{ 1, 0, 0 }), vec.normalizeOr(vec.sub(path.pos[1], path.pos[0]), .{ 1, 0, 0 }));
+        const mid = 2 * params.subdivisions;
+        const other = vec.dot(vec.normalizeOr(vec.sub(path.pos[mid], path.pos[mid - 1]), .{ 1, 0, 0 }), vec.normalizeOr(vec.sub(path.pos[mid + 1], path.pos[mid]), .{ 1, 0, 0 }));
+        try std.testing.expectApproxEqAbs(other, seam, 1e-3);
     }
 }
