@@ -51,7 +51,9 @@
 //!   and the rest are ignored). A row is kept when both its atoms are among
 //!   those read and neither is a symmetry copy (`ptnr*_symmetry` other than
 //!   `1_555`). The category has to come before `atom_site`, as wwPDB writes
-//!   it. In an assembly each copy carries its own links.
+//!   it. In an assembly each copy carries its own links. A link from the
+//!   `C` (or `O3'`) of a chain's last residue to the `N` (or `P`) of its
+//!   first makes the chain a closed one (`Chain.closed`).
 //! - With `Options.positions` set, the file gives the atoms and the
 //!   positions come from elsewhere (a trajectory frame): the n-th coordinate
 //!   row of the first model takes the n-th position, waters and hydrogens
@@ -117,9 +119,11 @@ pub const Chain = struct {
     /// Ordinal of `label_asym_id` among all asym ids, hetero ones included.
     ordinal: u32,
     residues: []Residue,
-    /// Laid along a curve (`bend.zig`), and whether its last residue is
-    /// joined to its first by that.
+    /// Laid along a curve (`bend.zig`).
     bent: bool = false,
+    /// Its last residue is joined to its first: by a bond the entry gives
+    /// (`closeChains`), as in a cyclic peptide, or by the curve it is laid
+    /// along.
     closed: bool = false,
 
     pub fn id(self: Chain, which: ChainIds) []const u8 {
@@ -2103,7 +2107,37 @@ pub fn finish(gpa: Allocator, builder: *Builder, options: Options) ReadError!Str
     result.assemblies = try assembliesOf(arena, scratch, builder);
     try dictionary.settle(gpa, &result);
     if (options.assembly) |assembly| try buildAssembly(&result, scratch, builder, assembly);
+    closeChains(&result);
     return result;
+}
+
+/// Which end of a bond along a chain comes first, by the names of its atoms:
+/// that with the `C` of a peptide bond or the `O3'` of a phosphodiester.
+/// `null` for any other bond.
+pub fn alongChain(a: Atom, b: Atom) ?enum { a, b } {
+    const names = comptime [_][2]u32{ .{ nameKey("C"), nameKey("N") }, .{ nameKey("O3'"), nameKey("P") } };
+    if (a.hetero or b.hetero) return null;
+    for (names) |pair| {
+        if (a.name_key == pair[0] and b.name_key == pair[1]) return .a;
+        if (b.name_key == pair[0] and a.name_key == pair[1]) return .b;
+    }
+    return null;
+}
+
+/// Marks the chains whose last residue a link joins to their first.
+fn closeChains(s: *Structure) void {
+    for (s.links) |link| {
+        const first = alongChain(s.atoms[link.a], s.atoms[link.b]) orelse continue;
+        const from = s.atoms[if (first == .a) link.a else link.b];
+        const to = s.atoms[if (first == .a) link.b else link.a];
+        if (from.chain != to.chain) continue;
+        for (s.chains) |*chain| {
+            if (chain.ordinal != from.chain) continue;
+            const n = chain.residues.len;
+            if (n > 2 and from.seq == chain.residues[n - 1].seq and to.seq == chain.residues[0].seq) chain.closed = true;
+            break;
+        }
+    }
 }
 
 const demo =
@@ -2548,6 +2582,46 @@ test "struct_conn links atoms of two residues" {
     try std.testing.expectEqual(@as(u32, 1), s.links[0].a);
     try std.testing.expectEqual(@as(u32, 2), s.links[0].b);
     try std.testing.expectEqual(LinkKind.covalent, s.links[0].kind);
+}
+
+test "a peptide bond from the last residue to the first closes the chain" {
+    const gpa = std.testing.allocator;
+    const Case = struct { from: []const u8, to: []const u8, closed: bool };
+    for ([_]Case{
+        .{ .from = "4 C", .to = "1 N", .closed = true },
+        .{ .from = "1 N", .to = "4 C", .closed = true },
+        // Along the chain, to a residue inside it, and by another atom.
+        .{ .from = "1 C", .to = "2 N", .closed = false },
+        .{ .from = "4 C", .to = "2 N", .closed = false },
+        .{ .from = "4 C", .to = "1 CA", .closed = false },
+    }) |case| {
+        var text: std.Io.Writer.Allocating = .init(gpa);
+        defer text.deinit();
+        const w = &text.writer;
+        try w.writeAll("data_RING\nloop_\n_struct_conn.id\n_struct_conn.conn_type_id\n" ++
+            "_struct_conn.ptnr1_label_asym_id\n_struct_conn.ptnr1_label_comp_id\n_struct_conn.ptnr1_label_seq_id\n_struct_conn.ptnr1_label_atom_id\n" ++
+            "_struct_conn.ptnr2_label_asym_id\n_struct_conn.ptnr2_label_comp_id\n_struct_conn.ptnr2_label_seq_id\n_struct_conn.ptnr2_label_atom_id\n");
+        try w.print("covale1 covale A GLY {s} A GLY {s}\n", .{ case.from, case.to });
+        try w.writeAll("_pdbx_struct_assembly_gen.assembly_id 1\n_pdbx_struct_assembly_gen.oper_expression 1,2\n_pdbx_struct_assembly_gen.asym_id_list A\n" ++
+            "loop_\n_pdbx_struct_oper_list.id\n" ++
+            "_pdbx_struct_oper_list.matrix[1][1]\n_pdbx_struct_oper_list.matrix[1][2]\n_pdbx_struct_oper_list.matrix[1][3]\n_pdbx_struct_oper_list.vector[1]\n" ++
+            "_pdbx_struct_oper_list.matrix[2][1]\n_pdbx_struct_oper_list.matrix[2][2]\n_pdbx_struct_oper_list.matrix[2][3]\n_pdbx_struct_oper_list.vector[2]\n" ++
+            "_pdbx_struct_oper_list.matrix[3][1]\n_pdbx_struct_oper_list.matrix[3][2]\n_pdbx_struct_oper_list.matrix[3][3]\n_pdbx_struct_oper_list.vector[3]\n" ++
+            "1 1 0 0 0 0 1 0 0 0 0 1 0\n2 1 0 0 0 0 1 0 0 0 0 1 30\n");
+        try w.writeAll("loop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n" ++
+            "_atom_site.label_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n");
+        for ([_][2]f32{ .{ 0, 0 }, .{ 3.8, 0 }, .{ 3.8, 3.8 }, .{ 0, 3.8 } }, 1..) |at, seq| {
+            for ([_][]const u8{ "N", "CA", "C" }, 0..) |name, i| {
+                try w.print("{c} {s} GLY A {d} {d:.1} {d:.1} {d}\n", .{ name[0], name, seq, at[0], at[1], i });
+            }
+        }
+        for ([_]?[]const u8{ null, "1" }, [_]usize{ 1, 2 }) |assembly, copies| {
+            var s = try read(gpa, text.written(), .{ .assembly = assembly });
+            defer s.deinit();
+            try std.testing.expectEqual(copies, s.chains.len);
+            for (s.chains) |chain| try std.testing.expectEqual(case.closed, chain.closed);
+        }
+    }
 }
 
 test "positions replace the file's coordinates, row by row" {

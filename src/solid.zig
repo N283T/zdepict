@@ -907,8 +907,9 @@ pub fn draw(
                     (if (bonds.neighbourOf(found, bond_index)) |n| view.apply(s.atoms[n].pos) else null)
                 else
                     null;
-                // Side chains drawn with the ligands keep their sticks.
-                const scale = if (a.hetero and c.hetero) options.ligand_scale else 1;
+                // Side chains drawn with the ligands keep their sticks, and
+                // links those of the atoms they join.
+                const scale = if (a.hetero and c.hetero) options.ligand_scale else options.stick_scale;
                 const radius = scale * @as(f32, if (bond.kind == .metal) 0.1 else if (bond.order == 1) ligand_stick_radius else thin_stick_radius);
                 for (bonds.offsets(pa, pc, bond.order, neighbour, bond_gap).slice()) |offset| {
                     const from = vec.add(pa, offset);
@@ -931,7 +932,7 @@ pub fn draw(
                 target.setAtom(atom, true);
                 target.sphere(
                     anchors.place(s, view, index),
-                    if (on_trace) 0.24 else 0.45,
+                    options.stick_scale * @as(f32, if (on_trace) 0.24 else 0.45),
                     color,
                     hetero_id_base + atom.group,
                 );

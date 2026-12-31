@@ -4590,6 +4590,57 @@ test "what over draws takes its own colour and scale, not the ligands'" {
     try std.testing.expect(greens[2] > 2 * greens[0]);
 }
 
+test "what over draws scales the links between its residues too" {
+    const gpa = std.testing.allocator;
+    const bridge =
+        \\data_SS
+        \\loop_
+        \\_struct_conn.id
+        \\_struct_conn.conn_type_id
+        \\_struct_conn.ptnr1_label_asym_id
+        \\_struct_conn.ptnr1_label_comp_id
+        \\_struct_conn.ptnr1_label_seq_id
+        \\_struct_conn.ptnr1_label_atom_id
+        \\_struct_conn.ptnr2_label_asym_id
+        \\_struct_conn.ptnr2_label_comp_id
+        \\_struct_conn.ptnr2_label_seq_id
+        \\_struct_conn.ptnr2_label_atom_id
+        \\disulf1 disulf A CYS 1 SG A CYS 2 SG
+        \\loop_
+        \\_atom_site.type_symbol
+        \\_atom_site.label_atom_id
+        \\_atom_site.label_comp_id
+        \\_atom_site.label_asym_id
+        \\_atom_site.label_seq_id
+        \\_atom_site.Cartn_x
+        \\_atom_site.Cartn_y
+        \\_atom_site.Cartn_z
+        \\C CA CYS A 1 0.0 0.0 0.0
+        \\S SG CYS A 1 1.8 0.0 0.0
+        \\S SG CYS A 2 3.8 0.0 0.0
+        \\C CA CYS A 2 5.6 0.0 0.0
+        \\
+    ;
+    var loaded = try load(gpa, bridge, .{});
+    defer loaded.deinit();
+    for ([_]style.Style{ .sticks, .balls, .backbone }) |over_style| {
+        var options: Options = .{ .width = 320, .height = 120, .keep_frame = true, .shadow = false, .outline = 0, .fog = 0, .see_through = 0, .over = "/A", .over_style = over_style, .draw = .{ .style = .surface } };
+        var yellows: [2]usize = undefined;
+        for ([_]f32{ 1, 0.3 }, &yellows) |scale, *count| {
+            options.over_scale = scale;
+            var image = try rasterize(gpa, &loaded, options);
+            defer image.deinit(gpa);
+            count.* = 0;
+            for (0..image.rgba.len / 4) |i| {
+                const p = image.rgba[i * 4 ..][0..4];
+                if (p[3] == 255 and @min(p[0], p[1]) > @as(u32, p[2]) + 40) count.* += 1;
+            }
+        }
+        try std.testing.expect(yellows[1] > 0);
+        try std.testing.expect(2 * yellows[1] < yellows[0]);
+    }
+}
+
 test "the sticker's border stays white over a background, glass or not" {
     const gpa = std.testing.allocator;
     var loaded = try load(gpa, tiny, .{});

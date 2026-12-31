@@ -600,7 +600,7 @@ pub const Options = struct {
     /// `ligand_scale`; `null` for that.
     water_scale: ?f32 = null,
     /// Multiplies the radius of the sticks and balls of the `sticks` and
-    /// `balls` styles.
+    /// `balls` styles, and of the side chains and links drawn beside any.
     stick_scale: f32 = 1,
     /// Multiplies the radius of the tube of the `backbone` style, of
     /// protein and nucleic acid alike.
